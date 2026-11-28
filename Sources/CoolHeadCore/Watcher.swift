@@ -9,17 +9,17 @@ extension Watcher {
     /// A busy process's card with its Nerdy stuff from its slots, as the panel shows it: made here for the watcher and
     /// the selftest alike, so the check runs the app's own code (verbose mode's key readings come from these slots).
     static func busyCard(_ e: Evidence, pid: pid_t, card c: Card, busySince: Date?, now: Date, alsoBusy: [(String, Double)],
-                         log: [LogEntry]) -> LiveCard {
+                         log: [LogEntry], origin: NerdyStuff.Origin? = nil) -> LiveCard {
         var lc = LiveCard(id: "\(pid)-\(c.state.rawValue)", pid: pid, start: e.start, card: c, details: [])
-        lc.nerdy = NerdyStuff.busy(e, card: c, busySince: busySince, now: now, alsoBusy: alsoBusy, log: log, key: "pid-\(pid)")
+        lc.nerdy = NerdyStuff.busy(e, card: c, busySince: busySince, now: now, alsoBusy: alsoBusy, log: log, key: "pid-\(pid)", origin: origin)
         return lc
     }
 
     /// A hung process's card with its Nerdy stuff from its slots, made here for the watcher and the selftest alike.
     static func hangCard(_ e: Evidence, pid: pid_t, card: Card, kind: Hang.Kind, since: Date, now: Date, threshold: TimeInterval,
-                         waiting: [String], log: [LogEntry]) -> LiveCard {
+                         waiting: [String], log: [LogEntry], origin: NerdyStuff.Origin? = nil) -> LiveCard {
         var lc = LiveCard(id: "hang-\(kind.rawValue)-\(pid)", pid: pid, start: e.start, card: card, details: [])
-        lc.nerdy = NerdyStuff.hang(e, card: card, kind: kind, since: since, now: now, threshold: threshold, waiting: waiting, log: log)
+        lc.nerdy = NerdyStuff.hang(e, card: card, kind: kind, since: since, now: now, threshold: threshold, waiting: waiting, log: log, origin: origin)
         return lc
     }
 }
@@ -34,6 +34,9 @@ public struct LiveCard: Identifiable {
     /// Nerdy stuff as slots, where the card's details were written from them: setting it writes `details`. Verbose
     /// mode shows its key readings on the card (`NerdyStuff.key`).
     public var nerdy: NerdyStuff? = nil { didSet { if let nerdy { details = nerdy.lines() } } }
+    /// The scrambled ID the card record keeps this card as (busy and stuck cards only); set when the card is made, read
+    /// once the tick's cards are known (`Watcher.addHistory`).
+    public var recordID: String? = nil
     /// What the panel calls this card's process ("Your Photo Export job export.py", "WhatsApp").
     public var displaySubject = ""
     /// What a report may call this card's process: anonymised as in the case report.
@@ -213,6 +216,11 @@ public final class Watcher {
     @ObservationIgnored private var lastPriority: [pid_t: Int] = [:]
     /// Processes stuck in one of the ways `Hang` looks for: which way, and since when it has been seen that way.
     @ObservationIgnored private var hangSince: [pid_t: (kind: Hang.Kind, since: Date)] = [:]
+    /// When busy and stuck cards appeared, kept 7 days by scrambled ID (see CardRecord).
+    @ObservationIgnored let cardRecord = CardRecord()
+    /// The record IDs of the cards shown at the last tick, so a card is counted when it is new to the panel; set at the end of
+    /// each tick by `addHistory`, read at the next.
+    @ObservationIgnored private var showingRecord: Set<String> = []
     /// Process numbers of the jobs Cool Head paused itself, copied for the sampling queue: those aren't hangs.
     @ObservationIgnored private var ownPauses: Set<pid_t> = []
     /// Bytes coming in, by process, from the last 30 seconds of nettop readings (see BusyWith). Read once a tick, and
@@ -1110,7 +1118,9 @@ public final class Watcher {
             // all of them, so the line for the rest counts every one (the list shows five)
             let others = tracks.filter { $0.key != pid && $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
                 .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
-            var lc = Watcher.busyCard(e, pid: pid, card: c, busySince: tr.busySince, now: now, alsoBusy: others, log: activity)
+            var lc = Watcher.busyCard(e, pid: pid, card: c, busySince: tr.busySince, now: now, alsoBusy: others, log: activity,
+                                      origin: Origins.read(e))
+            lc.recordID = cardRecord.id(e, kind: CardRecord.busyKind(e))
             lc.pauseGroup = pauseGroup
             lc.downloadingNow = downloadingNow
             lc.reportSubject = CaseReport.subject(e)
@@ -1133,6 +1143,7 @@ public final class Watcher {
         live.removeAll { c in hung.contains { $0.pid == c.pid } }
         live += hung
         live += macCards(state, now: now, explained: explained)
+        Watcher.addHistory(&live, record: cardRecord, showing: &showingRecord, now: now)
         if ProcessInfo.processInfo.environment["COOLHEAD_DEBUG"] != nil {
             let top = tracks.sorted { $0.value.cores > $1.value.cores }.prefix(3)
                 .map { "\($0.key):\(String(format: "%.2f", $0.value.cores)) gpu \(String(format: "%.2f", $0.value.gpu)) since \($0.value.busySince.map { Int(now.timeIntervalSince($0)) } ?? -1)s" }
@@ -1140,6 +1151,20 @@ public final class Watcher {
         }
 
         publish(state, live, own: own / Double(max(1, state.cores)), ruled: ruled, look: look)
+    }
+
+    /// Notes the cards shown this tick in the card record, and adds to each its cards like it in the last 7 days. Done
+    /// once the tick's cards are known, so a busy card replaced by a stuck one is not counted.
+    /// Static, so the selftest runs this same code.
+    static func addHistory(_ live: inout [LiveCard], record: CardRecord, showing: inout Set<String>, now: Date) {
+        let ids = live.compactMap(\.recordID)
+        let seen = record.note(ids.map { ($0, !showing.contains($0)) }, now: now)
+        showing = Set(ids)
+        for i in live.indices {
+            guard let id = live[i].recordID, let dates = seen[id], var n = live[i].nerdy else { continue }
+            NerdyStuff.add(.init(cards: dates), to: &n)
+            live[i].nerdy = n
+        }
     }
 
     /// Cards for processes that are stuck while using almost nothing (see `Hang`), once each has been stuck long enough.
@@ -1169,8 +1194,11 @@ public final class Watcher {
             let waiting = Proc.children(of: pid, among: pids).compactMap { Proc.bsd($0)?.name }
             let card = Hang.card(h.kind, e, stuckFor: stuckFor, waiting: waiting, volumes: h.kind == .diskWait ? Hang.volumes(pid) : [],
                                   terminal: terminal, now: now)
+            // not for a process waiting on a drive: its program may be on that drive
             var lc = Watcher.hangCard(e, pid: pid, card: card, kind: h.kind, since: h.since, now: now,
-                                      threshold: Hang.threshold(h.kind, suspendedInShell: terminal != nil), waiting: waiting, log: activity)
+                                      threshold: Hang.threshold(h.kind, suspendedInShell: terminal != nil), waiting: waiting, log: activity,
+                                      origin: h.kind == .diskWait ? nil : Origins.read(e))
+            lc.recordID = cardRecord.id(e, kind: "hang-\(h.kind.rawValue)")
             lc.reportSubject = CaseReport.subject(e) + ", " + Hang.words(h.kind)
             lc.displaySubject = Card.subject(e)
             if card.fixes.contains(where: { $0.kind == .share }) {

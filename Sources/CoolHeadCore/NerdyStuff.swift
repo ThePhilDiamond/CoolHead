@@ -125,7 +125,8 @@ public struct NerdyStuff {
 
     /// The Mac itself, put before the card's lines when they are copied (for a forum post or an issue), not shown on
     /// each card: what a helper asks first.
-    public static func yourMac(_ mac: MacState, now: Date = Date()) -> [String] {
+    /// `installs`: what was installed or updated in the last 7 days, read from InstallHistory.plist when not given.
+    public static func yourMac(_ mac: MacState, now: Date = Date(), installs: [Installs.Item]? = nil) -> [String] {
         var out = ["Your Mac", "Model: \(CaseReport.model()), \(mac.cores) cores (\(mac.performanceCores) performance, \(mac.efficiencyCores) efficiency)"]
         let v = ProcessInfo.processInfo.operatingSystemVersionString
         out.append("macOS: \(v)")
@@ -135,6 +136,7 @@ public struct NerdyStuff {
                    + ", since \(Fmt.time(now.addingTimeInterval(-up)))")
         if let sp = ThisMac.space() { out.append("Startup disk: \(sp.text)") }
         out.append("Heat: \(mac.thermal) (ProcessInfo.thermalState); memory pressure: \(mac.memoryPressure)")
+        out.append(Installs.line(installs ?? Installs.recent(now: now)))
         return out
     }
 
@@ -228,8 +230,8 @@ public struct NerdyStuff {
 
     /// A stuck process: the busy slots, with how it is stuck first, and the hang's own rule as the verdict.
     public static func hang(_ e: Evidence, card c: Card, kind: Hang.Kind, since: Date, now: Date, threshold: TimeInterval,
-                            waiting: [String], log: [Watcher.LogEntry] = [], origin: Origin? = nil, history: History? = nil) -> NerdyStuff {
-        var n = busy(e, card: c, busySince: nil, now: now, log: log, key: "pid-\(e.pid)", origin: origin, history: history)
+                            waiting: [String], log: [Watcher.LogEntry] = [], origin: Origin? = nil) -> NerdyStuff {
+        var n = busy(e, card: c, busySince: nil, now: now, log: log, key: "pid-\(e.pid)", origin: origin)
         n.saw.insert(Reading("Stuck", "\(Hang.words(kind)), since \(Fmt.time(since)), \(Fmt.duration(now.timeIntervalSince(since)))",
                              kind == .notResponding ? .unresponsive : .psState, at: now,
                              check: kind == .notResponding ? nil : "ps -o pid,stat,command -p \(e.pid)"), at: 0)
@@ -293,60 +295,72 @@ public struct NerdyStuff {
 
     // MARK: - Busy apps and jobs
 
-    /// A busy process's Nerdy stuff, from what Cool Head gathered about it (see Evidence).
-    /// `alsoBusy`: the other busiest processes by cores, biggest first, as name and cores.
     /// Where a program comes from, under What it is: its version, who signed it, and the launch item that starts it
-    /// (EtreCheck's Launch Agents and Unsigned Files; notes on the design: a helper asks these first). Read by the
-    /// watcher, made up for the samples.
+    /// (EtreCheck's Launch Agents and Unsigned Files; notes on the design: a helper asks these first). Read by
+    /// `Origins.read` for the watcher, made up for the samples.
     public struct Origin {
+        /// What the program's code signature says, checked by macOS's Security framework (see `Origins.signature`).
+        public enum Signature: Equatable {
+            /// Signed by Apple itself (`anchor apple`).
+            case apple
+            /// Signed by Apple for the Mac App Store, for the developer with this Team ID.
+            case appStore(teamID: String?)
+            /// Signed with a developer's certificate: its name ("Google LLC") and Team ID.
+            case developer(name: String, teamID: String?)
+            /// Signed with no developer's certificate, as a program built on this Mac is.
+            case adHoc
+            case unsigned
+            /// A signature that no longer matches the program.
+            case broken
+        }
         public var version: String?
-        /// The signer's name from its certificate ("Google LLC"), and its Team ID.
-        public var developer: String?
-        public var teamID: String?
-        public var apple = false
-        public var unsigned = false
+        public var signature: Signature?
         /// The launch agent or daemon whose program is this one, as its plist's path and label.
         public var launchItem: (plist: String, label: String)?
-        public init(version: String? = nil, developer: String? = nil, teamID: String? = nil, apple: Bool = false, unsigned: Bool = false,
-                    launchItem: (plist: String, label: String)? = nil) {
-            self.version = version; self.developer = developer; self.teamID = teamID; self.apple = apple; self.unsigned = unsigned
-            self.launchItem = launchItem
+        public init(version: String? = nil, signature: Signature? = nil, launchItem: (plist: String, label: String)? = nil) {
+            self.version = version; self.signature = signature; self.launchItem = launchItem
         }
+
+        /// The developer, in words.
+        static func words(_ s: Signature) -> String {
+            switch s {
+            case .apple: return "Apple"
+            case .appStore(let t): return "from the Mac App Store" + (t.map { ", Team ID \($0)" } ?? "")
+            case .developer(let n, let t): return n + (t.map { ", Team ID \($0)" } ?? "")
+            case .adHoc: return "none, signed ad hoc"
+            case .unsigned: return "not signed"
+            case .broken: return "unknown, the signature is broken"
+            }
+        }
+
         var lines: [String] {
             var out: [String] = []
             if let v = version { out.append("Version: \(v) (\(Source.infoPlist.rawValue))") }
-            if apple { out.append("Developer: Apple (\(Source.codeSignature.rawValue))") }
-            else if unsigned { out.append("Developer: not signed (\(Source.codeSignature.rawValue))") }
-            else if let d = developer { out.append("Developer: \(d)" + (teamID.map { ", Team ID \($0)" } ?? "") + " (\(Source.codeSignature.rawValue))") }
-            if let l = launchItem { out.append("Launch item: \(shown(l.plist)), label \(l.label) (\(Source.launchd.rawValue))") }
+            if let s = signature { out.append("Developer: \(Origin.words(s)) (\(Source.codeSignature.rawValue))") }
+            if let l = launchItem { out.append("Launch item: \(shown(l.plist)), label \(shown(l.label)) (\(Source.launchd.rawValue))") }
             return out
         }
     }
 
-    /// Its history, under What Cool Head saw: when a card like this one appeared in the last 7 days, and what was
-    /// installed or updated in that time (EtreCheck's Software Installs).
+    /// Its history, under What Cool Head saw: when a card like this one appeared in the last 7 days, from Cool Head's
+    /// card record (`CardRecord`). What was installed or updated goes in the copied Your Mac header instead.
     public struct History {
         /// When this card appeared in the last 7 days, this time included.
         public var cards: [Date]
-        public var installs: [(name: String, version: String, date: Date)]
-        public init(cards: [Date] = [], installs: [(name: String, version: String, date: Date)] = []) { self.cards = cards; self.installs = installs }
+        public init(cards: [Date] = []) { self.cards = cards }
     }
 
-    static func add(_ h: History?, to n: inout NerdyStuff) {
-        guard let h else { return }
-        if let first = h.cards.min() {
-            n.saw.append(Reading("Cards like this, last 7 days", h.cards.count == 1 ? "this is the first" : "\(h.cards.count), the first at \(Fmt.time(first))", .cardRecord))
-        }
-        if !h.installs.isEmpty {
-            n.lists.append(List("Installed or updated, last 7 days (\(Source.installHistory.rawValue))",
-                                h.installs.sorted { $0.date > $1.date }.map { i in
-                                    // InstallHistory's names often end with the version already ("macOS Sequoia 15.1")
-                                    "\(Fmt.time(i.date))  " + (i.name.hasSuffix(i.version) ? i.name : "\(i.name) \(i.version)") }))
-        }
+    /// Adds the card's history to its Nerdy stuff, as its last reading (the watcher adds it once the panel's cards are
+    /// known, so only cards shown are counted).
+    public static func add(_ h: History, to n: inout NerdyStuff) {
+        guard let first = h.cards.min() else { return }
+        n.saw.append(Reading("Cards like this, last 7 days", h.cards.count == 1 ? "this is the first" : "\(h.cards.count), the first at \(Fmt.time(first))", .cardRecord))
     }
 
+    /// A busy process's Nerdy stuff, from what Cool Head gathered about it (see Evidence).
+    /// `alsoBusy`: the other busiest processes by cores, biggest first, as name and cores.
     public static func busy(_ e: Evidence, card c: Card, busySince: Date?, now: Date, alsoBusy: [(String, Double)] = [],
-                            log: [Watcher.LogEntry] = [], key: String = "", origin: Origin? = nil, history: History? = nil) -> NerdyStuff {
+                            log: [Watcher.LogEntry] = [], key: String = "", origin: Origin? = nil) -> NerdyStuff {
         var n = NerdyStuff()
         n.moved = c.facts
         // CPU: Cool Head's own running average for the user's processes; ps's for others (macOS doesn't let an app read
@@ -369,7 +383,6 @@ public struct NerdyStuff {
         if !alsoBusy.isEmpty {
             n.lists.append(List("Also busy, by cores (\(Source.coolHead.rawValue))", alsoBusy.map { String(format: "%.2f  %@", $0.1, $0.0) }))
         }
-        add(history, to: &n)
         // the rule behind the verdict, then what the card made of it, and which kind of card won
         n.verdict.append("Busy: 0.5 cores or more, or \(Int((GPU.busyShare * 100).rounded()))% of the graphics chip, for \(Int(Watcher.busyMinute)) seconds before a card shows.")
         // a known macOS process: how long it usually takes, and where that comes from

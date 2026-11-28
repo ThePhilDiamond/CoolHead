@@ -11,25 +11,31 @@ public enum Wording {
             let c = Card.make(f.evidence, now: now, busySince: since)
             let who = CaseReport.subject(f.evidence)
             let log = [Watcher.LogEntry(t: since.addingTimeInterval(60), text: "Card: \(who), \(CaseReport.stateWords(c.state))", about: "pid-\(f.evidence.pid)")]
-            return (f.id, NerdyStuff.busy(f.evidence, card: c, busySince: since, now: now,
-                                          alsoBusy: [("WindowServer", 0.42), ("kernel_task", 0.31), ("Google Chrome Helper (Renderer)", 0.27),
-                                                     ("mds_stores", 0.18), ("Finder", 0.12), ("Music", 0.11)],
-                                          log: log, key: "pid-\(f.evidence.pid)",
-                                          origin: madeUpOrigin(f.evidence), history: madeUpHistory(now)))
+            var n = NerdyStuff.busy(f.evidence, card: c, busySince: since, now: now,
+                                    alsoBusy: [("WindowServer", 0.42), ("kernel_task", 0.31), ("Google Chrome Helper (Renderer)", 0.27),
+                                               ("mds_stores", 0.18), ("Finder", 0.12), ("Music", 0.11)],
+                                    log: log, key: "pid-\(f.evidence.pid)", origin: madeUpOrigin(f.evidence))
+            NerdyStuff.add(madeUpHistory(now), to: &n)
+            return (f.id, n)
         }, uniquingKeysWith: { a, _ in a })
     }
 
     /// Made-up origins for the samples: Apple for what macOS ships, otherwise a made-up developer and launch item.
     static func madeUpOrigin(_ e: Evidence) -> NerdyStuff.Origin {
-        if e.path?.hasPrefix("/System/") == true || e.path?.hasPrefix("/usr/") == true { return .init(apple: true) }
-        return .init(version: e.appBundle == nil ? nil : "4.2.1", developer: "Example Software Inc.", teamID: "ABCDE12345",
+        if e.path?.hasPrefix("/System/") == true || e.path?.hasPrefix("/usr/") == true { return .init(signature: .apple) }
+        return .init(version: e.appBundle == nil ? nil : "4.2.1", signature: .developer(name: "Example Software Inc.", teamID: "ABCDE12345"),
                      launchItem: (NSHomeDirectory() + "/Library/LaunchAgents/com.example.helper.plist", "com.example.helper"))
     }
 
-    /// Made-up history for the samples: three cards this week, and two installs.
+    /// Made-up history for the samples: three cards like it this week.
     static func madeUpHistory(_ now: Date) -> NerdyStuff.History {
-        .init(cards: [now.addingTimeInterval(-3 * 86400 - 3600), now.addingTimeInterval(-86400), now],
-              installs: [("macOS 26.1", "26.1", now.addingTimeInterval(-2 * 86400)), ("Example App", "4.2.1", now.addingTimeInterval(-86400 - 7200))])
+        .init(cards: [now.addingTimeInterval(-3 * 86400 - 3600), now.addingTimeInterval(-86400), now])
+    }
+
+    /// Made-up installs for the copied Your Mac header in the samples.
+    public static func madeUpInstalls(_ now: Date) -> [Installs.Item] {
+        [.init(name: "Example App", version: "4.2.1", date: now.addingTimeInterval(-86400 - 7200)),
+         .init(name: "macOS Tahoe 26.1", version: "26.1", date: now.addingTimeInterval(-2 * 86400))]
     }
 
     public static func samples(now: Date = Date()) -> [(String, Card)] {
