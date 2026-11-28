@@ -49,6 +49,7 @@ public struct NerdyStuff {
         case launchd = "the launch item's plist"
         case cardRecord = "Cool Head's card record, 7 days"
         case installHistory = "/Library/Receipts/InstallHistory.plist"
+        case fileChanged = "the program file's change time, stat"
     }
 
     public struct Reading {
@@ -305,8 +306,11 @@ public struct NerdyStuff {
             case apple
             /// Signed by Apple for the Mac App Store, for the developer with this Team ID.
             case appStore(teamID: String?)
-            /// Signed with a developer's certificate: its name ("Google LLC") and Team ID.
+            /// Signed with a Developer ID certificate: the developer's name ("Google LLC") and Team ID.
             case developer(name: String, teamID: String?)
+            /// Signed with another kind of certificate ("Apple Development"), or one of its own: not named, since it
+            /// carries a person's own name and team.
+            case otherCertificate(kind: String?)
             /// Signed with no developer's certificate, as a program built on this Mac is.
             case adHoc
             case unsigned
@@ -315,10 +319,13 @@ public struct NerdyStuff {
         }
         public var version: String?
         public var signature: Signature?
-        /// The launch agent or daemon whose program is this one, as its plist's path and label.
+        /// The launch agent or daemon that started this process, as its plist's path and label.
         public var launchItem: (plist: String, label: String)?
-        public init(version: String? = nil, signature: Signature? = nil, launchItem: (plist: String, label: String)? = nil) {
-            self.version = version; self.signature = signature; self.launchItem = launchItem
+        /// When the program's file last changed (its status change time, which no program can set back), where that was
+        /// after the process started: an update replaced it, so the version and developer are the new file's.
+        public var changedAt: Date?
+        public init(version: String? = nil, signature: Signature? = nil, launchItem: (plist: String, label: String)? = nil, changedAt: Date? = nil) {
+            self.version = version; self.signature = signature; self.launchItem = launchItem; self.changedAt = changedAt
         }
 
         /// The developer, in words.
@@ -327,6 +334,7 @@ public struct NerdyStuff {
             case .apple: return "Apple"
             case .appStore(let t): return "from the Mac App Store" + (t.map { ", Team ID \($0)" } ?? "")
             case .developer(let n, let t): return n + (t.map { ", Team ID \($0)" } ?? "")
+            case .otherCertificate(let k): return "not named (" + (k.map { "\($0) certificate" } ?? "its own certificate") + ")"
             case .adHoc: return "none, signed ad hoc"
             case .unsigned: return "not signed"
             case .broken: return "unknown, the signature is broken"
@@ -337,6 +345,9 @@ public struct NerdyStuff {
             var out: [String] = []
             if let v = version { out.append("Version: \(v) (\(Source.infoPlist.rawValue))") }
             if let s = signature { out.append("Developer: \(Origin.words(s)) (\(Source.codeSignature.rawValue))") }
+            if let r = changedAt {
+                out.append("Program file: changed at \(Fmt.time(r)), after the process started, so the version and developer are the new file's (\(Source.fileChanged.rawValue))")
+            }
             if let l = launchItem { out.append("Launch item: \(shown(l.plist)), label \(shown(l.label)) (\(Source.launchd.rawValue))") }
             return out
         }
