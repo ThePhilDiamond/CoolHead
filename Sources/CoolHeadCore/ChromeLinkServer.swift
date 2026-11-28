@@ -20,17 +20,40 @@ public final class ChromeLinkServer: @unchecked Sendable {
         public var report: ChromeLink.Report?
         /// Tabs "Sleep tabs you aren't looking at" would sleep, in every linked profile together (toSleep(of:)).
         public var toSleep: Int?
-        public init(connected: Bool = false, report: ChromeLink.Report? = nil, toSleep: Int? = nil) {
-            self.connected = connected; self.report = report; self.toSleep = toSleep
+        /// Tabs open for days the extension's reload card would reload, and Gmail tabs with Chat, in every linked profile
+        /// together (total(of:_:)), from 1.4.0.
+        public var toReload: Int?
+        public var chatTabs: Int?
+        /// Every linked profile's last report, for what the extension is doing, added up (ChromeLinkServer.together).
+        public var reports: [ChromeLink.Report] = []
+        public init(connected: Bool = false, report: ChromeLink.Report? = nil, toSleep: Int? = nil, toReload: Int? = nil, chatTabs: Int? = nil,
+                    reports: [ChromeLink.Report] = []) {
+            self.connected = connected; self.report = report; self.toSleep = toSleep; self.toReload = toReload; self.chatTabs = chatTabs
+            self.reports = reports
         }
+        /// Duplicate copies in every linked profile together; nil when none has reported.
+        public var duplicates: Int? { reports.isEmpty ? nil : reports.reduce(0) { $0 + max(0, $1.duplicates) } }
+    }
+
+    /// What every linked profile's extension is doing, added up, for the memory card's Nerdy stuff: tabs asleep, held by
+    /// reason, sessions running and their tabs, duplicate copies, and extensions paused.
+    public static func together(_ reports: [ChromeLink.Report]) -> (asleep: Int, held: [String: Int], sessions: Int, sessionTabs: Int, duplicates: Int, resting: Int) {
+        var held: [String: Int] = [:]
+        for r in reports { for (k, v) in r.held where v > 0 { held[k, default: 0] += v } }
+        let on = reports.filter(\.session.active)
+        return (reports.reduce(0) { $0 + max(0, $1.asleep) }, held, on.count, on.reduce(0) { $0 + max(0, $1.session.tabs) },
+                reports.reduce(0) { $0 + max(0, $1.duplicates) }, reports.reduce(0) { $0 + max(0, $1.extensionsResting) })
     }
 
     /// Every linked profile's count added up, since a press asks them all; nil when none has reported, or when one
     /// hasn't said (an extension from before the count), so the card never shows a count for only some profiles.
-    public static func toSleep(of reports: [ChromeLink.Report?]) -> Int? {
+    public static func toSleep(of reports: [ChromeLink.Report?]) -> Int? { total(of: reports, \.toSleep) }
+
+    /// The same for any count in a report.
+    public static func total(of reports: [ChromeLink.Report?], _ count: KeyPath<ChromeLink.Report, Int?>) -> Int? {
         guard !reports.isEmpty else { return nil }
         var total = 0
-        for r in reports { guard let n = r?.toSleep else { return nil }; total += max(0, n) }
+        for r in reports { guard let n = r?[keyPath: count] else { return nil }; total += max(0, n) }
         return total
     }
 
@@ -157,7 +180,10 @@ public final class ChromeLinkServer: @unchecked Sendable {
 
     private func update() {
         let linked = connections.values.filter { $0.hello != nil }
-        let s = Summary(connected: !linked.isEmpty, report: linked.compactMap(\.report).first, toSleep: ChromeLinkServer.toSleep(of: linked.map(\.report)))
+        let reports = linked.map(\.report)
+        let s = Summary(connected: !linked.isEmpty, report: linked.compactMap(\.report).first, toSleep: ChromeLinkServer.toSleep(of: reports),
+                        toReload: ChromeLinkServer.total(of: reports, \.toReload), chatTabs: ChromeLinkServer.total(of: reports, \.chatTabs),
+                        reports: reports.compactMap { $0 })
         lock.withLock { _summary = s }
     }
 

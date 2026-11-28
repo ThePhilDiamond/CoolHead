@@ -136,7 +136,7 @@ public struct Fix: Identifiable {
         case .stopAndTrash: return .coolHead
         case .restartApp: return .coolHead
         case .unloadModels: return .coolHead
-        case .chromeCompanion: return .coolHead
+        case .chromeCompanion(let a): return a == "openChatSettings" ? .you : .coolHead   // Gmail's settings open; you turn Chat off there
         case .deleteBuildData: return .coolHead
         case .lookUp: return .you          // opens a web search for you to read
         case .openApp: return .you         // opens the app; you do the steps there
@@ -178,7 +178,11 @@ public struct Fix: Identifiable {
         case .stopAndTrash: return .fixesCause     // it can't run or start again unless put back from the Trash
         case .restartApp: return .fixesCause       // the memory it had built up is given back
         case .unloadModels: return .fixesCause     // the model's memory is free at once
-        case .chromeCompanion(let a): return a == "setup" ? .informs : .fixesCause   // setting up the extension helps later, not now, so it's never promoted
+        case .chromeCompanion(let a):
+            // setting up the extension helps later, not now, so it's never promoted; reloading tabs open for days and turning
+            // off Gmail's Chat give some memory back, tagged Helps as Cool Head for Chrome tags them
+            // closing duplicate copies too, as the extension tags it
+            return a == "setup" ? .informs : (a == "reloadOld" || a == "openChatSettings" || a == "closeDuplicates") ? .eases : .fixesCause
         case .deleteBuildData: return .fixesCause  // the space is free at once
         }
     }

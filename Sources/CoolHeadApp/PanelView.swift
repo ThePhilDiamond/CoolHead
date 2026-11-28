@@ -25,8 +25,8 @@ struct PanelView: View {
     /// Test my network, results and an option included (it was 560, or 62% of the screen, which cut the network page
     /// short), and on a short screen, the screen less the top row, the tools, and a margin.
     static var maxMiddle: CGFloat {
-        // screenshots of a whole long card (COOLHEAD_SNAPSHOT_TALL) aren't held to the screen's height
-        if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_TALL"] != nil { return 1600 }
+        // screenshots of a whole long card (COOLHEAD_SNAPSHOT_TALL, 1600 points, or the height it gives) aren't held to the screen's height
+        if let t = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_TALL"] { return Double(t).map { CGFloat($0) } ?? 1600 }
         return min(720, (NSScreen.main?.visibleFrame.height ?? 900) - 220)
     }
     @State private var middleHeight: CGFloat = 0
@@ -2312,7 +2312,8 @@ struct FixRow: View {
         case .restartApp: return "arrow.clockwise.circle"
         case .stopAgent: return "power.circle"
         case .unloadModels: return "memorychip"
-        case .chromeCompanion: return "arrow.triangle.2.circlepath"   // the sign that Cool Head and its Chrome extension work together
+        // Gmail's settings, like the other settings pages; otherwise the sign that Cool Head and its Chrome extension work together
+        case .chromeCompanion(let a): return a == "openChatSettings" ? "gearshape" : "arrow.triangle.2.circlepath"
         case .deleteBuildData: return "trash"
         case .stopAndTrash: return "trash"
         case .keepOutOfBackup: return "clock.arrow.circlepath"
@@ -2354,7 +2355,11 @@ struct FixRow: View {
 
     /// Opens something outside Cool Head (a web search, an app's settings, a sync app): an arrow out, not along.
     var opensElsewhere: Bool {
-        switch fix.kind { case .lookUp, .openPage, .pauseSync, .openApp, .reveal: return true; default: return false }
+        switch fix.kind {
+        case .lookUp, .openPage, .pauseSync, .openApp, .reveal: return true
+        case .chromeCompanion(let a): return a == "openChatSettings"   // Gmail's settings, in Chrome
+        default: return false
+        }
     }
     /// Risky (see `Fix.caution`): its icon in red, so the risk shows at a glance; quitting an app that loses nothing isn't.
     var ends: Bool { fix.caution }

@@ -23,13 +23,13 @@ From the host itself:
 
 Extension to Cool Head:
 - `hello`: `extension` (version), `browser` ("chrome"), `level` ("auto" | "light" | "balanced" | "focus").
-- `report`, at most every 10 seconds and on change: `asleep` (tabs it has unloaded and that are still unloaded), `held` (counts by reason: `sound`, `call`, `screen`, `typing`, `pinned`, `kept`, `session`), `session` (`{"active": bool, "tabs": int}`), `duplicates` (int), `extensionsResting` (int), `level`, and, from 1.4.0, `toSleep` (int: the tabs `sleepHidden` would sleep now, out of sight and not protected; Cool Head's memory card says how many, never how much).
+- `report`, at most every 10 seconds and on change: `asleep` (tabs it has unloaded and that are still unloaded), `held` (counts by reason: `sound`, `call`, `screen`, `typing`, `pinned`, `kept`, `session`), `session` (`{"active": bool, "tabs": int}`), `duplicates` (int), `extensionsResting` (int), `level`, and, from 1.4.0, `toSleep` (int: the tabs `sleepHidden` would sleep now, out of sight and not protected; Cool Head's memory card says how many, never how much), `toReload` (int: the tabs `reloadOld` would reload now, loaded 2 days ago or more, not in front, and with no call, sound, or typing not sent; 0 without access to all sites, since only the pages can say when they started and whether they have typing), and `chatTabs` (int: Gmail tabs with Chat loaded, all Gmail tabs without that access; 0 once the person says they use Chat).
 - `result`: `id` (from the request), `ok` (bool), `done` (a short sentence in Cool Head's voice, such as "Put 23 tabs to sleep."), `count`.
 
 Cool Head to extension:
 - `hello`: `app` (version).
 - `state`, every 10 seconds and on change: `memory` ("fine" | "tight" | "slowed" | "veryTight"; "slowed" is Cool Head's gate: macOS has said warning or critical for a minute and memory is moving to disk), `freeMB`, `chromeMB`, `hiddenTabsMB` (or null), `extensionsMB` (or null), `auto` (bool: the person lets Auto follow Cool Head).
-- `request`: `id`, `action`: "sleepHidden" (sleep tabs you aren't looking at, protections and safe list kept) | "closeDuplicates" | "hideUnusedGroups" | "restExtensions" | "openExtensionsList" | "openPopup".
+- `request`: `id`, `action`: "sleepHidden" (sleep tabs you aren't looking at, protections and safe list kept) | "closeDuplicates" | "hideUnusedGroups" | "restExtensions" | "openExtensionsList" | "openPopup" | from 1.4.0, "reloadOld" (reload the tabs `toReload` counts) | "openChatSettings" (open Gmail's settings at Chat and Meet in a Gmail tab already open, for its account; a profile without one opens nothing).
 
 ## Privacy
 

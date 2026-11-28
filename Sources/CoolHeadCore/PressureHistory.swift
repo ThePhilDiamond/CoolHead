@@ -195,8 +195,17 @@ public struct MemoryContext: Equatable {
     public var companion: ChromeCompanion.Status? = nil
     /// How many tabs Cool Head for Chrome would sleep now (its own count: out of sight, not protected); nil when unknown.
     public var tabsToSleep: Int? = nil
-    /// The link's count, every profile's together (ChromeLinkServer.Summary.toSleep), only while the extension is linked.
-    public mutating func take(_ link: ChromeLinkServer.Summary) { tabsToSleep = companion == .connected ? link.toSleep : nil }
+    /// Tabs open for days Cool Head for Chrome would reload, and Gmail tabs with Chat loaded (its own counts); nil when unknown.
+    public var tabsToReload: Int? = nil
+    public var chatTabs: Int? = nil
+    /// Duplicate copies Cool Head for Chrome sees, every profile together; nil when unknown.
+    public var chromeDuplicates: Int? = nil
+    /// The link's counts, every profile's together (ChromeLinkServer.Summary), only while the extension is linked.
+    public mutating func take(_ link: ChromeLinkServer.Summary) {
+        let on = companion == .connected
+        tabsToSleep = on ? link.toSleep : nil; tabsToReload = on ? link.toReload : nil; chatTabs = on ? link.chatTabs : nil
+        chromeDuplicates = on ? link.duplicates : nil
+    }
     public init(slowed: Bool? = nil, week: PressureHistory.Week? = nil, chrome: ChromeParts? = nil,
                 memorySaver: ChromeMemorySaver.State? = nil, offerSaverMaximum: Bool = false, companion: ChromeCompanion.Status? = nil) {
         self.slowed = slowed; self.week = week; self.chrome = chrome; self.memorySaver = memorySaver; self.offerSaverMaximum = offerSaverMaximum

@@ -237,6 +237,9 @@ const on = {
   // turns pausing on (saved first, since Chrome's question can close the popup), asks Chrome, then opens the lists
   async extRecAllow() { await act({ action: 'restEnabled', on: true }); await openSafe(); draw(); },
   extRecLater() { act({ action: 'extRecLater' }); },
+  reloadOld() { act({ action: 'reloadOld' }); },
+  chatOpen() { act({ action: 'chatOpen' }); },
+  chatKeep() { act({ action: 'chatKeep' }); },
   getCoolHead() { act({ action: 'openCoolHead' }); },
   keepAnswer(key, tabId) { act({ action: 'keepAnswer', key, tabId }); },
 

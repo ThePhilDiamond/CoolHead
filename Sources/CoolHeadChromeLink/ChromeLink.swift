@@ -179,7 +179,7 @@ public enum ChromeLink {
     public enum Memory: String, Word { case fine, tight, slowed, veryTight, unknown }
     /// What Cool Head's card buttons ask the extension to do.
     public enum Action: String, Word {
-        case sleepHidden, closeDuplicates, hideUnusedGroups, restExtensions, openExtensionsList, openPopup, unknown
+        case sleepHidden, closeDuplicates, hideUnusedGroups, restExtensions, openExtensionsList, openPopup, reloadOld, openChatSettings, unknown
     }
 
     /// From the host itself.
@@ -222,12 +222,18 @@ public enum ChromeLink {
         /// Tabs it would sleep now for "Sleep tabs you aren't looking at": out of sight and not protected. Nil from an
         /// extension from before the version that sends it (after 1.3.0).
         public var toSleep: Int?
-        public init(asleep: Int, held: [String: Int], session: Session, duplicates: Int, extensionsResting: Int, level: Level, toSleep: Int? = nil) {
+        /// From 1.4.0: tabs open for days its reload card would reload, and Gmail tabs with Chat loaded for its Chat card
+        /// (none once the person said they use Chat). Nil from an extension from before 1.4.0.
+        public var toReload: Int?
+        public var chatTabs: Int?
+        public init(asleep: Int, held: [String: Int], session: Session, duplicates: Int, extensionsResting: Int, level: Level, toSleep: Int? = nil,
+                    toReload: Int? = nil, chatTabs: Int? = nil) {
             self.asleep = asleep; self.held = held; self.session = session; self.duplicates = duplicates
             self.extensionsResting = extensionsResting; self.level = level; self.toSleep = toSleep
+            self.toReload = toReload; self.chatTabs = chatTabs
         }
-        enum CodingKeys: String, CodingKey { case v, type, asleep, held, session, duplicates, extensionsResting, level, toSleep }
-        /// A toSleep that isn't a whole number reads as unknown, so the rest of the report still counts.
+        enum CodingKeys: String, CodingKey { case v, type, asleep, held, session, duplicates, extensionsResting, level, toSleep, toReload, chatTabs }
+        /// A count that isn't a whole number reads as unknown, so the rest of the report still counts.
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             v = try c.decode(Int.self, forKey: .v); type = try c.decode(String.self, forKey: .type)
@@ -235,6 +241,8 @@ public enum ChromeLink {
             session = try c.decode(Session.self, forKey: .session); duplicates = try c.decode(Int.self, forKey: .duplicates)
             extensionsResting = try c.decode(Int.self, forKey: .extensionsResting); level = try c.decode(Level.self, forKey: .level)
             toSleep = (try? c.decodeIfPresent(Int.self, forKey: .toSleep)) ?? nil
+            toReload = (try? c.decodeIfPresent(Int.self, forKey: .toReload)) ?? nil
+            chatTabs = (try? c.decodeIfPresent(Int.self, forKey: .chatTabs)) ?? nil
         }
     }
 

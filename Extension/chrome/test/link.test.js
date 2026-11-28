@@ -12,15 +12,17 @@ import { LinkClient } from '../src/link-client.js';
 
 test('every message the extension sends carries v 1 and its type', () => {
   assert.deepEqual(hello('1.0.0', 'auto'), { v: 1, type: 'hello', extension: '1.0.0', browser: 'chrome', level: 'auto' });
-  const r = report({ asleep: 23, held: { sound: 1, call: 1, other: 9 }, session: { active: true, tabs: 4 }, duplicates: 2, extensionsResting: 0, level: 'light', toSleep: 12 });
+  const r = report({ asleep: 23, held: { sound: 1, call: 1, other: 9 }, session: { active: true, tabs: 4 }, duplicates: 2, extensionsResting: 0, level: 'light', toSleep: 12, toReload: 2, chatTabs: 1 });
   assert.deepEqual(r, {
     v: 1, type: 'report', asleep: 23,
     held: { sound: 1, call: 1, screen: 0, typing: 0, pinned: 0, kept: 0, session: 0 },
-    session: { active: true, tabs: 4 }, duplicates: 2, extensionsResting: 0, level: 'light', toSleep: 12,
+    session: { active: true, tabs: 4 }, duplicates: 2, extensionsResting: 0, level: 'light', toSleep: 12, toReload: 2, chatTabs: 1,
   });
-  // how many it would sleep is a count like the rest: never anything but a whole number
-  assert.equal(report({ toSleep: 'https://secret.example/' }).toSleep, 0);
-  assert.equal(report({ toSleep: -3 }).toSleep, 0);
+  // how many it would sleep, reload, or has Chat in is a count like the rest: never anything but a whole number
+  for (const k of ['toSleep', 'toReload', 'chatTabs']) {
+    assert.equal(report({ [k]: 'https://secret.example/' })[k], 0);
+    assert.equal(report({ [k]: -3 })[k], 0);
+  }
   assert.deepEqual(result('r1', true, 'Put 23 tabs to sleep.', 23), { v: 1, type: 'result', id: 'r1', ok: true, done: 'Put 23 tabs to sleep.', count: 23 });
 });
 
@@ -38,6 +40,8 @@ test('incoming messages are checked; unknown types, fields, and actions are igno
   assert.deepEqual(st, { kind: 'state', state: { memory: 'veryTight', freeMB: 512, chromeMB: 3000, hiddenTabsMB: null, extensionsMB: 1600, auto: true } });
   assert.equal(parseIncoming({ v: 1, type: 'state', memory: 'hot' }).kind, 'ignore');
   assert.deepEqual(parseIncoming({ v: 1, type: 'request', id: 7, action: 'closeDuplicates' }), { kind: 'request', id: '7', action: 'closeDuplicates' });
+  // the two from 1.4.0: reload tabs open for days, and open Gmail's Chat settings
+  for (const a of ['reloadOld', 'openChatSettings']) assert.deepEqual(parseIncoming({ v: 1, type: 'request', id: 8, action: a }), { kind: 'request', id: '8', action: a });
   assert.equal(parseIncoming({ v: 1, type: 'request', id: 'x', action: 'formatDisk' }).kind, 'ignore');
   assert.equal(parseIncoming({ v: 1, type: 'newThing' }).kind, 'ignore');
   assert.equal(parseIncoming({ v: 0, type: 'hello' }).kind, 'ignore');

@@ -16,6 +16,7 @@ import { heldCounts, siteOf, siteRuleFor, heldReasons, risk } from './logic/reas
 import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn } from './logic/windows.js';
 import { report, sameReport, reportDue, REPORT_EVERY_MS } from './logic/protocol.js';
 import { buildView, buildStart, contextFrom, asleepCount } from './logic/view.js';
+import { reloadable, chatTabs, chatSettingsUrl, hostOf, GMAIL, CHAT } from './logic/days.js';
 import { LinkClient } from './link-client.js';
 import * as sites from './sites.js';
 import { log, oops, testBuild } from './log.js';
@@ -325,6 +326,43 @@ async function hasManagement() {
   return chrome.permissions.contains(MANAGEMENT);
 }
 
+function hasSites() {
+  return chrome.permissions.contains(ALL_SITES).catch(() => false);
+}
+
+// Reloads the tabs open for days that can reload without losing anything (logic/days.js, reloadable), checked again
+// now rather than taken from the popup. Each one's start time is forgotten at once, so the card does not offer it
+// again before the new page says when it started.
+async function reloadOld() {
+  const [{ tabs, s, ctx }, sites] = await Promise.all([gather(), hasSites()]);
+  const rows = reloadable(tabs, s, ctx, sites);
+  const done = (await Promise.all(rows.map((r) => chrome.tabs.reload(r.id).then(() => r.id, () => null)))).filter((id) => id != null);
+  if (done.length) {
+    await store.change((st) => {
+      const loadedAt = { ...st.loadedAt };
+      for (const id of done) delete loadedAt[id];
+      return { loadedAt };
+    });
+  }
+  log('closed', rows.length ? `Reloaded ${done.length} of ${rows.length} tabs open for days` : 'No tabs open for days to reload');
+  return { ok: rows.length === 0 || done.length > 0, count: done.length, done: W.DONE.reloaded(done.length, rows.length) };
+}
+
+// Gmail's settings at Chat and Meet, in the Gmail tab with Chat (or any Gmail tab), brought forward: a change of the
+// address after "#" only, so Gmail does not reload. With no Gmail tab, a new one from the popup; asked by Cool Head,
+// which asks every linked profile, nothing, so a profile without Gmail does not open it.
+async function openChatSettings({ create = true } = {}) {
+  const [{ tabs, s }, sites] = await Promise.all([gather(), hasSites()]);
+  const tab = chatTabs(tabs, { ...s, chatKept: false }, sites)[0] || tabs.find((t) => hostOf(t.url) === GMAIL);
+  if (!tab && !create) return { ok: false, count: 0, done: '' };
+  const opened = tab
+    ? await chrome.tabs.update(tab.id, { url: chatSettingsUrl(tab.url), active: true }).catch(() => null)
+    : await chrome.tabs.create({ url: chatSettingsUrl('') }).catch(() => null);
+  if (!opened) return { ok: false, count: 0, done: W.DONE.failed };
+  await chrome.windows.update(opened.windowId, { focused: true }).catch(() => {});
+  return { ok: true, count: 0, done: W.DONE.chatOpened };
+}
+
 async function restExtensions(reason) {
   if (!(await hasManagement())) return { ok: false, count: 0, done: W.DONE.restNeedsYes };
   const s = await store.load();
@@ -464,6 +502,10 @@ async function answerLinkRequest({ action }) {
       return openPopup();
     case 'openPopup':
       return openPopup();
+    case 'reloadOld':
+      return reloadOld();
+    case 'openChatSettings':
+      return openChatSettings({ create: false });
     default:
       return { ok: false, count: 0, done: '' };
   }
@@ -540,7 +582,7 @@ async function connectLink() {
 let reportTimer = null;
 async function maybeReport(force = false) {
   if (link.status !== 'linked') return;
-  const { tabs, s, now, ctx } = await gather();
+  const [{ tabs, s, now, ctx }, sites] = await Promise.all([gather(), hasSites()]);
   const r = report({
     asleep: asleepCount(tabs, s.asleep),
     held: heldCounts(tabs, ctx),
@@ -550,6 +592,9 @@ async function maybeReport(force = false) {
     level: s.level,
     // what "Sleep tabs you aren't looking at" would sleep now, so Cool Head's card can say how many, never how much
     toSleep: planSleepHidden(tabs, planCtx(s, ctx, now)).length,
+    // the reload card's tabs and the Chat card's Gmail tabs, so Cool Head's card offers the same (logic/days.js)
+    toReload: reloadable(tabs, s, ctx, sites).length,
+    chatTabs: chatTabs(tabs, s, sites).length,
   });
   if (!force && sameReport(r, s.lastReport)) return;
   // On change, at most every 10 seconds (protocol, "report").
@@ -851,6 +896,13 @@ async function act(m) {
     case 'extRecLater':
       await store.save({ extRecDismissed: true });
       return '';
+    case 'reloadOld':
+      return (await reloadOld()).done;
+    case 'chatOpen':
+      return (await openChatSettings()).done;
+    case 'chatKeep':
+      await store.save({ chatKept: true });
+      return '';
     case 'restEnabled':
       await store.change(() => ({ restEnabled: Boolean(m.on) }));
       if (!m.on) {
@@ -906,6 +958,9 @@ function actLine(m, tab) {
     case 'offlineHold': return `Do not sleep while offline: ${m.on ? 'on' : 'off'}`;
     case 'sites': return `Access to all sites: ${m.on ? 'on' : 'off'}`;
     case 'restEnabled': return `Rest extensions: ${m.on ? 'on' : 'off'}`;
+    case 'reloadOld': return 'Reload tabs open for days';
+    case 'chatOpen': return "Open Gmail's Chat settings";
+    case 'chatKeep': return 'I use Chat';
     default: return `Pressed ${m.action}`;
   }
 }
@@ -919,6 +974,26 @@ async function safeColumns() {
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   // The popup and the setup page are the extension's own pages; anything else in a tab is a content script.
   const ownPage = sender.id === chrome.runtime.id && typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
+  // From web pages: when a page started, from its top frame, and Gmail's Chat frame saying it is there, checked
+  // against the sender's own frame and address as Chrome gives them (logic/days.js). A time from the future, or not a
+  // time, is not kept.
+  if (!ownPage && sender.tab && sender.id === chrome.runtime.id && m?.type === 'loaded' && sender.frameId === 0) {
+    const tabId = sender.tab.id;
+    const at = Number(m.at);
+    if (!Number.isFinite(at) || at > Date.now() + 60000) return false;
+    store.change((s) => {
+      // a new page: its Chat frame says so again if it has one
+      const chat = { ...s.chatTabs }; delete chat[tabId];
+      return { loadedAt: { ...s.loadedAt, [tabId]: at }, chatTabs: chat };
+    }).then(() => maybeReport()).catch(oops);
+    return false;
+  }
+  if (!ownPage && sender.tab && sender.id === chrome.runtime.id && m?.type === 'chat' && sender.frameId !== 0
+      && hostOf(sender.url) === CHAT && hostOf(sender.tab.url) === GMAIL) {
+    const tabId = sender.tab.id;
+    store.change((s) => (s.chatTabs?.[tabId] ? null : { chatTabs: { ...s.chatTabs, [tabId]: true } })).then(() => maybeReport()).catch(oops);
+    return false;
+  }
   // From web pages: only the two content scripts' yes-or-no reports, keyed by the sender's own tab and frame.
   if (!ownPage && sender.tab && sender.id === chrome.runtime.id && (m?.type === 'typing' || m?.type === 'media')) {
     const tabId = sender.tab.id;
@@ -1112,6 +1187,7 @@ chrome.tabs.onRemoved.addListener((tabId, info) => {
     const drop = (map) => { const n = { ...map }; delete n[tabId]; return n; };
     return {
       use: drop(s.use), audibleAt: drop(s.audibleAt), media: drop(s.media), typing: drop(s.typing), frontAsleep: drop(s.frontAsleep),
+      loadedAt: drop(s.loadedAt), chatTabs: drop(s.chatTabs),
       session: leave(s.session, tabId),
       asleep: s.asleep.filter((id) => id !== tabId),
       // A kept tab closing with its window may be Chrome quitting: keep the record so it can be found after the
@@ -1165,6 +1241,11 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
         const media = { ...s.media }; delete media[tabId];
         patch.typing = typing;
         patch.media = media;
+        // nor a page start or a Chat frame: the page that wakes says its own
+        const loadedAt = { ...s.loadedAt }; delete loadedAt[tabId];
+        const chat = { ...s.chatTabs }; delete chat[tabId];
+        patch.loadedAt = loadedAt;
+        patch.chatTabs = chat;
       }
       if (change.discarded === false) {
         patch.asleep = s.asleep.filter((id) => id !== tabId);

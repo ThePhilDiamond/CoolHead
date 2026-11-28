@@ -314,7 +314,14 @@ public enum MemoryAdvice {
                                   consequence: "This keeps each group under Tab groups in the Chrome menu, so you can open it again.", kind: .chromeCompanion("hideUnusedGroups"))]
                 // a count of 0: nothing to sleep, so it isn't the recommendation (sleepChromeTabs)
                 fixes = fixes.map { f in swaps[f.id].map { var n = $0; n.recommended = f.recommended && !(n.id == "sleep" && context.tabsToSleep == 0); return n } ?? f }
-                fixes.append(Fix(id: "duplicates", title: "Close duplicate tabs", consequence: "This keeps the one you used last of each.", kind: .chromeCompanion("closeDuplicates")))
+                // only with copies to close, by the extension's own count, as its popup shows it; unknown (an extension that
+                // has not reported yet) offers it without a count
+                if let d = context.chromeDuplicates {
+                    if d > 0 { fixes.append(Fix(id: "duplicates", title: "Close \(d) duplicate \(d == 1 ? "tab" : "tabs")", consequence: "This keeps the one you used last of each.", kind: .chromeCompanion("closeDuplicates"))) }
+                } else {
+                    fixes.append(Fix(id: "duplicates", title: "Close duplicate tabs", consequence: "This keeps the one you used last of each.", kind: .chromeCompanion("closeDuplicates")))
+                }
+                fixes += chromeDays(context)
             }
         }
         // Not linked, and memory has slowed the Mac twice this week: the extension is offered whenever Chrome is among the biggest.
@@ -354,6 +361,25 @@ public enum MemoryAdvice {
         // nothing to sleep: it frees nothing, so it only tells you that, and nothing puts it forward
         if context.tabsToSleep == 0 { f.resultOverride = .informs; f.holdBack = true }
         return f
+    }
+
+    /// Cool Head for Chrome's two cards that sleeping does not reach, offered here too, by the extension's own counts:
+    /// tabs open for days to reload (one click), and Gmail's Chat to turn off (you do it, in Gmail's settings, which open
+    /// in Chrome). Each only while its count is more than 0, so neither shows for a profile that has nothing to do.
+    static func chromeDays(_ context: MemoryContext) -> [Fix] {
+        var out: [Fix] = []
+        if let n = context.tabsToReload, n > 0 {
+            out.append(Fix(id: "reload", title: "Reload \(n) Chrome \(n == 1 ? "tab" : "tabs") open for days",
+                           consequence: (n == 1 ? "This reloads it" : "This reloads them") + ", which frees memory a page builds over days. Tabs with typing not sent, a call, or sound are left alone.",
+                           kind: .chromeCompanion("reloadOld")))
+        }
+        if let n = context.chatTabs, n > 0 {
+            out.append(Fix(id: "chat", title: "Turn off Chat in Gmail",
+                           consequence: "This opens Gmail's settings at Chat and Meet in Chrome. If you do not use Chat, turning it off frees about 300 MB"
+                               + (n > 1 ? " in each of your \(n) Gmail tabs." : "."),
+                           kind: .chromeCompanion("openChatSettings")))
+        }
+        return out
     }
 
     /// Why tight memory matters: how much the Mac is moving to its disk (or that it's using its disk at all), and, when
