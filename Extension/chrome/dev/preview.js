@@ -31,7 +31,7 @@ const budget2 = T('Spring budget', 'https://sheets.example.com/d/budget');
 const hiring = T('Hiring plan', 'https://docs.example.com/hiring', { lastAccessed: NOW - 40 * MIN });
 const notes = T('Supplier research notes', 'https://notes.example.com/supplier', { lastAccessed: NOW - 60 * MIN });
 const wiki = T('Team wiki', 'https://wiki.example.com/home', { lastAccessed: NOW - 120 * MIN, windowId: 2 });
-const asleep = Array.from({ length: 23 }, (_, n) => T(`Article ${n + 1}`, `https://news.example.com/${n}`, { discarded: true, lastAccessed: NOW - (200 + n) * MIN, windowId: n % 2 ? 2 : 1 }));
+const asleep = Array.from({ length: Number(q.get('asleep')) || 23 }, (_, n) => T(`Article ${n + 1}`, `https://news.example.com/${n}`, { discarded: true, lastAccessed: NOW - (200 + n) * MIN, windowId: n % 2 ? 2 : 1 }));
 const tabs = [front, call, budget, deck, music, sync, form, calendar, tracker, inbox1, inbox2, budget2, hiring, notes, wiki, ...asleep];
 
 const use = {
