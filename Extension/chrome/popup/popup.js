@@ -304,6 +304,7 @@ const on = {
     await refresh();
   },
   shortcut() { chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }).catch(console.error); window.close(); },
+  openLog() { chrome.tabs.create({ url: chrome.runtime.getURL('log/log.html') }).catch(console.error); window.close(); },
   async sites(turnOn) {
     if (turnOn) {
       // Chrome shows its own question; the worker also hears of the answer if this popup closes meanwhile.

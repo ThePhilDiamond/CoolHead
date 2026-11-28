@@ -217,8 +217,8 @@ function ensureMenu() {
     // which is harmless, so its error is read and dropped.
     chrome.contextMenus.create({ id: 'keep', title: W.MENU_KEEP, type: 'checkbox', contexts: ['page', 'frame', 'action'] }, () => void chrome.runtime.lastError);
     chrome.contextMenus.create({ id: 'site', title: W.menuSite('this site'), type: 'checkbox', contexts: ['page', 'frame', 'action'] }, () => void chrome.runtime.lastError);
-    // The test build only: the Log page, from the toolbar button's right-click menu.
-    if (testBuild) chrome.contextMenus.create({ id: 'log', title: 'Open the test log', contexts: ['action'] }, () => void chrome.runtime.lastError);
+    // The test build only: the Log page from the toolbar button's right-click menu too (every build has it in Settings).
+    if (testBuild) chrome.contextMenus.create({ id: 'log', title: 'Open the activity log', contexts: ['action'] }, () => void chrome.runtime.lastError);
   });
 }
 

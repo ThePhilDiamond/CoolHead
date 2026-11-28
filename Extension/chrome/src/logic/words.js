@@ -343,6 +343,9 @@ export const DONE = {
 
 // ---- settings ----
 export const SETTINGS = 'Settings';
+export const LOG_TITLE = 'Activity log';
+export const LOG_LINE = 'What Cool Head for Chrome did in the last 30 days: tabs it put to sleep and why, tabs that woke, tabs Chrome or another extension unloaded, and what Cool Head asked. Sites appear by name only, never a full address or a title. It stays in Chrome on this computer.';
+export const LOG_OPEN = 'Open the activity log';
 export const BACK = 'Back';
 export const LEAVE_TITLE = 'How soon a tab you leave sleeps';
 export const LEAVE_30 = '30 seconds after you leave';
