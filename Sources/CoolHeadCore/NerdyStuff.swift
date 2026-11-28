@@ -44,6 +44,11 @@ public struct NerdyStuff {
         case enrollment = "profiles status -type enrollment"
         case procPath = "proc_pidpath"
         case lowPowerNow = "ProcessInfo.isLowPowerModeEnabled"
+        case infoPlist = "the app's Info.plist"
+        case codeSignature = "code signature, SecCodeCopySigningInformation"
+        case launchd = "the launch item's plist"
+        case cardRecord = "Cool Head's card record, 7 days"
+        case installHistory = "/Library/Receipts/InstallHistory.plist"
     }
 
     public struct Reading {
@@ -223,8 +228,8 @@ public struct NerdyStuff {
 
     /// A stuck process: the busy slots, with how it is stuck first, and the hang's own rule as the verdict.
     public static func hang(_ e: Evidence, card c: Card, kind: Hang.Kind, since: Date, now: Date, threshold: TimeInterval,
-                            waiting: [String], log: [Watcher.LogEntry] = []) -> NerdyStuff {
-        var n = busy(e, card: c, busySince: nil, now: now, log: log, key: "pid-\(e.pid)")
+                            waiting: [String], log: [Watcher.LogEntry] = [], origin: Origin? = nil, history: History? = nil) -> NerdyStuff {
+        var n = busy(e, card: c, busySince: nil, now: now, log: log, key: "pid-\(e.pid)", origin: origin, history: history)
         n.saw.insert(Reading("Stuck", "\(Hang.words(kind)), since \(Fmt.time(since)), \(Fmt.duration(now.timeIntervalSince(since)))",
                              kind == .notResponding ? .unresponsive : .psState, at: now,
                              check: kind == .notResponding ? nil : "ps -o pid,stat,command -p \(e.pid)"), at: 0)
@@ -290,8 +295,58 @@ public struct NerdyStuff {
 
     /// A busy process's Nerdy stuff, from what Cool Head gathered about it (see Evidence).
     /// `alsoBusy`: the other busiest processes by cores, biggest first, as name and cores.
+    /// Where a program comes from, under What it is: its version, who signed it, and the launch item that starts it
+    /// (EtreCheck's Launch Agents and Unsigned Files; notes on the design: a helper asks these first). Read by the
+    /// watcher, made up for the samples.
+    public struct Origin {
+        public var version: String?
+        /// The signer's name from its certificate ("Google LLC"), and its Team ID.
+        public var developer: String?
+        public var teamID: String?
+        public var apple = false
+        public var unsigned = false
+        /// The launch agent or daemon whose program is this one, as its plist's path and label.
+        public var launchItem: (plist: String, label: String)?
+        public init(version: String? = nil, developer: String? = nil, teamID: String? = nil, apple: Bool = false, unsigned: Bool = false,
+                    launchItem: (plist: String, label: String)? = nil) {
+            self.version = version; self.developer = developer; self.teamID = teamID; self.apple = apple; self.unsigned = unsigned
+            self.launchItem = launchItem
+        }
+        var lines: [String] {
+            var out: [String] = []
+            if let v = version { out.append("Version: \(v) (\(Source.infoPlist.rawValue))") }
+            if apple { out.append("Developer: Apple (\(Source.codeSignature.rawValue))") }
+            else if unsigned { out.append("Developer: not signed (\(Source.codeSignature.rawValue))") }
+            else if let d = developer { out.append("Developer: \(d)" + (teamID.map { ", Team ID \($0)" } ?? "") + " (\(Source.codeSignature.rawValue))") }
+            if let l = launchItem { out.append("Launch item: \(shown(l.plist)), label \(l.label) (\(Source.launchd.rawValue))") }
+            return out
+        }
+    }
+
+    /// Its history, under What Cool Head saw: when a card like this one appeared in the last 7 days, and what was
+    /// installed or updated in that time (EtreCheck's Software Installs).
+    public struct History {
+        /// When this card appeared in the last 7 days, this time included.
+        public var cards: [Date]
+        public var installs: [(name: String, version: String, date: Date)]
+        public init(cards: [Date] = [], installs: [(name: String, version: String, date: Date)] = []) { self.cards = cards; self.installs = installs }
+    }
+
+    static func add(_ h: History?, to n: inout NerdyStuff) {
+        guard let h else { return }
+        if let first = h.cards.min() {
+            n.saw.append(Reading("Cards like this, last 7 days", h.cards.count == 1 ? "this is the first" : "\(h.cards.count), the first at \(Fmt.time(first))", .cardRecord))
+        }
+        if !h.installs.isEmpty {
+            n.lists.append(List("Installed or updated, last 7 days (\(Source.installHistory.rawValue))",
+                                h.installs.sorted { $0.date > $1.date }.map { i in
+                                    // InstallHistory's names often end with the version already ("macOS Sequoia 15.1")
+                                    "\(Fmt.time(i.date))  " + (i.name.hasSuffix(i.version) ? i.name : "\(i.name) \(i.version)") }))
+        }
+    }
+
     public static func busy(_ e: Evidence, card c: Card, busySince: Date?, now: Date, alsoBusy: [(String, Double)] = [],
-                            log: [Watcher.LogEntry] = [], key: String = "") -> NerdyStuff {
+                            log: [Watcher.LogEntry] = [], key: String = "", origin: Origin? = nil, history: History? = nil) -> NerdyStuff {
         var n = NerdyStuff()
         n.moved = c.facts
         // CPU: Cool Head's own running average for the user's processes; ps's for others (macOS doesn't let an app read
@@ -314,6 +369,7 @@ public struct NerdyStuff {
         if !alsoBusy.isEmpty {
             n.lists.append(List("Also busy, by cores (\(Source.coolHead.rawValue))", alsoBusy.map { String(format: "%.2f  %@", $0.1, $0.0) }))
         }
+        add(history, to: &n)
         // the rule behind the verdict, then what the card made of it, and which kind of card won
         n.verdict.append("Busy: 0.5 cores or more, or \(Int((GPU.busyShare * 100).rounded()))% of the graphics chip, for \(Int(Watcher.busyMinute)) seconds before a card shows.")
         // a known macOS process: how long it usually takes, and where that comes from
@@ -329,6 +385,7 @@ public struct NerdyStuff {
         n.option = options(c)
         n.identity.append("Process: \(e.name), PID \(e.pid)" + (e.mine ? "" : ", another user's"))
         if let p = e.path { n.identity.append("Path: \(shown(p))") }
+        n.identity += origin?.lines ?? []
         if !e.args.isEmpty { n.identity.append("Command: \(shown(Redact.args(e.args).joined(separator: " "))) (\(Source.procArgs.rawValue))") }
         n.identity.append("Started by: \(e.startedBy)")
         if let l = e.launchCommand { n.identity.append("Launched as: \(shown(l))") }

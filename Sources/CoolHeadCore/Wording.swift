@@ -14,8 +14,22 @@ public enum Wording {
             return (f.id, NerdyStuff.busy(f.evidence, card: c, busySince: since, now: now,
                                           alsoBusy: [("WindowServer", 0.42), ("kernel_task", 0.31), ("Google Chrome Helper (Renderer)", 0.27),
                                                      ("mds_stores", 0.18), ("Finder", 0.12), ("Music", 0.11)],
-                                          log: log, key: "pid-\(f.evidence.pid)"))
+                                          log: log, key: "pid-\(f.evidence.pid)",
+                                          origin: madeUpOrigin(f.evidence), history: madeUpHistory(now)))
         }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Made-up origins for the samples: Apple for what macOS ships, otherwise a made-up developer and launch item.
+    static func madeUpOrigin(_ e: Evidence) -> NerdyStuff.Origin {
+        if e.path?.hasPrefix("/System/") == true || e.path?.hasPrefix("/usr/") == true { return .init(apple: true) }
+        return .init(version: e.appBundle == nil ? nil : "4.2.1", developer: "Example Software Inc.", teamID: "ABCDE12345",
+                     launchItem: (NSHomeDirectory() + "/Library/LaunchAgents/com.example.helper.plist", "com.example.helper"))
+    }
+
+    /// Made-up history for the samples: three cards this week, and two installs.
+    static func madeUpHistory(_ now: Date) -> NerdyStuff.History {
+        .init(cards: [now.addingTimeInterval(-3 * 86400 - 3600), now.addingTimeInterval(-86400), now],
+              installs: [("macOS 26.1", "26.1", now.addingTimeInterval(-2 * 86400)), ("Example App", "4.2.1", now.addingTimeInterval(-86400 - 7200))])
     }
 
     public static func samples(now: Date = Date()) -> [(String, Card)] {
