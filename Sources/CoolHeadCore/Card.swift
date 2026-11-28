@@ -1,4 +1,5 @@
 import Foundation
+import CoolHeadChromeLink
 
 /// Whether a busy process is doing its job, and how we know.
 public enum JobState: String {
@@ -179,13 +180,54 @@ public struct Fix: Identifiable {
         case .restartApp: return .fixesCause       // the memory it had built up is given back
         case .unloadModels: return .fixesCause     // the model's memory is free at once
         case .chromeCompanion(let a):
-            // setting up the extension helps later, not now, so it's never promoted; reloading tabs open for days and turning
-            // off Gmail's Chat give some memory back, tagged Helps as Cool Head for Chrome tags them
-            // closing duplicate copies too, as the extension tags it
+            // setting up the extension helps later, not now, so it's never promoted; reloading tabs open for days, turning
+            // off Gmail's Chat, and closing duplicate copies give some memory back, tagged Helps as Cool Head for Chrome
+            // tags them (Close duplicate tabs is offered only while a copy is awake: MemoryAdvice.closeDuplicates)
             return a == "setup" ? .informs : (a == "reloadOld" || a == "openChatSettings" || a == "closeDuplicates") ? .eases : .fixesCause
         case .deleteBuildData: return .fixesCause  // the space is free at once
         }
     }
+    /// A picture for each kind of option, an SF Symbols name, so the list scans at a glance (the panel draws it). `cooled`:
+    /// the Run cooler option once it is running cooler.
+    public func symbol(cooled: Bool = false) -> String {
+        switch kind {
+        case .wait: return "clock"
+        case .stop: return "stop.circle"
+        case .cooler: return cooled ? "hare" : "tortoise"
+        case .cpuCap: return "gauge.with.dots.needle.33percent"
+        case .lookUp: return "magnifyingglass"
+        case .quitApp: return "xmark.circle"
+        case .share: return "square.and.arrow.up"
+        case .openApp: return "arrow.up.forward.app"
+        case .reveal: return "folder"
+        case .guide: return "list.bullet"
+        case .openPage: return "gearshape"
+        case .pauseJob: return "pause.circle"
+        case .pauseSync: return "pause.circle"
+        case .resume: return "play.circle"
+        case .forceQuit: return "xmark.octagon"
+        case .restartBrowser: return "arrow.clockwise.circle"
+        case .restartApp: return "arrow.clockwise.circle"
+        case .stopAgent: return "power.circle"
+        case .unloadModels: return "memorychip"
+        // Gmail's settings, like the other settings pages; otherwise the sign that Cool Head and its Chrome extension work together
+        case .chromeCompanion(let a): return a == ChromeLink.Action.openChatSettings.rawValue ? "gearshape" : "arrow.triangle.2.circlepath"
+        case .deleteBuildData: return "trash"
+        case .stopAndTrash: return "trash"
+        case .keepOutOfBackup: return "clock.arrow.circlepath"
+        }
+    }
+
+    /// Opens something outside Cool Head (a web search, an app's settings, a sync app, Gmail's settings in Chrome): an
+    /// arrow out, not along, at the end of its tile.
+    public var opensElsewhere: Bool {
+        switch kind {
+        case .lookUp, .openPage, .pauseSync, .openApp, .reveal: return true
+        case .chromeCompanion(let a): return a == ChromeLink.Action.openChatSettings.rawValue   // Gmail's settings, in Chrome
+        default: return false
+        }
+    }
+
     /// What it does about the problem, as the tag every option shows: one of `impacts`, so each word means one thing on
     /// every card (docs/CARD-TEMPLATE.md, Option cues).
     public var impact: String {

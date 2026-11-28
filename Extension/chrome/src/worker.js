@@ -7,7 +7,7 @@ import { planSleep, planSleepHidden, nextDueAt, canSleepOnItsOwn, LEVELS, LEAVE_
 import { recordActivation, pruneUse, replaceId, lastUsed, tabToShowInstead } from './logic/usage.js';
 import { nextAuto, autoAllowed, AUTO_OFF, currentMemory } from './logic/auto.js';
 import { toolbarLevel, drawToolbarIcon, ICON_STYLES } from './logic/toolbar-icon.js';
-import { findDuplicates, duplicateCount } from './logic/duplicates.js';
+import { findDuplicates, duplicateCount, awakeCopies } from './logic/duplicates.js';
 import { startPlan, join, leave, groupPlan } from './logic/session.js';
 import { rematch, keepRecord, windowOrdinals } from './logic/keep.js';
 import { restPlan, shouldWake, columns, move, withOpenTabs } from './logic/extensions.js';
@@ -16,7 +16,7 @@ import { heldCounts, siteOf, siteRuleFor, heldReasons, risk } from './logic/reas
 import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn } from './logic/windows.js';
 import { report, sameReport, reportDue, REPORT_EVERY_MS } from './logic/protocol.js';
 import { buildView, buildStart, contextFrom, asleepCount } from './logic/view.js';
-import { reloadable, chatTabs, chatSettingsUrl, hostOf, GMAIL, CHAT } from './logic/days.js';
+import { reloadable, chatTabs, chatHeld, chatSettingsUrl, isGmail, originOf, hostOf, CHAT, CHAT_SETTINGS_URL } from './logic/days.js';
 import { LinkClient } from './link-client.js';
 import * as sites from './sites.js';
 import { log, oops, testBuild } from './log.js';
@@ -332,15 +332,16 @@ function hasSites() {
 
 // Reloads the tabs open for days that can reload without losing anything (logic/days.js, reloadable), checked again
 // now rather than taken from the popup. Each one's start time is forgotten at once, so the card does not offer it
-// again before the new page says when it started.
+// again before the new page says when it started; only the time read here, since a page that reloads quickly may
+// have said its own new start meanwhile.
 async function reloadOld() {
   const [{ tabs, s, ctx }, sites] = await Promise.all([gather(), hasSites()]);
   const rows = reloadable(tabs, s, ctx, sites);
-  const done = (await Promise.all(rows.map((r) => chrome.tabs.reload(r.id).then(() => r.id, () => null)))).filter((id) => id != null);
+  const done = (await Promise.all(rows.map((r) => chrome.tabs.reload(r.id).then(() => r, () => null)))).filter(Boolean);
   if (done.length) {
     await store.change((st) => {
       const loadedAt = { ...st.loadedAt };
-      for (const id of done) delete loadedAt[id];
+      for (const r of done) if (loadedAt[r.id]?.at === r.at && loadedAt[r.id]?.origin === r.origin) delete loadedAt[r.id];
       return { loadedAt };
     });
   }
@@ -348,18 +349,29 @@ async function reloadOld() {
   return { ok: rows.length === 0 || done.length > 0, count: done.length, done: W.DONE.reloaded(done.length, rows.length) };
 }
 
-// Gmail's settings at Chat and Meet, in the Gmail tab with Chat (or any Gmail tab), brought forward: a change of the
-// address after "#" only, so Gmail does not reload. With no Gmail tab, a new one from the popup; asked by Cool Head,
-// which asks every linked profile, nothing, so a profile without Gmail does not open it.
+// Gmail's settings at Chat and Meet, in a Gmail tab with Chat, brought forward: only the part of its address after
+// "#" changes (logic/days.js, chatSettingsUrl), so Gmail does not reload and stays on that tab's account. A tab with
+// a call, screen sharing, or typing not sent is left as it is. Asked by Cool Head, which asks every linked profile,
+// only a profile whose own report counts a Gmail tab with Chat acts, so "I use Chat", and Chat already off, hold
+// there too; the others answer not done, with no words, so the profile that acted speaks. From the popup, any Gmail
+// tab if none is counted, and a new one only when no Gmail tab is open. Once opened, the card goes without site
+// access (`chatOpened`), since only Gmail knows whether Chat was turned off.
 async function openChatSettings({ create = true } = {}) {
-  const [{ tabs, s }, sites] = await Promise.all([gather(), hasSites()]);
-  const tab = chatTabs(tabs, { ...s, chatKept: false }, sites)[0] || tabs.find((t) => hostOf(t.url) === GMAIL);
-  if (!tab && !create) return { ok: false, count: 0, done: '' };
+  const [{ tabs, s, ctx }, sites] = await Promise.all([gather(), hasSites()]);
+  const withChat = chatTabs(tabs, s, sites);
+  // from the popup: the counted ones first, then any other Gmail tab, awake ones before sleeping ones
+  const others = create ? tabs.filter((t) => isGmail(t.url) && !withChat.includes(t)).sort((a, b) => Number(a.discarded) - Number(b.discarded)) : [];
+  const candidates = [...withChat, ...others];
+  if (!candidates.length && !create) return { ok: false, count: 0, done: '' };
+  const tab = candidates.find((t) => !chatHeld(t, ctx));
+  if (candidates.length && !tab) return { ok: false, count: 0, done: W.DONE.chatHeld };
   const opened = tab
     ? await chrome.tabs.update(tab.id, { url: chatSettingsUrl(tab.url), active: true }).catch(() => null)
-    : await chrome.tabs.create({ url: chatSettingsUrl('') }).catch(() => null);
+    : await chrome.tabs.create({ url: CHAT_SETTINGS_URL }).catch(() => null);
   if (!opened) return { ok: false, count: 0, done: W.DONE.failed };
   await chrome.windows.update(opened.windowId, { focused: true }).catch(() => {});
+  await store.save({ chatOpened: true });
+  maybeReport().catch(oops);
   return { ok: true, count: 0, done: W.DONE.chatOpened };
 }
 
@@ -583,11 +595,14 @@ let reportTimer = null;
 async function maybeReport(force = false) {
   if (link.status !== 'linked') return;
   const [{ tabs, s, now, ctx }, sites] = await Promise.all([gather(), hasSites()]);
+  const dups = findDuplicates(tabs, ctx);
   const r = report({
     asleep: asleepCount(tabs, s.asleep),
     held: heldCounts(tabs, ctx),
     session: { active: Boolean(s.session?.active), tabs: s.session?.tabIds?.length || 0 },
-    duplicates: duplicateCount(findDuplicates(tabs, ctx)),
+    duplicates: duplicateCount(dups),
+    // the copies whose page is loaded, so Cool Head offers Close duplicates only when it frees memory, as the popup tags it
+    duplicatesAwake: awakeCopies(dups, tabs),
     extensionsResting: s.rest.ids.length,
     level: s.level,
     // what "Sleep tabs you aren't looking at" would sleep now, so Cool Head's card can say how many, never how much
@@ -976,22 +991,27 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   const ownPage = sender.id === chrome.runtime.id && typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
   // From web pages: when a page started, from its top frame, and Gmail's Chat frame saying it is there, checked
   // against the sender's own frame and address as Chrome gives them (logic/days.js). A time from the future, or not a
-  // time, is not kept.
+  // time, is not kept. The start goes with the page's origin, so it counts only while the tab stays on that origin.
   if (!ownPage && sender.tab && sender.id === chrome.runtime.id && m?.type === 'loaded' && sender.frameId === 0) {
     const tabId = sender.tab.id;
     const at = Number(m.at);
+    const origin = originOf(sender.url || sender.tab.url);
     if (!Number.isFinite(at) || at > Date.now() + 60000) return false;
     store.change((s) => {
-      // a new page: its Chat frame says so again if it has one
-      const chat = { ...s.chatTabs }; delete chat[tabId];
-      return { loadedAt: { ...s.loadedAt, [tabId]: at }, chatTabs: chat };
+      // a new page: its Chat frame says so again if it has one. A Chat report from after this page started is this
+      // page's own, sent first (frames report in any order when typing.js is injected again), so it stays.
+      const chat = { ...s.chatTabs };
+      if (!(Number(chat[tabId]) >= at)) delete chat[tabId];
+      return { loadedAt: { ...s.loadedAt, [tabId]: { at, origin } }, chatTabs: chat };
     }).then(() => maybeReport()).catch(oops);
     return false;
   }
   if (!ownPage && sender.tab && sender.id === chrome.runtime.id && m?.type === 'chat' && sender.frameId !== 0
-      && hostOf(sender.url) === CHAT && hostOf(sender.tab.url) === GMAIL) {
+      && hostOf(sender.url) === CHAT && isGmail(sender.tab.url)) {
     const tabId = sender.tab.id;
-    store.change((s) => (s.chatTabs?.[tabId] ? null : { chatTabs: { ...s.chatTabs, [tabId]: true } })).then(() => maybeReport()).catch(oops);
+    // when it said so, the latest: a page that starts after it is a new one, whose Chat says so again
+    const at = Date.now();
+    store.change((s) => (Number(s.chatTabs?.[tabId]) >= at ? null : { chatTabs: { ...s.chatTabs, [tabId]: at } })).then(() => maybeReport()).catch(oops);
     return false;
   }
   // From web pages: only the two content scripts' yes-or-no reports, keyed by the sender's own tab and frame.

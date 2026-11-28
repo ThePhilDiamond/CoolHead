@@ -2,7 +2,7 @@
 // shows, where its button goes, and how both change the home screen's recommendation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reloadable, chatTabs, chatSettingsUrl, DAY } from '../src/logic/days.js';
+import { reloadable, chatTabs, chatSettingsUrl, isGmail, originOf, DAY } from '../src/logic/days.js';
 import { buildView, contextFrom, recommend } from '../src/logic/view.js';
 import { LOCAL_DEFAULTS, SESSION_DEFAULTS } from '../src/store.js';
 import * as W from '../src/logic/words.js';
@@ -12,6 +12,8 @@ let id = 0;
 const T = (over = {}) => ({ id: ++id, windowId: 1, index: id, title: `Page ${id}`, url: `https://site${id}.example/`, active: false, pinned: false,
   audible: false, discarded: false, status: 'complete', groupId: -1, autoDiscardable: true, lastAccessed: NOW - 3600e3, ...over });
 const state = (over = {}) => ({ ...structuredClone(LOCAL_DEFAULTS), ...structuredClone(SESSION_DEFAULTS), ...over });
+// when a tab's page started, as the worker keeps it: the time, and the origin the page said it from
+const started = (t, at) => ({ at, origin: originOf(t.url) });
 
 test('the reload card offers awake tabs loaded 2 days ago or more, oldest first, never one that would lose something', () => {
   const front = T({ active: true });
@@ -25,8 +27,9 @@ test('the reload card offers awake tabs loaded 2 days ago or more, oldest first,
   const unknown = T();                                       // no start time known: never offered
   const tabs = [front, six, three, justUnder, exactly, asleep, unloaded, typing, call, sound, screen, session, unknown];
   const old = NOW - 9 * DAY;
-  const loadedAt = Object.fromEntries(tabs.map((t) => [t.id, old]));
-  Object.assign(loadedAt, { [six.id]: NOW - 6 * DAY - 5, [three.id]: NOW - 3.5 * DAY, [justUnder.id]: NOW - 2 * DAY + 1, [exactly.id]: NOW - 2 * DAY });
+  const loadedAt = Object.fromEntries(tabs.map((t) => [t.id, started(t, old)]));
+  Object.assign(loadedAt, { [six.id]: started(six, NOW - 6 * DAY - 5), [three.id]: started(three, NOW - 3.5 * DAY),
+    [justUnder.id]: started(justUnder, NOW - 2 * DAY + 1), [exactly.id]: started(exactly, NOW - 2 * DAY) });
   delete loadedAt[unknown.id];
   const s = state({
     loadedAt, typing: { [typing.id]: { 0: true } },
@@ -40,7 +43,7 @@ test('the reload card offers awake tabs loaded 2 days ago or more, oldest first,
   assert.deepEqual(reloadable(tabs, s, ctx, false), []);
   // a sound that stopped a moment ago still holds the tab, as for sleeping
   const quiet = T();
-  const s2 = state({ loadedAt: { [quiet.id]: old }, audibleAt: { [quiet.id]: NOW - 30e3 } });
+  const s2 = state({ loadedAt: { [quiet.id]: started(quiet, old) }, audibleAt: { [quiet.id]: NOW - 30e3 } });
   assert.deepEqual(reloadable([quiet], s2, contextFrom(s2, [quiet], 1, NOW), true), []);
 });
 
@@ -64,12 +67,78 @@ test("the Chat card's button opens Gmail's Chat and Meet settings for the same a
   assert.equal(chatSettingsUrl('https://mail.google.com/mail/#inbox'), 'https://mail.google.com/mail/#settings/chat');
   assert.equal(chatSettingsUrl(''), 'https://mail.google.com/mail/#settings/chat');
   assert.equal(chatSettingsUrl('https://evil.example/mail/u/3/'), 'https://mail.google.com/mail/#settings/chat');
+  // only the part after "#" changes, so Gmail does not reload and the account stays however the address names it
+  for (const [from, to] of [
+    ['https://mail.google.com/mail/u/0/?tab=rm&ogbl#inbox', 'https://mail.google.com/mail/u/0/?tab=rm&ogbl#settings/chat'],
+    ['https://mail.google.com/mail/?authuser=1#inbox', 'https://mail.google.com/mail/?authuser=1#settings/chat'],
+    ['https://mail.google.com/mail/b/123456789/u/0/#inbox', 'https://mail.google.com/mail/b/123456789/u/0/#settings/chat'],
+    ['https://mail.google.com/mail/u/2/', 'https://mail.google.com/mail/u/2/#settings/chat'],
+  ]) assert.equal(chatSettingsUrl(from), to);
+  // Gmail's own Chat page is not a Gmail tab: a new tab's address
+  assert.equal(chatSettingsUrl('https://mail.google.com/chat/u/1/#chat/home'), 'https://mail.google.com/mail/#settings/chat');
+});
+
+test("a Gmail tab is Gmail's mail, never Chat's own page in Gmail or a lookalike", () => {
+  for (const u of ['https://mail.google.com/mail/u/0/#inbox', 'https://mail.google.com/mail/', 'https://mail.google.com/mail', 'https://mail.google.com/mail/b/1/u/0/']) {
+    assert.equal(isGmail(u), true, u);
+  }
+  for (const u of ['https://mail.google.com/chat/u/1/#chat/home', 'https://mail.google.com/', 'http://mail.google.com/mail/', 'https://mail.google.com.example.net/mail/',
+    'https://mail.google.com/mailbox', 'https://chat.google.com/', '', 'not a url']) {
+    assert.equal(isGmail(u), false, u);
+  }
+  // without site access the Chat page is not counted as a Gmail tab with Chat to turn off
+  const chatPage = T({ url: 'https://mail.google.com/chat/u/1/#chat/home' });
+  const inbox = T({ url: 'https://mail.google.com/mail/u/0/#inbox' });
+  assert.deepEqual(chatTabs([chatPage, inbox], state(), false).map((t) => t.id), [inbox.id]);
+});
+
+test("without site access the Chat card goes once Gmail's settings were opened; with access, Chat's frame decides", () => {
+  const g1 = T({ url: 'https://mail.google.com/mail/u/0/#inbox' });
+  const g2 = T({ url: 'https://mail.google.com/mail/u/1/#inbox' });
+  assert.deepEqual(chatTabs([g1, g2], state({ chatOpened: true }), false), []);
+  assert.deepEqual(chatTabs([g1, g2], state({ chatOpened: false }), false).map((t) => t.id), [g1.id, g2.id]);
+  // with access the flag is not read: the second account's Chat frame still counts
+  assert.deepEqual(chatTabs([g1, g2], state({ chatOpened: true, chatTabs: { [g2.id]: NOW } }), true).map((t) => t.id), [g2.id]);
+});
+
+test("a tab's start counts only while it is on the origin its page said it from, and older ones come first", () => {
+  const old = NOW - 3 * DAY;
+  const moved = T({ url: 'https://forms.example/tax-form.pdf' });        // was on docs.example when it said
+  const samePlace = T({ url: 'https://docs.example/plan?tab=2#notes' });  // same origin, another address
+  const numberOnly = T({ url: 'https://news.example/' });                 // a start with no origin (as before 1.4.0's fix)
+  const fileTab = T({ url: 'file:///Users/me/notes.html' });              // no origin of its own
+  const s = state({ loadedAt: {
+    [moved.id]: { at: old, origin: 'https://docs.example' },
+    [samePlace.id]: { at: old, origin: 'https://docs.example' },
+    [numberOnly.id]: old,
+    [fileTab.id]: { at: old, origin: '' },
+  } });
+  const ctx = contextFrom(s, [moved, samePlace, numberOnly, fileTab], 1, NOW);
+  assert.deepEqual(reloadable([moved, samePlace, numberOnly, fileTab], s, ctx, true).map((r) => r.id), [samePlace.id]);
+  assert.equal(originOf('file:///Users/me/notes.html'), '');
+  assert.equal(originOf('https://docs.example/plan#x'), 'https://docs.example');
+  // oldest first, whatever order Chrome lists the tabs in
+  const newer = T(); const older = T(); const oldest = T();
+  const s2 = state({ loadedAt: { [newer.id]: started(newer, NOW - 2 * DAY), [older.id]: started(older, NOW - 4 * DAY), [oldest.id]: started(oldest, NOW - 8 * DAY) } });
+  const tabs2 = [newer, older, oldest];
+  assert.deepEqual(reloadable(tabs2, s2, contextFrom(s2, tabs2, 1, NOW), true).map((r) => [r.id, r.days]), [[oldest.id, 8], [older.id, 4], [newer.id, 2]]);
+});
+
+test('the tab in front of every window is never offered, a minimized one included, not only the window in use', () => {
+  const inUse = T({ windowId: 1, active: true });
+  const beside = T({ windowId: 2, active: true });
+  const minimizedFront = T({ windowId: 3, active: true });
+  const behind = T({ windowId: 2 });
+  const tabs = [inUse, beside, minimizedFront, behind];
+  const s = state({ loadedAt: Object.fromEntries(tabs.map((t) => [t.id, started(t, NOW - 5 * DAY)])) });
+  const ctx = contextFrom(s, tabs, 1, NOW, [3]);
+  assert.deepEqual(reloadable(tabs, s, ctx, true).map((r) => r.id), [behind.id]);
 });
 
 test('the home screen shows both cards, recommends the reload, and says "the only option that helps" only when it is', () => {
   const front = T({ active: true });
   const gmail = T({ url: 'https://mail.google.com/mail/u/0/#inbox', title: 'Inbox' });
-  const s = state({ loadedAt: { [gmail.id]: NOW - 5 * DAY } });
+  const s = state({ loadedAt: { [gmail.id]: started(gmail, NOW - 5 * DAY) } });
   const v = buildView({ tabs: [front, gmail], s, now: NOW, focusedWindowId: 1, isMac: true, memInfo: null, version: '1.4.0',
     sitesGranted: false, managementGranted: false, shortcuts: {}, online: true });
   // without site access: the Chat card (Gmail is open), and no reload card

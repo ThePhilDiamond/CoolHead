@@ -8,7 +8,7 @@ A card should read right the first time for someone who isn't technical, and for
 
 - The present tense for now ("is working hard"), and "still … after" for something still going on ("Site is still busy after 3 hours."). The past is only for an event that is over ("Model made its last progress at 1:39pm."). Never "has been" or "has used": learners often misread the present perfect, and ASD-STE100, the simplified English that aircraft manuals use, leaves it out.
 - No negative or conditional contractions ("is not", never "isn't"; see Contractions), no idioms ("Wait a few minutes", not "Give it a minute"), and no two-word verbs ("Search the web", not "Look it up"; "open again", not "come back"), except the ones macOS uses itself: Turn on, Turn off, Shut down, Back up, and plugged in.
-- No "over" with an amount or a time: "moved over 256 MB" reads as "moved across" or "moved more than". An amount takes "more than" ("more than 256 MB"), a time takes "in" or "during" ("in the last 2 minutes").
+- No "over" with an amount or a time: "moved over 256 MB" reads as "moved across" or "moved more than", and "builds over days" as "after days" or "during days". An amount takes "more than" ("more than 256 MB"), a time takes "in" or "during" ("in the last 2 minutes"), or say what holds ("while it stays open").
 - No "we": it's unclear who it means on a card. Cool Head names itself.
 - Full sentences of at most 25 words. An explanation has at most 3: where a card has more to say (a memory card with several notes, an extra, a rule line), the first piece of evidence and the first effect stay, the rest fill in while they fit, and what doesn't fit moves to Nerdy stuff.
 - Plain words before technical ones. A card says "is working hard"; the figure, in cores, is in Nerdy stuff.
@@ -77,7 +77,7 @@ Four words, each with one meaning: none for a fact (macOS, the program, or a mea
 | Files | storage (where files are kept); "drive" for the part itself | disk space |
 | What you lose | Nothing is lost. / Unsaved work is lost. / You may lose up to 2 hours of its work. / You may lose the work it did. / It asks you to save your work first. | |
 | Undo | You can undo this. | Undo any time |
-| Actions | Quit (an app), Force quit, Stop (a program or job), Pause and Continue, Close (a tab), Restart, Unload, Turn on and Turn off, Open, Find, Search the web, Send this case | end, kill, Resume, Look it up, Share this case |
+| Actions | Quit (an app), Force quit, Stop (a program or job), Pause and Continue, Close (a tab), Reload (a page in a browser, the browser's own word), Restart, Unload, Turn on and Turn off, Open, Find, Search the web, Send this case | end, kill, Resume, Refresh, Look it up, Share this case |
 
 ## Options
 

@@ -294,10 +294,14 @@ public struct NerdyStuff {
     /// What Cool Head for Chrome is doing, from its report, every linked profile together, so this card says what the
     /// extension says: tabs asleep, protected and why, a session, duplicates, extensions paused, and what it would sleep
     /// or reload now and its Gmail tabs with Chat.
+    /// The extension's reasons a tab stays awake (PROTOCOL.md, `held`), in the order its Protected list shows them, as
+    /// words: "2 on a call", "3 in a session".
+    static let heldWords: [(String, String)] = [("call", "on a call"), ("screen", "sharing the screen"), ("typing", "unsent typing"),
+                                                ("sound", "playing sound"), ("kept", "kept"), ("pinned", "pinned"), ("session", "in a session")]
+
     static func chromeList(_ c: ChromeLinkServer.Summary) -> List {
         let t = ChromeLinkServer.together(c.reports)
-        let reasons = ["call", "screen", "typing", "sound", "kept", "pinned", "session"]
-        let held = reasons.compactMap { r in t.held[r].map { "\($0) \(r == "typing" ? "unsent typing" : r)" } }
+        let held = heldWords.compactMap { r, words in t.held[r].map { "\($0) \(words)" } }
         let profiles = c.reports.count == 1 ? "" : ", \(c.reports.count) profiles together"
         var rows = ["Tabs asleep: \(t.asleep)", "Protected: " + (held.isEmpty ? "none" : held.joined(separator: ", "))]
         if t.sessions > 0 { rows.append("Session: on, \(t.sessionTabs) \(t.sessionTabs == 1 ? "tab" : "tabs")") }

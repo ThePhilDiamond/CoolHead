@@ -43,3 +43,10 @@ export function findDuplicates(tabs, ctx) {
 export function duplicateCount(groups) {
   return groups.reduce((n, g) => n + g.closeIds.length, 0);
 }
+
+// The copies to close whose page is loaded: a copy that's asleep (discarded, or not loaded) frees nothing when closed,
+// so Close duplicates helps memory only while this is more than 0 (its tag in the popup, and Cool Head's option).
+export function awakeCopies(groups, tabs) {
+  const byId = new Map(tabs.map((t) => [t.id, t]));
+  return groups.flatMap((g) => g.closeIds).filter((id) => { const t = byId.get(id); return t && !t.discarded && t.status !== 'unloaded'; }).length;
+}

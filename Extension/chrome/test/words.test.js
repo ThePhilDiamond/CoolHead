@@ -82,3 +82,14 @@ test('the warnings say what pressing again would cost', () => {
   assert.equal(W.warning('close', 'typing'), 'Closing loses what you typed in this tab. Press Close again to close it anyway.');
   assert.equal(W.warning('sleep', 'call'), 'Sleeping ends the call in this tab. Press Sleep again to sleep it anyway.');
 });
+
+test('the reload result says "the tab", "the tabs", "the other one", and "the other 2" where each is true', () => {
+  const { DONE } = W;
+  assert.equal(DONE.reloaded(0, 1), 'Chrome did not reload the tab, so nothing changed.');
+  assert.equal(DONE.reloaded(0, 3), 'Chrome did not reload the tabs, so nothing changed.');
+  assert.equal(DONE.reloaded(1, 1), 'Reloaded 1 tab open for days.');
+  assert.equal(DONE.reloaded(1, 2), 'Reloaded 1 tab open for days. Chrome did not reload the other one.');
+  assert.equal(DONE.reloaded(2, 3), 'Reloaded 2 tabs open for days. Chrome did not reload the other one.');
+  assert.equal(DONE.reloaded(1, 3), 'Reloaded 1 tab open for days. Chrome did not reload the other 2.');
+  assert.match(DONE.reloaded(0, 0), /^No tabs to reload/);
+});

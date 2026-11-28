@@ -3,7 +3,7 @@
 import * as W from './words.js';
 import { heldReasons, primaryReason, risk, isWebPage, REASON_ORDER, siteOf, siteRuleFor } from './reasons.js';
 import { currentMemory } from './auto.js';
-import { findDuplicates } from './duplicates.js';
+import { findDuplicates, awakeCopies } from './duplicates.js';
 import { canSleepOnItsOwn } from './plan.js';
 import { inFront } from './minimized.js';
 import { suggest } from './session.js';
@@ -197,7 +197,7 @@ export function buildView(i) {
   // ---- the recommendation: one blue button on the home screen ----
   const recommended = recommend({
     // a copy that's asleep (discarded, or not loaded) frees nothing when closed
-    duplicates: duplicates && { frees: dupGroups.flatMap((g) => g.closeIds).filter((id) => { const t = byId.get(id); return t && !t.discarded && t.status !== 'unloaded'; }).length },
+    duplicates: duplicates && { frees: awakeCopies(dupGroups, tabs) },
     extRec,
     reload: Boolean(reload),
     chat: Boolean(gmailChat),
@@ -243,7 +243,7 @@ export function buildView(i) {
     duplicates,
     closedDups,
     // whether Close duplicates frees memory now (a copy awake), for its tag: Helps where it does, none where it doesn't
-    dupsFrees: Boolean(duplicates) && dupGroups.flatMap((g) => g.closeIds).some((id) => { const t = byId.get(id); return t && !t.discarded && t.status !== 'unloaded'; }),
+    dupsFrees: Boolean(duplicates) && awakeCopies(dupGroups, tabs) > 0,
     reload,
     gmailChat,
     // recommend turning off unneeded extensions until allowed or set aside (see popup render.js extRecCard)

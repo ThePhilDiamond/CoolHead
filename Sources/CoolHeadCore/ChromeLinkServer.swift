@@ -24,15 +24,20 @@ public final class ChromeLinkServer: @unchecked Sendable {
         /// together (total(of:_:)), from 1.4.0.
         public var toReload: Int?
         public var chatTabs: Int?
-        /// Every linked profile's last report, for what the extension is doing, added up (ChromeLinkServer.together).
-        public var reports: [ChromeLink.Report] = []
+        /// Every linked profile's last report, nil for one that has not reported yet.
+        public var linked: [ChromeLink.Report?] = []
+        /// The reports that have come, for what the extension is doing, added up (ChromeLinkServer.together).
+        public var reports: [ChromeLink.Report] { linked.compactMap { $0 } }
         public init(connected: Bool = false, report: ChromeLink.Report? = nil, toSleep: Int? = nil, toReload: Int? = nil, chatTabs: Int? = nil,
-                    reports: [ChromeLink.Report] = []) {
+                    reports: [ChromeLink.Report?] = []) {
             self.connected = connected; self.report = report; self.toSleep = toSleep; self.toReload = toReload; self.chatTabs = chatTabs
-            self.reports = reports
+            self.linked = reports
         }
-        /// Duplicate copies in every linked profile together; nil when none has reported.
-        public var duplicates: Int? { reports.isEmpty ? nil : reports.reduce(0) { $0 + max(0, $1.duplicates) } }
+        /// Duplicate copies in every linked profile together; nil when any has not reported, as the other totals, so
+        /// the card never shows a count for only some profiles.
+        public var duplicates: Int? { ChromeLinkServer.total(of: linked) { $0.duplicates } }
+        /// The copies among them whose page is loaded (from 1.4.0); nil when any profile has not said.
+        public var duplicatesAwake: Int? { ChromeLinkServer.total(of: linked) { $0.duplicatesAwake } }
     }
 
     /// What every linked profile's extension is doing, added up, for the memory card's Nerdy stuff: tabs asleep, held by
@@ -49,23 +54,43 @@ public final class ChromeLinkServer: @unchecked Sendable {
     /// hasn't said (an extension from before the count), so the card never shows a count for only some profiles.
     public static func toSleep(of reports: [ChromeLink.Report?]) -> Int? { total(of: reports, \.toSleep) }
 
-    /// The same for any count in a report.
-    public static func total(of reports: [ChromeLink.Report?], _ count: KeyPath<ChromeLink.Report, Int?>) -> Int? {
+    /// The same for any count in a report; a count below 0 counts as 0.
+    public static func total(of reports: [ChromeLink.Report?], _ count: (ChromeLink.Report) -> Int?) -> Int? {
         guard !reports.isEmpty else { return nil }
         var total = 0
-        for r in reports { guard let n = r?[keyPath: count] else { return nil }; total += max(0, n) }
+        for r in reports { guard let r, let n = count(r) else { return nil }; total += max(0, n) }
         return total
     }
 
     /// The answers from every profile asked, as one: done if any did it, the counts added up, and the sentence of the
     /// one that did the most (an extension's sentence counts only its own profile; with one profile it's exactly its answer).
+    /// With none done, the sentence of the first that has one: a profile with nothing to do answers with no words, so
+    /// the one that said why it could not speaks.
     public static func combined(_ answers: [ChromeLink.ActionResult]) -> ChromeLink.ActionResult? {
         guard let first = answers.first else { return nil }
         guard answers.count > 1 else { return first }
         let counts = answers.compactMap(\.count)
-        let lead = answers.filter(\.ok).max { ($0.count ?? 0) < ($1.count ?? 0) } ?? first
+        let lead = answers.filter(\.ok).max { ($0.count ?? 0) < ($1.count ?? 0) } ?? answers.first { !$0.done.isEmpty } ?? first
         return ChromeLink.ActionResult(id: first.id, ok: answers.contains { $0.ok }, done: lead.done,
                                        count: counts.isEmpty ? nil : counts.reduce(0) { $0 + max(0, $1) })
+    }
+
+    /// The note an option of the extension's shows once it has answered: its own sentence; with none, a sentence in
+    /// Cool Head's voice, so a press never ends in an empty note. Nil (no answer within 10 seconds) asks whether Chrome
+    /// is open.
+    public static func note(_ action: ChromeLink.Action, _ answer: ChromeLink.ActionResult?) -> String {
+        guard let answer else { return "\(ChromeCompanion.name) did not answer. Is Chrome open?" }
+        if !answer.done.isEmpty || answer.ok { return answer.done }
+        switch action {
+        case .openChatSettings: return "No Gmail tab with Chat is open in Chrome."
+        default: return "That did not work: \(ChromeCompanion.name) did not say why."
+        }
+    }
+
+    /// The extension's report for the memory card's Nerdy stuff: only while Cool Head counts the extension as linked
+    /// (ChromeCompanion.Status), so a report left from a link that dropped is never shown as now.
+    public static func forNerdy(_ s: Summary, companion: ChromeCompanion.Status?) -> Summary? {
+        companion == .connected ? s : nil
     }
 
     private let queue = DispatchQueue(label: "coolhead.chrome-link")
@@ -183,7 +208,7 @@ public final class ChromeLinkServer: @unchecked Sendable {
         let reports = linked.map(\.report)
         let s = Summary(connected: !linked.isEmpty, report: linked.compactMap(\.report).first, toSleep: ChromeLinkServer.toSleep(of: reports),
                         toReload: ChromeLinkServer.total(of: reports, \.toReload), chatTabs: ChromeLinkServer.total(of: reports, \.chatTabs),
-                        reports: reports.compactMap { $0 })
+                        reports: reports)
         lock.withLock { _summary = s }
     }
 

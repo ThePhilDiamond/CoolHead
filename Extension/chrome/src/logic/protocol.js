@@ -16,7 +16,7 @@ export function hello(extensionVersion, level) {
   return { v: VERSION, type: 'hello', extension: String(extensionVersion), browser: 'chrome', level: LEVELS.includes(level) ? level : 'balanced' };
 }
 
-export function report({ asleep, held, session, duplicates, extensionsResting, level, toSleep, toReload, chatTabs }) {
+export function report({ asleep, held, session, duplicates, duplicatesAwake, extensionsResting, level, toSleep, toReload, chatTabs }) {
   return {
     v: VERSION,
     type: 'report',
@@ -29,6 +29,7 @@ export function report({ asleep, held, session, duplicates, extensionsResting, l
     toSleep: int(toSleep),
     toReload: int(toReload),
     chatTabs: int(chatTabs),
+    duplicatesAwake: int(duplicatesAwake),
   };
 }
 

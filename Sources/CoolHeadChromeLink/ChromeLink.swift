@@ -226,13 +226,16 @@ public enum ChromeLink {
         /// (none once the person said they use Chat). Nil from an extension from before 1.4.0.
         public var toReload: Int?
         public var chatTabs: Int?
+        /// From 1.4.0: of the copies `duplicates` counts, those whose page is loaded, so closing them frees memory (a
+        /// sleeping copy frees nothing). Nil from an extension from before 1.4.0.
+        public var duplicatesAwake: Int?
         public init(asleep: Int, held: [String: Int], session: Session, duplicates: Int, extensionsResting: Int, level: Level, toSleep: Int? = nil,
-                    toReload: Int? = nil, chatTabs: Int? = nil) {
+                    toReload: Int? = nil, chatTabs: Int? = nil, duplicatesAwake: Int? = nil) {
             self.asleep = asleep; self.held = held; self.session = session; self.duplicates = duplicates
             self.extensionsResting = extensionsResting; self.level = level; self.toSleep = toSleep
-            self.toReload = toReload; self.chatTabs = chatTabs
+            self.toReload = toReload; self.chatTabs = chatTabs; self.duplicatesAwake = duplicatesAwake
         }
-        enum CodingKeys: String, CodingKey { case v, type, asleep, held, session, duplicates, extensionsResting, level, toSleep, toReload, chatTabs }
+        enum CodingKeys: String, CodingKey { case v, type, asleep, held, session, duplicates, extensionsResting, level, toSleep, toReload, chatTabs, duplicatesAwake }
         /// A count that isn't a whole number reads as unknown, so the rest of the report still counts.
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -243,6 +246,7 @@ public enum ChromeLink {
             toSleep = (try? c.decodeIfPresent(Int.self, forKey: .toSleep)) ?? nil
             toReload = (try? c.decodeIfPresent(Int.self, forKey: .toReload)) ?? nil
             chatTabs = (try? c.decodeIfPresent(Int.self, forKey: .chatTabs)) ?? nil
+            duplicatesAwake = (try? c.decodeIfPresent(Int.self, forKey: .duplicatesAwake)) ?? nil
         }
     }
 

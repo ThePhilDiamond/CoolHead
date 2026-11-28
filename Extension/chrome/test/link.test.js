@@ -12,14 +12,14 @@ import { LinkClient } from '../src/link-client.js';
 
 test('every message the extension sends carries v 1 and its type', () => {
   assert.deepEqual(hello('1.0.0', 'auto'), { v: 1, type: 'hello', extension: '1.0.0', browser: 'chrome', level: 'auto' });
-  const r = report({ asleep: 23, held: { sound: 1, call: 1, other: 9 }, session: { active: true, tabs: 4 }, duplicates: 2, extensionsResting: 0, level: 'light', toSleep: 12, toReload: 2, chatTabs: 1 });
+  const r = report({ asleep: 23, held: { sound: 1, call: 1, other: 9 }, session: { active: true, tabs: 4 }, duplicates: 2, extensionsResting: 0, level: 'light', toSleep: 12, toReload: 2, chatTabs: 1, duplicatesAwake: 1 });
   assert.deepEqual(r, {
     v: 1, type: 'report', asleep: 23,
     held: { sound: 1, call: 1, screen: 0, typing: 0, pinned: 0, kept: 0, session: 0 },
-    session: { active: true, tabs: 4 }, duplicates: 2, extensionsResting: 0, level: 'light', toSleep: 12, toReload: 2, chatTabs: 1,
+    session: { active: true, tabs: 4 }, duplicates: 2, extensionsResting: 0, level: 'light', toSleep: 12, toReload: 2, chatTabs: 1, duplicatesAwake: 1,
   });
   // how many it would sleep, reload, or has Chat in is a count like the rest: never anything but a whole number
-  for (const k of ['toSleep', 'toReload', 'chatTabs']) {
+  for (const k of ['toSleep', 'toReload', 'chatTabs', 'duplicatesAwake']) {
     assert.equal(report({ [k]: 'https://secret.example/' })[k], 0);
     assert.equal(report({ [k]: -3 })[k], 0);
   }

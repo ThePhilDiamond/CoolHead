@@ -335,9 +335,10 @@ export const DONE = {
   levelSet: (l) => `${LEVEL_NAME[l]} chosen.`,
   failed: "That did not work: Chrome refused it. Nothing changed.",
   reloaded: (n, tried) => (tried === 0 ? 'No tabs to reload: none loaded days ago, or each would lose a call, sound, or typing not sent.'
-    : n === 0 ? 'Chrome did not reload the tabs, so nothing changed.'
+    : n === 0 ? `Chrome did not reload ${tried === 1 ? 'the tab' : 'the tabs'}, so nothing changed.`
     : `Reloaded ${plural(n, 'tab')} open for days.${n < tried ? ` Chrome did not reload ${tried - n === 1 ? 'the other one' : `the other ${tried - n}`}.` : ''}`),
   chatOpened: "Opened Gmail's settings at Chat and Meet. Turn Chat off there if you do not use it.",
+  chatHeld: "Left Gmail as it is, since it has a call, screen sharing, or typing not sent. Open its settings at Chat and Meet when you are done.",
 };
 
 // ---- settings ----
