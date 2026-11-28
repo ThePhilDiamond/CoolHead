@@ -1,4 +1,4 @@
-// The Log page for the test build: reads the log the worker keeps (src/log.js) and shows it newest first, with
+// The activity log's page: reads the log the worker keeps (src/log.js) and shows it newest first, with
 // Copy, Save as a file, and Clear. It reads storage only; it never sends anything anywhere.
 import { LOG_KEY } from '../src/log.js';
 import { clock, day, logText } from '../src/logic/explain.js';
