@@ -107,7 +107,7 @@ In a separate Chrome profile (or Chrome for Testing), never your everyday one:
 - `src/logic/`: the rules as pure functions with no Chrome calls, tested in Node. `words.js` holds every word on screen.
 - `src/link-client.js`: the extension's end of the link; `src/sites.js`: registers the two content scripts in `content/` only when access to all sites is allowed.
 - `popup/`: the popup (`render.js` draws it from a view; `popup.js` talks to the worker). `setup/`: the page shown once at install.
-- `src/log.js` and `src/logic/explain.js`: the test log and its words, on only in the test build (`src/build.js`); `log/`: the Log page, left out of the store upload.
+- `src/log.js` and `src/logic/explain.js`: the activity log and its words, what it did in every build and its routine checks too in the test build (`src/build.js`); `log/`: the Log page, opened from Settings.
 - `dev/`: the preview page and render script. `tools/`: the mock host and the browser test runner. `test/`: the Node tests.
 
 For the Chrome Web Store, `scripts/package-extension.sh` builds the upload, leaving out the manifest's `key`, `log/`, `dev/`, `tools/`, `test/`, `store/`, `package.json`, and this README. [store/listing.md](store/listing.md) has everything the store's dashboard asks for, and [docs/CHROME-PRIVACY.md](../../docs/CHROME-PRIVACY.md) is the privacy policy.
