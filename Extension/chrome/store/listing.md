@@ -26,6 +26,9 @@ What it does
 • Does not sleep tabs while you're offline, when they could not reload, unless you choose otherwise.
 • Moving from another tab suspender: its tabs move over one at a time, each asleep at its real address, so you can remove the suspender without losing them. A tab whose address downloads a file moves to a page of its own, with Download it again.
 • Finds pages open twice and closes the extra copy, keeping the one you used last.
+• Reloads tabs open for days: a page open for days often uses much more memory than a fresh one, so it lists the tabs whose page loaded 2 days ago or more and reloads them with one click; never the tab you're on, or one with a call, sound, or unsent typing. Needs access to sites.
+• Gmail's Chat: says when Gmail loads Chat in a Gmail tab, about 300 MB even if you never open it, and opens Gmail's settings so you can turn it off. Only Gmail turns Chat off; the extension never blocks it.
+• An activity log in Settings shows what it did in the last 30 days, with sites by name only, kept on your computer.
 • Saved windows: save a window you're done with for now into a bookmark folder named with a few words, how many tabs, and the date, and close it. Reopen it later with every tab asleep, or open it with Chrome's own Open all.
 • Pauses extensions you do not need, during a session or, with Cool Head, when memory is very tight, then turns them back on for you. Essentials such as password managers and security tools stay on by default, and you can switch any extension on or off at any time. One that runs on every site is listed first, since it adds memory to every tab. Pausing is off until you turn it on.
 
@@ -63,7 +66,7 @@ Reduces how much memory Chrome uses. It puts tabs the user is not using to sleep
 |---|---|
 | tabs | Reads each tab's address, title, and state (loaded, asleep, playing sound, pinned) to choose which tabs to put to sleep, to find pages open twice, to list the tabs it keeps loaded and why, and to find tabs another tab suspender holds, which it reopens at their own address when the person asks. Puts tabs to sleep with chrome.tabs.discard. |
 | tabGroups | When a session ends, the person can save its tabs as a named tab group; Cool Head can also ask it to collapse groups the person is not using. |
-| storage | Keeps settings, the tabs and sites the person chose to keep, the session, and which extensions may pause in chrome.storage on the computer, because a Manifest V3 service worker stops when idle. |
+| storage | Keeps settings, the tabs and sites the person chose to keep, the session, which extensions may pause, and an activity log of what it did (sites by host name only, the last 30 days) in chrome.storage on the computer, because a Manifest V3 service worker stops when idle. |
 | nativeMessaging | Optionally links to Cool Head, a Mac app, through its helper, so tabs sleep only when the Mac's memory is short. Only counts are sent (tabs asleep, tabs held by reason), never addresses or titles, and only on the Mac. |
 | alarms | Wakes the service worker to put tabs to sleep after the person leaves them, and to find kept tabs again after Chrome restarts. |
 | contextMenus | Adds "Keep this tab loaded" and "Keep every tab of this site loaded" checkboxes to the page and toolbar menus. |
@@ -77,8 +80,8 @@ Reduces how much memory Chrome uses. It puts tabs the user is not using to sleep
 **Remote code:** No, I am not using remote code. (Every script is in the package; the content security policy allows only the extension's own scripts.)
 
 **Data usage:** tick these, because Chrome's policy asks for data handled on the device to be disclosed too:
-- Web history: tab addresses and titles, used on the device to find duplicates, list tabs, and choose which sleep.
-- User activity: which tabs the person switches to, and whether a page has unsent typing (yes or no only), used on the device to keep those tabs loaded.
+- Web history: tab addresses and titles, used on the device to find duplicates, list tabs, and choose which sleep; and the host names of tabs it acted on, in the activity log on the device for 30 days.
+- User activity: which tabs the person switches to, whether a page has unsent typing (yes or no only), and when each page started (a time only), used on the device to keep those tabs loaded and to offer reloading tabs open for days.
 
 Then tick the three certifications: no selling or transferring to third parties outside the approved uses, no use or transfer for purposes unrelated to the single purpose, and no use or transfer to determine creditworthiness or for lending.
 
