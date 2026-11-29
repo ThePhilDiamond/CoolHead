@@ -93,11 +93,9 @@ struct CleanerView: View {
         }
         return Group {
             if prominent {
-                Button(action: action) { label }.buttonStyle(.borderedProminent)
-                    // drawn as in a key window: a screenshot's window never is, which would grey the main button
-                    .environment(\.controlActiveState, .key)
+                Button(action: action) { label }.panelButton(prominent: true)
             } else {
-                Button(action: action) { label }.buttonStyle(.bordered)
+                Button(action: action) { label }.panelButton()
             }
         }
         .controlSize(.regular).fixedSize().disabled(count == 0 || model.working)
@@ -263,9 +261,9 @@ struct CleanerView: View {
                             if let b = m.bytes, b > 0 { Text(Fmt.fileSize(b)).foregroundStyle(Ink.muted) }
                             if m.admin {
                                 Button("Show") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: m.to)]) }
-                                    .buttonStyle(.bordered).controlSize(.small).fixedSize()
+                                    .panelButton().controlSize(.small).fixedSize()
                             } else {
-                                Button("Put back") { model.putBack(m) }.buttonStyle(.bordered).controlSize(.small).fixedSize()
+                                Button("Put back") { model.putBack(m) }.panelButton().controlSize(.small).fixedSize()
                             }
                         }
                         .font(.caption)
@@ -298,7 +296,7 @@ struct CleanerView: View {
                 HStack {
                     Spacer()
                     if model.checking { ProgressView().controlSize(.small); Text("Checking…").font(.caption).foregroundStyle(Ink.muted) }
-                    Button("Choose a folder…") { model.checkFolder() }.buttonStyle(.bordered).controlSize(.small).fixedSize()
+                    Button("Choose a folder…") { model.checkFolder() }.panelButton().controlSize(.small).fixedSize()
                         .disabled(model.checking)
                 }
                 .padding(.top, 2)
@@ -352,7 +350,7 @@ struct CleanerView: View {
                 HStack {
                     Spacer()
                     Button(button) { if let u = URL(string: url) { NSWorkspace.shared.open(u) } }
-                        .buttonStyle(.bordered).controlSize(.small).fixedSize()
+                        .panelButton().controlSize(.small).fixedSize()
                 }
                 .padding(.top, 2)
             }
