@@ -36,7 +36,6 @@ test('the requests from Cool Head that sleep, fold, reload, and open say what ha
   assert.equal(list.ok, true);
   assert.equal(list.done, 'Opened the list of extensions in Cool Head for Chrome, where you choose which pause when memory is very tight.');
 
-
   // fold with no groups at all: says there are none, not that each was used today
   const none = await ch.answerLinkRequest({ action: 'hideUnusedGroups' });
   assert.deepEqual([none.ok, none.count, none.done], [true, 0, 'No tab groups are open, so there was nothing to fold.']);

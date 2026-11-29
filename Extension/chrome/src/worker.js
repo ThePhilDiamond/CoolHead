@@ -17,7 +17,7 @@ import { heldCounts, siteOf, siteRuleFor, heldReasons, risk } from './logic/reas
 import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn } from './logic/windows.js';
 import { report, sameReport, reportDue, REPORT_EVERY_MS } from './logic/protocol.js';
 import { buildView, buildStart, contextFrom, asleepCount } from './logic/view.js';
-import { toFold, unusedToday, midnightOf } from './logic/groups.js';
+import { toFold, midnightOf } from './logic/groups.js';
 import { reloadable, chatTabs, chatHeld, chatSettingsUrl, isGmail, originOf, hostOf, CHAT, CHAT_SETTINGS_URL } from './logic/days.js';
 import { LinkClient } from './link-client.js';
 import * as sites from './sites.js';
@@ -559,21 +559,26 @@ async function showPopup(windowId) {
   } catch { return false; }
 }
 
-// "Hide groups not used today": folds each group none of whose tabs was used since midnight and puts its tabs
-// to sleep. Folding, not closing: whether Chrome keeps a closed group saved is untested on Chrome 158 (design),
+// "Fold tab groups not used today": folds each group none of whose tabs was used since midnight and puts its tabs
+// to sleep, the same groups the report counts (logic/groups.js toFold), so the sentence matches the count Cool Head
+// showed: a group already folded whose tabs are asleep or protected is left as it is. Folding, not closing: whether Chrome keeps a closed group saved is untested on Chrome 158 (design),
 // and folding loses nothing.
+// The tabs folding puts to sleep: loaded and not protected. One rule for the press and the report's count.
+const foldSleeps = (ctx) => (t) => !t.discarded && canSleepOnItsOwn(t, ctx);
+
 async function hideUnusedGroups(tabs, ctx) {
   const groups = await chrome.tabGroups.query({});
   if (!groups.length) return { ok: true, count: 0, done: W.DONE.noGroups };
   let folded = 0;
   const toSleep = [];
-  for (const g of unusedToday(groups, tabs, ctx.use, midnightOf(Date.now()))) {
+  const sleeps = foldSleeps(ctx);
+  for (const g of toFold(groups, tabs, ctx.use, midnightOf(Date.now()), sleeps)) {
     const inGroup = tabs.filter((t) => t.groupId === g.id);
     try {
       await chrome.tabGroups.update(g.id, { collapsed: true });
       folded += 1;
     } catch { continue; }
-    toSleep.push(...inGroup.filter((t) => canSleepOnItsOwn(t, ctx)).map((t) => t.id));
+    toSleep.push(...inGroup.filter(sleeps).map((t) => t.id));
   }
   const slept = await sleepMany(toSleep, { why: () => 'in a group not used today' });
   await refreshBadge();
@@ -637,7 +642,7 @@ async function maybeReport(force = false) {
     toReload: reloadable(tabs, s, ctx, sites).length,
     chatTabs: chatTabs(tabs, s, sites).length,
     // the groups "Fold tab groups not used today" would change, so Cool Head offers it only when there is one
-    groupsToFold: groups ? toFold(groups, tabs, ctx.use, midnightOf(now), (t) => !t.discarded && canSleepOnItsOwn(t, ctx)).length : null,
+    groupsToFold: groups ? toFold(groups, tabs, ctx.use, midnightOf(now), foldSleeps(ctx)).length : null,
     // whether unsent typing and calls are checked (access to all sites), so Cool Head promises only what is checked
     checksTyping: sites,
   });

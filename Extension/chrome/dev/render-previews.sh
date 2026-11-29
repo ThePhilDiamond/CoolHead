@@ -35,9 +35,9 @@ shot "saved-windows-light" windows light
 shot "saved-windows-dark" windows dark
 # the save dialog, which Command-Shift-Y opens directly, and the store image's render
 shot "save-window-light" windows-dialog light
-# the reload card for tabs open for days, store screenshot 1
-shot "days-light" days light
 shot "save-window-dark" windows-dialog dark
 shot "save-window-risky-light" windows-dialog-risky light
 shot "save-window-failed-dark" windows-dialog-failed dark
+# the reload card for tabs open for days, store screenshot 1
+shot "days-light" days light
 ls "$OUT"

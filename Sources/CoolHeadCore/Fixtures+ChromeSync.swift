@@ -104,10 +104,13 @@ extension Fixture {
                      !ChromeCompanion.pitch.contains("memory is full") && ChromeCompanion.notLinkedLine.contains("slows your Mac")]
         out.append(("chrome-sync-working-line", lines.allSatisfy { $0 }, "\(lines)"))
 
-        // asking one profile: the linked one that connected first, whatever its descriptor number; none while none is linked
+        // asking one profile: the linked one that connected first, whatever its descriptor number; none while none is linked;
+        // and through the real helper, the extensions list is asked of that one profile only
         let one = [ChromeLinkServer.oneToAsk([(9, 1, true), (4, 2, true)]) == [9], ChromeLinkServer.oneToAsk([(9, 1, false), (4, 2, true)]) == [4],
                    ChromeLinkServer.oneToAsk([(9, 1, false)]).isEmpty, ChromeLinkServer.oneToAsk([]).isEmpty]
-        out.append(("chrome-sync-one-profile", one.allSatisfy { $0 }, "\(one)"))
+        let live = oneProfileLive()
+        out.append(("chrome-sync-one-profile", one.allSatisfy { $0 } && live.map { $0.first && !$0.later && $0.answer?.ok == true } ?? true,
+                    "\(one); live \(live.map { "\($0)" } ?? "no helper built")"))
 
         // Nerdy stuff: the level, how many copies are awake, and the groups to fold
         let s = ChromeLinkServer.Summary(connected: true, toSleep: 4, reports: [
@@ -118,5 +121,43 @@ extension Fixture {
                         && rows.contains { $0.hasPrefix("Now: ") && $0.contains("groups to fold 2") },
                     "\(rows)"))
         return out
+    }
+
+    /// Three Chrome profiles through the real helper: the first closes, so a third takes its place (often on the same
+    /// descriptor number). Opening the extensions list asks only the profile that connected first and is still linked,
+    /// the second; the third is not asked.
+    static func oneProfileLive() -> (first: Bool, later: Bool, answer: ChromeLink.ActionResult?)? {
+        guard let host = Fixture.chromeHostPath() else { return nil }
+        let dir = NSTemporaryDirectory() + "chone-\(getpid())"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let server = ChromeLinkServer()
+        guard server.start(path: dir + "/s.sock") else { return nil }
+        defer { server.stop() }
+        func link(_ n: Int) -> Fixture.HostRun? {
+            guard let run = Fixture.HostRun(host, socket: dir + "/s.sock") else { return nil }
+            _ = run.receive(); _ = run.receive()       // the link, and Cool Head's hello
+            _ = run.send(ChromeLink.frame(ChromeLink.encode(ChromeLink.ExtensionHello(extension: "1.4.0", browser: "chrome", level: .auto)))!)
+            _ = run.send(ChromeLink.frame(ChromeLink.encode(ChromeLink.Report(asleep: 0, held: [:], session: .init(active: false, tabs: 0),
+                                                                                duplicates: 0, extensionsResting: 0, level: .auto, toSleep: n)))!)
+            return run
+        }
+        func until(_ total: Int) { let u = Date().addingTimeInterval(3); while server.summary.toSleep != total && Date() < u { usleep(20_000) } }
+        guard let gone = link(1) else { return nil }
+        until(1)
+        guard let second = link(2) else { return nil }
+        until(3)
+        _ = gone.finish()
+        until(2)
+        guard let third = link(4) else { return nil }
+        until(6)
+        let box = ResultBox()
+        server.request(.openExtensionsList, one: true) { box.set($0) }
+        let asked = second.receive(within: 2).flatMap { ChromeLink.decode(ChromeLink.Request.self, from: $0) }
+        if let asked { _ = second.send(ChromeLink.frame(ChromeLink.encode(ChromeLink.ActionResult(id: asked.id, ok: true, done: "", count: 0)))!) }
+        let later = third.receive(within: 0.5) != nil
+        let u = Date().addingTimeInterval(3); while box.get() == nil && Date() < u { usleep(20_000) }
+        _ = second.finish(); _ = third.finish()
+        return (asked?.action == .openExtensionsList, later, box.get())
     }
 }

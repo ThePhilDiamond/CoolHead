@@ -243,8 +243,8 @@ public struct Fix: Identifiable {
     /// by a default, so a new action can't take a tag by accident; the selftest (chrome-tags) checks every action Cool
     /// Head sends has one. As the extension tags the same step: sleeping tabs and folding groups give memory back now;
     /// reloading tabs open for days, turning off Gmail's Chat, and closing duplicate copies give some back (Helps;
-    /// Close duplicate tabs is offered only while a copy is awake); setting up the extension, choosing which extensions
-    /// pause, change nothing now, so they're never promoted.
+    /// Close duplicate tabs is offered only while a copy is awake); setting up the extension and choosing which extensions
+    /// pause change nothing now, so they're never promoted.
     public static let chromeTags: [String: Result] = [
         "sleepHidden": .fixesCause, "hideUnusedGroups": .fixesCause,
         "reloadOld": .eases, "openChatSettings": .eases, "closeDuplicates": .eases,
