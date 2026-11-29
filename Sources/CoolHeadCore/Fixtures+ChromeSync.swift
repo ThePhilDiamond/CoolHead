@@ -5,7 +5,9 @@ import CoolHeadChromeLink
 /// (groupsToFold, checksTyping), what Cool Head promises and offers by it, the tags set one by one, the notes, and
 /// Settings' line at each level.
 extension Fixture {
-    static func chromeSyncSamples(_ now: Date) -> [(String, Card)] { [] }
+    /// Chrome's memory card while linked to an extension that sends the new counts: groups to fold, typing checked,
+    /// and Gmail's Chat loaded, so screenshots show every option the extension now offers here.
+    static func chromeSyncSamples(_ now: Date) -> [(String, Card)] { [("chrome-sync", syncCard(now, groups: 2, typing: true, chat: 1))] }
 
     /// Chrome's memory card while linked, with the extension's counts as given.
     static func syncCard(_ now: Date, groups: Int?, typing: Bool?, chat: Int? = nil) -> Card {
