@@ -329,6 +329,7 @@ export const DONE = {
   noGroups: 'No tab groups are open, so there was nothing to fold.',
   offlineHeld: 'Chrome is offline, so no tabs were put to sleep: they could not reload until you are back online. You can change this in Cool Head for Chrome\'s Settings, under Offline.',
   openedExtensions: 'Opened the list of extensions in Cool Head for Chrome, where you choose which pause during a session, or when your Mac\'s memory is full.',
+  sessionOffline: 'Chrome is offline, so the session did not start: its other tabs would sleep and could not reload until you are back online. You can change this in Cool Head for Chrome\'s Settings, under Offline.',
   offlineNoReload: 'Chrome is offline, so no tabs were reloaded: they could not load again until you are back online. You can change this in Cool Head for Chrome\'s Settings, under Offline.',
   foldedGroups: (g, t) => (g === 0
     ? 'No tab groups to fold: each one was used today or is already folded.'

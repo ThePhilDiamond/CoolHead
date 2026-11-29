@@ -27,7 +27,7 @@ test('the requests from Cool Head that sleep, fold, reload, and open say what ha
   assert.match(reload.done, /^Chrome is offline, so no tabs were reloaded/);
   // the popup's own Reload, Start a session, and Sleep on one tab wait the same way, with the same sentences
   assert.match(await ch.act({ action: 'reloadOld' }), /^Chrome is offline, so no tabs were reloaded/);
-  assert.match(await ch.act({ action: 'startSession', tabIds: [] }), /^Chrome is offline, so no tabs were put to sleep/);
+  assert.match(await ch.act({ action: 'startSession', tabIds: [] }), /^Chrome is offline, so the session did not start/);
   assert.equal((await ch.store.load()).session?.active ?? false, false);
   assert.match(await ch.act({ action: 'sleep', tabId: hidden.id }), /^Chrome is offline, so no tabs were put to sleep/);
   assert.equal(W.byId(hidden.id).discarded, false);

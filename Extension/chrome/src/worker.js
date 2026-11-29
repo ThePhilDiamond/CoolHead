@@ -291,7 +291,7 @@ async function startSession(tabIds) {
   const { tabs, s, now, ctx } = await gather();
   // offline, with the hold on (Settings, Offline), a session doesn't start: its other tabs would sleep and could not
   // reload until Chrome is back online
-  if (offlineHeld(s)) { log('you', 'Start a session: Chrome is offline, so it did not start'); return W.DONE.offlineHeld; }
+  if (offlineHeld(s)) { log('you', 'Start a session: Chrome is offline, so it did not start'); return W.DONE.sessionOffline; }
   const plan = startPlan(tabs, tabIds, ctx);
   await store.change(() => ({ session: { active: true, tabIds: plan.sessionIds, startedAt: now } }));
   const slept = await sleepMany(plan.sleep, { why: () => 'outside the session you started' });
