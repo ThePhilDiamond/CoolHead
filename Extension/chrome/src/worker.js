@@ -1225,9 +1225,11 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
   }).catch(oops);
 });
 
-// Puts a glanced-at tab straight back to sleep, unless something now holds it awake (a call, typing, sound, kept).
+// Puts a glanced-at tab straight back to sleep, unless something now holds it awake (a call, typing, sound, kept), or
+// Chrome is offline with the hold on, as for every other sleep.
 async function sleepGlanced(tabId) {
-  const { tabs, ctx } = await gather();
+  const { tabs, s, ctx } = await gather();
+  if (offlineHeld(s)) return;
   const t = tabs.find((x) => x.id === tabId);
   if (!t || !canSleepOnItsOwn(t, ctx)) return;
   const r = await sleepTab(tabId);

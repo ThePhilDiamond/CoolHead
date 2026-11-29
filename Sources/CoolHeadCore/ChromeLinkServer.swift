@@ -130,6 +130,10 @@ public final class ChromeLinkServer: @unchecked Sendable {
         init(fd: Int32) { self.fd = fd }
     }
     private var connections: [Int32: Connection] = [:]
+
+    /// The connection order of each linked profile, for the selftest's check that each has a place of its own
+    /// (oneToAsk asks the first).
+    var linkedOrder: [Int] { queue.sync { connections.values.filter { $0.hello != nil }.map(\.seq) } }
     private var connected = 0
     private var lastState: ChromeLink.State?
     /// A request waiting on its answers: the connections asked and not yet answered, and the answers so far.

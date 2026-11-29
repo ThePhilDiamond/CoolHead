@@ -109,7 +109,7 @@ extension Fixture {
         let one = [ChromeLinkServer.oneToAsk([(9, 1, true), (4, 2, true)]) == [9], ChromeLinkServer.oneToAsk([(9, 1, false), (4, 2, true)]) == [4],
                    ChromeLinkServer.oneToAsk([(9, 1, false)]).isEmpty, ChromeLinkServer.oneToAsk([]).isEmpty]
         let live = oneProfileLive()
-        out.append(("chrome-sync-one-profile", one.allSatisfy { $0 } && live.map { $0.first && !$0.later && $0.answer?.ok == true } ?? true,
+        out.append(("chrome-sync-one-profile", one.allSatisfy { $0 } && live.map { $0.ran && $0.ordered && $0.first && !$0.later && $0.answer?.ok == true } ?? true,
                     "\(one); live \(live.map { "\($0)" } ?? "no helper built")"))
 
         // Nerdy stuff: the level, how many copies are awake, and the groups to fold
@@ -125,14 +125,17 @@ extension Fixture {
 
     /// Three Chrome profiles through the real helper: the first closes, so a third takes its place (often on the same
     /// descriptor number). Opening the extensions list asks only the profile that connected first and is still linked,
-    /// the second; the third is not asked.
-    static func oneProfileLive() -> (first: Bool, later: Bool, answer: ChromeLink.ActionResult?)? {
+    /// the second; the third is not asked. Nil only when the helper isn't built (chrome-link-host fails then); any other
+    /// step that can't run fails the check (`ran` false). `ordered`: the two linked profiles have places of their own,
+    /// so the first is not picked by chance.
+    static func oneProfileLive() -> (ran: Bool, ordered: Bool, first: Bool, later: Bool, answer: ChromeLink.ActionResult?)? {
         guard let host = Fixture.chromeHostPath() else { return nil }
+        let failed = (ran: false, ordered: false, first: false, later: false, answer: ChromeLink.ActionResult?.none)
         let dir = NSTemporaryDirectory() + "chone-\(getpid())"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(atPath: dir) }
         let server = ChromeLinkServer()
-        guard server.start(path: dir + "/s.sock") else { return nil }
+        guard server.start(path: dir + "/s.sock") else { return failed }
         defer { server.stop() }
         func link(_ n: Int) -> Fixture.HostRun? {
             guard let run = Fixture.HostRun(host, socket: dir + "/s.sock") else { return nil }
@@ -143,14 +146,15 @@ extension Fixture {
             return run
         }
         func until(_ total: Int) { let u = Date().addingTimeInterval(3); while server.summary.toSleep != total && Date() < u { usleep(20_000) } }
-        guard let gone = link(1) else { return nil }
+        guard let gone = link(1) else { return failed }
         until(1)
-        guard let second = link(2) else { return nil }
+        guard let second = link(2) else { return failed }
         until(3)
         _ = gone.finish()
         until(2)
-        guard let third = link(4) else { return nil }
+        guard let third = link(4) else { return failed }
         until(6)
+        let order = server.linkedOrder
         let box = ResultBox()
         server.request(.openExtensionsList, one: true) { box.set($0) }
         let asked = second.receive(within: 2).flatMap { ChromeLink.decode(ChromeLink.Request.self, from: $0) }
@@ -158,6 +162,6 @@ extension Fixture {
         let later = third.receive(within: 0.5) != nil
         let u = Date().addingTimeInterval(3); while box.get() == nil && Date() < u { usleep(20_000) }
         _ = second.finish(); _ = third.finish()
-        return (asked?.action == .openExtensionsList, later, box.get())
+        return (true, order.count == 2 && Set(order).count == 2, asked?.action == .openExtensionsList, later, box.get())
     }
 }
