@@ -642,21 +642,27 @@ enum Snapshot {
     }
 }
 
-/// The panel under the menu bar icon: a plain rounded rectangle with the system's translucent menu background, like
-/// macOS's own menu bar items (the Battery menu, for one). It replaces NSPopover, which always draws an arrow.
-/// It closes when you click elsewhere or press Escape, and follows its content's size up to a maximum height.
-@MainActor
 /// The panel's frosted background. Its edge is a layer color, which is fixed when set, so it's set again whenever the
-/// look changes (Appearance on the Settings page, or the Mac switching between light and dark).
+/// look changes (Appearance on the Settings page, or the Mac switching between light and dark). In the window's look,
+/// not the view's own: a frosted view's look is the vibrant one, where the separator color is an opaque gray (darker
+/// than the cards in dark), rather than the faint line the panel has always had.
 final class PanelBackground: NSVisualEffectView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         edge()
     }
 
-    func edge() { effectiveAppearance.performAsCurrentDrawingAppearance { layer?.borderColor = NSColor.separatorColor.cgColor } }
+    func edge() {
+        (window?.effectiveAppearance ?? effectiveAppearance).performAsCurrentDrawingAppearance {
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
 }
 
+/// The panel under the menu bar icon: a plain rounded rectangle with the system's translucent menu background, like
+/// macOS's own menu bar items (the Battery menu, for one). It replaces NSPopover, which always draws an arrow.
+/// It closes when you click elsewhere or press Escape, and follows its content's size up to a maximum height.
+@MainActor
 final class MenuPanel: NSPanel {
     private let effect = PanelBackground()
     private var host: NSHostingController<PanelView>?
