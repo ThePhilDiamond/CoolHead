@@ -254,9 +254,18 @@ enum Look {
     /// nil for System: the window follows the Mac, and changes when the Mac does.
     static var current: NSAppearance? { AppearanceChoice(stored: UserDefaults.standard.string(forKey: AppearanceChoice.key)).appearance }
 
+    /// Light chosen on a Mac in Dark mode, or Dark on a Mac in Light mode. The panel's glass then takes its color from a
+    /// desktop in the other look (light glass over a dark desktop came out a flat gray), and macOS never shows glass that
+    /// way, so the panel is solid instead, in macOS's window color for its look: as macOS draws its glass with Reduce
+    /// transparency on. Known from the two settings, the choice and the Mac's (NSApp's look, which Cool Head never sets).
+    static var againstMac: Bool {
+        guard let chosen = current?.bestMatch(from: [.aqua, .darkAqua]) else { return false }
+        return chosen != NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+    }
+
     /// After a change on the Settings page: the panel, open or not.
     static func applyAll() {
-        for w in NSApp.windows where w is MenuPanel { w.appearance = current }
+        for case let panel as MenuPanel in NSApp.windows { panel.applyLook() }
     }
 }
 
@@ -651,6 +660,31 @@ final class PanelBackground: NSVisualEffectView {
             layer?.borderColor = NSColor.separatorColor.cgColor
         }
     }
+
+    /// In place of the glass when Appearance is set against the Mac (Look.againstMac): behind the content, the whole panel.
+    private let plain = SolidFill()
+
+    var solid: Bool {
+        get { !plain.isHidden }
+        set { plain.isHidden = !newValue }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        plain.frame = bounds
+        plain.autoresizingMask = [.width, .height]
+        plain.isHidden = true
+        addSubview(plain)          // first, so the panel's content, added after, is in front of it
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+}
+
+/// macOS's window color, solid. Drawn in updateLayer, which AppKit calls again whenever the look changes, so the layer's
+/// color, fixed once set, follows Light and Dark.
+final class SolidFill: NSView {
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
 }
 
 /// The panel under the menu bar icon: a plain rounded rectangle with the system's translucent menu background, like
@@ -659,6 +693,14 @@ final class PanelBackground: NSVisualEffectView {
 @MainActor
 final class MenuPanel: NSPanel {
     private let effect = PanelBackground()
+    /// Watches the Mac's own look (see Look.againstMac); kept for the panel's life, which is the app's.
+    private var macLook: NSKeyValueObservation?
+
+    /// The look from Settings, and the glass or the solid window color under it.
+    func applyLook() {
+        appearance = Look.current
+        effect.solid = Look.againstMac
+    }
     private var host: NSHostingController<PanelView>?
     private var monitor: Any?
     private weak var anchor: NSStatusBarButton?
@@ -687,8 +729,12 @@ final class MenuPanel: NSPanel {
         effect.layer?.masksToBounds = true
         effect.layer?.borderWidth = 0.5
         contentView = effect
-        appearance = Look.current
+        applyLook()
         effect.edge()
+        // the Mac switching between light and dark can put Appearance against it, or back in step
+        macLook = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.applyLook() }
+        }
     }
 
     override var canBecomeKey: Bool { true }      // for typing in Report a problem
@@ -712,7 +758,7 @@ final class MenuPanel: NSPanel {
         anchor = button
         for source in CardSources.all { source.panelOpened() }     // each at most once a minute
         PanelFocus.shared.opened += 1
-        appearance = Look.current
+        applyLook()
         if let size = host?.preferredContentSize, size.height > 0 { fit(size) } else { fit(NSSize(width: PanelView.width, height: 300)) }
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
