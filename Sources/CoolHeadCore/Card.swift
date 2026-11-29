@@ -180,10 +180,7 @@ public struct Fix: Identifiable {
         case .restartApp: return .fixesCause       // the memory it had built up is given back
         case .unloadModels: return .fixesCause     // the model's memory is free at once
         case .chromeCompanion(let a):
-            // setting up the extension helps later, not now, so it's never promoted; reloading tabs open for days, turning
-            // off Gmail's Chat, and closing duplicate copies give some memory back, tagged Helps as Cool Head for Chrome
-            // tags them (Close duplicate tabs is offered only while a copy is awake: MemoryAdvice.closeDuplicates)
-            return a == "setup" ? .informs : (a == "reloadOld" || a == "openChatSettings" || a == "closeDuplicates") ? .eases : .fixesCause
+            return Fix.chromeTags[a] ?? .informs
         case .deleteBuildData: return .fixesCause  // the space is free at once
         }
     }
@@ -231,8 +228,8 @@ public struct Fix: Identifiable {
     /// What it does about the problem, as the tag every option shows: one of `impacts`, so each word means one thing on
     /// every card (docs/CARD-TEMPLATE.md, Option cues).
     public var impact: String {
-        // setting up the extension does nothing now, but makes later cards able to do more
-        if case .chromeCompanion("setup") = kind, resultOverride == nil { return "Helps later" }
+        // setting up the extension, and choosing which extensions pause, do nothing now, but help later (Fix.chromeHelpsLater)
+        if case .chromeCompanion(let a) = kind, Fix.chromeHelpsLater.contains(a), resultOverride == nil { return "Helps later" }
         // sending a case does nothing for this card, but lets Cool Head's makers improve it for this and other Macs
         if case .share = kind { return "Improves Cool Head" }
         switch result {
@@ -242,6 +239,20 @@ public struct Fix: Identifiable {
         }
     }
     public static let impacts = ["Fixes the cause", "Helps", "Helps later", "Tells you more", "Improves Cool Head"]
+    /// Each of Cool Head for Chrome's options, by the action it asks for, with its tag, set here one by one rather than
+    /// by a default, so a new action can't take a tag by accident; the selftest (chrome-tags) checks every action Cool
+    /// Head sends has one. As the extension tags the same step: sleeping tabs and folding groups give memory back now;
+    /// reloading tabs open for days, turning off Gmail's Chat, and closing duplicate copies give some back (Helps;
+    /// Close duplicate tabs is offered only while a copy is awake); setting up the extension and choosing which extensions
+    /// pause change nothing now, so they're never promoted.
+    public static let chromeTags: [String: Result] = [
+        "sleepHidden": .fixesCause, "hideUnusedGroups": .fixesCause,
+        "reloadOld": .eases, "openChatSettings": .eases, "closeDuplicates": .eases,
+        "setup": .informs, "openExtensionsList": .informs]
+    /// Of those, the ones whose tag reads Helps later, as Cool Head for Chrome tags the same step (popup/render.js): setting
+    /// up the extension, and choosing which extensions pause, which they do only when memory is full or a session runs.
+    public static let chromeHelpsLater: Set<String> = ["setup", "openExtensionsList"]
+
     /// The same option, marked as one that ends the cause.
     public func fixingTheCause() -> Fix { var f = self; f.resultOverride = .fixesCause; return f }
     /// The same option, marked as losing something reopening can't bring back (see `caution`).
@@ -251,7 +262,8 @@ public struct Fix: Identifiable {
     /// recommendation's line calls "without closing anything" is read from this.
     public var closesSomething: Bool {
         if interrupts { return true }
-        if case .chromeCompanion(let a) = kind { return a == "closeDuplicates" || a == "hideUnusedGroups" }
+        // folding groups doesn't close them: their tabs sleep and stay in the tab bar
+        if case .chromeCompanion(let a) = kind { return a == "closeDuplicates" }
         return false
     }
     /// What marks an option as done on a card (see `Card.after`): its id and what it acts on, so an id the card reuses

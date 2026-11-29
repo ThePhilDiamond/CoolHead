@@ -276,7 +276,8 @@ const on = {
     await act({ action: 'startSession', tabIds: [...ui.ticked] });
     ui.screen = 'home';
     draw();
-    root.querySelector('[data-key="end"]')?.focus();
+    // End session once it started; Start a session when it did not (Chrome offline with the hold on)
+    (root.querySelector('[data-key="end"]') || root.querySelector('[data-key="start"]'))?.focus();
   },
   endSession() { ui.ending = true; ui.groupName = null; draw(); root.querySelector('[data-key="group-name"]')?.focus(); },
   groupName(v) { ui.groupName = v; },

@@ -38,4 +38,6 @@ shot "save-window-light" windows-dialog light
 shot "save-window-dark" windows-dialog dark
 shot "save-window-risky-light" windows-dialog-risky light
 shot "save-window-failed-dark" windows-dialog-failed dark
+# the reload card for tabs open for days, store screenshot 1
+shot "days-light" days light
 ls "$OUT"

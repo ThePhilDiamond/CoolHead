@@ -667,19 +667,22 @@ struct CardView: View {
                 // the one file Chrome needs to start Cool Head's helper for the extension, then its store page in Chrome
                 let ok = ChromeCompanion.installHostFile()
                 ChromeCompanion.openStorePage()
-                note = ok ? "Set up. Press Add to Chrome on the page that opened in Chrome; it links to Cool Head by itself."
+                note = ok ? "Set up. If \(ChromeCompanion.name) is not in Chrome yet, press Add to Chrome on the page that opened; it links to Cool Head by itself."
                           : "That did not work: Cool Head could not write Chrome's file for its helper."
                 noteFailed = !ok; acted = ok
                 watcher.log("Set up Cool Head for Chrome pressed: " + (ok ? "done" : "failed"))
             } else if let a = ChromeLink.Action(rawValue: action) {
                 // asked of the extension, which says what it did (see ChromeLinkServer)
                 note = "Asked \(ChromeCompanion.name)."; noteFailed = false; acted = true; pending = true
+                watcher.log("Asked \(ChromeCompanion.name): \(fix.title)", about: live.cause)
                 // sleeping tabs: Chrome's memory read before, and again once Chrome has closed the slept tabs' processes,
                 // so the card says what it gave back, measured, never a promise beforehand
                 let before = a == .sleepHidden ? ChromeParts.footprintNow() : nil
                 Task {
-                    let r = await withCheckedContinuation { c in ChromeLinkServer.shared.request(a) { c.resume(returning: $0) } }
+                    // opening the extensions list asks one profile, so it opens once, not in every profile's window
+                    let r = await withCheckedContinuation { c in ChromeLinkServer.shared.request(a, one: a == .openExtensionsList) { c.resume(returning: $0) } }
                     pending = false
+                    watcher.log("\(ChromeCompanion.name) answered \(fix.title): " + ChromeLinkServer.note(a, r), about: live.cause)
                     // a later press has its own note: this answer is only written while its option is the one pressed
                     guard noteFor == id else { return }
                     // its own sentence, or Cool Head's when it gave none (ChromeLinkServer.note)

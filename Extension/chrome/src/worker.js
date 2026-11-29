@@ -17,6 +17,7 @@ import { heldCounts, siteOf, siteRuleFor, heldReasons, risk } from './logic/reas
 import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn } from './logic/windows.js';
 import { report, sameReport, reportDue, REPORT_EVERY_MS } from './logic/protocol.js';
 import { buildView, buildStart, contextFrom, asleepCount } from './logic/view.js';
+import { toFold, midnightOf } from './logic/groups.js';
 import { reloadable, chatTabs, chatHeld, chatSettingsUrl, isGmail, originOf, hostOf, CHAT, CHAT_SETTINGS_URL } from './logic/days.js';
 import { LinkClient } from './link-client.js';
 import * as sites from './sites.js';
@@ -288,6 +289,9 @@ async function findKeptAgain() {
 
 async function startSession(tabIds) {
   const { tabs, s, now, ctx } = await gather();
+  // offline, with the hold on (Settings, Offline), a session doesn't start: its other tabs would sleep and could not
+  // reload until Chrome is back online
+  if (offlineHeld(s)) { log('you', 'Start a session: Chrome is offline, so it did not start'); return W.DONE.sessionOffline; }
   const plan = startPlan(tabs, tabIds, ctx);
   await store.change(() => ({ session: { active: true, tabIds: plan.sessionIds, startedAt: now } }));
   const slept = await sleepMany(plan.sleep, { why: () => 'outside the session you started' });
@@ -340,6 +344,8 @@ function hasSites() {
 // have said its own new start meanwhile.
 async function reloadOld() {
   const [{ tabs, s, ctx }, sites] = await Promise.all([gather(), hasSites()]);
+  // offline, with the hold on, nothing reloads, whether Cool Head or the popup asks: the pages could not load again
+  if (offlineHeld(s)) { log('you', 'Reload tabs open for days: Chrome is offline, so none reloaded'); return { ok: false, count: 0, done: W.DONE.offlineNoReload }; }
   const rows = reloadable(tabs, s, ctx, sites);
   const done = (await Promise.all(rows.map((r) => chrome.tabs.reload(r.id).then(() => r, () => null)))).filter(Boolean);
   if (done.length) {
@@ -489,6 +495,11 @@ async function onLinkState(state) {
   else await maybeReport();
 }
 
+// While Chrome is offline with the hold on (Settings, Offline), nothing sleeps or reloads, whoever asks (Cool Head,
+// the popup, or a shortcut; reloadOld and startSession check it themselves): a tab could not load again until Chrome
+// is back online.
+const offlineHeld = (s) => s.offlineHold !== false && self.navigator.onLine === false;
+
 async function onLinkRequest(req) {
   log('coolHead', `Cool Head asked: ${req.action}`);
   const r = await answerLinkRequest(req);
@@ -500,6 +511,9 @@ async function answerLinkRequest({ action }) {
   const { tabs, s, now, ctx } = await gather();
   switch (action) {
     case 'sleepHidden': {
+      // offline, with the hold on (Settings, Offline), nothing sleeps on Cool Head's asking either: a sleeping tab could
+      // not reload until Chrome is back online
+      if (offlineHeld(s)) return { ok: false, count: 0, done: W.DONE.offlineHeld };
       const slept = await sleepMany(planSleepHidden(tabs, planCtx(s, ctx, now)), { why: () => "Cool Head's card asked to sleep tabs you are not looking at" });
       await refreshBadge();
       return { ok: true, count: slept.length, done: W.DONE.sleptMany(slept.length) };
@@ -510,12 +524,15 @@ async function answerLinkRequest({ action }) {
       return { ok: !(r.tried && !r.n), count: r.n, done: dupsSaid(r) };
     }
     case 'hideUnusedGroups':
+      if (offlineHeld(s)) return { ok: false, count: 0, done: W.DONE.offlineHeld };
       return hideUnusedGroups(tabs, ctx);
     case 'restExtensions':
       return restExtensions('memory');
-    case 'openExtensionsList':
+    case 'openExtensionsList': {
       await store.save({ popupScreen: 'safe' });
-      return openPopup();
+      const r = await openPopup();
+      return r.ok ? { ...r, done: W.DONE.openedExtensions } : r;
+    }
     case 'openPopup':
       return openPopup();
     case 'reloadOld':
@@ -547,22 +564,26 @@ async function showPopup(windowId) {
   } catch { return false; }
 }
 
-// "Hide groups not used today": folds each group none of whose tabs was used since midnight and puts its tabs
-// to sleep. Folding, not closing: whether Chrome keeps a closed group saved is untested on Chrome 158 (design),
+// "Fold tab groups not used today": folds each group none of whose tabs was used since midnight and puts its tabs
+// to sleep, the same groups the report counts (logic/groups.js toFold), so the sentence matches the count Cool Head
+// showed: a group already folded whose tabs are asleep or protected is left as it is. Folding, not closing: whether Chrome keeps a closed group saved is untested on Chrome 158 (design),
 // and folding loses nothing.
+// The tabs folding puts to sleep: loaded and not protected. One rule for the press and the report's count.
+const foldSleeps = (ctx) => (t) => !t.discarded && canSleepOnItsOwn(t, ctx);
+
 async function hideUnusedGroups(tabs, ctx) {
-  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
   const groups = await chrome.tabGroups.query({});
+  if (!groups.length) return { ok: true, count: 0, done: W.DONE.noGroups };
   let folded = 0;
   const toSleep = [];
-  for (const g of groups) {
+  const sleeps = foldSleeps(ctx);
+  for (const g of toFold(groups, tabs, ctx.use, midnightOf(Date.now()), sleeps)) {
     const inGroup = tabs.filter((t) => t.groupId === g.id);
-    if (inGroup.some((t) => t.active || (lastUsed(t, ctx.use) ?? 0) >= midnight.getTime())) continue;
     try {
       await chrome.tabGroups.update(g.id, { collapsed: true });
       folded += 1;
     } catch { continue; }
-    toSleep.push(...inGroup.filter((t) => canSleepOnItsOwn(t, ctx)).map((t) => t.id));
+    toSleep.push(...inGroup.filter(sleeps).map((t) => t.id));
   }
   const slept = await sleepMany(toSleep, { why: () => 'in a group not used today' });
   await refreshBadge();
@@ -609,7 +630,7 @@ async function connectLink() {
 let reportTimer = null;
 async function maybeReport(force = false) {
   if (link.status !== 'linked') return;
-  const [{ tabs, s, now, ctx }, sites] = await Promise.all([gather(), hasSites()]);
+  const [{ tabs, s, now, ctx }, sites, groups] = await Promise.all([gather(), hasSites(), chrome.tabGroups.query({}).catch(() => null)]);
   const dups = findDuplicates(tabs, ctx);
   const r = report({
     asleep: asleepCount(tabs, s.asleep),
@@ -625,6 +646,10 @@ async function maybeReport(force = false) {
     // the reload card's tabs and the Chat card's Gmail tabs, so Cool Head's card offers the same (logic/days.js)
     toReload: reloadable(tabs, s, ctx, sites).length,
     chatTabs: chatTabs(tabs, s, sites).length,
+    // the groups "Fold tab groups not used today" would change, so Cool Head offers it only when there is one
+    groupsToFold: groups ? toFold(groups, tabs, ctx.use, midnightOf(now), foldSleeps(ctx)).length : null,
+    // whether unsent typing and calls are checked (access to all sites), so Cool Head promises only what is checked
+    checksTyping: sites,
   });
   if (!force && sameReport(r, s.lastReport)) return;
   // On change, at most every 10 seconds (protocol, "report").
@@ -870,6 +895,8 @@ async function act(m) {
     }
     case 'sleep': {
       if (!tab) return W.DONE.failed;
+      // offline, with the hold on, the popup's Sleep waits like the keyboard shortcut: the tab could not reload
+      if (offlineHeld(await store.load())) return W.DONE.offlineHeld;
       // The person chose this tab, so sound and pinning don't stop it; the popup has already asked once about a
       // call or typing.
       const ids = await sleepMany([m.tabId], { force: true });
@@ -1198,9 +1225,11 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
   }).catch(oops);
 });
 
-// Puts a glanced-at tab straight back to sleep, unless something now holds it awake (a call, typing, sound, kept).
+// Puts a glanced-at tab straight back to sleep, unless something now holds it awake (a call, typing, sound, kept), or
+// Chrome is offline with the hold on, as for every other sleep.
 async function sleepGlanced(tabId) {
-  const { tabs, ctx } = await gather();
+  const { tabs, s, ctx } = await gather();
+  if (offlineHeld(s)) return;
   const t = tabs.find((x) => x.id === tabId);
   if (!t || !canSleepOnItsOwn(t, ctx)) return;
   const r = await sleepTab(tabId);
@@ -1317,6 +1346,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 // front, so the next awake tab to its right comes to the front first, and pressing it again sleeps tab after tab.
 async function sleepFrontTab(tab) {
   if (!tab || tab.discarded) return;
+  if (offlineHeld(await store.load())) { log('you', 'Sleep this tab: Chrome is offline, so it did not sleep'); return; }
   const tabs = await tabsNow({ windowId: tab.windowId });
   const show = tabToShowInstead(tabs, tab.id);
   if (show == null) { log('spared', `Did not sleep ${host(tab.url)}: it's the only tab in its window`, { tab: tab.id }); return; }
@@ -1329,6 +1359,7 @@ async function sleepFrontTab(tab) {
 async function sleepOtherTabs(tab) {
   if (!tab) return;
   const { tabs, s, now, ctx } = await gather();
+  if (offlineHeld(s)) { log('you', 'Sleep other tabs: Chrome is offline, so none slept'); return; }
   const ids = planSleepHidden(tabs.filter((t) => t.windowId === tab.windowId && t.id !== tab.id), planCtx(s, ctx, now));
   await sleepMany(ids, { why: () => 'the keyboard shortcut for other tabs' });
   await refreshBadge();

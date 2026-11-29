@@ -18,7 +18,7 @@ Cool Head for Chrome puts tabs you are not using to sleep and can pause extensio
 What it does
 • Sleeps tabs once you leave them. Effort sets how many stay loaded: Light keeps your 5 most used tabs, Balanced your 3, and Focus only the tab you're on.
 • Back to sleep after a quick look: a sleeping tab you open and leave within 10 seconds sleeps again at once, so looking for a tab does not wake them all.
-• Keeps what matters awake: calls, sound, unsent typing, pinned tabs, any tab you keep, and every tab from a site you choose.
+• Keeps what matters awake: sound, pinned tabs, any tab you keep, every tab from a site you choose, and, with access to sites, calls and unsent typing.
 • Shows which tabs are asleep: with access to sites, "zzZ" goes before a sleeping tab's title, in your theme's own text color.
 • Protected shows each tab it's keeping loaded and why, so you can keep it, sleep it, or close it.
 • Start a session: tick the tabs a task needs, like a meeting or a project, and the rest sleep until you want them back. When it ends, you can save its tabs as a tab group.
@@ -29,11 +29,12 @@ What it does
 • Reloads tabs open for days: a page open for days often uses much more memory than a fresh one, so it lists the tabs whose page loaded 2 days ago or more and reloads them with one click; never the tab you're on, or one with a call, sound, or unsent typing. Needs access to sites.
 • Gmail's Chat: says when Gmail loads Chat in a Gmail tab, about 300 MB even if you never open it, and opens Gmail's settings so you can turn it off. Only Gmail turns Chat off; the extension never blocks it.
 • An activity log in Settings shows what it did in the last 30 days, with sites by name only, kept on your computer.
+• Appearance: in Settings, choose Light or Dark for its pages, or System to match Chrome.
 • Saved windows: save a window you're done with for now into a bookmark folder named with a few words, how many tabs, and the date, and close it. Reopen it later with every tab asleep, or open it with Chrome's own Open all.
 • Pauses extensions you do not need, during a session or, with Cool Head, when memory is very tight, then turns them back on for you. Essentials such as password managers and security tools stay on by default, and you can switch any extension on or off at any time. One that runs on every site is listed first, since it adds memory to every tab. Pausing is off until you turn it on.
 
 Works on its own, or with Cool Head
-Cool Head is a free Mac app that keeps an eye on your Mac's memory, heat, and battery. Linked to it, the extension's Auto level puts tabs to sleep only when memory is actually short, so they reload less; its toolbar icon shows how tight memory is, like Cool Head's menu bar icon; and Cool Head's advice can act in Chrome with one click. Without it, the extension works on its own at the level you choose.
+Cool Head is a free Mac app that keeps an eye on your Mac's memory, heat, and battery. Linked to it, the extension's Auto level puts tabs to sleep only when memory slows your Mac, so they reload less; its toolbar icon shows how tight memory is, like Cool Head's menu bar icon; and Cool Head's advice can act in Chrome with one click. Without it, the extension works on its own at the level you choose.
 
 Private
 Everything stays on your computer. There's no account, no analytics, and no ads, and it sends nothing over the internet.
@@ -57,25 +58,30 @@ Open source (AGPL): https://github.com/ThePhilDiamond/CoolHead
 **Single purpose:**
 
 ```
-Reduces how much memory Chrome uses. It puts tabs the user is not using to sleep and, if the user turns it on, temporarily pauses extensions they do not need, while keeping awake what they need: calls, sound, unsent typing, and the tabs, sites, and extensions they choose. Every feature serves that one purpose: choosing which tabs sleep, marking sleeping tabs, showing which tabs are holding memory and why, sessions that keep only one task's tabs loaded, keyboard shortcuts to sleep tabs, closing duplicate tabs, saving a window as a bookmark folder to reopen later with its tabs asleep, moving tabs held by another tab suspender so they can sleep natively, and optionally linking to Cool Head, a Mac app that reports when the computer's memory is short.
+Reduces how much memory Chrome uses. It puts tabs the user is not using to sleep and, if the user turns it on, temporarily pauses extensions they do not need, while keeping awake what they need: sound, calls and unsent typing (with access to sites), and the tabs, sites, and extensions they choose. Every feature serves that one purpose: choosing which tabs sleep, marking sleeping tabs, showing which tabs are holding memory and why, sessions that keep only one task's tabs loaded, keyboard shortcuts to sleep tabs, closing duplicate tabs, reloading tabs open for days, which hold more memory than fresh ones, saying when Gmail's Chat is loaded and how to turn it off in Gmail, saving a window as a bookmark folder to reopen later with its tabs asleep, moving tabs held by another tab suspender so they can sleep natively, a log on the computer of what it did, and optionally linking to Cool Head, a Mac app that reports when the computer's memory is short.
 ```
 
 **Permission justifications:**
 
 | Permission | Justification to paste |
 |---|---|
-| tabs | Reads each tab's address, title, and state (loaded, asleep, playing sound, pinned) to choose which tabs to put to sleep, to find pages open twice, to list the tabs it keeps loaded and why, and to find tabs another tab suspender holds, which it reopens at their own address when the person asks. Puts tabs to sleep with chrome.tabs.discard. |
+| tabs | Reads each tab's address, title, and state (loaded, asleep, playing sound, pinned) to choose which tabs to put to sleep, to find pages open twice, to list the tabs it keeps loaded and why, to list tabs open for days and Gmail tabs with Chat loaded, and to find tabs another tab suspender holds, which it reopens at their own address when the person asks. Puts tabs to sleep with chrome.tabs.discard. When the person asks, reloads tabs open for days, and opens Gmail's settings at Chat in a Gmail tab. |
 | tabGroups | When a session ends, the person can save its tabs as a named tab group; Cool Head can also ask it to collapse groups the person is not using. |
-| storage | Keeps settings, the tabs and sites the person chose to keep, the session, which extensions may pause, and an activity log of what it did (sites by host name only, the last 30 days) in chrome.storage on the computer, because a Manifest V3 service worker stops when idle. |
-| nativeMessaging | Optionally links to Cool Head, a Mac app, through its helper, so tabs sleep only when the Mac's memory is short. Only counts are sent (tabs asleep, tabs held by reason), never addresses or titles, and only on the Mac. |
+| storage | Keeps settings, the tabs and sites the person chose to keep, the session, which extensions may pause, and an activity log of what it did (sites by host name only, and the names of extensions it paused or left on, the last 30 days) in chrome.storage on the computer, because a Manifest V3 service worker stops when idle. |
+| nativeMessaging | Optionally links to Cool Head, a Mac app, through its helper, so tabs sleep only when memory slows the Mac. Only counts (tabs asleep, tabs held by reason), the Effort level, and whether it can see unsent typing are sent, never addresses or titles, and only on the Mac. |
 | alarms | Wakes the service worker to put tabs to sleep after the person leaves them, and to find kept tabs again after Chrome restarts. |
-| contextMenus | Adds "Keep this tab loaded" and "Keep every tab of this site loaded" checkboxes to the page and toolbar menus. |
-| scripting | Registers its two page scripts, which say only whether a page has unsent typing or a live call, when the page started, and, in a Gmail tab, whether Gmail's Chat is loaded, and runs them in tabs already open when the person turns on "Unsent typing and calls". Neither reads page content. Just before a tab sleeps, it also runs a short script in that tab that puts "zzZ" before the page's title, so the person can see the tab is asleep; the page's own title comes back when it wakes. |
+| contextMenus | Adds "Keep this tab loaded" and "Keep every [site] tab loaded" checkboxes to the page and toolbar menus, with the site's own name in the second. |
+| scripting | Registers its two page scripts, which say only whether a page has unsent typing or a live call, when the page started, and, in a Gmail tab, whether Gmail's Chat is loaded, and runs them in tabs already open when the person turns on "Keep tabs with unsent typing or a call awake". Neither reads page content. Just before a tab sleeps, it also runs a short script in that tab that puts "zzZ" before the page's title, so the person can see the tab is asleep; the page's own title comes back when it wakes. |
 | favicon | Shows each tab's icon in the popup's lists, from Chrome's own icon cache. |
 | system.memory | Reads the computer's free memory, to show and decide how hard to work. |
-| management (optional, asked for when used) | Asked for only when the person turns on "Pause extensions", or asks to remove a tab suspender after its tabs are moved. During a session, or when Cool Head reports memory is very tight, pauses extensions the person has not kept on, and turns them back on when the session ends or memory clears. Never pauses an extension with tabs open on its own pages. Removing a suspender uses Chrome's own confirmation. |
+| management (optional, asked for when used) | Asked for only when the person turns on "Pause extensions when memory is very tight or a session runs", or asks to remove a tab suspender after its tabs are moved. During a session, or when Cool Head reports memory is very tight, pauses extensions the person has not kept on, and turns them back on when the session ends or memory clears. Never pauses an extension with tabs open on its own pages. Removing a suspender uses Chrome's own confirmation. |
 | bookmarks (optional, asked for when used) | Asked for only the first time the person saves a window. Saved windows writes the window's pages to a bookmark folder in its own "Cool Head windows" folder, lists that folder's contents, reopens a saved folder with its tabs asleep and then removes it, deletes one the person removes, and moves anything the person put in that folder to Other bookmarks. It reads no other bookmarks beyond the top folders' names, to find Other bookmarks. |
-| Host permissions, all sites (optional, asked for when used) | Asked for only when the person turns on "Unsent typing and calls". Lets its page scripts check whether a tab has unsent typing or a camera, microphone, or screen-sharing call, so those tabs never sleep and lose typing or end a call, and tell when each page started and whether Gmail's Chat is loaded, to offer reloading tabs open for days and to say what Chat costs. Only a yes or no, and a time, leave the page. It also lets the extension put "zzZ" before a sleeping tab's title, so the person can see which tabs are asleep. The person can turn it off at any time. |
+
+**Host permissions:** the dashboard shows no field for them, because the manifest asks for access to all sites only under `optional_host_permissions`, with no `host_permissions` and no content scripts. Their use is still explained in the scripting justification and the description, and test step 5 turns them on. If a later manifest adds `host_permissions` or content scripts and a field appears, paste:
+
+```
+Asked for only when the person turns on "Keep tabs with unsent typing or a call awake". Lets its page scripts check whether a tab has unsent typing or a camera, microphone, or screen-sharing call, so those tabs never sleep and lose typing or end a call, and tell when each page started and whether Gmail's Chat is loaded, to offer reloading tabs open for days and to say what Chat costs. Only a yes or no, and a time, leave the page. It also lets the extension put "zzZ" before a sleeping tab's title, so the person can see which tabs are asleep. The person can turn it off at any time.
+```
 
 **Remote code:** No, I am not using remote code. (Every script is in the package; the content security policy allows only the extension's own scripts.)
 
@@ -89,21 +95,21 @@ Then tick the three certifications: no selling or transferring to third parties 
 
 ## Distribution tab
 
-**Visibility:** Unlisted (anyone with the link can install it; it doesn't show in search), until testers have used the store copy. **Regions:** all.
+**Visibility:** Unlisted (anyone with the link can install it; it does not show in search), until testers have used the store copy. **Regions:** all.
 
 ## Test instructions tab
 
 ```
-The extension works on its own; the Cool Head Mac app is optional and not needed to review it.
-1. Open several tabs, then click the toolbar button. Effort, in the bottom bar, sets how many of the most used tabs stay loaded (Balanced: 3). Leave a tab and it goes to sleep 30 seconds later; it stays in the tab bar and reloads when clicked.
-2. Play a video or sound in a tab: it stays awake and appears in Protected with Keep, Sleep, and Close.
-3. Click "Start a session", keep a few tabs ticked, and press Start: the unticked tabs sleep. End the session from the menu.
-4. Press Command-Shift-S (Ctrl+Shift+S on Windows and Linux) on a tab: it sleeps, and the next awake tab to its right shows. Press it again to sleep that one too.
-5. Optional: in Settings, turn on "Keep tabs with unsent typing or a call awake" and allow access, then type in a form without sending it; that tab is held as "Unsent typing". With that access on, a tab that goes to sleep shows "zzZ" before its title.
-6. Click Saved windows in the bottom bar, then Save this window, then Save and close, and allow bookmarks when Chrome asks: the window closes and appears under Saved. Reopen brings its tabs back asleep in a new window and removes the folder. Command-Shift-Y (Ctrl+Shift+Y) opens the same save dialog directly.
-No account or sign-in is needed.
+No sign-in or Mac app needed.
+1. Open 6 tabs: Balanced keeps 3 loaded; the rest sleep 30 seconds after you leave them.
+2. Sound keeps a tab awake, in Protected.
+3. Start a session, untick tabs, start it: they sleep.
+4. Command-Shift-S (Ctrl+Shift+S) sleeps a tab.
+5. Settings: Keep tabs with unsent typing or a call awake, allow: sleeping tabs show zzZ.
+6. Saved windows, Save this window, Save and close, allow bookmarks; Reopen restores it asleep.
+7. Settings: Appearance, activity log.
 ```
 
-## After it's approved
+## Store ID
 
-The store's ID is `pobnaljpjmpbpokcdbjpmlkdaljhhcfm`. Cool Head's helper allows it from the release after 0.17.0, so the store copy links to the Mac app; until then the store copy works on its own. A copy loaded by hand keeps its own ID, `idncmcjhcnoknfiomdkjidgmjkglmghl`, from the manifest's key, and the helper allows both.
+The store's ID is `pobnaljpjmpbpokcdbjpmlkdaljhhcfm`. Cool Head's helper allows it from 0.18.0, so the store copy links to the Mac app. A copy loaded by hand keeps its own ID, `idncmcjhcnoknfiomdkjidgmjkglmghl`, from the manifest's key, and the helper allows both.

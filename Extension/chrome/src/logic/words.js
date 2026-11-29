@@ -79,8 +79,10 @@ export function freeLine(availableBytes, capacityBytes) {
   return `About ${gb(availableBytes)} of ${gb(capacityBytes)} free, by Chrome's count.`;
 }
 
-export const NOTICE_NOT_LINKED = 'With Cool Head, a free Mac app, tabs sleep only when memory is short, so they reload less.';
-export const NOTICE_NOT_RUNNING = 'Open Cool Head from your Applications folder, and tabs sleep only when memory is short, so they reload less.';
+export const NOTICE_NOT_LINKED = 'With Cool Head, a free Mac app, tabs sleep only when memory slows your Mac, so they reload less.';
+// for people who have Cool Head but have not linked it: the link is set up from Cool Head's side
+export const NOTICE_HAVE_IT = 'Have Cool Head already? In its Settings, press Set up beside Cool Head for Chrome.';
+export const NOTICE_NOT_RUNNING = 'Open Cool Head from your Applications folder, and tabs sleep only when memory slows your Mac, so they reload less.';
 export const GET_COOL_HEAD = 'Get Cool Head';
 export const GET_COOL_HEAD_LABEL = 'Get Cool Head, opens its website in a new tab';
 
@@ -120,12 +122,12 @@ export function levelLine(level, o = {}) {
     default: return '';
   }
 }
-export const AUTO_NEEDS = 'Auto needs Cool Head, which knows when memory is short.';
+export const AUTO_NEEDS = 'Auto needs Cool Head, which knows when memory slows your Mac.';
 
 // ---- held in memory ----
 export const PROTECTED = 'Protected';
 export const PROTECTED_TABS = 'Tabs';
-export const PAUSE_OFF = 'Pausing extensions is off, so they all stay on. Turn it on in Settings to choose which pause when memory is tight.';
+export const PAUSE_OFF = 'Pausing extensions is off, so they all stay on. Turn it on in Settings to choose which pause when memory is very tight.';
 export const PAUSE_ALLOW = 'Allow';
 export const OPEN_SETTINGS = 'Open Settings';
 // The pill under the band's title that goes back home from a tool, saying what waits there, as Cool Head's does.
@@ -324,8 +326,13 @@ export const DONE = {
   closedDuplicates: (n) => (n === 0 ? 'No duplicates to close.' : `Closed ${plural(n, 'duplicate tab')}. Chrome's History menu can reopen ${n === 1 ? 'it' : 'them'}.`),
   closedSomeDuplicates: (n, left) => `Closed ${plural(n, 'duplicate tab')}. Chrome did not close ${left === 1 ? 'the other one' : `the other ${left}`}.`,
   dupsFailed: 'Chrome did not close the duplicates, so nothing changed.',
+  noGroups: 'No tab groups are open, so there was nothing to fold.',
+  offlineHeld: 'Chrome is offline, so no tabs were put to sleep: they could not reload until you are back online. You can change this in Cool Head for Chrome\'s Settings, under Offline.',
+  openedExtensions: 'Opened the list of extensions in Cool Head for Chrome, where you choose which pause during a session, or when your Mac\'s memory is full.',
+  sessionOffline: 'Chrome is offline, so the session did not start: its other tabs would sleep and could not reload until you are back online. You can change this in Cool Head for Chrome\'s Settings, under Offline.',
+  offlineNoReload: 'Chrome is offline, so no tabs were reloaded: they could not load again until you are back online. You can change this in Cool Head for Chrome\'s Settings, under Offline.',
   foldedGroups: (g, t) => (g === 0
-    ? "No tab groups to fold: you've used each one today."
+    ? 'No tab groups to fold: each one was used today or is already folded.'
     : `Folded ${plural(g, 'tab group')} you have not used today and put ${plural(t, 'tab')} in them to sleep.`),
   rested: (n) => (n === 0 ? 'No extensions to pause: the rest are protected.' : `Paused ${plural(n, 'extension')} until memory clears.`),
   restNeedsYes: 'Cool Head for Chrome needs your yes before it can pause extensions. Open it from the toolbar to allow that.',
@@ -354,7 +361,7 @@ export const LEAVE_0 = 'As soon as you leave';
 export const LEAVE_0_WHY = 'Frees memory sooner.';
 export const LEAVE_NOTE = 'For Light, Balanced, and Focus.';
 export const LOOK_TITLE = 'Appearance';
-export const LOOK_CHOICES = [['system', 'System', 'Matches Chrome, which follows your Mac unless you set it.'], ['light', 'Light', null], ['dark', 'Dark', null]];
+export const LOOK_CHOICES = [['system', 'System', 'Matches Chrome, which follows your computer unless you set it.'], ['light', 'Light', null], ['dark', 'Dark', null]];
 export const ICON_TITLE = 'Toolbar icon';
 export const ICON_LEVELS = ['Memory fine', 'Tight', 'Very tight'];
 export const ICON_STYLES = [['badge', 'Status badge', 'Shapes and colors'], ['melting', 'Melting snowflake', 'Color-blind friendly']];
@@ -364,9 +371,9 @@ export const GLANCE_WHY = "A sleeping tab you open and leave within 10 seconds s
 export const SITES_TITLE = 'Typing and calls';
 export const SITES_ON = "On: tabs with unsent typing, or using the camera, microphone, or screen sharing, do not sleep on their own, so you do not lose what you typed or drop out of a call.";
 export const SITES_OFF = 'Off: a tab with unsent typing can sleep, and what you typed is lost when it reloads. A call that has been quiet for 10 minutes can sleep too, which ends it.';
-export const SITES_HOW = 'Chrome will ask to "read and change all your data on all websites". It only checks for unsent typing and calls, and puts "zzZ" before a sleeping tab\'s title; it never reads what you type, and nothing leaves your computer.';
+export const SITES_HOW = 'Chrome will ask to "read and change all your data on all websites". It checks for unsent typing and calls, notes when each page started and whether Gmail\'s Chat is loaded, and puts "zzZ" before a sleeping tab\'s title; it never reads what you type, and nothing leaves your computer.';
 export const SITES_TOGGLE = 'Keep tabs with unsent typing or a call awake';
-export const SITES_TOGGLE_WHY = 'Checks each site for typing and calls, and puts "zzZ" before a sleeping tab\'s title; never reads what you type.';
+export const SITES_TOGGLE_WHY = 'Checks each site for typing and calls, when its page started, and whether Gmail\'s Chat is loaded, and puts "zzZ" before a sleeping tab\'s title; never reads what you type.';
 export const SITES_ASKS = 'Chrome will ask to "read and change all your data on all websites", its words for any access to every site.';
 export const CLOSE_TOOL = 'Close';
 export const SITES_ON_HOW = 'To notice them, it checks each site for a text box with typing in it and for the camera, microphone, or screen sharing. It never reads what you type, and nothing leaves your computer.';
@@ -457,7 +464,7 @@ export const SETUP_STEPS = [
   ['Review your tabs', 'Click its icon to see which tabs are asleep, wake one, or keep one awake.'],
   ['Set the effort', 'Balanced, where it starts, keeps your 3 most used tabs loaded; the rest sleep 30 seconds after you leave them.'],
 ];
-export const SETUP_STEP_MAC = ['Link to the Mac app', 'With Cool Head, the free Mac app, open, choose Auto: tabs sleep only when memory is short.'];
+export const SETUP_STEP_MAC = ['Link to the Mac app', 'With Cool Head, the free Mac app, open, choose Auto: tabs sleep only when memory slows your Mac.'];
 export const setupStep = (n) => `Step ${n}`;
 export const SETUP_OPTIONAL = 'optional';
 export const SETUP_OPTIONAL_TAG = 'Optional';

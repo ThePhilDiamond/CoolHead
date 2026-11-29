@@ -42,9 +42,11 @@ test('alone on a Mac: says so, offers Cool Head, and Auto is unavailable with th
   assert.equal(v.band.title, 'Working on its own');
   assert.deepEqual(v.band.link, { state: 'notLinked', text: 'Not linked to Cool Head' });
   assert.equal(v.notice.link.url, 'https://github.com/ThePhilDiamond/CoolHead');
+  // someone who has Cool Head but has not linked it is told where the link is set up, not only to get the app
+  assert.match(v.notice.text, /Have Cool Head already\? In its Settings, press Set up beside Cool Head for Chrome\.$/);
   const auto = v.levels.options.find((o) => o.id === 'auto');
   assert.equal(auto.disabled, true);
-  assert.equal(v.levels.needs, 'Auto needs Cool Head, which knows when memory is short.');
+  assert.equal(v.levels.needs, 'Auto needs Cool Head, which knows when memory slows your Mac.');
 });
 
 test('alone because Cool Head is closed: says to open it, offers no download', () => {

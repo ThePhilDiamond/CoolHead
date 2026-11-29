@@ -125,7 +125,7 @@ export function buildView(i) {
   if (isMac && !linked && status !== 'connecting' && !inSession) {
     notice = status === 'notRunning'
       ? { text: W.NOTICE_NOT_RUNNING, link: null }
-      : { text: W.NOTICE_NOT_LINKED, link: { label: W.GET_COOL_HEAD, aria: W.GET_COOL_HEAD_LABEL, url: W.COOL_HEAD_URL } };
+      : { text: `${W.NOTICE_NOT_LINKED} ${W.NOTICE_HAVE_IT}`, link: { label: W.GET_COOL_HEAD, aria: W.GET_COOL_HEAD_LABEL, url: W.COOL_HEAD_URL } };
   }
 
   // ---- kept tabs to find again after a restart ----

@@ -92,7 +92,10 @@ extension Fixture {
         let countRead = report?.toSleep == nil && withCount?.toSleep == 12
             && oddCounts.map { $0?.asleep } == [4, 4, 4, 4, 4] && oddCounts.map { $0?.toSleep } == [nil, nil, nil, nil, -3]
         let request = ChromeLink.decode(ChromeLink.Request.self, from: bytes(#"{"v":1,"type":"request","id":"q7","action":"teleport","extra":true}"#))
+        // only this version is read: a later one changes what a message means (additions keep the number), so it's
+        // ignored, never misread; an earlier one too
         let v2 = bytes(#"{"v":2,"type":"link","app":"running"}"#)
+        let v0 = bytes(#"{"v":0,"type":"link","app":"running"}"#)
         let link = ChromeLink.encode(ChromeLink.Link(app: .running))
         let state = ChromeLink.encode(ChromeLink.State(memory: .slowed, freeMB: 812, chromeMB: 4100, hiddenTabsMB: nil, extensionsMB: 300, auto: true))
         let stateText = String(decoding: state, as: UTF8.self)
@@ -103,10 +106,11 @@ extension Fixture {
         review.append(("chrome-link-messages", countRead && report?.asleep == 4 && report?.held["hologram"] == 1 && report?.session.tabs == 9 && report?.level == .unknown
                        && request?.action == .unknown && request?.id == "q7"
                        && ChromeLink.decode(ChromeLink.Link.self, from: v2) == nil && ChromeLink.type(of: v2) == nil
+                       && ChromeLink.decode(ChromeLink.Link.self, from: v0) == nil && ChromeLink.type(of: v0) == nil
                        && ChromeLink.decode(ChromeLink.Link.self, from: newer) == nil && ChromeLink.type(of: bytes("[1]")) == nil
                        && link == bytes(#"{"app":"running","type":"link","v":1}"#)
                        && stateText.contains(#""hiddenTabsMB":null"#) && stateText.contains(#""extensionsMB":300"#) && roundTrips,
-                       "unknown fields, a new held reason, a new level, and a new action read; version 2 ignored; " + String(decoding: link, as: UTF8.self)))
+                       "unknown fields, a new held reason, a new level, and a new action read; versions 2 and 0 ignored; " + String(decoding: link, as: UTF8.self)))
 
         // Chrome's manifest: its name, stdio, the host's absolute path, and only our extension
         let id = "abcdefghijklmnopabcdefghijklmnop"
