@@ -111,11 +111,18 @@ struct PanelView: View {
                     }
                 }
                 .padding(16)
+                // never wider than the panel, at its left: while the panel widens for a scroll bar that macOS hasn't
+                // drawn yet (a few hundredths of a second), the text keeps its lines rather than spreading into the room
+                .frame(maxWidth: PanelView.width, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id(watcher.panelSession)          // rebuilt after each close, so everything starts collapsed
                 .background(GeometryReader { g in Color.clear.preference(key: MiddleHeight.self, value: g.size.height) })
             }
             .frame(height: min(max(middleHeight, 40), PanelView.maxMiddle))
+            // a scroll bar only while the middle scrolls: as Nerdy stuff or a card closes, what's inside is taller than
+            // the middle until the animation ends, and macOS showed a scroll bar for that moment, which with scroll bars
+            // that take room narrowed the cards and rewrapped their text, then widened them again
+            .scrollIndicators(middleHeight > PanelView.maxMiddle ? .automatic : .never)
             .onPreferenceChange(MiddleHeight.self) { middleHeight = $0 }
             // with nothing else open, Managed by Cool Head is: each time the panel opens, and when the last tool closes
             .onChange(of: watcher.panelSession) { PanelFocus.shared.open = PanelFocus.onHold }
@@ -529,8 +536,12 @@ struct CardView: View {
                 }
                 .foregroundStyle(Ink.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // a taller place to click than the caption itself, into the space above and below it, which is the
+                // card's and closes it: a click just off the line closed the card. The card's spacing is unchanged.
+                .padding(.vertical, 8)
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { facts.toggle() } }
+                .padding(.vertical, -8)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel(facts ? "Hide the nerdy stuff" : "Show the nerdy stuff")
