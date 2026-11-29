@@ -64,7 +64,7 @@ struct BatteryView: View {
                     Button("Battery settings") {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension")!)
                     }
-                    .buttonStyle(.bordered).controlSize(.small)
+                    .panelButton().controlSize(.small)
                     .help("Low Power Mode slows the Mac a little and dims the screen so the battery lasts longer. Switching it needs your password, so Cool Head opens Battery settings.")
                 }
             }

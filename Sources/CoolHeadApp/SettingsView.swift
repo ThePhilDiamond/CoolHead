@@ -51,7 +51,7 @@ struct SettingsView: View {
                             if case .available = updater.phase { await updater.install() }
                         }
                     }
-                    .controlSize(.small)
+                    .controlSize(.small).panelButton()
                 }
                 .padding(.vertical, 2)
             }
@@ -202,7 +202,7 @@ struct CompanionRow: View {
                     setUp = ChromeCompanion.installHostFile()
                     ChromeCompanion.openStorePage()
                 }
-                .controlSize(.small)
+                .controlSize(.small).panelButton()
                 .help("Lets Chrome start Cool Head's helper for this extension only, then opens its page in the Chrome Web Store, in Chrome.")
                 .accessibilityLabel("Set up \(ChromeCompanion.name)")
             }

@@ -325,7 +325,7 @@ struct NetworkView: View {
         HStack(spacing: 10) {
             switch tester.phase {
             case .reading, .ready:
-                Button("Start test") { tester.start() }.buttonStyle(RecommendedButton()).font(.callout)
+                Button("Start test") { tester.start() }.panelButton(prominent: true).controlSize(.small)
                     .disabled(tester.phase == .reading)
                 if tester.setup?.mayBeMetered == true {
                     Label(NetworkCheck.meteredNote, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.orange)
@@ -333,10 +333,10 @@ struct NetworkView: View {
                     Text(NetworkCheck.dataNote).foregroundStyle(Ink.muted)
                 }
             case .testing:
-                Button("Stop") { tester.stop() }.buttonStyle(.bordered)
+                Button("Stop") { tester.stop() }.panelButton()
                 Text("Stops the test. Or look elsewhere: it carries on, and its results wait here.").foregroundStyle(Ink.muted)
             case .done:
-                Button("Test again") { note = nil; allFixes = false; tester.start() }.buttonStyle(.bordered)
+                Button("Test again") { note = nil; allFixes = false; tester.start() }.panelButton()
                 // when, beside the button and in bold, to read out on a call later; results are kept 30 minutes. The
                 // time stands on its own, not in the explaining text, so it's easy to see
                 VStack(alignment: .leading, spacing: 2) {

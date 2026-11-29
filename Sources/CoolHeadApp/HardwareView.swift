@@ -101,7 +101,7 @@ struct HardwareView: View {
                 }
                 Spacer()
                 Button(showDiagnostics ? "Hide" : "How to test them") { showDiagnostics.toggle() }
-                    .buttonStyle(.bordered).controlSize(.small)
+                    .panelButton().controlSize(.small)
                     .help("Apple Diagnostics tests what Cool Head cannot read from inside macOS, such as the memory.")
             }
             if showDiagnostics {
@@ -150,11 +150,11 @@ struct HardwareView: View {
                     Spacer(minLength: 0)
                     if space.low {
                         Button("Clean up") { Tools.shared.hardware = false; Tools.shared.cleaner = true }
-                            .buttonStyle(.bordered).controlSize(.small)
+                            .panelButton().controlSize(.small)
                             .help("Opens the Cleaner, which finds leftovers that are safe to delete.")
                     }
                     Button("Storage settings") { NSWorkspace.shared.open(URL(string: ThisMac.storageSettings)!) }
-                        .buttonStyle(.bordered).controlSize(.small)
+                        .panelButton().controlSize(.small)
                         .help("macOS's own Storage page shows what's using the space, by kind, with its suggestions.")
                 }
             }
@@ -192,7 +192,7 @@ struct HardwareView: View {
                         Button("Set up Time Machine") {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Time-Machine-Settings.extension")!)
                         }
-                        .buttonStyle(.bordered).controlSize(.small).fixedSize()
+                        .panelButton().controlSize(.small).fixedSize()
                     }
                 }
             }
