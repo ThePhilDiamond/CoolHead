@@ -329,7 +329,7 @@ export const DONE = {
   noGroups: 'No tab groups are open, so there was nothing to fold.',
   offlineHeld: 'Chrome is offline, so no tabs were put to sleep: they could not reload until you are back online. You can change this in Cool Head for Chrome\'s Settings, under Offline.',
   openedExtensions: 'Opened the list of extensions in Cool Head for Chrome, where you choose which pause when memory is very tight.',
-  chatKept: 'Cool Head for Chrome will not suggest turning off Chat in Gmail again.',
+  offlineNoReload: 'Chrome is offline, so no tabs were reloaded: they could not load again until you are back online. You can change this in Cool Head for Chrome\'s Settings, under Offline.',
   foldedGroups: (g, t) => (g === 0
     ? "No tab groups to fold: you've used each one today."
     : `Folded ${plural(g, 'tab group')} you have not used today and put ${plural(t, 'tab')} in them to sleep.`),

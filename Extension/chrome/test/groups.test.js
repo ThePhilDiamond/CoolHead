@@ -20,4 +20,7 @@ test('the count leaves out a group already folded with every tab asleep, since f
   const tabs = [tab(10, 1, { discarded: true }), tab(20, 2, { discarded: false }), tab(30, 3, { discarded: true })];
   assert.deepEqual(toFold(groups, tabs, {}, midnight).map((g) => g.id), [2, 3]);
   assert.deepEqual(toFold([], tabs, {}, midnight), []);
+  // a folded group whose loaded tab is protected (a call, say): folding changes nothing, so it is not counted
+  const kept = [tab(40, 4, { discarded: false, audible: true })];
+  assert.deepEqual(toFold([{ id: 4, collapsed: true }], kept, {}, midnight, (t) => !t.discarded && !t.audible), []);
 });

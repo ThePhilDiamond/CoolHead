@@ -667,7 +667,7 @@ struct CardView: View {
                 // the one file Chrome needs to start Cool Head's helper for the extension, then its store page in Chrome
                 let ok = ChromeCompanion.installHostFile()
                 ChromeCompanion.openStorePage()
-                note = ok ? "Set up. Press Add to Chrome on the page that opened in Chrome; it links to Cool Head by itself."
+                note = ok ? "Set up. If \(ChromeCompanion.name) is not in Chrome yet, press Add to Chrome on the page that opened; it links to Cool Head by itself."
                           : "That did not work: Cool Head could not write Chrome's file for its helper."
                 noteFailed = !ok; acted = ok
                 watcher.log("Set up Cool Head for Chrome pressed: " + (ok ? "done" : "failed"))

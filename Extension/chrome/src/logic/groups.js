@@ -17,9 +17,10 @@ export function unusedToday(groups, tabs, use, midnight) {
   });
 }
 
-/** Of those, the ones folding would change: still open, or with a tab still loaded. One already folded with every tab
- *  asleep is left out, so Cool Head never offers a press that does nothing. */
-export function toFold(groups, tabs, use, midnight) {
+/** Of those, the ones folding would change: still open, or with a tab that would sleep (`sleeps`: loaded and not
+ *  protected). One already folded whose tabs are asleep or protected is left out, so Cool Head never offers a press
+ *  that does nothing. */
+export function toFold(groups, tabs, use, midnight, sleeps = (t) => !t.discarded) {
   return unusedToday(groups, tabs, use, midnight)
-    .filter((g) => !g.collapsed || tabs.some((t) => t.groupId === g.id && !t.discarded));
+    .filter((g) => !g.collapsed || tabs.some((t) => t.groupId === g.id && sleeps(t)));
 }

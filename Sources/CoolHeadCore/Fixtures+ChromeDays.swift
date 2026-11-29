@@ -56,9 +56,9 @@ extension Fixture {
             (many.first { $0.id == "reload" }, "Reload 3 Chrome tabs open for days",
              "This reloads them, which frees memory a page builds while it stays open. Tabs with typing not sent, a call, or sound are left alone.", .coolHead),
             (one.first { $0.id == "chat" }, "Turn off Chat in Gmail",
-             "This opens Gmail's settings at Chat and Meet in Chrome. If you do not use Chat, turning it off frees about 300 MB.", .you),
+             "This opens Gmail's settings at Chat and Meet in Chrome. If you do not use Chat, turning it off frees about 300 MB. If you use Chat, press I use Chat in Cool Head for Chrome's popup, and this goes.", .you),
             (many.first { $0.id == "chat" }, "Turn off Chat in Gmail",
-             "This opens Gmail's settings at Chat and Meet in Chrome. If you do not use Chat, turning it off frees about 300 MB in each of your 2 Gmail tabs.", .you),
+             "This opens Gmail's settings at Chat and Meet in Chrome. If you do not use Chat, turning it off frees about 300 MB in each of your 2 Gmail tabs. If you use Chat, press I use Chat in Cool Head for Chrome's popup, and this goes.", .you),
         ]
         for (f, title, words, doer) in want {
             guard let f else { bad.append("missing: \(title)"); continue }

@@ -244,11 +244,11 @@ public struct Fix: Identifiable {
     /// Head sends has one. As the extension tags the same step: sleeping tabs and folding groups give memory back now;
     /// reloading tabs open for days, turning off Gmail's Chat, and closing duplicate copies give some back (Helps;
     /// Close duplicate tabs is offered only while a copy is awake); setting up the extension, choosing which extensions
-    /// pause, and saying you use Chat change nothing now, so they're never promoted.
+    /// pause, change nothing now, so they're never promoted.
     public static let chromeTags: [String: Result] = [
         "sleepHidden": .fixesCause, "hideUnusedGroups": .fixesCause,
         "reloadOld": .eases, "openChatSettings": .eases, "closeDuplicates": .eases,
-        "setup": .informs, "openExtensionsList": .informs, "keepChat": .informs]
+        "setup": .informs, "openExtensionsList": .informs]
     /// Of those, the ones whose tag reads Helps later, as Cool Head for Chrome tags the same step (popup/render.js): setting
     /// up the extension, and choosing which extensions pause, which they do only when memory is full or a session runs.
     public static let chromeHelpsLater: Set<String> = ["setup", "openExtensionsList"]

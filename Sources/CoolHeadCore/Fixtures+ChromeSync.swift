@@ -3,10 +3,10 @@ import CoolHeadChromeLink
 
 /// Checks for the sync audit's gaps between Cool Head and Cool Head for Chrome (29 November 2026): what the report adds
 /// (groupsToFold, checksTyping), what Cool Head promises and offers by it, the tags set one by one, the notes, and
-/// Settings' line at each level.
+/// Settings' line at each level, and the one profile asked to open something.
 extension Fixture {
     /// Chrome's memory card while linked to an extension that sends the new counts: groups to fold, typing checked,
-    /// and Gmail's Chat loaded, so screenshots show every option the extension now offers here.
+    /// and Gmail's Chat loaded, so screenshots show the options the extension now offers here.
     static func chromeSyncSamples(_ now: Date) -> [(String, Card)] { [("chrome-sync", syncCard(now, groups: 2, typing: true, chat: 1))] }
 
     /// Chrome's memory card while linked, with the extension's counts as given.
@@ -56,15 +56,16 @@ extension Fixture {
         // and never recommended
         let ext = some.fixes.first { $0.id == "extensions" }
         out.append(("chrome-sync-extensions", ext?.title == "Choose which Chrome extensions pause" && ext?.result == .informs && ext?.impact == "Helps later" && ext?.recommended == false
-                        && ext?.consequence.contains("pause when your Mac's memory is full") == true,
+                        && ext?.consequence.hasSuffix("choose which extensions pause during a session, or when your Mac's memory is full.") == true,
                     String(describing: ext)))
 
-        // I use Chat: beside Turn off Chat, only from an extension that takes it, and only while Chat is offered
-        let chat = syncCard(now, groups: 0, typing: true, chat: 1), chatOld = syncCard(now, groups: nil, typing: nil, chat: 1), noChat = syncCard(now, groups: 0, typing: true, chat: 0)
-        let keep = chat.fixes.first { $0.id == "keepchat" }
-        out.append(("chrome-sync-keep-chat", keep?.title == "I use Chat in Gmail" && keep?.result == .informs && keep.map { if case .chromeCompanion("keepChat") = $0.kind { return true }; return false } == true
-                        && !chatOld.fixes.contains { $0.id == "keepchat" } && !noChat.fixes.contains { $0.id == "keepchat" || $0.id == "chat" },
-                    "\(String(describing: keep)); old \(chatOld.fixes.map(\.id)); none \(noChat.fixes.map(\.id))"))
+        // Turn off Chat in Gmail says how to tell the extension you use Chat, so someone who does is not offered it on
+        // every card; Cool Head offers no option of its own for that
+        let chat = syncCard(now, groups: 0, typing: true, chat: 1)
+        let off = chat.fixes.first { $0.id == "chat" }
+        out.append(("chrome-sync-chat", off?.consequence.hasSuffix("If you use Chat, press I use Chat in Cool Head for Chrome's popup, and this goes.") == true
+                        && !chat.fixes.contains { $0.id == "keepchat" },
+                    "\(String(describing: off)); \(chat.fixes.map(\.id))"))
 
         // every action Cool Head sends has its own tag, set one by one, and every tag is for an action that exists; the
         // actions it never sends (openPopup, restExtensions) need none
@@ -81,7 +82,6 @@ extension Fixture {
         let ok = { (done: String) in ChromeLink.ActionResult(id: "r", ok: true, done: done, count: 0) }
         let notes = [ChromeLinkServer.note(.openExtensionsList, ok("")) == "Opened the list of extensions in Cool Head for Chrome.",
                      ChromeLinkServer.note(.openExtensionsList, ok("Opened it.")) == "Opened it.",
-                     ChromeLinkServer.note(.keepChat, ok("Kept.")) == "Kept.",
                      ChromeLinkServer.note(.openPopup, ok("")) == ""]
         out.append(("chrome-sync-notes", notes.allSatisfy { $0 }, "\(notes)"))
 
@@ -89,7 +89,7 @@ extension Fixture {
         // has the words); here, from the card itself
         let sleepOK = syncCard(now, groups: 0, typing: true).fixes.first { $0.id == "sleep" }?.consequence ?? ""
         let sleepNo = syncCard(now, groups: 0, typing: false).fixes.first { $0.id == "sleep" }?.consequence ?? ""
-        out.append(("chrome-sync-typing-promise", sleepOK.hasSuffix("calls, sound, and unsent typing stay awake.") && sleepNo.contains("checked only when Typing and calls is on"),
+        out.append(("chrome-sync-typing-promise", sleepOK.hasSuffix("calls, sound, and unsent typing stay awake.") && sleepNo.contains("Unsent typing can be lost unless Keep tabs with unsent typing or a call awake is on"),
                     "\(sleepOK) / \(sleepNo)"))
 
         // Settings' line: what the extension does at the level it reports, in the extension's own words
@@ -98,8 +98,16 @@ extension Fixture {
                      ChromeCompanion.workingLine(.balanced).contains("3 most used tabs stay loaded"),
                      ChromeCompanion.workingLine(.focus).contains("only the tab you are on stays loaded"),
                      !ChromeCompanion.workingLine(nil).isEmpty,
+                     // the switch beside it off: the line says no tabs sleep on their own, never that they sleep on Auto
+                     ChromeCompanion.workingLine(.auto, auto: false).contains("no tabs sleep on their own"),
+                     ChromeCompanion.workingLine(.focus, auto: false) == ChromeCompanion.workingLine(.focus),
                      !ChromeCompanion.pitch.contains("memory is full") && ChromeCompanion.notLinkedLine.contains("slows your Mac")]
         out.append(("chrome-sync-working-line", lines.allSatisfy { $0 }, "\(lines)"))
+
+        // asking one profile: the linked one that connected first, whatever its descriptor number; none while none is linked
+        let one = [ChromeLinkServer.oneToAsk([(9, 1, true), (4, 2, true)]) == [9], ChromeLinkServer.oneToAsk([(9, 1, false), (4, 2, true)]) == [4],
+                   ChromeLinkServer.oneToAsk([(9, 1, false)]).isEmpty, ChromeLinkServer.oneToAsk([]).isEmpty]
+        out.append(("chrome-sync-one-profile", one.allSatisfy { $0 }, "\(one)"))
 
         // Nerdy stuff: the level, how many copies are awake, and the groups to fold
         let s = ChromeLinkServer.Summary(connected: true, toSleep: 4, reports: [

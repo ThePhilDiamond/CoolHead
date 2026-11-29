@@ -14,7 +14,9 @@ public enum ChromeCompanion {
     /// Settings' line for the extension while linked: what it does at the level it reports, in the extension's own words
     /// (Extension/chrome/src/logic/words.js, LEVEL_SHORT), so the two never describe it differently. Nil: profiles at
     /// different levels, or no report yet.
-    public static func workingLine(_ level: ChromeLink.Level?) -> String {
+    /// `auto`: Settings' switch for the extension's Auto (ChromeLinkServer.auto); off, Auto sleeps nothing, and the line says so.
+    public static func workingLine(_ level: ChromeLink.Level?, auto: Bool = true) -> String {
+        if level == .auto, !auto { return "Working with Cool Head: on Auto, which is off below, so no tabs sleep on their own." }
         switch level {
         case .auto: return "Working with Cool Head: on Auto, tabs you are not using sleep only when memory slows your Mac."
         case .light: return "Working with Cool Head: on Light, your 5 most used tabs stay loaded, and others sleep after you leave them."

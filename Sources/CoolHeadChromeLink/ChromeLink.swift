@@ -179,7 +179,7 @@ public enum ChromeLink {
     public enum Memory: String, Word { case fine, tight, slowed, veryTight, unknown }
     /// What Cool Head's card buttons ask the extension to do.
     public enum Action: String, Word, CaseIterable {
-        case sleepHidden, closeDuplicates, hideUnusedGroups, restExtensions, openExtensionsList, openPopup, reloadOld, openChatSettings, keepChat, unknown
+        case sleepHidden, closeDuplicates, hideUnusedGroups, restExtensions, openExtensionsList, openPopup, reloadOld, openChatSettings, unknown
     }
 
     /// From the host itself.
@@ -319,10 +319,11 @@ public enum ChromeLink {
 
     struct Envelope: Decodable { let v: Int; let type: String }
 
-    /// A message's type, if it's a JSON object of this version of the link or a later one (a later version only adds
-    /// messages and fields, which are ignored here: PROTOCOL.md); nil for anything else, which is ignored.
+    /// A message's type, if it's a JSON object of this version of the link; nil for anything else, which is ignored.
+    /// Additions keep the version; it changes only when a message's meaning changes, so each side reads only its own
+    /// (PROTOCOL.md), and a side that would misread a changed message ignores it.
     public static func type(of message: [UInt8]) -> String? {
-        guard let e = try? JSONDecoder().decode(Envelope.self, from: Data(message)), e.v >= version else { return nil }
+        guard let e = try? JSONDecoder().decode(Envelope.self, from: Data(message)), e.v == version else { return nil }
         return e.type
     }
 

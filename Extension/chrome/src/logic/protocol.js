@@ -7,7 +7,7 @@ import { MEMORY_STATES } from './auto.js';
 export const HOST_NAME = 'io.github.thephildiamond.coolhead';
 export const VERSION = 1;
 export const LEVELS = ['auto', 'light', 'balanced', 'focus'];
-export const ACTIONS = ['sleepHidden', 'closeDuplicates', 'hideUnusedGroups', 'restExtensions', 'openExtensionsList', 'openPopup', 'reloadOld', 'openChatSettings', 'keepChat'];
+export const ACTIONS = ['sleepHidden', 'closeDuplicates', 'hideUnusedGroups', 'restExtensions', 'openExtensionsList', 'openPopup', 'reloadOld', 'openChatSettings'];
 export const REPORT_EVERY_MS = 10 * 1000;
 
 const int = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
@@ -30,7 +30,8 @@ export function report({ asleep, held, session, duplicates, duplicatesAwake, ext
     toReload: int(toReload),
     chatTabs: int(chatTabs),
     duplicatesAwake: int(duplicatesAwake),
-    groupsToFold: int(groupsToFold),
+    // unknown (Chrome would not list its groups): left out, so Cool Head treats it as an extension that does not count them
+    ...(groupsToFold == null ? {} : { groupsToFold: int(groupsToFold) }),
     checksTyping: Boolean(checksTyping),
   };
 }
@@ -45,7 +46,8 @@ export function result(id, ok, done, count) {
 export function parseIncoming(msg) {
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return { kind: 'ignore', why: 'not an object' };
   // The host's own "link" message is written without "v" in the spec; accept a missing v, refuse an older one.
-  if (msg.v !== undefined && !(Number.isInteger(msg.v) && msg.v >= VERSION)) return { kind: 'ignore', why: 'version' };
+  // only this version: a later one changes what a message means (additions keep the number), so it is ignored, never misread
+  if (msg.v !== undefined && msg.v !== VERSION) return { kind: 'ignore', why: 'version' };
   switch (msg.type) {
     case 'link':
       if (msg.app === 'running' || msg.app === 'notRunning') return { kind: 'link', app: msg.app };

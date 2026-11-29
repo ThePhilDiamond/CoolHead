@@ -24,7 +24,7 @@ In Chrome's own storage on your computer: your settings, the tabs you've chosen 
 
 ## With Cool Head on a Mac
 
-If you install Cool Head, the free Mac app, the extension can link to it through a small helper that Chrome starts on your Mac. They talk only to each other, on your Mac. The extension sends counts only, such as how many tabs are asleep and how many are kept loaded for each reason, never an address or a title. Cool Head sends how much memory your Mac has free and whether it's slowing down, and can ask the extension to do what you click in Cool Head, such as putting hidden tabs to sleep.
+If you install Cool Head, the free Mac app, the extension can link to it through a small helper that Chrome starts on your Mac. They talk only to each other, on your Mac. The extension sends counts, such as how many tabs are asleep and how many are kept loaded for each reason, its Effort level, and whether it can see unsent typing, never an address or a title. Cool Head sends how much memory your Mac has free and whether it's slowing down, and can ask the extension to do what you click in Cool Head, such as putting hidden tabs to sleep.
 
 ## What it never does
 

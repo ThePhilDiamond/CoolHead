@@ -114,8 +114,8 @@ extension Fixture {
             MemoryAdvice.sleepChromeTabs(ctx(1), chrome: false, recommended: true).consequence.hasPrefix("This keeps it in the tab bar, and it reloads when you click it."),
             // unsent typing and calls are promised only when the extension can see them: a profile without access to
             // all sites, or an extension that does not say, and the option says where to turn the check on
-            MemoryAdvice.sleepChromeTabs(ctx(12, typing: false), chrome: false, recommended: true).consequence == "This keeps them in the tab bar, and each reloads when you click it. Tabs and sites you keep, and tabs playing sound, stay awake. Unsent typing and calls are checked only when Typing and calls is on in Cool Head for Chrome's Settings.",
-            MemoryAdvice.sleepChromeTabs(ctx(12, typing: nil), chrome: false, recommended: true).consequence.hasSuffix("Unsent typing and calls are checked only when Typing and calls is on in Cool Head for Chrome's Settings."),
+            MemoryAdvice.sleepChromeTabs(ctx(12, typing: false), chrome: false, recommended: true).consequence == "This keeps them in the tab bar, and each reloads when you click it. Tabs and sites you keep, and tabs playing sound, stay awake. Unsent typing can be lost unless Keep tabs with unsent typing or a call awake is on in Cool Head for Chrome.",
+            MemoryAdvice.sleepChromeTabs(ctx(12, typing: nil), chrome: false, recommended: true).consequence.hasSuffix("Unsent typing can be lost unless Keep tabs with unsent typing or a call awake is on in Cool Head for Chrome."),
             MemoryAdvice.sleepChromeTabs(ctx(0, typing: false), chrome: false, recommended: true).consequence == "This finds no tab to sleep now. The tabs out of sight are already asleep or kept awake, like tabs you keep or ones playing sound.",
             // the count is said once, in the title: never again in the card's explanation or the option's consequence
             { let c = companionCard(Date(timeIntervalSince1970: 1_790_000_000), .connected)

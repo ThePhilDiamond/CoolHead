@@ -89,6 +89,12 @@ public final class ChromeLinkServer: @unchecked Sendable {
                                        count: counts.isEmpty ? nil : counts.reduce(0) { $0 + max(0, $1) })
     }
 
+    /// The one profile to ask for a press that opens something in Chrome: the linked one that connected first (a
+    /// descriptor number can be reused, so the order is kept apart). None while no profile has said hello.
+    public static func oneToAsk(_ cs: [(fd: Int32, seq: Int, linked: Bool)]) -> [Int32] {
+        cs.filter(\.linked).min { $0.seq < $1.seq }.map { [$0.fd] } ?? []
+    }
+
     /// The note an option of the extension's shows once it has answered: its own sentence; with none, a sentence in
     /// Cool Head's voice, so a press never ends in an empty note. Nil (no answer within 10 seconds) asks whether Chrome
     /// is open.
@@ -119,9 +125,12 @@ public final class ChromeLinkServer: @unchecked Sendable {
         var source: DispatchSourceRead?
         var hello: ChromeLink.ExtensionHello?
         var report: ChromeLink.Report?
+        /// The order it connected in, for asking one profile (oneToAsk).
+        var seq = 0
         init(fd: Int32) { self.fd = fd }
     }
     private var connections: [Int32: Connection] = [:]
+    private var connected = 0
     private var lastState: ChromeLink.State?
     /// A request waiting on its answers: the connections asked and not yet answered, and the answers so far.
     private struct Pending {
@@ -173,6 +182,7 @@ public final class ChromeLinkServer: @unchecked Sendable {
     private func acceptOne() {
         guard let fd = ChromeLink.accept(listener) else { return }
         let c = Connection(fd: fd)
+        connected += 1; c.seq = connected
         connections[fd] = c
         let s = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         s.setEventHandler { [weak self] in self?.read(c) }
@@ -245,8 +255,7 @@ public final class ChromeLinkServer: @unchecked Sendable {
         queue.async { [self] in
             guard !connections.isEmpty else { done(nil); return }
             let id = UUID().uuidString
-            // one: the first linked profile, by the order its connection came
-            let asked = one ? Array(connections.values.filter { $0.hello != nil }.sorted { $0.fd < $1.fd }.prefix(1)) : Array(connections.values)
+            let asked = one ? ChromeLinkServer.oneToAsk(connections.values.map { ($0.fd, $0.seq, $0.hello != nil) }).compactMap { connections[$0] } : Array(connections.values)
             guard !asked.isEmpty else { done(nil); return }
             pending[id] = Pending(waiting: Set(asked.map(\.fd)), done: done)
             for c in asked { send(ChromeLink.Request(id: id, action: action), to: c) }

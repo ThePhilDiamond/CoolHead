@@ -236,6 +236,7 @@ struct IconStylePicker: View {
 struct CompanionRow: View {
     @State private var status = ChromeCompanion.status
     @State private var level = ChromeLinkServer.shared.summary.level
+    @AppStorage(ChromeLinkServer.autoKey) private var chromeAuto = true
     @State private var setUp = false
 
     var body: some View {
@@ -245,8 +246,8 @@ struct CompanionRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(ChromeCompanion.name).font(.callout)
                 // what it does at the level it reports, in its own words (ChromeCompanion.workingLine)
-                Text(status == .connected ? ChromeCompanion.workingLine(level)
-                     : setUp ? "Set up. Press Add to Chrome on the page that opened in Chrome; it links by itself."
+                Text(status == .connected ? ChromeCompanion.workingLine(level, auto: chromeAuto)
+                     : setUp ? "Set up. If it is not in Chrome yet, press Add to Chrome on the page that opened; it links by itself."
                      : ChromeCompanion.notLinkedLine)
                     .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
             }
