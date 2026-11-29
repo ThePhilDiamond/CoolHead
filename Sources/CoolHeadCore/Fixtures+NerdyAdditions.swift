@@ -366,12 +366,17 @@ extension Fixture {
             return Evidence.gather(pid: p.processIdentifier, measured: (0, 0))?.job ?? .unread
         }
         if signed() {
-            if jobOf(sleepCopy, ["XPC_SERVICE_NAME": "com.example.job", "PATH": "/usr/bin:/bin"]) != .label("com.example.job") { bad.append("the job label is not read from the environment") }
+            let labeledJob = jobOf(sleepCopy, ["XPC_SERVICE_NAME": "com.example.job", "PATH": "/usr/bin:/bin"])
+            if labeledJob != .label("com.example.job") { bad.append("the job label is not read from the environment: \(labeledJob)") }
             // an empty environment is shown, as macOS's own strings follow it: none
-            if jobOf(sleepCopy, [:]) != Evidence.Job.none { bad.append("an empty environment is not read as no label") }
-            if jobOf(sleepCopy, ["PATH": "/usr/bin:/bin", "OTHER": "XPC_SERVICE_NAME=fake", "XPC_SERVICE_NAMES": "no"]) != Evidence.Job.none { bad.append("another variable is taken for the job label") }
+            let emptyJob = jobOf(sleepCopy, [:])
+            if emptyJob != Evidence.Job.none { bad.append("an empty environment is not read as no label: \(emptyJob)") }
+            let otherJob = jobOf(sleepCopy, ["PATH": "/usr/bin:/bin", "OTHER": "XPC_SERVICE_NAME=fake", "XPC_SERVICE_NAMES": "no"])
+            if otherJob != Evidence.Job.none { bad.append("another variable is taken for the job label: \(otherJob)") }
         } else { jobNote = "; no copy of sleep could be signed, so the job label was not read from a process" }
-        if jobOf("/bin/sleep", ["XPC_SERVICE_NAME": "com.example.job"]) != .unread { bad.append("a hidden environment is not unread") }
+        // macOS's own sleep: its environment hidden (unread) on this Mac's macOS; where macOS shows it, read like any other
+        let platformJob = jobOf("/bin/sleep", ["XPC_SERVICE_NAME": "com.example.job"])
+        if platformJob != .unread && platformJob != .label("com.example.job") { bad.append("macOS's own program: \(platformJob)") }
         if Proc.job(1) != .unread { bad.append("launchd's own environment, another user's, is read") }
         // read once, then again only after 30 seconds and a change: a plist saved in place, as Apple's plist tools do,
         // without its folder's date changing (the dates set to whole seconds, so nothing but the plist's own differs)
