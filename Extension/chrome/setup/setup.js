@@ -5,6 +5,9 @@
 import { h } from '../popup/render.js';
 import { icon } from '../popup/icons.js';
 import * as W from '../src/logic/words.js';
+import { followLook } from '../src/look-page.js';
+
+followLook();
 
 const page = document.getElementById('page');
 page.classList.add('welcome');

@@ -7,6 +7,7 @@ import { planSleep, planSleepHidden, nextDueAt, canSleepOnItsOwn, LEVELS, LEAVE_
 import { recordActivation, pruneUse, replaceId, lastUsed, tabToShowInstead } from './logic/usage.js';
 import { nextAuto, autoAllowed, AUTO_OFF, currentMemory } from './logic/auto.js';
 import { toolbarLevel, drawToolbarIcon, ICON_STYLES } from './logic/toolbar-icon.js';
+import { lookOf } from './logic/look.js';
 import { findDuplicates, duplicateCount, awakeCopies } from './logic/duplicates.js';
 import { startPlan, join, leave, groupPlan } from './logic/session.js';
 import { rematch, keepRecord, windowOrdinals } from './logic/keep.js';
@@ -911,6 +912,9 @@ async function act(m) {
     case 'iconStyle':
       await store.save({ iconStyle: ICON_STYLES.includes(m.style) ? m.style : 'badge' });
       await refreshBadge();
+      return '';
+    case 'look':
+      await store.save({ look: lookOf(m.look) });
       return '';
     case 'theme':
       await store.save({ toolbarDark: Boolean(m.dark) });

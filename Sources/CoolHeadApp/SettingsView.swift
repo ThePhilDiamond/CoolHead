@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage("iconStyle") private var iconStyle = "badge"
     @AppStorage(RunningStrip.gaugesKey) private var gauges = false
     @AppStorage(Verbose.key) private var verbose = false
+    @AppStorage(AppearanceChoice.key) private var appearance = AppearanceChoice.system.rawValue
     @State private var login = LoginItem.on
     @State private var automatic = Updater.shared.automatic
     let updater = Updater.shared
@@ -61,6 +62,21 @@ struct SettingsView: View {
             }
             Text("Look").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
             group {
+                // light or dark for Cool Head's own windows, or the Mac's own (see Look); first, as in System Settings
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Appearance").font(.callout)
+                        Text("System matches your Mac.").font(.caption).foregroundStyle(Ink.muted)
+                    }
+                    Spacer()
+                    Picker("Appearance", selection: $appearance) {
+                        Text("System").tag(AppearanceChoice.system.rawValue)
+                        Text("Light").tag(AppearanceChoice.light.rawValue)
+                        Text("Dark").tag(AppearanceChoice.dark.rawValue)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+                Divider()
                 Text("Menu bar icon").font(.callout)
                 IconStylePicker(style: $iconStyle)
                 Divider()
@@ -85,6 +101,7 @@ struct SettingsView: View {
         .background(Ink.card, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
         .onChange(of: iconStyle) { NotificationCenter.default.post(name: MenuIcon.changed, object: nil) }
+        .onChange(of: appearance) { Look.applyAll() }
     }
 
     /// A group of settings in one bordered box, as in System Settings.

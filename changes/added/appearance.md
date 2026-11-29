@@ -1,0 +1,1 @@
+- Appearance, in Settings under Look: System, Light, or Dark. System follows your Mac, as before. Cool Head for Chrome has the same choice in its Settings, where System follows Chrome.

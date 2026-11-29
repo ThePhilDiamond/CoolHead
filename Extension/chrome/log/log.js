@@ -2,6 +2,9 @@
 // Copy, Save as a file, and Clear. It reads storage only; it never sends anything anywhere.
 import { LOG_KEY, LOG_CLEARED, kept } from '../src/log.js';
 import { clock, day, logText } from '../src/logic/explain.js';
+import { followLook } from '../src/look-page.js';
+
+followLook();
 
 const rows = document.getElementById('rows');
 const kindSelect = document.getElementById('kind');

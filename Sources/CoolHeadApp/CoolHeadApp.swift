@@ -125,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             // a shortcut menu, short: every setting, the version, and updates are on the Settings page in the panel,
             // behind the gear at the right of the toolbar
             let menu = NSMenu()
+            menu.appearance = Look.current
             menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
             menu.addItem(.separator())
             menu.addItem(withTitle: "About Cool Head", action: #selector(about), keyEquivalent: "").target = self
@@ -216,6 +217,9 @@ enum Alerts {
 /// The standard About panel, with what Cool Head is and where its source lives.
 @MainActor
 enum About {
+    /// The About window, once shown: macOS keeps it and shows the same one again.
+    static weak var window: NSWindow?
+
     static func show() {
         NSApp.activate(ignoringOtherApps: true)
         let body = NSFont.systemFont(ofSize: 11)
@@ -232,14 +236,33 @@ enum About {
                                           attributes: [.font: body, .link: URL(string: "https://github.com/ThePhilDiamond/CoolHead/blob/main/TERMS.md")!]))
         credits.addAttribute(.paragraphStyle, value: center, range: NSRange(location: 0, length: credits.length))
         // macOS shows the version and then the build number in brackets; they're the same here, so the build is left out
+        let before = Set(NSApp.windows.map(ObjectIdentifier.init))
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits, .applicationName: "Cool Head",
                                                      .applicationVersion: "Version \(CoolHead.version)", .version: ""])
+        // the window macOS made for it the first time (the one that wasn't there before), in the look from Settings
+        if window == nil { window = NSApp.windows.first { !before.contains(ObjectIdentifier($0)) } }
+        window?.appearance = Look.current
         // in front of the panel, which floats at the menus' level, when it's open; otherwise About opens behind it
         // `NSApp.windows`, not `orderedWindows`, which is empty for an app without a Dock icon, so 0.11.0 found nothing
         // to raise and About still opened behind the panel (tested in a throwaway app)
         if MenuPanel.isOpen {
             for w in NSApp.windows where w is NSPanel && !(w is MenuPanel) && w.isVisible && w.level < .abovePanel { w.level = .abovePanel }
         }
+    }
+}
+
+/// Appearance from the Settings page (AppearanceChoice), given to each of Cool Head's own windows as it opens, and to
+/// those open when it changes: the panel, About, the right-click menu, and the folder choosers. One window at a time
+/// rather than NSApp.appearance, so nothing reaches the menu bar icon, which is drawn in the menu bar's own text color.
+@MainActor
+enum Look {
+    /// nil for System: the window follows the Mac, and changes when the Mac does.
+    static var current: NSAppearance? { AppearanceChoice(stored: UserDefaults.standard.string(forKey: AppearanceChoice.key)).appearance }
+
+    /// After a change on the Settings page: every window of Cool Head's that's kept, open or not.
+    static func applyAll() {
+        for w in NSApp.windows where w is MenuPanel { w.appearance = current }
+        About.window?.appearance = current
     }
 }
 
@@ -623,8 +646,19 @@ enum Snapshot {
 /// macOS's own menu bar items (the Battery menu, for one). It replaces NSPopover, which always draws an arrow.
 /// It closes when you click elsewhere or press Escape, and follows its content's size up to a maximum height.
 @MainActor
+/// The panel's frosted background. Its edge is a layer color, which is fixed when set, so it's set again whenever the
+/// look changes (Appearance on the Settings page, or the Mac switching between light and dark).
+final class PanelBackground: NSVisualEffectView {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        edge()
+    }
+
+    func edge() { effectiveAppearance.performAsCurrentDrawingAppearance { layer?.borderColor = NSColor.separatorColor.cgColor } }
+}
+
 final class MenuPanel: NSPanel {
-    private let effect = NSVisualEffectView()
+    private let effect = PanelBackground()
     private var host: NSHostingController<PanelView>?
     private var monitor: Any?
     private weak var anchor: NSStatusBarButton?
@@ -652,8 +686,9 @@ final class MenuPanel: NSPanel {
         effect.layer?.cornerRadius = 12
         effect.layer?.masksToBounds = true
         effect.layer?.borderWidth = 0.5
-        effect.layer?.borderColor = NSColor.separatorColor.cgColor
         contentView = effect
+        appearance = Look.current
+        effect.edge()
     }
 
     override var canBecomeKey: Bool { true }      // for typing in Report a problem
@@ -677,6 +712,7 @@ final class MenuPanel: NSPanel {
         anchor = button
         for source in CardSources.all { source.panelOpened() }     // each at most once a minute
         PanelFocus.shared.opened += 1
+        appearance = Look.current
         if let size = host?.preferredContentSize, size.height > 0 { fit(size) } else { fit(NSSize(width: PanelView.width, height: 300)) }
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)

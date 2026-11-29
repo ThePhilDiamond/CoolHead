@@ -1,3 +1,5 @@
+:root.light { color-scheme: light; }
+:root.dark { color-scheme: dark; }
 :root { color-scheme: light dark; --ink: light-dark(#1D1D1F, #F5F5F7); --muted: light-dark(#55555C, #B4B4BA); --line: light-dark(#D8D8DD, #3A3A3F); --bg: light-dark(#FFFFFF, #1E1E20); --accent: light-dark(#1769D1, #6CA8F5); --err: light-dark(#B3261E, #FF8A80); }
 body { margin: 0; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; color: var(--ink); background: var(--bg); }
 header { position: sticky; top: 0; background: var(--bg); padding: 16px 20px 10px; border-bottom: 1px solid var(--line); }
