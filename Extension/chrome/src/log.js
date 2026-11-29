@@ -14,26 +14,46 @@ export const LOG_DAYS = 30;
 // and call reports, many a minute.
 export const ROUTINE = new Set(['check', 'memory', 'link', 'page']);
 
-let queue = Promise.resolve();
+// Entries wait here for the next write, so a burst (40 tabs slept at once) is one or two writes, not one each: every
+// write puts back the whole log, up to LOG_MAX entries.
+let pending = [];
+let chain = Promise.resolve();
+
+// When the log was last cleared on the Log page: anything from before it is dropped, even an entry a write already
+// under way puts back, so Clear can't be undone by the worker.
+export const LOG_CLEARED = 'testLogCleared';
 
 // kind: a short word the Log page can filter on (slept, check, link, memory, coolHead, you, rest, page, chrome, error).
 export function log(kind, text, data) {
   if (!TEST_BUILD && ROUTINE.has(kind)) return Promise.resolve();
-  const entry = { at: Date.now(), kind, text, ...(data ? { data } : {}) };
-  // One write at a time, so two events at once can't drop each other.
-  queue = queue.then(async () => {
-    const got = await chrome.storage.local.get(LOG_KEY);
-    const all = Array.isArray(got[LOG_KEY]) ? got[LOG_KEY] : [];
-    all.push(entry);
-    await chrome.storage.local.set({ [LOG_KEY]: kept(all, entry.at) });
-  }).catch(() => {});
-  return queue;
+  pending.push({ at: Date.now(), kind, text, ...(data ? { data } : {}) });
+  return flush();
 }
 
-// The entries kept: the last 30 days, at most the newest LOG_MAX. One from a time ahead of the clock is kept, so a
-// clock set back loses nothing.
-export function kept(all, now) {
-  const since = now - LOG_DAYS * 24 * 60 * 60 * 1000;
+// Drops what's older than 30 days, or from before a Clear, with nothing new: when the worker starts, so old entries
+// don't wait for the next thing it does.
+export function trimLog() {
+  return flush();
+}
+
+// One write at a time, so two events at once can't drop each other; each takes every entry waiting when it starts.
+function flush() {
+  chain = chain.then(async () => {
+    const batch = pending.splice(0);
+    const got = await chrome.storage.local.get([LOG_KEY, LOG_CLEARED]);
+    const stored = Array.isArray(got[LOG_KEY]) ? got[LOG_KEY] : [];
+    const keep = kept(stored.concat(batch), Date.now(), got[LOG_CLEARED]);
+    // a write that finds nothing waiting (an earlier one took it) and nothing to drop writes nothing
+    if (!batch.length && keep.length === stored.length) return;
+    await chrome.storage.local.set({ [LOG_KEY]: keep });
+  }).catch(() => {});
+  return chain;
+}
+
+// The entries kept: the last 30 days, none from before the last Clear, at most the newest LOG_MAX. One from a time
+// ahead of the clock is kept, so a clock set back loses nothing.
+export function kept(all, now, cleared) {
+  const since = Math.max(now - LOG_DAYS * 24 * 60 * 60 * 1000, typeof cleared === 'number' ? cleared + 1 : -Infinity);
   return all.filter((e) => typeof e?.at === 'number' && e.at >= since).slice(-LOG_MAX);
 }
 

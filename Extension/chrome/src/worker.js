@@ -19,7 +19,7 @@ import { buildView, buildStart, contextFrom, asleepCount } from './logic/view.js
 import { reloadable, chatTabs, chatHeld, chatSettingsUrl, isGmail, originOf, hostOf, CHAT, CHAT_SETTINGS_URL } from './logic/days.js';
 import { LinkClient } from './link-client.js';
 import * as sites from './sites.js';
-import { log, oops, testBuild } from './log.js';
+import { log, oops, testBuild, trimLog } from './log.js';
 import { host, explainCheck, checkSentence, ago } from './logic/explain.js';
 import { SLEEP_MARK, withRealTitle, markInPage, unmarkInPage } from './logic/mark.js';
 import { noteWindows, restorePlan, RESTORE_CHECK_MS } from './logic/minimized.js';
@@ -28,6 +28,9 @@ const VERSION = chrome.runtime.getManifest().version;
 const ALL_SITES = { origins: ['<all_urls>'] };
 const MANAGEMENT = { permissions: ['management'] };
 const BOOKMARKS = { permissions: ['bookmarks'] };
+
+// The activity log drops what's older than 30 days each time the worker starts, not only when it next writes.
+trimLog();
 
 // ---------- gathering ----------
 

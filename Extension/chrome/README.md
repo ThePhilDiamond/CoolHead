@@ -110,7 +110,7 @@ In a separate Chrome profile (or Chrome for Testing), never your everyday one:
 - `src/log.js` and `src/logic/explain.js`: the activity log and its words, what it did in every build and its routine checks too in the test build (`src/build.js`); `log/`: the Log page, opened from Settings.
 - `dev/`: the preview page and render script. `tools/`: the mock host and the browser test runner. `test/`: the Node tests.
 
-For the Chrome Web Store, `scripts/package-extension.sh` builds the upload, leaving out the manifest's `key`, `log/`, `dev/`, `tools/`, `test/`, `store/`, `package.json`, and this README. [store/listing.md](store/listing.md) has everything the store's dashboard asks for, and [docs/CHROME-PRIVACY.md](../../docs/CHROME-PRIVACY.md) is the privacy policy.
+For the Chrome Web Store, `scripts/package-extension.sh` builds the upload, leaving out the manifest's `key`, `dev/`, `tools/`, `test/`, `store/`, `package.json`, and this README. [store/listing.md](store/listing.md) has everything the store's dashboard asks for, and [docs/CHROME-PRIVACY.md](../../docs/CHROME-PRIVACY.md) is the privacy policy.
 
 ## Not in version 1
 

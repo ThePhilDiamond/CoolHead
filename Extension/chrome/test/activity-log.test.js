@@ -28,3 +28,33 @@ test('the store build keeps what it did for 30 days, and not its routine checks'
   assert.equal(k.length, LOG_MAX);
   assert.equal(k.at(-1).at, now);
 });
+
+test('a burst is one or two writes, a Clear sticks, and entries past 30 days go when the worker starts', async () => {
+  install();
+  const { log, trimLog, kept, LOG_KEY, LOG_CLEARED } = await import('../src/log.js');
+  const day = 24 * 3600e3;
+  const get = async () => (await chrome.storage.local.get(LOG_KEY))[LOG_KEY] || [];
+  // 40 tabs slept at once: every entry kept, in no more than two writes of the whole log
+  const set = chrome.storage.local.set;
+  let writes = 0;
+  chrome.storage.local.set = (items) => { if (LOG_KEY in items) writes++; return set.call(chrome.storage.local, items); };
+  await chrome.storage.local.remove(LOG_KEY);
+  const burst = Array.from({ length: 40 }, (_, i) => log('slept', `Slept site${i}.example.com: out of sight 30 minutes`));
+  await Promise.all(burst);
+  chrome.storage.local.set = set;
+  assert.equal((await get()).length, 40);
+  assert.ok(writes <= 2, `${writes} writes for 40 entries`);
+  // Clear on the Log page, then a write already under way puts the old entries back: they're dropped, there and on
+  // the page, and what comes after the Clear stays
+  const before = Date.now() - 10;
+  await chrome.storage.local.set({ [LOG_KEY]: [{ at: before - 5, kind: 'slept', text: 'old' }] });
+  await chrome.storage.local.set({ [LOG_CLEARED]: before });
+  assert.deepEqual(kept(await get(), Date.now(), before), []);
+  await log('woke', 'after the Clear');
+  assert.deepEqual((await get()).map((e) => e.text), ['after the Clear']);
+  // an entry 45 days old goes when the worker starts, with nothing new written
+  await chrome.storage.local.remove(LOG_CLEARED);
+  await chrome.storage.local.set({ [LOG_KEY]: [{ at: Date.now() - 45 * day, kind: 'slept', text: 'too old' }, { at: Date.now() - day, kind: 'slept', text: 'yesterday' }] });
+  await trimLog();
+  assert.deepEqual((await get()).map((e) => e.text), ['yesterday']);
+});
