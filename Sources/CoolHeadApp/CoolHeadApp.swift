@@ -658,19 +658,24 @@ final class MenuPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }      // for typing in Report a problem
 
+    /// The window's frame has one source, `fit`, from the size the content reports, and never changes inside a layout
+    /// pass. The content fills the window by its autoresizing mask, not by constraints, so AppKit never sizes the window
+    /// from constraints: with both, a change of size during layout asked for another layout, and on 29 November 2026
+    /// Cool Head 0.21.0 stopped with "more Update Constraints in Window passes than there are views in the window"
+    /// (NSWindow _postWindowNeedsUpdateConstraints, under _changeWindowFrameFromConstraintsIfNecessary) when a card's
+    /// Nerdy stuff was opened.
     func setContent(_ controller: NSHostingController<PanelView>) {
         host = controller
         controller.sizingOptions = [.preferredContentSize]
-        controller.view.translatesAutoresizingMaskIntoConstraints = false
+        controller.view.translatesAutoresizingMaskIntoConstraints = true
+        controller.view.autoresizingMask = [.width, .height]
+        controller.view.frame = effect.bounds
         effect.addSubview(controller.view)
-        NSLayoutConstraint.activate([
-            controller.view.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
-            controller.view.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
-            controller.view.topAnchor.constraint(equalTo: effect.topAnchor),
-            controller.view.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
-        ])
-        // keep the top edge under the icon as the content grows or shrinks
-        PanelSize.report = { [weak self] size in self?.fit(size) }
+        // keep the top edge under the icon as the content grows or shrinks: after the layout that measured it, and only
+        // when the frame would change
+        PanelSize.report = { [weak self] size in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.fit(size) } }
+        }
     }
 
     func show(under button: NSStatusBarButton) {
@@ -696,7 +701,8 @@ final class MenuPanel: NSPanel {
         var x = isVisible ? frame.minX : iconFrame.midX - w / 2
         x = min(max(x, visible.minX + 8), visible.maxX - w - 8)
         let top = iconFrame.minY - 6
-        setFrame(NSRect(x: x, y: top - h, width: w, height: h), display: true)
+        let r = NSRect(x: x, y: top - h, width: w, height: h).integral
+        if r != frame { setFrame(r, display: true) }
     }
 
     override func close() {
