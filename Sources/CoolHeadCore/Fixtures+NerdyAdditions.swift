@@ -344,7 +344,7 @@ extension Fixture {
         labeledProcess.job = .label("com.example.envs")
         if Origins.read(labeledProcess, launchFolders: dirs, now: t)?.launchItem?.label != "com.example.envs" { bad.append("Origins.read does not take launchd's label") }
         // the label read from a real process's environment, only XPC_SERVICE_NAME: a copy of sleep, signed ad hoc, shows
-        // its environment; macOS's own sleep hides it, so it is unread and matched by its arguments instead
+        // its environment on this Mac's macOS; macOS's own sleep hides it, so it is unread and matched by its arguments
         var jobNote = ""
         let sleepCopy = bin + "/sleep-copy"
         try? fm.copyItem(atPath: "/bin/sleep", toPath: sleepCopy)
@@ -354,29 +354,45 @@ extension Fixture {
             guard (try? c.run()) != nil else { return false }
             c.waitUntilExit(); return c.terminationStatus == 0
         }
-        func jobOf(_ program: String, _ env: [String: String]) -> Evidence.Job {
+        // what the watcher reads, and whether macOS shows the environment at all: told apart from Proc.job by a plain
+        // search of the buffer for the strings macOS puts after a shown environment (macOS 15 on CI shows none)
+        func jobOf(_ program: String, _ env: [String: String]) -> (job: Evidence.Job, shown: Bool) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: program)
             p.arguments = ["5"]
             p.environment = env
-            guard (try? p.run()) != nil else { return .unread }
+            guard (try? p.run()) != nil else { return (.unread, false) }
             defer { p.terminate(); p.waitUntilExit() }
-            for _ in 0..<200 where Proc.args(p.processIdentifier) != [program, "5"] { usleep(10_000) }
-            // as the watcher reads it
-            return Evidence.gather(pid: p.processIdentifier, measured: (0, 0))?.job ?? .unread
+            let pid = p.processIdentifier
+            for _ in 0..<200 where Proc.args(pid) != [program, "5"] { usleep(10_000) }
+            var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+            var size = 0
+            var raw = [UInt8]()
+            if sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 {
+                raw = [UInt8](repeating: 0, count: size)
+                if sysctl(&mib, 3, &raw, &size, nil, 0) != 0 { raw = [] } else { raw = Array(raw.prefix(size)) }
+            }
+            let text = String(decoding: raw.map { $0 == 0 ? 10 : $0 }, as: UTF8.self)
+            let shown = ["ptr_munge=", "main_stack=", "executable_"].contains { text.contains($0) }
+            return (Evidence.gather(pid: pid, measured: (0, 0))?.job ?? .unread, shown)
         }
         if signed() {
-            let labeledJob = jobOf(sleepCopy, ["XPC_SERVICE_NAME": "com.example.job", "PATH": "/usr/bin:/bin"])
-            if labeledJob != .label("com.example.job") { bad.append("the job label is not read from the environment: \(labeledJob)") }
-            // an empty environment is shown, as macOS's own strings follow it: none
-            let emptyJob = jobOf(sleepCopy, [:])
-            if emptyJob != Evidence.Job.none { bad.append("an empty environment is not read as no label: \(emptyJob)") }
-            let otherJob = jobOf(sleepCopy, ["PATH": "/usr/bin:/bin", "OTHER": "XPC_SERVICE_NAME=fake", "XPC_SERVICE_NAMES": "no"])
-            if otherJob != Evidence.Job.none { bad.append("another variable is taken for the job label: \(otherJob)") }
+            let cases: [(String, [String: String], Evidence.Job)] = [
+                ("the job label", ["XPC_SERVICE_NAME": "com.example.job", "PATH": "/usr/bin:/bin"], .label("com.example.job")),
+                ("an empty environment", [:], .none),
+                ("another variable like it", ["PATH": "/usr/bin:/bin", "OTHER": "XPC_SERVICE_NAME=fake", "XPC_SERVICE_NAMES": "no"], .none),
+            ]
+            var hidden = 0
+            for (what, env, want) in cases {
+                let r = jobOf(sleepCopy, env)
+                if !r.shown { hidden += 1; if r.job != .unread { bad.append("\(what), its environment hidden: \(r.job)") }; continue }
+                if r.job != want { bad.append("\(what): \(r.job)") }
+            }
+            if hidden == cases.count { jobNote = "; this macOS shows no other program's environment, so launch items are matched by their arguments" }
         } else { jobNote = "; no copy of sleep could be signed, so the job label was not read from a process" }
         // macOS's own sleep: its environment hidden (unread) on this Mac's macOS; where macOS shows it, read like any other
-        let platformJob = jobOf("/bin/sleep", ["XPC_SERVICE_NAME": "com.example.job"])
-        if platformJob != .unread && platformJob != .label("com.example.job") { bad.append("macOS's own program: \(platformJob)") }
+        let platform = jobOf("/bin/sleep", ["XPC_SERVICE_NAME": "com.example.job"])
+        if platform.job != (platform.shown ? .label("com.example.job") : .unread) { bad.append("macOS's own program: \(platform.job)") }
         if Proc.job(1) != .unread { bad.append("launchd's own environment, another user's, is read") }
         // read once, then again only after 30 seconds and a change: a plist saved in place, as Apple's plist tools do,
         // without its folder's date changing (the dates set to whole seconds, so nothing but the plist's own differs)
