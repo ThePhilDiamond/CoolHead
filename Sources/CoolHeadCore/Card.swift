@@ -228,8 +228,8 @@ public struct Fix: Identifiable {
     /// What it does about the problem, as the tag every option shows: one of `impacts`, so each word means one thing on
     /// every card (docs/CARD-TEMPLATE.md, Option cues).
     public var impact: String {
-        // setting up the extension does nothing now, but makes later cards able to do more
-        if case .chromeCompanion("setup") = kind, resultOverride == nil { return "Helps later" }
+        // setting up the extension, and choosing which extensions pause, do nothing now, but help later (Fix.chromeHelpsLater)
+        if case .chromeCompanion(let a) = kind, Fix.chromeHelpsLater.contains(a), resultOverride == nil { return "Helps later" }
         // sending a case does nothing for this card, but lets Cool Head's makers improve it for this and other Macs
         if case .share = kind { return "Improves Cool Head" }
         switch result {
@@ -249,6 +249,9 @@ public struct Fix: Identifiable {
         "sleepHidden": .fixesCause, "hideUnusedGroups": .fixesCause,
         "reloadOld": .eases, "openChatSettings": .eases, "closeDuplicates": .eases,
         "setup": .informs, "openExtensionsList": .informs, "keepChat": .informs]
+    /// Of those, the ones whose tag reads Helps later, as Cool Head for Chrome tags the same step (popup/render.js): setting
+    /// up the extension, and choosing which extensions pause, which they do only when memory is full or a session runs.
+    public static let chromeHelpsLater: Set<String> = ["setup", "openExtensionsList"]
 
     /// The same option, marked as one that ends the cause.
     public func fixingTheCause() -> Fix { var f = self; f.resultOverride = .fixesCause; return f }

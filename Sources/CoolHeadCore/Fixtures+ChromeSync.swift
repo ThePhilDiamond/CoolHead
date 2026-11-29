@@ -50,9 +50,10 @@ extension Fixture {
                         && fold?.closesSomething == false && !none.fixes.contains { $0.id == "groups" } && unknown.fixes.contains { $0.id == "groups" },
                     "\(String(describing: fold)); at 0: \(none.fixes.map(\.id)); unknown: \(unknown.fixes.map(\.id))"))
 
-        // the extensions option opens the list to choose which pause later: tagged Tells you more, never recommended
+        // the extensions option opens the list to choose which pause later: tagged Helps later, as the extension tags it,
+        // and never recommended
         let ext = some.fixes.first { $0.id == "extensions" }
-        out.append(("chrome-sync-extensions", ext?.title == "Choose which Chrome extensions pause" && ext?.result == .informs && ext?.recommended == false
+        out.append(("chrome-sync-extensions", ext?.title == "Choose which Chrome extensions pause" && ext?.result == .informs && ext?.impact == "Helps later" && ext?.recommended == false
                         && ext?.consequence.contains("pause when your Mac's memory is full") == true,
                     String(describing: ext)))
 
