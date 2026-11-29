@@ -141,10 +141,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     /// The panel, open on its Settings page.
     @objc func openSettings() {
-        showPanel()
+        // the page first, then the panel, so it's laid out and sized for Settings before it shows (MenuPanel.show)
         Tools.closeAll(Watcher.shared)
         PanelFocus.shared.foldSection()
         Tools.shared.settings = true
+        showPanel()
     }
 
     @objc func about() { About.show() }
@@ -668,7 +669,7 @@ final class MenuPanel: NSPanel {
     /// than there are views in the window" (NSWindow _postWindowNeedsUpdateConstraints, under
     /// _changeWindowFrameFromConstraintsIfNecessary) when a card's Nerdy stuff was opened. They also overrode fit's cap at
     /// the screen's height. The content keeps to the window's top left (PanelView), so in the turn before the frame
-    /// catches up, only the bottom edge is out of step.
+    /// catches up, only the bottom edge is out of step, and the right edge too when the scroll bar's room comes or goes.
     func setContent(_ controller: NSHostingController<PanelView>) {
         host = controller
         controller.sizingOptions = []
