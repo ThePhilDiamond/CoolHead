@@ -187,13 +187,15 @@ public struct Fix: Identifiable {
     public var impact: String {
         // setting up the extension does nothing now, but makes later cards able to do more
         if case .chromeCompanion("setup") = kind, resultOverride == nil { return "Helps later" }
+        // sending a case does nothing for this card, but lets Cool Head's makers improve it for this and other Macs
+        if case .share = kind { return "Improves Cool Head" }
         switch result {
         case .fixesCause: return "Fixes the cause"
         case .eases: return "Helps"
         case .informs: return "Tells you more"
         }
     }
-    public static let impacts = ["Fixes the cause", "Helps", "Helps later", "Tells you more"]
+    public static let impacts = ["Fixes the cause", "Helps", "Helps later", "Tells you more", "Improves Cool Head"]
     /// The same option, marked as one that ends the cause.
     public func fixingTheCause() -> Fix { var f = self; f.resultOverride = .fixesCause; return f }
     /// The same option, marked as losing something reopening can't bring back (see `caution`).
@@ -521,7 +523,7 @@ public struct Card {
     }
 
     // sent to Cool Head's makers only after you see it and choose to (see CaseReport)
-    static let share = Fix(id: "share", title: "Send this case", consequence: "This shows you what Cool Head saw. You choose whether to send it to Cool Head's makers.", kind: .share)
+    static let share = Fix(id: "share", title: "Send this case", consequence: "This shows you what Cool Head saw. You choose whether to send it to Cool Head's makers, so they can make Cool Head better for you and others.", kind: .share)
 
     static func lookUp(_ name: String, recommended: Bool) -> Fix {
         Fix(id: "lookup", title: "Search the web", consequence: "This searches for \u{201C}\(name)\u{201D} in your browser.", kind: .lookUp(name), recommended: recommended)

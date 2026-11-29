@@ -160,7 +160,8 @@ public struct NerdyStuff {
     /// about the problem, and its Caution; the recommended one with the card's line saying why.
     public static func options(_ c: Card) -> [String] {
         c.fixes.map { f in
-            var facts = [f.doer == .coolHead ? "one click" : "you do it", f.impact.lowercased()]
+            // the tag in the sentence's case: only its first letter lowered, so a name in it keeps its capitals
+            var facts = [f.doer == .coolHead ? "one click" : "you do it", f.impact.prefix(1).lowercased() + f.impact.dropFirst()]
             if f.caution { facts.append("Caution") }
             if f.closesSomething { facts.append("closes something") }
             if f.holdBack { facts.append("never put forward") }
