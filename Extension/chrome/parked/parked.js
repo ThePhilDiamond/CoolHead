@@ -4,6 +4,9 @@
 // (#title=…&url=…), so the suspender can be removed without closing the tab and losing the address.
 import { h } from '../popup/render.js';
 import * as W from '../src/logic/words.js';
+import { followLook } from '../src/look-page.js';
+
+followLook();
 
 const q = new URLSearchParams(location.hash.slice(1));
 const title = q.get('title') || W.PARKED_UNTITLED;

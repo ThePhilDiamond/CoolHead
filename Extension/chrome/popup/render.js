@@ -566,7 +566,7 @@ function screenTitle(title, on) {
 function radio(name, value, checked, title, why, onchange) {
   return h('label', { class: 'choice' },
     h('input', { type: 'radio', name, value: String(value), checked, 'data-key': `${name}-${value}`, onchange }),
-    h('span', {}, h('b', { text: title }), h('span', { class: 'why', text: why })));
+    h('span', {}, h('b', { text: title }), why ? h('span', { class: 'why', text: why }) : null));
 }
 
 function settingsScreen(view, ui, on) {
@@ -600,6 +600,11 @@ function settingsScreen(view, ui, on) {
         h('input', { type: 'checkbox', checked: st.sitesGranted, 'data-key': 'sites', onchange: (e) => on.sites(e.target.checked) }),
         h('span', {}, h('b', { text: W.SITES_TOGGLE }), h('span', { class: 'why', text: W.SITES_TOGGLE_WHY }))),
       st.sitesGranted ? null : h('p', { class: 'note', text: W.SITES_ASKS })),
+    // Light, Dark, or Chrome's own, as on Cool Head's Settings page (SettingsView.swift); for these pages only
+    h('section', { class: 'card', 'aria-labelledby': 'look-h' },
+      h('h2', { id: 'look-h', text: W.LOOK_TITLE }),
+      h('div', { role: 'radiogroup', 'aria-labelledby': 'look-h', style: 'margin-top:6px' },
+        W.LOOK_CHOICES.map(([look, name, why]) => radio('look', look, st.look === look, name, why, () => on.look(look))))),
     iconCard(st, on),
     h('section', { class: 'card', 'aria-labelledby': 'key-h' },
       h('h2', { id: 'key-h', text: W.SHORTCUT_TITLE }),

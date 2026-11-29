@@ -2,9 +2,10 @@ import AppKit
 import CoolHeadCore
 import SwiftUI
 
-/// Settings, in the panel like the other tools' pages, opened by the gear at the right end of the toolbar. What Cool Head
-/// does first, then how it looks, since the icon style and tool names are matters of taste and are grouped apart from the
-/// other settings; then About and Quit, so everything is in the panel and the right-click menu is only a shortcut.
+/// Settings, in the panel like the other tools' pages, opened by the gear at the right end of the toolbar, in two tabs:
+/// General, what Cool Head does, and Look, how it looks, since appearance, the icon style, and tool names are matters of
+/// taste and are grouped apart from the other settings; About and Quit on both, so everything is in the panel and the
+/// right-click menu is only a shortcut. One page grew taller than the panel on a laptop's screen, so it scrolled.
 struct SettingsView: View {
     @ObservedObject var tools = Tools.shared
     @AppStorage("notifications") private var notifications = true
@@ -12,79 +13,127 @@ struct SettingsView: View {
     @AppStorage("iconStyle") private var iconStyle = "badge"
     @AppStorage(RunningStrip.gaugesKey) private var gauges = false
     @AppStorage(Verbose.key) private var verbose = false
+    @AppStorage(AppearanceChoice.key) private var appearance = AppearanceChoice.system.rawValue
     @State private var login = LoginItem.on
     @State private var automatic = Updater.shared.automatic
     let updater = Updater.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Label("Settings", systemImage: "gearshape").font(.body.weight(.semibold))
+        let open = SettingsView.snapshotTab ?? SettingsTab(rawValue: tab) ?? .general
+        VStack(alignment: .leading, spacing: 0) {
+            // the tabs on top of the page, the open one joined to it (see FolderTab), and the ✕ at the right
+            HStack(alignment: .center, spacing: 2) {
+                ForEach(SettingsTab.allCases, id: \.self) { t in
+                    FolderTab(tab: t, open: open == t) { tab = t.rawValue }
+                }
                 Spacer()
                 Button { tools.settings = false } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
-                    .buttonStyle(.plain).foregroundStyle(Ink.muted).accessibilityLabel("Close")
+                    .buttonStyle(.plain).foregroundStyle(Ink.muted).padding(.trailing, 6).accessibilityLabel("Close")
             }
-            Text("General").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
-            group {
-                SettingSwitch(title: "Notifications", detail: "A quiet note when something needs a look.", on: $notifications)
-                Divider()
-                SettingSwitch(title: "Open at login", detail: nil, on: Binding(get: { login }, set: { LoginItem.set($0); login = LoginItem.on }))
-                Divider()
-                // each line under a setting is short, one line, so the page isn't crowded with explanation
-                // when it checks, on opening and once a day; Updater.schedule: a minute after launch, then every 24 hours
-                SettingSwitch(title: "Check for updates automatically", detail: "When Cool Head opens, then daily.",
-                              on: Binding(get: { automatic }, set: { updater.automatic = $0; automatic = $0 }))
-                Divider()
-                // the version, and checking now, here rather than as an Update button in the toolbar, which had no good
-                // place for the version number; the bar keeps its room for the tools' names
-                HStack {
-                    // what the number is, and how old, since a name and a bare number might not be clear to everyone
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Cool Head version \(CoolHead.version)").font(.callout)
-                        Text("Released \(CoolHead.releasedWords)").font(.caption).foregroundStyle(Ink.muted)
-                    }
-                    Spacer()
-                    Text(updateWord).font(.caption).foregroundStyle(Ink.muted)
-                    Button("Check Now") {
-                        Task {
-                            await updater.check(quiet: false)
-                            if case .available = updater.phase { await updater.install() }
+            .zIndex(1)          // in front of the page, so the open tab covers the page's edge where they join
+            // the page
+            VStack(alignment: .leading, spacing: 12) {
+                // both tabs laid out, one shown, so the page is the taller one's height on either and the panel doesn't jump
+                // when they're switched (see tabPane)
+                ZStack(alignment: .topLeading) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        group {
+                            SettingSwitch(title: "Notifications", detail: "A quiet note when something needs a look.", on: $notifications)
+                            Divider()
+                            SettingSwitch(title: "Open at login", detail: nil, on: Binding(get: { login }, set: { LoginItem.set($0); login = LoginItem.on }))
+                            Divider()
+                            // each line under a setting is short, one line, so the page isn't crowded with explanation
+                            // when it checks, on opening and once a day; Updater.schedule: a minute after launch, then every 24 hours
+                            SettingSwitch(title: "Check for updates automatically", detail: "When Cool Head opens, then daily.",
+                                          on: Binding(get: { automatic }, set: { updater.automatic = $0; automatic = $0 }))
+                            Divider()
+                            // the version, and checking now, here rather than as an Update button in the toolbar, which had no good
+                            // place for the version number; the bar keeps its room for the tools' names
+                            HStack {
+                                // what the number is, and how old, since a name and a bare number might not be clear to everyone
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Cool Head version \(CoolHead.version)").font(.callout)
+                                    Text("Released \(CoolHead.releasedWords)").font(.caption).foregroundStyle(Ink.muted)
+                                }
+                                Spacer()
+                                Text(updateWord).font(.caption).foregroundStyle(Ink.muted)
+                                Button("Check Now") {
+                                    Task {
+                                        await updater.check(quiet: false)
+                                        if case .available = updater.phase { await updater.install() }
+                                    }
+                                }
+                                .controlSize(.small).panelButton()
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        if ChromeCompanion.status != .noChrome {
+                            Text("Chrome").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                            group { CompanionRow() }
                         }
                     }
-                    .controlSize(.small).panelButton()
+                    .tabPane(shown: open == .general)
+                    VStack(alignment: .leading, spacing: 12) {
+                        group {
+                            // light or dark for the panel, or the Mac's own (see Look); first, as in System Settings
+                            HStack(alignment: .center) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Appearance").font(.callout)
+                                    Text("System matches your Mac.").font(.caption).foregroundStyle(Ink.muted)
+                                }
+                                Spacer()
+                                Picker("Appearance", selection: $appearance) {
+                                    Text("System").tag(AppearanceChoice.system.rawValue)
+                                    Text("Light").tag(AppearanceChoice.light.rawValue)
+                                    Text("Dark").tag(AppearanceChoice.dark.rawValue)
+                                }
+                                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                            }
+                            Divider()
+                            Text("Menu bar icon").font(.callout)
+                            IconStylePicker(style: $iconStyle)
+                            Divider()
+                            SettingSwitch(title: "Show tool names", detail: "Off: point at a tool to see its name.", on: $labels)
+                            Divider()
+                            // off to start, for less to read at the top: the gauges are clutter to anyone who doesn't know or care
+                            // what they mean
+                            SettingSwitch(title: "Show usage and temperature",
+                                          detail: "Gauges at the top of the panel.", on: $gauges)
+                            Divider()
+                            // off to start: for power users, who want the figures and sources on the card itself
+                            SettingSwitch(title: "Verbose mode", detail: "Key figures in place of each card's explanation.", on: $verbose)
+                        }
+                    }
+                    .tabPane(shown: open == .look)
                 }
-                .padding(.vertical, 2)
+                HStack {
+                    Button("About Cool Head") { About.show() }.buttonStyle(.link).font(.callout)
+                    Spacer()
+                    Button("Quit Cool Head") { NSApp.terminate(nil) }.controlSize(.small)
+                }
             }
-            if ChromeCompanion.status != .noChrome {
-                Text("Chrome").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
-                group { CompanionRow() }
-            }
-            Text("Look").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
-            group {
-                Text("Menu bar icon").font(.callout)
-                IconStylePicker(style: $iconStyle)
-                Divider()
-                SettingSwitch(title: "Show tool names", detail: "Off: point at a tool to see its name.", on: $labels)
-                Divider()
-                // off to start, for less to read at the top: the gauges are clutter to anyone who doesn't know or care
-                // what they mean
-                SettingSwitch(title: "Show usage and temperature",
-                              detail: "Gauges at the top of the panel.", on: $gauges)
-                Divider()
-                // off to start: for power users, who want the figures and sources on the card itself
-                SettingSwitch(title: "Verbose mode", detail: "Key figures in place of each card's explanation.", on: $verbose)
-            }
-            HStack {
-                Button("About Cool Head") { About.show() }.buttonStyle(.link).font(.callout)
-                Spacer()
-                Button("Quit Cool Head") { NSApp.terminate(nil) }.controlSize(.small)
-            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // under an open first tab the page's top left corner is square, so the tab's edge runs straight down into it
+            .background(Ink.card, in: SettingsView.page(open))
+            .overlay(SettingsView.page(open).strokeBorder(Ink.edge, lineWidth: 1))
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Ink.card, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Settings")
         .onChange(of: iconStyle) { NotificationCenter.default.post(name: MenuIcon.changed, object: nil) }
+        .onChange(of: appearance) { Look.applyAll() }
+    }
+
+    /// The tab that's open, kept between visits so Settings opens where it was left, as a Mac's Settings window does.
+    @AppStorage("settingsTab") private var tab = SettingsTab.general.rawValue
+    /// Screenshots show General (COOLHEAD_SNAPSHOT_SETTINGS=1 or anything else) or Look (=look), never the tab kept on
+    /// the Mac taking them, and without changing it.
+    static let snapshotTab: SettingsTab? = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SETTINGS"].map { $0 == "look" ? .look : .general }
+
+    /// The page's shape: rounded like every page, but square at the top left under an open first tab.
+    static func page(_ open: SettingsTab) -> UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: open == SettingsTab.allCases.first ? 0 : 10, bottomLeadingRadius: 10,
+                               bottomTrailingRadius: 10, topTrailingRadius: 10)
     }
 
     /// A group of settings in one bordered box, as in System Settings.
@@ -214,3 +263,77 @@ struct CompanionRow: View {
     }
 }
 
+
+/// Settings' two tabs.
+enum SettingsTab: String, CaseIterable {
+    case general, look
+    var name: String { self == .general ? "General" : "Look" }
+    var symbol: String { self == .general ? "gearshape" : "circle.lefthalf.filled" }
+}
+
+/// A tab on top of a page, like a folder's: the open one is the page's own color and edge, open at the bottom into the
+/// page, with its name in Cool Head blue and a short blue bar under it, inset from the tab's sides and above its foot so it
+/// doesn't read as a line between the tab and the page; the others are just their symbol and name, in gray.
+struct FolderTab: View {
+    let tab: SettingsTab
+    let open: Bool
+    let choose: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(spacing: 6) {
+                Image(systemName: tab.symbol).font(.system(size: 12, weight: .medium))
+                // the name's room is the bold one's either way, so the tabs beside it don't move on switching
+                ZStack {
+                    Text(tab.name).font(.callout.weight(.semibold)).hidden()
+                    Text(tab.name).font(.callout.weight(open ? .semibold : .regular))
+                }
+            }
+            .foregroundStyle(open ? Ink.accentText : hovering ? Ink.text : Ink.muted)
+            .fixedSize()
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 13)
+            .overlay(alignment: .bottom) {
+                if open { Capsule().fill(Ink.accent).frame(height: 3).padding(.horizontal, 8).padding(.bottom, 3) }
+            }
+            .background {
+                if open {
+                    // a point lower than the tab, over the page's edge, so the two are one shape; its sides end at the
+                    // edge (at 1.5 they ran half a point into the page)
+                    UnevenRoundedRectangle(topLeadingRadius: 9, topTrailingRadius: 9).fill(Ink.card).padding(.bottom, -1)
+                        .overlay(OpenBottom(radius: 9).stroke(Ink.edge, lineWidth: 1).padding(.bottom, -1))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(tab.name)
+        .accessibilityAddTraits(open ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// A tab's outline: up its left side, around the top corners, and down its right side, with no line along the bottom.
+struct OpenBottom: Shape {
+    let radius: CGFloat
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: 0.5, dy: 0.5), c = radius
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.maxY + 0.5))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + c))
+        p.addQuadCurve(to: CGPoint(x: r.minX + c, y: r.minY), control: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - c, y: r.minY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + c), control: CGPoint(x: r.maxX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY + 0.5))
+        return p
+    }
+}
+
+extension View {
+    /// One of a page's tabs, laid out whether or not it's shown (so the page keeps the taller one's height). Hidden, it
+    /// isn't seen and takes no clicks (SwiftUI doesn't send clicks to a view at no opacity; tested in an invisible copy),
+    /// and disabled and hidden from VoiceOver, so the keyboard and VoiceOver don't reach what can't be seen.
+    func tabPane(shown: Bool) -> some View {
+        opacity(shown ? 1 : 0).disabled(!shown).accessibilityHidden(!shown)
+    }
+}

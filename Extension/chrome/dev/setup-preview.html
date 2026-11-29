@@ -11,7 +11,8 @@
     const answer = new URLSearchParams(location.search).get('answer');
     const os = new URLSearchParams(location.search).get('os') || 'mac';
     window.chrome = { permissions: { contains: async () => answer === 'yes', request: () => new Promise(() => {}) },
-                      runtime: { sendMessage: async () => ({}), getPlatformInfo: async () => ({ os }) } };
+                      runtime: { sendMessage: async () => ({}), getPlatformInfo: async () => ({ os }) },
+                      storage: { local: { get: async () => ({}) }, onChanged: { addListener() {} } } };
     const theme = new URLSearchParams(location.search).get('theme');
     if (theme) document.documentElement.style.colorScheme = theme;
   </script>

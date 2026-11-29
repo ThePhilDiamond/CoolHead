@@ -1,0 +1,1 @@
+- The panel's thin edge changes with the Mac between light and dark; it kept the color it had when Cool Head started.

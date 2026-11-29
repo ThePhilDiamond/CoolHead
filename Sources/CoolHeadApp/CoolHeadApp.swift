@@ -122,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             panel.close()
             // a shortcut menu, short: every setting, the version, and updates are on the Settings page in the panel,
             // behind the gear at the right of the toolbar
+            // in the Mac's own look, like every menu, whatever Appearance is set to: Appearance is for the panel
             let menu = NSMenu()
             menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
             menu.addItem(.separator())
@@ -215,6 +216,7 @@ enum Alerts {
 /// The standard About panel, with what Cool Head is and where its source lives.
 @MainActor
 enum About {
+
     static func show() {
         NSApp.activate(ignoringOtherApps: true)
         let body = NSFont.systemFont(ofSize: 11)
@@ -239,6 +241,31 @@ enum About {
         if MenuPanel.isOpen {
             for w in NSApp.windows where w is NSPanel && !(w is MenuPanel) && w.isVisible && w.level < .abovePanel { w.level = .abovePanel }
         }
+    }
+}
+
+/// Appearance from the Settings page (AppearanceChoice), for the panel only, set as it opens and when the choice changes.
+/// The right-click menu, About, and the folder choosers keep the Mac's own look, like any other app's menus and windows.
+/// Set on the panel's window rather than NSApp.appearance, so nothing else changes, the menu bar icon included, which is
+/// drawn in the menu bar's own text color.
+@MainActor
+enum Look {
+    /// nil for System: the window follows the Mac, and changes when the Mac does.
+    static var current: NSAppearance? { AppearanceChoice(stored: UserDefaults.standard.string(forKey: AppearanceChoice.key)).appearance }
+
+    /// Light chosen on a Mac in Dark mode, or Dark on a Mac in Light mode. The panel's glass then takes its color from a
+    /// desktop in the other look (light glass over a dark desktop came out a flat gray), so the panel is solid instead, in
+    /// macOS's window color for its look. Known from the two settings, the choice and the Mac's (NSApp's look, which Cool
+    /// Head never sets). The glass still follows what's behind it, so a light Mac with a dark wallpaper keeps light glass
+    /// over dark, as macOS's own menus do.
+    static var againstMac: Bool {
+        guard let chosen = current?.bestMatch(from: [.aqua, .darkAqua]) else { return false }
+        return chosen != NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+    }
+
+    /// After a change on the Settings page: the panel, open or not.
+    static func applyAll() {
+        for case let panel as MenuPanel in NSApp.windows { panel.applyLook() }
     }
 }
 
@@ -618,12 +645,62 @@ enum Snapshot {
     }
 }
 
+/// The panel's frosted background. Its edge is a layer color, which is fixed when set, so it's set again whenever the
+/// look changes (Appearance on the Settings page, or the Mac switching between light and dark). In the window's look,
+/// not the view's own: a frosted view's look is the vibrant one, where the separator color is an opaque gray (darker
+/// than the cards in dark), rather than the faint line the panel has always had.
+final class PanelBackground: NSVisualEffectView {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        edge()
+    }
+
+    func edge() {
+        (window?.effectiveAppearance ?? effectiveAppearance).performAsCurrentDrawingAppearance {
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
+
+    /// In place of the glass when Appearance is set against the Mac (Look.againstMac): behind the content, the whole panel.
+    private let plain = SolidFill()
+
+    var solid: Bool {
+        get { !plain.isHidden }
+        set { plain.isHidden = !newValue }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        plain.frame = bounds
+        plain.autoresizingMask = [.width, .height]
+        plain.isHidden = true
+        addSubview(plain)          // first, so the panel's content, added after, is in front of it
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+}
+
+/// macOS's window color, solid. Drawn in updateLayer, which AppKit calls again whenever the look changes, so the layer's
+/// color, fixed once set, follows Light and Dark.
+final class SolidFill: NSView {
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+}
+
 /// The panel under the menu bar icon: a plain rounded rectangle with the system's translucent menu background, like
 /// macOS's own menu bar items (the Battery menu, for one). It replaces NSPopover, which always draws an arrow.
 /// It closes when you click elsewhere or press Escape, and follows its content's size up to a maximum height.
 @MainActor
 final class MenuPanel: NSPanel {
-    private let effect = NSVisualEffectView()
+    private let effect = PanelBackground()
+    /// Watches the Mac's own look (see Look.againstMac); kept for the panel's life, which is the app's.
+    private var macLook: NSKeyValueObservation?
+
+    /// The look from Settings, and the glass or the solid window color under it.
+    func applyLook() {
+        appearance = Look.current
+        effect.solid = Look.againstMac
+    }
     private var host: NSHostingController<PanelView>?
     private var monitor: Any?
     private weak var anchor: NSStatusBarButton?
@@ -651,8 +728,13 @@ final class MenuPanel: NSPanel {
         effect.layer?.cornerRadius = 12
         effect.layer?.masksToBounds = true
         effect.layer?.borderWidth = 0.5
-        effect.layer?.borderColor = NSColor.separatorColor.cgColor
         contentView = effect
+        applyLook()
+        effect.edge()
+        // the Mac switching between light and dark can put Appearance against it, or back in step
+        macLook = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.applyLook() }
+        }
     }
 
     override var canBecomeKey: Bool { true }      // for typing in Report a problem
@@ -689,6 +771,7 @@ final class MenuPanel: NSPanel {
         anchor = button
         for source in CardSources.all { source.panelOpened() }     // each at most once a minute
         PanelFocus.shared.opened += 1
+        applyLook()
         // laid out before it shows, so the first frame already has the content's size: show runs from a click or a menu
         // item, never inside a layout pass, so the frame can be set here
         host?.view.layoutSubtreeIfNeeded()

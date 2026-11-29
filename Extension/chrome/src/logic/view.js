@@ -1,5 +1,6 @@
 // What the popup shows, built from the tabs and the stored state. Pure, so the worker builds it from Chrome and
 // the preview page (dev/preview.html) builds the same thing from made-up data.
+import { lookOf } from './look.js';
 import * as W from './words.js';
 import { heldReasons, primaryReason, risk, isWebPage, REASON_ORDER, siteOf, siteRuleFor } from './reasons.js';
 import { currentMemory } from './auto.js';
@@ -255,6 +256,7 @@ export function buildView(i) {
       leaveDelayMs: s.leaveDelayMs,
       glanceSleep: s.glanceSleep !== false,
       iconStyle: s.iconStyle === 'melting' ? 'melting' : 'badge',
+      look: lookOf(s.look),
       sitesGranted: Boolean(i.sitesGranted),
       restEnabled: Boolean(s.restEnabled),
       managementGranted: Boolean(i.managementGranted),
