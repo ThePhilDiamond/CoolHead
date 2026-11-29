@@ -139,6 +139,10 @@ struct PanelView: View {
         .tint(Ink.accent)
         // the panel's window takes exactly this size, growing and shrinking with it (see PanelSize)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { PanelSize.report?($0) }
+        // at the window's top left whatever its size: for the turn before the window catches up with a change, and when
+        // the content is taller than the screen, where the window stops at the screen's height; centered, the top row
+        // went out of view
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// For screenshots: COOLHEAD_SNAPSHOT_ONLY shows only cards whose headline contains that phrase (or any of several, separated by |),
