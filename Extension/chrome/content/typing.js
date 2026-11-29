@@ -72,6 +72,12 @@
   send({ type: 'media', call: false, screen: false });
   check();
 
+  // When this page started, from the top frame, for the reload card (a page open for days uses more memory than a
+  // fresh one); and, from a frame of Gmail's Chat, that it is here, for the Chat card (logic/days.js). Only a time and a
+  // yes leave the page.
+  if (window === window.top) send({ type: 'loaded', at: performance.timeOrigin });
+  else if (location.hostname === 'chat.google.com') send({ type: 'chat' });
+
   // Calls and screen sharing, seen by content/media.js in the page's own world and passed here as a string.
   // A page could send this event itself, but all it could do is keep its own tab awake.
   document.addEventListener('coolhead-media', (e) => {

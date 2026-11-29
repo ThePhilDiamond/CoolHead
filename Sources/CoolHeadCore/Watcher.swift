@@ -1319,7 +1319,8 @@ public final class Watcher {
                               start: top?.kind == .job ? top?.evidence?.start : nil,
                               card: card, details: [],
                               reportSubject: subject)
-            mc.nerdy = NerdyStuff.memory(groups, mac: s, card: card, now: now, log: activity, key: "memory")
+            mc.nerdy = NerdyStuff.memory(groups, mac: s, card: card, now: now, log: activity, key: "memory",
+                                         chrome: ChromeLinkServer.forNerdy(ChromeLinkServer.shared.summary, companion: context.companion))
             mc.causeKey = "memory"
             if let e = top?.evidence { mc.displaySubject = Card.subject(e) }
             // trusting the biggest user never calms the memory card: trust is about how one app behaves, and memory running

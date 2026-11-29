@@ -56,7 +56,14 @@ extension Fixture {
         let recs = samples.filter { $0.1.recommended != nil }
         let reasons = samples.compactMap(\.1.why).filter { $0 != "Cool Head recommends this." }
         let counts = Fix.impacts.map { i in "\(i) \(samples.flatMap(\.1.fixes).filter { $0.impact == i }.count)" }.joined(separator: ", ")
-        let ok = offList.isEmpty && untrue.isEmpty && unmarked.isEmpty && wrong.isEmpty && later == "Helps later"
+        // sending a case improves Cool Head, and nothing else carries that tag, so it means one thing
+        let improves = samples.flatMap { s in s.1.fixes.filter { $0.impact == "Improves Cool Head" }.map { "\(s.0): \($0.id)" } }
+        let shareTags = Set(samples.flatMap(\.1.fixes).filter { $0.kind == .share }.map(\.impact))
+        // and Nerdy stuff's line keeps its capitals: "improves Cool Head", and says what sending it is for
+        let shareFacts = samples.lazy.compactMap { s in NerdyStuff.options(s.1).first { $0.hasPrefix("Send this case:") } }.first ?? ""
+        let sharing = shareTags == ["Improves Cool Head"] && improves.allSatisfy { $0.hasSuffix(": share") } && !improves.isEmpty
+            && shareFacts.contains("improves Cool Head") && Card.share.consequence.hasSuffix("so they can make Cool Head better for you and others.")
+        let ok = offList.isEmpty && untrue.isEmpty && unmarked.isEmpty && wrong.isEmpty && later == "Helps later" && sharing
         // once the recommended option is done: it goes, the next is the card's own pick where one click took its place,
         // else the first option left that acts and isn't Caution; never a Caution option; one at most, with its line
         var journey: [String] = []
@@ -164,7 +171,7 @@ extension Fixture {
         let ok3 = quits.isEmpty
         return [("option-cues", ok,
                  ok ? "\(samples.count) example cards; tags: \(counts); a line on all \(recs.count) recommended options, \(reasons.count) with a reason, each true of its facts"
-                    : "off the list: \(offList); untrue: \(untrue); no line: \(unmarked); unexpected: \(wrong); setup: \(later ?? "not offered")"),
+                    : "off the list: \(offList); untrue: \(untrue); no line: \(unmarked); unexpected: \(wrong); setup: \(later ?? "not offered"); Send this case: \(shareTags.sorted()), Improves Cool Head on \(improves), Nerdy stuff \"\(shareFacts)\", line \"\(Card.share.consequence)\""),
                 ("option-done-then-next", ok2, ok2 ? "\(nexts.count) cards put the next option forward once the recommended one is done, none Caution" : journey.joined(separator: "; ")),
                 ("quit-beside-restart", ok3, ok3 ? "\(said) quits beside a restart of the same app say \"\(Card.whenDoneWords)\"; none elsewhere, nor once the restart is done" : quits.joined(separator: "; "))]
     }

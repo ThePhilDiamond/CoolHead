@@ -31,7 +31,7 @@ const budget2 = T('Spring budget', 'https://sheets.example.com/d/budget');
 const hiring = T('Hiring plan', 'https://docs.example.com/hiring', { lastAccessed: NOW - 40 * MIN });
 const notes = T('Supplier research notes', 'https://notes.example.com/supplier', { lastAccessed: NOW - 60 * MIN });
 const wiki = T('Team wiki', 'https://wiki.example.com/home', { lastAccessed: NOW - 120 * MIN, windowId: 2 });
-const asleep = Array.from({ length: 23 }, (_, n) => T(`Article ${n + 1}`, `https://news.example.com/${n}`, { discarded: true, lastAccessed: NOW - (200 + n) * MIN, windowId: n % 2 ? 2 : 1 }));
+const asleep = Array.from({ length: Number(q.get('asleep')) || 23 }, (_, n) => T(`Article ${n + 1}`, `https://news.example.com/${n}`, { discarded: true, lastAccessed: NOW - (200 + n) * MIN, windowId: n % 2 ? 2 : 1 }));
 const tabs = [front, call, budget, deck, music, sync, form, calendar, tracker, inbox1, inbox2, budget2, hiring, notes, wiki, ...asleep];
 
 const use = {
@@ -108,6 +108,13 @@ if (screen === 'settings') ui.screen = 'settings';
 // Moving a suspender's tabs (made-up suspender and counts): ?screen=migrate, migrate-running, migrate-done, home-later
 view.migrate = { count: 37, from: 'Tab Napper', later: false, running: false, done: 0, total: 0, result: null };
 if (screen === 'dups') view.duplicates = W.duplicatesCard([{ title: 'Harbor & Pine budget', closeIds: [801] }, { title: 'Team calendar', closeIds: [802, 803] }]);
+// Tabs open for days, and Gmail's Chat (made-up tabs): ?screen=days
+if (screen === 'days') {
+  view.duplicates = null;
+  view.reload = W.reloadCard([{ id: inbox1.id, title: 'Inbox (1,204)', days: 6 }, { id: calendar.id, title: 'Team calendar', days: 3 }]);
+  view.gmailChat = W.chatCard(1);
+  view.recommended = { id: 'reload', why: W.recommendsLine(null) };
+}
 if (screen === 'migrate') ui.screen = 'migrate';
 if (screen === 'migrate-stuck') { ui.screen = 'migrate'; Object.assign(view.migrate, { count: 0, result: { moved: 36, failed: 0, stuck: 1, removeId: 'x', removeName: 'The Marvellous Suspender' } }); }
 if (screen === 'settings-migrating') { ui.screen = 'settings'; Object.assign(view.migrate, { running: true, done: 12, total: 37 }); }

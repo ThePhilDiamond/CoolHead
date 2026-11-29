@@ -7,7 +7,7 @@ import { planSleep, planSleepHidden, nextDueAt, canSleepOnItsOwn, LEVELS, LEAVE_
 import { recordActivation, pruneUse, replaceId, lastUsed, tabToShowInstead } from './logic/usage.js';
 import { nextAuto, autoAllowed, AUTO_OFF, currentMemory } from './logic/auto.js';
 import { toolbarLevel, drawToolbarIcon, ICON_STYLES } from './logic/toolbar-icon.js';
-import { findDuplicates, duplicateCount } from './logic/duplicates.js';
+import { findDuplicates, duplicateCount, awakeCopies } from './logic/duplicates.js';
 import { startPlan, join, leave, groupPlan } from './logic/session.js';
 import { rematch, keepRecord, windowOrdinals } from './logic/keep.js';
 import { restPlan, shouldWake, columns, move, withOpenTabs } from './logic/extensions.js';
@@ -16,9 +16,10 @@ import { heldCounts, siteOf, siteRuleFor, heldReasons, risk } from './logic/reas
 import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn } from './logic/windows.js';
 import { report, sameReport, reportDue, REPORT_EVERY_MS } from './logic/protocol.js';
 import { buildView, buildStart, contextFrom, asleepCount } from './logic/view.js';
+import { reloadable, chatTabs, chatHeld, chatSettingsUrl, isGmail, originOf, hostOf, CHAT, CHAT_SETTINGS_URL } from './logic/days.js';
 import { LinkClient } from './link-client.js';
 import * as sites from './sites.js';
-import { log, oops, testBuild } from './log.js';
+import { log, oops, testBuild, trimLog } from './log.js';
 import { host, explainCheck, checkSentence, ago } from './logic/explain.js';
 import { SLEEP_MARK, withRealTitle, markInPage, unmarkInPage } from './logic/mark.js';
 import { noteWindows, restorePlan, RESTORE_CHECK_MS } from './logic/minimized.js';
@@ -27,6 +28,9 @@ const VERSION = chrome.runtime.getManifest().version;
 const ALL_SITES = { origins: ['<all_urls>'] };
 const MANAGEMENT = { permissions: ['management'] };
 const BOOKMARKS = { permissions: ['bookmarks'] };
+
+// The activity log drops what's older than 30 days each time the worker starts, not only when it next writes.
+trimLog();
 
 // ---------- gathering ----------
 
@@ -216,8 +220,8 @@ function ensureMenu() {
     // which is harmless, so its error is read and dropped.
     chrome.contextMenus.create({ id: 'keep', title: W.MENU_KEEP, type: 'checkbox', contexts: ['page', 'frame', 'action'] }, () => void chrome.runtime.lastError);
     chrome.contextMenus.create({ id: 'site', title: W.menuSite('this site'), type: 'checkbox', contexts: ['page', 'frame', 'action'] }, () => void chrome.runtime.lastError);
-    // The test build only: the Log page, from the toolbar button's right-click menu.
-    if (testBuild) chrome.contextMenus.create({ id: 'log', title: 'Open the test log', contexts: ['action'] }, () => void chrome.runtime.lastError);
+    // The test build only: the Log page from the toolbar button's right-click menu too (every build has it in Settings).
+    if (testBuild) chrome.contextMenus.create({ id: 'log', title: 'Open the activity log', contexts: ['action'] }, () => void chrome.runtime.lastError);
   });
 }
 
@@ -323,6 +327,55 @@ async function endSession(save, name) {
 
 async function hasManagement() {
   return chrome.permissions.contains(MANAGEMENT);
+}
+
+function hasSites() {
+  return chrome.permissions.contains(ALL_SITES).catch(() => false);
+}
+
+// Reloads the tabs open for days that can reload without losing anything (logic/days.js, reloadable), checked again
+// now rather than taken from the popup. Each one's start time is forgotten at once, so the card does not offer it
+// again before the new page says when it started; only the time read here, since a page that reloads quickly may
+// have said its own new start meanwhile.
+async function reloadOld() {
+  const [{ tabs, s, ctx }, sites] = await Promise.all([gather(), hasSites()]);
+  const rows = reloadable(tabs, s, ctx, sites);
+  const done = (await Promise.all(rows.map((r) => chrome.tabs.reload(r.id).then(() => r, () => null)))).filter(Boolean);
+  if (done.length) {
+    await store.change((st) => {
+      const loadedAt = { ...st.loadedAt };
+      for (const r of done) if (loadedAt[r.id]?.at === r.at && loadedAt[r.id]?.origin === r.origin) delete loadedAt[r.id];
+      return { loadedAt };
+    });
+  }
+  log('closed', rows.length ? `Reloaded ${done.length} of ${rows.length} tabs open for days` : 'No tabs open for days to reload');
+  return { ok: rows.length === 0 || done.length > 0, count: done.length, done: W.DONE.reloaded(done.length, rows.length) };
+}
+
+// Gmail's settings at Chat and Meet, in a Gmail tab with Chat, brought forward: only the part of its address after
+// "#" changes (logic/days.js, chatSettingsUrl), so Gmail does not reload and stays on that tab's account. A tab with
+// a call, screen sharing, or typing not sent is left as it is. Asked by Cool Head, which asks every linked profile,
+// only a profile whose own report counts a Gmail tab with Chat acts, so "I use Chat", and Chat already off, hold
+// there too; the others answer not done, with no words, so the profile that acted speaks. From the popup, any Gmail
+// tab if none is counted, and a new one only when no Gmail tab is open. Once opened, the card goes without site
+// access (`chatOpened`), since only Gmail knows whether Chat was turned off.
+async function openChatSettings({ create = true } = {}) {
+  const [{ tabs, s, ctx }, sites] = await Promise.all([gather(), hasSites()]);
+  const withChat = chatTabs(tabs, s, sites);
+  // from the popup: the counted ones first, then any other Gmail tab, awake ones before sleeping ones
+  const others = create ? tabs.filter((t) => isGmail(t.url) && !withChat.includes(t)).sort((a, b) => Number(a.discarded) - Number(b.discarded)) : [];
+  const candidates = [...withChat, ...others];
+  if (!candidates.length && !create) return { ok: false, count: 0, done: '' };
+  const tab = candidates.find((t) => !chatHeld(t, ctx));
+  if (candidates.length && !tab) return { ok: false, count: 0, done: W.DONE.chatHeld };
+  const opened = tab
+    ? await chrome.tabs.update(tab.id, { url: chatSettingsUrl(tab.url), active: true }).catch(() => null)
+    : await chrome.tabs.create({ url: CHAT_SETTINGS_URL }).catch(() => null);
+  if (!opened) return { ok: false, count: 0, done: W.DONE.failed };
+  await chrome.windows.update(opened.windowId, { focused: true }).catch(() => {});
+  await store.save({ chatOpened: true });
+  maybeReport().catch(oops);
+  return { ok: true, count: 0, done: W.DONE.chatOpened };
 }
 
 async function restExtensions(reason) {
@@ -464,18 +517,33 @@ async function answerLinkRequest({ action }) {
       return openPopup();
     case 'openPopup':
       return openPopup();
+    case 'reloadOld':
+      return reloadOld();
+    case 'openChatSettings':
+      return openChatSettings({ create: false });
     default:
       return { ok: false, count: 0, done: '' };
   }
 }
 
 async function openPopup() {
+  if (await showPopup()) return { ok: true, count: 0, done: '' };
+  return { ok: false, count: 0, done: `Click ${W.NAME} in Chrome's toolbar to open it.` };
+}
+
+// Opens the popup, in the given window or the one in front. Chrome shows it only in a normal window that's in front
+// ("Could not find an active browser window" otherwise: a shortcut pressed in an app's own window, or Chrome behind
+// another app), so then it brings the last normal window used to the front and opens it there. False when no Chrome
+// window can show it; that's no fault of the extension's, so it isn't an error.
+async function showPopup(windowId) {
+  try { await chrome.action.openPopup(windowId ? { windowId } : undefined); return true; } catch { /* no window in front */ }
+  const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+  if (!win) return false;
   try {
-    await chrome.action.openPopup();
-    return { ok: true, count: 0, done: '' };
-  } catch {
-    return { ok: false, count: 0, done: `Click ${W.NAME} in Chrome's toolbar to open it.` };
-  }
+    await chrome.windows.update(win.id, { focused: true });
+    await chrome.action.openPopup({ windowId: win.id });
+    return true;
+  } catch { return false; }
 }
 
 // "Hide groups not used today": folds each group none of whose tabs was used since midnight and puts its tabs
@@ -540,16 +608,22 @@ async function connectLink() {
 let reportTimer = null;
 async function maybeReport(force = false) {
   if (link.status !== 'linked') return;
-  const { tabs, s, now, ctx } = await gather();
+  const [{ tabs, s, now, ctx }, sites] = await Promise.all([gather(), hasSites()]);
+  const dups = findDuplicates(tabs, ctx);
   const r = report({
     asleep: asleepCount(tabs, s.asleep),
     held: heldCounts(tabs, ctx),
     session: { active: Boolean(s.session?.active), tabs: s.session?.tabIds?.length || 0 },
-    duplicates: duplicateCount(findDuplicates(tabs, ctx)),
+    duplicates: duplicateCount(dups),
+    // the copies whose page is loaded, so Cool Head offers Close duplicates only when it frees memory, as the popup tags it
+    duplicatesAwake: awakeCopies(dups, tabs),
     extensionsResting: s.rest.ids.length,
     level: s.level,
     // what "Sleep tabs you aren't looking at" would sleep now, so Cool Head's card can say how many, never how much
     toSleep: planSleepHidden(tabs, planCtx(s, ctx, now)).length,
+    // the reload card's tabs and the Chat card's Gmail tabs, so Cool Head's card offers the same (logic/days.js)
+    toReload: reloadable(tabs, s, ctx, sites).length,
+    chatTabs: chatTabs(tabs, s, sites).length,
   });
   if (!force && sameReport(r, s.lastReport)) return;
   // On change, at most every 10 seconds (protocol, "report").
@@ -851,6 +925,13 @@ async function act(m) {
     case 'extRecLater':
       await store.save({ extRecDismissed: true });
       return '';
+    case 'reloadOld':
+      return (await reloadOld()).done;
+    case 'chatOpen':
+      return (await openChatSettings()).done;
+    case 'chatKeep':
+      await store.save({ chatKept: true });
+      return '';
     case 'restEnabled':
       await store.change(() => ({ restEnabled: Boolean(m.on) }));
       if (!m.on) {
@@ -906,6 +987,9 @@ function actLine(m, tab) {
     case 'offlineHold': return `Do not sleep while offline: ${m.on ? 'on' : 'off'}`;
     case 'sites': return `Access to all sites: ${m.on ? 'on' : 'off'}`;
     case 'restEnabled': return `Rest extensions: ${m.on ? 'on' : 'off'}`;
+    case 'reloadOld': return 'Reload tabs open for days';
+    case 'chatOpen': return "Open Gmail's Chat settings";
+    case 'chatKeep': return 'I use Chat';
     default: return `Pressed ${m.action}`;
   }
 }
@@ -919,6 +1003,31 @@ async function safeColumns() {
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   // The popup and the setup page are the extension's own pages; anything else in a tab is a content script.
   const ownPage = sender.id === chrome.runtime.id && typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
+  // From web pages: when a page started, from its top frame, and Gmail's Chat frame saying it is there, checked
+  // against the sender's own frame and address as Chrome gives them (logic/days.js). A time from the future, or not a
+  // time, is not kept. The start goes with the page's origin, so it counts only while the tab stays on that origin.
+  if (!ownPage && sender.tab && sender.id === chrome.runtime.id && m?.type === 'loaded' && sender.frameId === 0) {
+    const tabId = sender.tab.id;
+    const at = Number(m.at);
+    const origin = originOf(sender.url || sender.tab.url);
+    if (!Number.isFinite(at) || at > Date.now() + 60000) return false;
+    store.change((s) => {
+      // a new page: its Chat frame says so again if it has one. A Chat report from after this page started is this
+      // page's own, sent first (frames report in any order when typing.js is injected again), so it stays.
+      const chat = { ...s.chatTabs };
+      if (!(Number(chat[tabId]) >= at)) delete chat[tabId];
+      return { loadedAt: { ...s.loadedAt, [tabId]: { at, origin } }, chatTabs: chat };
+    }).then(() => maybeReport()).catch(oops);
+    return false;
+  }
+  if (!ownPage && sender.tab && sender.id === chrome.runtime.id && m?.type === 'chat' && sender.frameId !== 0
+      && hostOf(sender.url) === CHAT && isGmail(sender.tab.url)) {
+    const tabId = sender.tab.id;
+    // when it said so, the latest: a page that starts after it is a new one, whose Chat says so again
+    const at = Date.now();
+    store.change((s) => (Number(s.chatTabs?.[tabId]) >= at ? null : { chatTabs: { ...s.chatTabs, [tabId]: at } })).then(() => maybeReport()).catch(oops);
+    return false;
+  }
   // From web pages: only the two content scripts' yes-or-no reports, keyed by the sender's own tab and frame.
   if (!ownPage && sender.tab && sender.id === chrome.runtime.id && (m?.type === 'typing' || m?.type === 'media')) {
     const tabId = sender.tab.id;
@@ -1112,6 +1221,7 @@ chrome.tabs.onRemoved.addListener((tabId, info) => {
     const drop = (map) => { const n = { ...map }; delete n[tabId]; return n; };
     return {
       use: drop(s.use), audibleAt: drop(s.audibleAt), media: drop(s.media), typing: drop(s.typing), frontAsleep: drop(s.frontAsleep),
+      loadedAt: drop(s.loadedAt), chatTabs: drop(s.chatTabs),
       session: leave(s.session, tabId),
       asleep: s.asleep.filter((id) => id !== tabId),
       // A kept tab closing with its window may be Chrome quitting: keep the record so it can be found after the
@@ -1165,6 +1275,11 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
         const media = { ...s.media }; delete media[tabId];
         patch.typing = typing;
         patch.media = media;
+        // nor a page start or a Chat frame: the page that wakes says its own
+        const loadedAt = { ...s.loadedAt }; delete loadedAt[tabId];
+        const chat = { ...s.chatTabs }; delete chat[tabId];
+        patch.loadedAt = loadedAt;
+        patch.chatTabs = chat;
       }
       if (change.discarded === false) {
         patch.asleep = s.asleep.filter((id) => id !== tabId);
@@ -1219,7 +1334,9 @@ chrome.commands.onCommand.addListener((command, tab) => {
   // Save this window opens the popup at Saved windows with its save dialog open, for its few words and, the first
   // time, Chrome's question about bookmarks, which only a page can ask
   if (command === 'save-window') {
-    store.save({ popupScreen: 'windows' }).then(() => chrome.action.openPopup()).catch(oops);
+    store.save({ popupScreen: 'windows' }).then(() => showPopup(tab?.windowId)).then((shown) => {
+      if (!shown) log('you', 'Save this window: no Chrome window could show the popup');
+    }).catch(oops);
     return;
   }
   const run = { 'sleep-tab': sleepFrontTab, 'sleep-others': sleepOtherTabs }[command];
