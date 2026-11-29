@@ -2676,7 +2676,8 @@ enum Ink {
     static let tintHover = dynamic(0xC2D7F3, 0x20416A)
     static let tintPressed = dynamic(0xB0CBEF, 0x274C7A)
     /// Its edge: 3:1 or more on the panel's cards, as a control's edge (3.1 to 3.5:1). On the gray boxes inside a page in
-    /// dark (the Cleaner's, This Mac's) it measures 2.8:1, where the fill and the words (9:1 or more) still set it apart.
+    /// dark (the Cleaner's, This Mac's) it measures 2.8:1; there the words (9:1 or more) set it apart, and the fill only
+    /// by its blue tint (1.06:1).
     static let tintEdge = dynamic(0x5585CC, 0x4F7FC0)
     static let fill = Color(nsColor: rgb(0x0F52AD))
     static let onFill = Color.white
