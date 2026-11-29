@@ -527,6 +527,8 @@ async function answerLinkRequest({ action }) {
       if (offlineHeld(s)) return { ok: false, count: 0, done: W.DONE.offlineHeld };
       return hideUnusedGroups(tabs, ctx);
     case 'restExtensions':
+      // only with Pause extensions on, the person's own setting: nothing from outside it turns an extension off
+      if (!s.restEnabled) return { ok: false, count: 0, done: W.PAUSE_OFF };
       return restExtensions('memory');
     case 'openExtensionsList': {
       await store.save({ popupScreen: 'safe' });

@@ -202,6 +202,9 @@ const EXTS = [
 test('the safe list starts with organization, password, blocker, VPN, and security extensions always on', () => {
   assert.deepEqual(EXTS.map(kindOf), ['password', 'blocker', 'vpn', 'admin', 'other', 'other', 'other', 'other']);
   assert.equal(kindOf({ name: 'Compass helper', permissions: [] }), 'other');
+  // a known password manager by its store ID, whatever its name says (1Password's ID, a name without the word)
+  assert.equal(kindOf({ id: 'aeblfdkhhhdcdjpifhhbdiojplfjncoa', name: '1Pass', permissions: [] }), 'password');
+  assert.equal(kindOf({ id: 'aeblfdkhhhdcdjpifhhbdiojplfjncoa', name: '1Pass', permissions: [], installType: 'admin' }), 'admin');
   const cols = columns(EXTS, null, 'self');
   assert.deepEqual(cols.alwaysOn.map((e) => e.id).sort(), ['org', 'pw', 'ub', 'vpn']);
   assert.deepEqual(cols.rest.map((e) => e.id).sort(), ['grammar', 'off']);

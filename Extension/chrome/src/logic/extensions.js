@@ -8,6 +8,15 @@ const VPN_PERMS = ['proxy', 'vpnProvider'];
 // same things, so the name helps here. It is only a starting guess, and it errs toward Always on: resting a
 // password manager locks it, which costs the person more than leaving one extra extension on.
 const PASSWORD_NAMES = /password|passkey|bitwarden|lastpass|dashlane|keeper|enpass|roboform|nordpass|proton pass|keychain/i;
+// The same, by Chrome Web Store ID, so these are recognized whatever their name says, in any language or after a
+// rename: 1Password, 1Password Beta, Bitwarden, LastPass, Dashlane, Keeper, RoboForm, Proton Pass, iCloud Passwords,
+// KeePassXC-Browser, NordPass, and Enpass (each ID checked against its store page, 29 November 2026).
+const PASSWORD_IDS = new Set([
+  'aeblfdkhhhdcdjpifhhbdiojplfjncoa', 'khgocmkkpikpnmmkgmdnfckapcdkgfaf', 'nngceckbapebfimnlniiiahkandclblb',
+  'hdokiejnpimakedhajhdlcegeplioahd', 'fdjamakpfbbddfjaooikfcpapjohcfmg', 'bfogiafebfohielmmehodmfbbebbbpei',
+  'pnlccmojcmeohlpggmfnbbiapkmbliob', 'ghmbeldphafepmbegfdlkpapadhbakde', 'pejdijmoenmkgeppbflobdenhhabjlaj',
+  'oboonakemofpalcgghocfoadofidjkkk', 'eiaeiblijfjekdanodkjadfinkhbfgcd', 'kmcfomidfpdkfieipokbalgegidffkal',
+]);
 const SECURITY_NAMES = /security|antivirus|anti-virus|malware|phishing|norton|mcafee|avast|kaspersky|bitdefender|sophos|trend micro/i;
 // Banking and payments (a bank's own protection, a payment wallet), signing in to work, and accessibility: turning
 // one off can lock a payment, end a sign-in, or take away what someone needs to read the screen.
@@ -25,7 +34,7 @@ export function everySite(ext) {
 export function kindOf(ext) {
   const perms = ext.permissions || [];
   if (ext.installType === 'admin' || ext.mayDisable === false) return 'admin';
-  if (PASSWORD_NAMES.test(ext.name || '')) return 'password';
+  if (PASSWORD_IDS.has(ext.id) || PASSWORD_NAMES.test(ext.name || '')) return 'password';
   if (BANK_NAMES.test(ext.name || '')) return 'bank';
   if (SIGNIN_NAMES.test(ext.name || '')) return 'signin';
   if (ACCESS_NAMES.test(ext.name || '')) return 'access';

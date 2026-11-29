@@ -1,0 +1,1 @@
+- Cool Head for Chrome recognizes the best-known password managers by their store ID as well as their name, so one starts kept on even if its name changes, and a request from Cool Head to pause extensions turns nothing off unless Pause extensions is on.
