@@ -121,15 +121,8 @@ public enum Proc {
 
     /// The command line: argv, from KERN_PROCARGS2.
     public static func args(_ pid: pid_t) -> [String] {
-        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-        var size = 0
-        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }
-        var buf = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return [] }
-        let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
-        var i = 4
-        while i < size && buf[i] != 0 { i += 1 }      // the executable path
-        while i < size && buf[i] == 0 { i += 1 }      // its padding
+        guard let (buf, size, start, argc) = procArgs(pid) else { return [] }
+        var i = start
         var out: [String] = []
         while out.count < argc && i < size {
             let s = i
@@ -138,6 +131,55 @@ public enum Proc {
             i += 1
         }
         return out
+    }
+
+    /// The launchd job that started the process, or that started the program that started it: launchd sets
+    /// XPC_SERVICE_NAME to a job's label in the environment of what it starts, and a child inherits it. Only that one
+    /// variable is looked at; the rest of the environment, which follows the arguments in the same buffer, is skipped
+    /// and never kept. Unread when macOS doesn't show it (another user's process, and macOS's own programs) or it can't
+    /// be read to its end (a program that rewrites its own arguments in place): those are matched by their arguments.
+    public static func job(_ pid: pid_t) -> Evidence.Job {
+        guard let (buf, size, start, argc) = procArgs(pid) else { return .unread }
+        var i = start, n = 0
+        while n < argc && i < size { while i < size && buf[i] != 0 { i += 1 }; i += 1; n += 1 }
+        // The environment, then the strings macOS adds for the program itself ("ptr_munge=", "main_stack=", ...), which
+        // come only when the environment is shown. Empty strings are passed over (a program may clear a variable, or
+        // rewrite its arguments, in place), and "none" is said only on reaching macOS's own strings: anything else, a
+        // hidden environment or one cut short, is unread, so the item is matched by its arguments instead.
+        let key = Array("XPC_SERVICE_NAME=".utf8)
+        while i < size {
+            let s = i
+            while i < size && buf[i] != 0 { i += 1 }
+            if i > s {
+                if i - s > key.count, buf[s..<(s + key.count)].elementsEqual(key) {
+                    return .label(String(decoding: buf[(s + key.count)..<i], as: UTF8.self))
+                }
+                if let eq = buf[s..<i].firstIndex(of: UInt8(ascii: "=")), appleKeys.contains(String(decoding: buf[s..<eq], as: UTF8.self)) {
+                    return .none
+                }
+            }
+            i += 1
+        }
+        return .unread
+    }
+
+    /// The names macOS gives its own strings after a program's environment (xnu's exec_add_apple_strings).
+    static let appleKeys: Set<String> = ["executable_path", "ptr_munge", "main_stack", "executable_file", "dyld_file",
+                                         "executable_cdhash", "executable_boothash", "th_port", "arm64e_abi", "stack_guard",
+                                         "malloc_entropy", "pfz", "tsp", "dyld_flags", "executable_TeamID"]
+
+    /// KERN_PROCARGS2's buffer, where its first argument starts, and how many arguments there are.
+    private static func procArgs(_ pid: pid_t) -> ([UInt8], Int, Int, Int)? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
+        var buf = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return nil }
+        let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
+        var i = 4
+        while i < size && buf[i] != 0 { i += 1 }      // the executable path
+        while i < size && buf[i] == 0 { i += 1 }      // its padding
+        return (buf, size, i, argc)
     }
 
     public static func cwd(_ pid: pid_t) -> String? {

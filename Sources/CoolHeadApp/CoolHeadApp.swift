@@ -160,6 +160,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // everything held to a CPU limit runs freely again, so nothing is left stopped
         Watcher.shared.limiter.removeAll()
         Watcher.shared.closePressureSpell()
+        // when each card was last shown, so a card that left within the last minute is not counted again after a restart
+        Watcher.shared.cardRecord.flush()
         // a running network test stops with Cool Head (macOS doesn't stop a program's children when it quits)
         MainActor.assumeIsolated { NetworkTester.shared.halt() }
     }
