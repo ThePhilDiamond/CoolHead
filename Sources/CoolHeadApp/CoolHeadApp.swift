@@ -255,9 +255,10 @@ enum Look {
     static var current: NSAppearance? { AppearanceChoice(stored: UserDefaults.standard.string(forKey: AppearanceChoice.key)).appearance }
 
     /// Light chosen on a Mac in Dark mode, or Dark on a Mac in Light mode. The panel's glass then takes its color from a
-    /// desktop in the other look (light glass over a dark desktop came out a flat gray), and macOS never shows glass that
-    /// way, so the panel is solid instead, in macOS's window color for its look: as macOS draws its glass with Reduce
-    /// transparency on. Known from the two settings, the choice and the Mac's (NSApp's look, which Cool Head never sets).
+    /// desktop in the other look (light glass over a dark desktop came out a flat gray), so the panel is solid instead, in
+    /// macOS's window color for its look. Known from the two settings, the choice and the Mac's (NSApp's look, which Cool
+    /// Head never sets). The glass still follows what's behind it, so a light Mac with a dark wallpaper keeps light glass
+    /// over dark, as macOS's own menus do.
     static var againstMac: Bool {
         guard let chosen = current?.bestMatch(from: [.aqua, .darkAqua]) else { return false }
         return chosen != NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
