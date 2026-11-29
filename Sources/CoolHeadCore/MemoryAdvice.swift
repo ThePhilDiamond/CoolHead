@@ -308,12 +308,20 @@ public enum MemoryAdvice {
             if context.companion == .connected {
                 let swaps: [String: Fix] = [
                     "tabs": sleepChromeTabs(context, chrome: false, recommended: true),
-                    "extensions": Fix(id: "extensions", title: "Turn off extensions you do not use",
-                                      consequence: "This opens a list of your extensions in Cool Head for Chrome, each with a switch.", kind: .chromeCompanion("openExtensionsList")),
-                    "groups": Fix(id: "groups", title: "Hide tab groups you are not using",
-                                  consequence: "This keeps each group under Tab groups in the Chrome menu, so you can open it again.", kind: .chromeCompanion("hideUnusedGroups"))]
+                    // the extension pauses extensions itself only when memory is very tight or a session runs; this opens
+                    // its list, where you choose which, so it helps later, as the extension tags it (Fix.chromeTags)
+                    "extensions": Fix(id: "extensions", title: "Choose which Chrome extensions pause",
+                                      consequence: "This opens the list in \(ChromeCompanion.name) where you choose which extensions pause when your Mac's memory is full. They pause only then.",
+                                      kind: .chromeCompanion("openExtensionsList")),
+                    // the extension folds a group none of whose tabs was used today and sleeps its tabs; they stay in the
+                    // tab bar (not Chrome's Hide group, which takes them off it)
+                    "groups": Fix(id: "groups", title: "Fold tab groups not used today",
+                                  consequence: "This folds each tab group not used today and puts its tabs to sleep. They stay in the tab bar, and each reloads when you click it.",
+                                  kind: .chromeCompanion("hideUnusedGroups"))]
                 // a count of 0: nothing to sleep, so it isn't the recommendation (sleepChromeTabs)
                 fixes = fixes.map { f in swaps[f.id].map { var n = $0; n.recommended = f.recommended && !(n.id == "sleep" && context.tabsToSleep == 0); return n } ?? f }
+                // no group the extension would fold: the option isn't offered, by its own count
+                if context.chromeGroupsToFold == 0 { fixes.removeAll { $0.id == "groups" } }
                 if let f = closeDuplicates(context) { fixes.append(f) }
                 fixes += chromeDays(context)
             }
@@ -346,10 +354,14 @@ public enum MemoryAdvice {
     static func sleepChromeTabs(_ context: MemoryContext, chrome: Bool, recommended: Bool) -> Fix {
         let n = context.tabsToSleep ?? 0
         let tabs = (chrome ? "Chrome " : "") + (n == 1 ? "tab" : "tabs")
+        // unsent typing and calls are promised only when the extension can see them (access to all sites, which setup
+        // lets people decline): one profile without it, or an extension that does not say, and the card says where to turn it on
+        let checks = context.chromeChecksTyping == true
         let what = context.tabsToSleep == 0
-            ? "This finds no tab to sleep now. The tabs out of sight are already asleep or kept awake, like calls, sound, and unsent typing."
+            ? "This finds no tab to sleep now. The tabs out of sight are already asleep or kept awake, like " + (checks ? "calls, sound, and unsent typing." : "tabs you keep or ones playing sound.")
             : (n == 1 ? "This keeps it in the tab bar, and it reloads when you click it." : "This keeps them in the tab bar, and each reloads when you click it.")
-                + " Tabs and sites you keep, calls, sound, and unsent typing stay awake."
+                + (checks ? " Tabs and sites you keep, calls, sound, and unsent typing stay awake."
+                          : " Tabs and sites you keep, and tabs playing sound, stay awake. Unsent typing and calls are checked only when Typing and calls is on in \(ChromeCompanion.name)'s Settings.")
         var f = Fix(id: "sleep", title: "Sleep " + (n > 0 ? "\(n) " : "") + tabs + " you are not looking at",
                     consequence: what, kind: .chromeCompanion("sleepHidden"), recommended: recommended && context.tabsToSleep != 0)
         // nothing to sleep: it frees nothing, so it only tells you that, and nothing puts it forward
@@ -383,6 +395,13 @@ public enum MemoryAdvice {
                            consequence: "This opens Gmail's settings at Chat and Meet in Chrome. If you do not use Chat, turning it off frees about 300 MB"
                                + (n > 1 ? " in each of your \(n) Gmail tabs." : "."),
                            kind: .chromeCompanion("openChatSettings")))
+            // the popup's I use Chat, from here too, so someone who uses Chat isn't offered this on every card; only from
+            // an extension that takes it (one that reports checksTyping, from the same release)
+            if context.chromeChecksTyping != nil {
+                out.append(Fix(id: "keepchat", title: "I use Chat in Gmail",
+                               consequence: "This tells \(ChromeCompanion.name) you use Chat, so neither app suggests turning it off again.",
+                               kind: .chromeCompanion("keepChat")))
+            }
         }
         return out
     }

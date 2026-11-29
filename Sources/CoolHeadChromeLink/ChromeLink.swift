@@ -178,8 +178,8 @@ public enum ChromeLink {
     /// is moving to disk.
     public enum Memory: String, Word { case fine, tight, slowed, veryTight, unknown }
     /// What Cool Head's card buttons ask the extension to do.
-    public enum Action: String, Word {
-        case sleepHidden, closeDuplicates, hideUnusedGroups, restExtensions, openExtensionsList, openPopup, reloadOld, openChatSettings, unknown
+    public enum Action: String, Word, CaseIterable {
+        case sleepHidden, closeDuplicates, hideUnusedGroups, restExtensions, openExtensionsList, openPopup, reloadOld, openChatSettings, keepChat, unknown
     }
 
     /// From the host itself.
@@ -229,13 +229,18 @@ public enum ChromeLink {
         /// From 1.4.0: of the copies `duplicates` counts, those whose page is loaded, so closing them frees memory (a
         /// sleeping copy frees nothing). Nil from an extension from before 1.4.0.
         public var duplicatesAwake: Int?
+        /// After 1.4.0: the tab groups its Fold tab groups not used today would change now, and whether it can see unsent
+        /// typing and calls at all (it needs access to all sites for that). Nil from an extension from before.
+        public var groupsToFold: Int?
+        public var checksTyping: Bool?
         public init(asleep: Int, held: [String: Int], session: Session, duplicates: Int, extensionsResting: Int, level: Level, toSleep: Int? = nil,
-                    toReload: Int? = nil, chatTabs: Int? = nil, duplicatesAwake: Int? = nil) {
+                    toReload: Int? = nil, chatTabs: Int? = nil, duplicatesAwake: Int? = nil, groupsToFold: Int? = nil, checksTyping: Bool? = nil) {
             self.asleep = asleep; self.held = held; self.session = session; self.duplicates = duplicates
             self.extensionsResting = extensionsResting; self.level = level; self.toSleep = toSleep
             self.toReload = toReload; self.chatTabs = chatTabs; self.duplicatesAwake = duplicatesAwake
+            self.groupsToFold = groupsToFold; self.checksTyping = checksTyping
         }
-        enum CodingKeys: String, CodingKey { case v, type, asleep, held, session, duplicates, extensionsResting, level, toSleep, toReload, chatTabs, duplicatesAwake }
+        enum CodingKeys: String, CodingKey { case v, type, asleep, held, session, duplicates, extensionsResting, level, toSleep, toReload, chatTabs, duplicatesAwake, groupsToFold, checksTyping }
         /// A count that isn't a whole number reads as unknown, so the rest of the report still counts.
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -247,6 +252,8 @@ public enum ChromeLink {
             toReload = (try? c.decodeIfPresent(Int.self, forKey: .toReload)) ?? nil
             chatTabs = (try? c.decodeIfPresent(Int.self, forKey: .chatTabs)) ?? nil
             duplicatesAwake = (try? c.decodeIfPresent(Int.self, forKey: .duplicatesAwake)) ?? nil
+            groupsToFold = (try? c.decodeIfPresent(Int.self, forKey: .groupsToFold)) ?? nil
+            checksTyping = (try? c.decodeIfPresent(Bool.self, forKey: .checksTyping)) ?? nil
         }
     }
 
@@ -312,9 +319,10 @@ public enum ChromeLink {
 
     struct Envelope: Decodable { let v: Int; let type: String }
 
-    /// A message's type, if it's a JSON object of this version of the link; nil for anything else, which is ignored.
+    /// A message's type, if it's a JSON object of this version of the link or a later one (a later version only adds
+    /// messages and fields, which are ignored here: PROTOCOL.md); nil for anything else, which is ignored.
     public static func type(of message: [UInt8]) -> String? {
-        guard let e = try? JSONDecoder().decode(Envelope.self, from: Data(message)), e.v == version else { return nil }
+        guard let e = try? JSONDecoder().decode(Envelope.self, from: Data(message)), e.v >= version else { return nil }
         return e.type
     }
 

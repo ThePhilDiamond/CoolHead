@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage("iconStyle") private var iconStyle = "badge"
     @AppStorage(RunningStrip.gaugesKey) private var gauges = false
     @AppStorage(Verbose.key) private var verbose = false
+    @AppStorage(ChromeLinkServer.autoKey) private var chromeAuto = true
     @State private var login = LoginItem.on
     @State private var automatic = Updater.shared.automatic
     let updater = Updater.shared
@@ -57,7 +58,13 @@ struct SettingsView: View {
             }
             if ChromeCompanion.status != .noChrome {
                 Text("Chrome").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
-                group { CompanionRow() }
+                group {
+                    CompanionRow()
+                    Divider()
+                    // whether the extension's Auto may follow Cool Head's reading of memory (sent with each reading as
+                    // `auto`, ChromeLinkServer.auto); off, the extension says so and Auto sleeps nothing
+                    SettingSwitch(title: "Auto in \(ChromeCompanion.name)", detail: "Off: its Auto puts no tabs to sleep.", on: $chromeAuto)
+                }
             }
             Text("Look").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
             group {
@@ -179,6 +186,7 @@ struct IconStylePicker: View {
 /// sign is the one Chrome's one-click options carry too, so "working together" reads the same everywhere.
 struct CompanionRow: View {
     @State private var status = ChromeCompanion.status
+    @State private var level = ChromeLinkServer.shared.summary.level
     @State private var setUp = false
 
     var body: some View {
@@ -187,9 +195,10 @@ struct CompanionRow: View {
                 .foregroundStyle(Ink.accent).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(ChromeCompanion.name).font(.callout)
-                Text(status == .connected ? "Working with Cool Head: tabs you are not using sleep when memory is tight."
+                // what it does at the level it reports, in its own words (ChromeCompanion.workingLine)
+                Text(status == .connected ? ChromeCompanion.workingLine(level)
                      : setUp ? "Set up. Press Add to Chrome on the page that opened in Chrome; it links by itself."
-                     : "Sleeps Chrome tabs you are not using when memory is tight.")
+                     : ChromeCompanion.notLinkedLine)
                     .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
@@ -210,7 +219,7 @@ struct CompanionRow: View {
         .padding(.vertical, 2)
         .accessibilityElement(children: .contain)
         // it links within 10 seconds of being added, so the row looks again while it's on screen
-        .task { while !Task.isCancelled { status = ChromeCompanion.status; try? await Task.sleep(for: .seconds(3)) } }
+        .task { while !Task.isCancelled { status = ChromeCompanion.status; level = ChromeLinkServer.shared.summary.level; try? await Task.sleep(for: .seconds(3)) } }
     }
 }
 

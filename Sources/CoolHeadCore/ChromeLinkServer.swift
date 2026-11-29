@@ -38,6 +38,20 @@ public final class ChromeLinkServer: @unchecked Sendable {
         public var duplicates: Int? { ChromeLinkServer.total(of: linked) { $0.duplicates } }
         /// The copies among them whose page is loaded (from 1.4.0); nil when any profile has not said.
         public var duplicatesAwake: Int? { ChromeLinkServer.total(of: linked) { $0.duplicatesAwake } }
+        /// Tab groups Fold tab groups not used today would change, every profile together (after 1.4.0).
+        public var groupsToFold: Int? { ChromeLinkServer.total(of: linked) { $0.groupsToFold } }
+        /// Whether every linked profile can see unsent typing and calls: false as soon as one says it can't, since a
+        /// press asks them all; nil when none has said (an extension from before) and none said no.
+        public var checksTyping: Bool? {
+            let said = linked.map { $0?.checksTyping }
+            if said.contains(false) { return false }
+            return !said.isEmpty && said.allSatisfy { $0 == true } ? true : nil
+        }
+        /// The level every linked profile reports, or nil when they differ or none has reported.
+        public var level: ChromeLink.Level? {
+            let levels = Set(reports.map(\.level))
+            return levels.count == 1 ? levels.first : nil
+        }
     }
 
     /// What every linked profile's extension is doing, added up, for the memory card's Nerdy stuff: tabs asleep, held by
@@ -80,7 +94,10 @@ public final class ChromeLinkServer: @unchecked Sendable {
     /// is open.
     public static func note(_ action: ChromeLink.Action, _ answer: ChromeLink.ActionResult?) -> String {
         guard let answer else { return "\(ChromeCompanion.name) did not answer. Is Chrome open?" }
-        if !answer.done.isEmpty || answer.ok { return answer.done }
+        if !answer.done.isEmpty { return answer.done }
+        // opening the extensions list from an extension from before its sentence: Cool Head's own, so the press doesn't
+        // end in an empty note
+        if answer.ok { return action == .openExtensionsList ? "Opened the list of extensions in \(ChromeCompanion.name)." : answer.done }
         switch action {
         case .openChatSettings: return "No Gmail tab with Chat is open in Chrome."
         default: return "That did not work: \(ChromeCompanion.name) did not say why."
@@ -222,12 +239,17 @@ public final class ChromeLinkServer: @unchecked Sendable {
 
     /// A card's button: asks every connected extension (one per Chrome profile) to do it; `done` gets their answers as
     /// one (combined), once each has answered or gone, or after 10 seconds what had come by then (nil if none had).
-    public func request(_ action: ChromeLink.Action, done: @escaping @Sendable (ChromeLink.ActionResult?) -> Void) {
+    /// `one`: ask only one profile, for a press that opens something in Chrome (the extensions list), so it opens once,
+    /// not in every profile's window.
+    public func request(_ action: ChromeLink.Action, one: Bool = false, done: @escaping @Sendable (ChromeLink.ActionResult?) -> Void) {
         queue.async { [self] in
             guard !connections.isEmpty else { done(nil); return }
             let id = UUID().uuidString
-            pending[id] = Pending(waiting: Set(connections.keys), done: done)
-            for c in Array(connections.values) { send(ChromeLink.Request(id: id, action: action), to: c) }
+            // one: the first linked profile, by the order its connection came
+            let asked = one ? Array(connections.values.filter { $0.hello != nil }.sorted { $0.fd < $1.fd }.prefix(1)) : Array(connections.values)
+            guard !asked.isEmpty else { done(nil); return }
+            pending[id] = Pending(waiting: Set(asked.map(\.fd)), done: done)
+            for c in asked { send(ChromeLink.Request(id: id, action: action), to: c) }
             finishIfAnswered(id)     // every send failed: nothing to wait for
             queue.asyncAfter(deadline: .now() + 10) { [self] in
                 guard let p = pending.removeValue(forKey: id) else { return }

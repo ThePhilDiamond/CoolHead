@@ -301,8 +301,8 @@ public struct NerdyStuff {
     }
 
     /// What Cool Head for Chrome is doing, from its report, every linked profile together, so this card says what the
-    /// extension says: tabs asleep, protected and why, a session, duplicates, extensions paused, and what it would sleep
-    /// or reload now and its Gmail tabs with Chat.
+    /// extension says: its level, tabs asleep, protected and why, a session, duplicates and how many are awake, extensions
+    /// paused, and what it would sleep, fold, or reload now and its Gmail tabs with Chat.
     /// The extension's reasons a tab stays awake (PROTOCOL.md, `held`), in the order its Protected list shows them, as
     /// words: "2 on a call", "3 in a session".
     static let heldWords: [(String, String)] = [("call", "on a call"), ("screen", "sharing the screen"), ("typing", "unsent typing"),
@@ -310,13 +310,21 @@ public struct NerdyStuff {
 
     static func chromeList(_ c: ChromeLinkServer.Summary) -> List {
         let t = ChromeLinkServer.together(c.reports)
+        // the reasons Cool Head has words for, in the extension's order, then any it doesn't know yet (one a later
+        // extension adds) by the extension's own name for it, so none is dropped
+        let known = Set(heldWords.map(\.0))
         let held = heldWords.compactMap { r, words in t.held[r].map { "\($0) \(words)" } }
+            + t.held.keys.filter { !known.contains($0) }.sorted().compactMap { r in t.held[r].map { "\($0) \(r)" } }
         let profiles = c.reports.count == 1 ? "" : ", \(c.reports.count) profiles together"
-        var rows = ["Tabs asleep: \(t.asleep)", "Protected: " + (held.isEmpty ? "none" : held.joined(separator: ", "))]
+        // the Effort level, as the extension names it; profiles at different levels each say theirs
+        let levels = c.reports.map(\.level.rawValue.capitalized)
+        var rows = ["Level: " + (Set(levels).count == 1 ? levels[0] : levels.joined(separator: ", ")), "Tabs asleep: \(t.asleep)",
+                    "Protected: " + (held.isEmpty ? "none" : held.joined(separator: ", "))]
         if t.sessions > 0 { rows.append("Session: on, \(t.sessionTabs) \(t.sessionTabs == 1 ? "tab" : "tabs")") }
-        rows.append("Duplicate copies: \(t.duplicates); extensions paused: \(t.resting)")
+        rows.append("Duplicate copies: \(t.duplicates)" + (c.duplicatesAwake.map { " (\($0) awake)" } ?? "") + "; extensions paused: \(t.resting)")
         var now: [String] = []
         if let n = c.toSleep { now.append("would sleep \(n)") }
+        if let n = c.groupsToFold { now.append("groups to fold \(n)") }
         if let n = c.toReload { now.append("open for days \(n)") }
         if let n = c.chatTabs { now.append("Gmail tabs with Chat \(n)") }
         if !now.isEmpty { rows.append("Now: " + now.joined(separator: "; ")) }

@@ -10,7 +10,21 @@ public enum ChromeCompanion {
 
     public static let name = "Cool Head for Chrome"
     /// What it does, in one sentence, for the welcome card, Settings, and the option that offers it.
-    public static let pitch = "It puts Chrome tabs you do not use to sleep when memory is full, but keeps awake the tabs you choose. It also makes Cool Head's Chrome options one click."
+    public static let pitch = "It puts Chrome tabs you do not use to sleep, on Auto only when memory slows your Mac, and keeps awake the tabs you choose. It also makes Cool Head's Chrome options one click."
+    /// Settings' line for the extension while linked: what it does at the level it reports, in the extension's own words
+    /// (Extension/chrome/src/logic/words.js, LEVEL_SHORT), so the two never describe it differently. Nil: profiles at
+    /// different levels, or no report yet.
+    public static func workingLine(_ level: ChromeLink.Level?) -> String {
+        switch level {
+        case .auto: return "Working with Cool Head: on Auto, tabs you are not using sleep only when memory slows your Mac."
+        case .light: return "Working with Cool Head: on Light, your 5 most used tabs stay loaded, and others sleep after you leave them."
+        case .balanced: return "Working with Cool Head: on Balanced, your 3 most used tabs stay loaded, and others sleep after you leave them."
+        case .focus: return "Working with Cool Head: on Focus, only the tab you are on stays loaded, and others sleep after you leave them."
+        default: return "Working with Cool Head: tabs you are not using sleep as its Effort setting says."
+        }
+    }
+    /// Settings' line for it while not linked.
+    public static let notLinkedLine = "Sleeps Chrome tabs you are not using; on Auto, only when memory slows your Mac."
     /// How to get it: its page in the Chrome Web Store, where Add to Chrome installs it.
     public static let getPage = "https://chromewebstore.google.com/detail/" + storeID
     public static let chromeApp = "/Applications/Google Chrome.app"

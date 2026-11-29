@@ -96,7 +96,7 @@ extension Fixture {
         let s2 = ChromeLinkServer.Summary(connected: true, toSleep: 12, toReload: 2, chatTabs: 1,
                                           reports: [linkReport(20, ["sound": 1, "pinned": 3, "typing": 0], true, 2, 0), linkReport(3, ["call": 1, "pinned": 1], false, 0, 1)])
         let list = NerdyStuff.chromeList(s2)
-        let wantRows = ["Tabs asleep: 23", "Protected: 1 on a call, 1 playing sound, 4 pinned", "Session: on, 4 tabs", "Duplicate copies: 2; extensions paused: 1",
+        let wantRows = ["Level: Auto", "Tabs asleep: 23", "Protected: 1 on a call, 1 playing sound, 4 pinned", "Session: on, 4 tabs", "Duplicate copies: 2; extensions paused: 1",
                         "Now: would sleep 12; open for days 2; Gmail tabs with Chat 1"]
         if list.rows != wantRows || list.title != "Cool Head for Chrome (Cool Head for Chrome's report, 2 profiles together)" { bad.append("report list: \(list.title) \(list.rows)") }
         let n = NerdyStuff.memory(chromeHeavy, mac: mac("warning", swappedMB: 600), card: daysCard(now, toReload: 2, chatTabs: 1), now: now, chrome: s2)
@@ -172,7 +172,8 @@ extension Fixture {
                                     session: .init(active: false, tabs: 0), duplicates: 0, extensionsResting: 0, level: .auto)
         let s = ChromeLinkServer.Summary(connected: true, reports: [all])
         let row = NerdyStuff.chromeList(s).rows.first { $0.hasPrefix("Protected: ") }
-        let want = "Protected: 1 on a call, 1 sharing the screen, 2 unsent typing, 1 playing sound, 1 kept, 1 pinned, 3 in a session"
+        // a reason Cool Head has no words for yet (one a later extension adds) is shown by the extension's own name, not dropped
+        let want = "Protected: 1 on a call, 1 sharing the screen, 2 unsent typing, 1 playing sound, 1 kept, 1 pinned, 3 in a session, 5 other"
         if row != want { bad.append(row ?? "no Protected row") }
         if ChromeLinkServer.forNerdy(s, companion: .connected) != s || ChromeLinkServer.forNerdy(s, companion: .notInstalled) != nil
             || ChromeLinkServer.forNerdy(s, companion: nil) != nil {

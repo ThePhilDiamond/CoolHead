@@ -202,11 +202,16 @@ public struct MemoryContext: Equatable {
     /// 1.4.0); nil when unknown.
     public var chromeDuplicates: Int? = nil
     public var chromeDuplicatesAwake: Int? = nil
+    /// Tab groups Cool Head for Chrome would fold, and whether it can see unsent typing and calls (after 1.4.0); nil when
+    /// unknown, an extension from before included.
+    public var chromeGroupsToFold: Int? = nil
+    public var chromeChecksTyping: Bool? = nil
     /// The link's counts, every profile's together (ChromeLinkServer.Summary), only while the extension is linked.
     public mutating func take(_ link: ChromeLinkServer.Summary) {
         let on = companion == .connected
         tabsToSleep = on ? link.toSleep : nil; tabsToReload = on ? link.toReload : nil; chatTabs = on ? link.chatTabs : nil
         chromeDuplicates = on ? link.duplicates : nil; chromeDuplicatesAwake = on ? link.duplicatesAwake : nil
+        chromeGroupsToFold = on ? link.groupsToFold : nil; chromeChecksTyping = on ? link.checksTyping : nil
     }
     public init(slowed: Bool? = nil, week: PressureHistory.Week? = nil, chrome: ChromeParts? = nil,
                 memorySaver: ChromeMemorySaver.State? = nil, offerSaverMaximum: Bool = false, companion: ChromeCompanion.Status? = nil) {
