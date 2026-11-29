@@ -3,11 +3,12 @@
 import * as W from './words.js';
 import { heldReasons, primaryReason, risk, isWebPage, REASON_ORDER, siteOf, siteRuleFor } from './reasons.js';
 import { currentMemory } from './auto.js';
-import { findDuplicates } from './duplicates.js';
+import { findDuplicates, awakeCopies } from './duplicates.js';
 import { canSleepOnItsOwn } from './plan.js';
 import { inFront } from './minimized.js';
 import { suggest } from './session.js';
 import { lastUsed } from './usage.js';
+import { reloadable, chatTabs } from './days.js';
 
 const TONE = { fine: 'good', tight: 'warn', slowed: 'warn', veryTight: 'bad' };
 
@@ -187,11 +188,19 @@ export function buildView(i) {
   const closedDups = dupsResult(s.closedDups, now);
   const extRec = !(i.managementGranted && s.restEnabled) && !s.extRecDismissed;
 
+  // ---- tabs open for days, and Gmail's Chat (logic/days.js) ----
+  const old = reloadable(tabs, s, ctx, i.sitesGranted);
+  const reload = old.length ? W.reloadCard(old) : null;
+  const chat = chatTabs(tabs, s, i.sitesGranted);
+  const gmailChat = chat.length ? W.chatCard(chat.length) : null;
+
   // ---- the recommendation: one blue button on the home screen ----
   const recommended = recommend({
     // a copy that's asleep (discarded, or not loaded) frees nothing when closed
-    duplicates: duplicates && { frees: dupGroups.flatMap((g) => g.closeIds).filter((id) => { const t = byId.get(id); return t && !t.discarded && t.status !== 'unloaded'; }).length },
+    duplicates: duplicates && { frees: awakeCopies(dupGroups, tabs) },
     extRec,
+    reload: Boolean(reload),
+    chat: Boolean(gmailChat),
     closedDups,
   });
 
@@ -234,7 +243,9 @@ export function buildView(i) {
     duplicates,
     closedDups,
     // whether Close duplicates frees memory now (a copy awake), for its tag: Helps where it does, none where it doesn't
-    dupsFrees: Boolean(duplicates) && dupGroups.flatMap((g) => g.closeIds).some((id) => { const t = byId.get(id); return t && !t.discarded && t.status !== 'unloaded'; }),
+    dupsFrees: Boolean(duplicates) && awakeCopies(dupGroups, tabs) > 0,
+    reload,
+    gmailChat,
     // recommend turning off unneeded extensions until allowed or set aside (see popup render.js extRecCard)
     extRec,
     recommended,
@@ -276,19 +287,22 @@ export function dupsResult(rec, now) {
 }
 
 // Which home card's main button is the recommendation, shown deep blue with a line under it saying so; the others are pale blue (tonal).
-// The candidates are the cards whose main button acts on memory: Close duplicates and Allow and choose. Not the
+// The candidates are the cards whose main button acts on memory: Close duplicates, Reload (tabs open for days), and
+// Allow and choose; Gmail's Chat is a step the person takes in Gmail, so it is never the blue one. Not the
 // keep-this-tab questions (each answer only says which tab is the kept one), not the offline card (its button undoes a
 // hold the person set), and not Start a session, which is not a card: it is blue only when no card is recommended.
 // Close duplicates is the recommendation when it frees memory now (a copy is awake; a sleeping one frees nothing);
-// Allow and choose otherwise, since it helps later (extensions turn off only while memory is very tight or a session
-// runs). The reason follows Cool Head's (docs/CARD-TEMPLATE.md, Options): Close duplicates is "the only option that
-// helps" when Allow and choose, which only helps later, is beside it; alone, the line says only that it is recommended.
+// then Reload; Allow and choose otherwise, since it helps later (extensions turn off only while memory is very tight or a session
+// runs). The reason follows Cool Head's (docs/CARD-TEMPLATE.md, Options): the recommended one is "the only option that
+// helps" when only Allow and choose, which only helps later, is beside it; with another card that helps now (Reload,
+// Gmail's Chat), or alone, the line says only that it is recommended.
 // While a successful result shows, the recommendation stays on that card, so the next one turns blue only when the
 // result goes. A popup drawing a session's Save form shows no card blue (render.js): Save is the one blue button there.
-// c: { duplicates: { frees } | null, extRec: boolean, closedDups: dupsResult(...) | null }
+// c: { duplicates: { frees } | null, reload: boolean, chat: boolean, extRec: boolean, closedDups: dupsResult(...) | null }
 export function recommend(c) {
   if (c.closedDups && !c.closedDups.failed) return { id: 'dups', why: null };
-  if (c.duplicates && c.duplicates.frees > 0) return { id: 'dups', why: W.recommendsLine(c.extRec ? W.REC_REASON.onlyHelps : null) };
+  if (c.duplicates && c.duplicates.frees > 0) return { id: 'dups', why: W.recommendsLine(c.extRec && !c.reload && !c.chat ? W.REC_REASON.onlyHelps : null) };
+  if (c.reload) return { id: 'reload', why: W.recommendsLine(c.extRec && !c.chat ? W.REC_REASON.onlyHelps : null) };
   if (c.extRec) return { id: 'extrec', why: W.recommendsLine(null) };
   return { id: 'start', why: null };
 }

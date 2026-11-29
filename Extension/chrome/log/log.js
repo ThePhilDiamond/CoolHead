@@ -1,6 +1,6 @@
-// The Log page for the test build: reads the log the worker keeps (src/log.js) and shows it newest first, with
+// The activity log's page: reads the log the worker keeps (src/log.js) and shows it newest first, with
 // Copy, Save as a file, and Clear. It reads storage only; it never sends anything anywhere.
-import { LOG_KEY } from '../src/log.js';
+import { LOG_KEY, LOG_CLEARED, kept } from '../src/log.js';
 import { clock, day, logText } from '../src/logic/explain.js';
 
 const rows = document.getElementById('rows');
@@ -10,8 +10,9 @@ const empty = document.getElementById('empty');
 let entries = [];
 
 async function load() {
-  const got = await chrome.storage.local.get(LOG_KEY);
-  entries = Array.isArray(got[LOG_KEY]) ? got[LOG_KEY] : [];
+  const got = await chrome.storage.local.get([LOG_KEY, LOG_CLEARED]);
+  // the same rule the worker keeps them by: the last 30 days, none from before the last Clear
+  entries = kept(Array.isArray(got[LOG_KEY]) ? got[LOG_KEY] : [], Date.now(), got[LOG_CLEARED]);
   draw();
 }
 
@@ -65,10 +66,11 @@ document.getElementById('save').addEventListener('click', () => {
 });
 
 document.getElementById('clear').addEventListener('click', async () => {
+  await chrome.storage.local.set({ [LOG_CLEARED]: Date.now() });
   await chrome.storage.local.remove(LOG_KEY);
   said.textContent = 'Cleared.';
 });
 
 kindSelect.addEventListener('change', draw);
-chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && LOG_KEY in changes) load(); });
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && (LOG_KEY in changes || LOG_CLEARED in changes)) load(); });
 load();

@@ -54,7 +54,7 @@ export function install({ inPlace = true } = {}) {
       const out = {}; for (const k of ks) if (k in obj) out[k] = structuredClone(obj[k]); return out;
     },
     set: async (p) => { for (const [k, v] of Object.entries(p)) obj[k] = structuredClone(v); },
-    remove: async () => {},
+    remove: async (keys) => { for (const k of Array.isArray(keys) ? keys : [keys]) delete obj[k]; },
   });
 
   const chrome = {

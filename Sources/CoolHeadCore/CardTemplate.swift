@@ -315,7 +315,8 @@ public struct CardTemplate: Equatable {
         (#"\b(?:since|around)\b"#, "a time word outside for the last, at, after, and about"),
         (#"\b(?:we|us|our)\b"#, "\"we\", which is unclear on a card"),
         // "moved over 256 MB" reads as "moved across" or "moved more than": an amount takes "more than", a time "in"
-        (#"\bover\s+(?:about\s+)?(?:\d|half\b|a\s+(?:second|minute|hour|day|week|month|year)\b)"#, "\"over\" with an amount or a time, which reads two ways: more than, or in"),
+        // a time with no figure too: "builds over days", "over the last few hours", "over several weeks"
+        (#"\bover\s+(?:about\s+)?(?:\d|half\b|a\s+(?:second|minute|hour|day|week|month|year)\b|(?:the\s+)?(?:(?:last|past|next)\s+)?(?:(?:a\s+)?few\s+|several\s+|many\s+)?(?:seconds|minutes|hours|days|weeks|months|years)\b)"#, "\"over\" with an amount or a time, which reads two ways: more than, or in"),
         (#"\b(?:process(?:es)?|helpers?|stalled|frozen|tight|services?|disk space)\b"#, "a word the word list replaces"),
         (#"\b(?:give it a minute|look it up|share this case|undo any time|takes you to|quit and reopen|the cause is unknown|reports nothing about its work|for the last|low on memory|low memory|memory is low)\b"#, "an idiom or a replaced phrase"),
         // two-word verbs; macOS's own Turn on, Turn off, Shut down, Back up, and plugged in are allowed
@@ -337,7 +338,7 @@ public struct CardTemplate: Equatable {
     }
 
     /// Option titles that start with an action the word list replaces.
-    static let replacedActions = #"^(?:End|Kill|Terminate|Resume|Bring)\b"#
+    static let replacedActions = #"^(?:End|Kill|Terminate|Resume|Bring|Refresh)\b"#
 
     /// How each option's consequence may begin: "This …", or a fixed phrase.
     static let consequenceStarts = ["This ", "Use this only if ", "You lose no work from after "] + [Loss.nothing, .unsaved, .workItDid, .asksToSave].map(\.sentence) + ["You may lose up to "]

@@ -298,6 +298,38 @@ function duplicatesCard(view, on) {
     recLine(view, 'dups'));
 }
 
+// Tabs whose page loaded days ago, each with how long, to reload: a page open for days uses more memory than a fresh
+// one. Tabs with typing not sent, a call, or sound never show here (view.js, reloadable).
+function reloadCard(view, on) {
+  const d = view.reload;
+  if (!d) return null;
+  const { rec, describedBy } = recProps(view, 'reload');
+  return h('section', { class: 'card', 'aria-labelledby': 'reload-h' },
+    h('div', { class: 'head' }, h('h2', { id: 'reload-h', text: d.title }), impactTag(W.IMPACT_HELPS)),
+    h('p', { text: d.line }),
+    h('ul', { class: 'duplist' }, d.items.map((x) => h('li', {},
+      h('button', { class: 'tabtitle show', title: `${W.SHOW}: ${x.title}`, 'aria-label': `${W.SHOW}: ${x.title}`,
+        'data-key': `reload-show-${x.id}`, onclick: () => on.show(x.id) }, h('span', { class: 'name', text: x.title }), icon('external')),
+      h('span', { class: 'why', text: x.why })))),
+    h('p', { class: 'note', text: d.note }),
+    h('div', { class: 'row' }, h('button', { class: rec ? 'btn primary' : 'btn tonal', 'data-key': 'reload', 'aria-describedby': describedBy, onclick: on.reloadOld }, d.button)),
+    recLine(view, 'reload'));
+}
+
+// Gmail's Chat, for people who do not use it. Only Gmail can turn it off, so the button opens Gmail's settings, and the
+// steps say where to go; I use Chat sets the card aside for good.
+function chatCard(view, on) {
+  const c = view.gmailChat;
+  if (!c) return null;
+  return h('section', { class: 'card', 'aria-labelledby': 'chat-h' },
+    h('div', { class: 'head' }, h('h2', { id: 'chat-h', text: c.title }), impactTag(W.IMPACT_HELPS)),
+    h('p', { text: c.line }),
+    h('p', { class: 'note', text: W.CHAT_STEPS }),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn tonal', 'data-key': 'chat-open', onclick: on.chatOpen }, W.CHAT_OPEN, icon('external')),
+      h('button', { class: 'btn tall', 'data-key': 'chat-keep', onclick: on.chatKeep }, W.CHAT_KEEP)));
+}
+
 // Effort, a tool that fills the middle as Cool Head's do: one row a level, its name and what it does. A click sets
 // it at once; the row says so, and a moment later it goes back home (popup.js). Arrow keys move between rows; Enter
 // or Space chooses, so moving along with the keyboard doesn't change the level on the way.
@@ -467,6 +499,8 @@ function home(view, ui, on) {
     questions(view, on),
     view.session ? sessionCard(view, ui, on) : startBlock(view, on),
     duplicatesCard(view, on),
+    reloadCard(view, on),
+    chatCard(view, on),
     extRecCard(view, on));
   return [band(view, ui, on), main, toolbar(view, ui, on)];
 }
@@ -581,6 +615,10 @@ function settingsScreen(view, ui, on) {
       h('label', { class: 'choice' },
         h('input', { type: 'checkbox', checked: st.offlineHold, 'data-key': 'offline', onchange: (e) => on.offlineHold(e.target.checked) }),
         h('span', {}, h('b', { text: W.OFFLINE_TOGGLE }), h('span', { class: 'why', text: W.OFFLINE_WHY })))),
+    h('section', { class: 'card', 'aria-labelledby': 'log-h' },
+      h('h2', { id: 'log-h', text: W.LOG_TITLE }),
+      h('p', { class: 'why', text: W.LOG_LINE }),
+      h('div', { class: 'row' }, h('button', { class: 'btn', 'data-key': 'log-open', onclick: on.openLog }, W.LOG_OPEN, icon('external')))),
     h('section', { class: 'card', 'aria-labelledby': 'about-h' },
       h('h2', { id: 'about-h', text: W.ABOUT_TITLE }),
       h('p', { class: 'version', 'data-key': 'version', text: st.version }),

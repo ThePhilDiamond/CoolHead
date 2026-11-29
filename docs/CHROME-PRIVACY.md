@@ -12,6 +12,7 @@ All of this is read and used on your computer only.
 - **When you switch tabs,** to know which tabs you use most, so those stay loaded. This is kept only until Chrome quits.
 - **Whether a page has text you typed and haven't sent,** so that tab never sleeps and loses it. Only a yes or no leaves the page, never what you typed. This needs access to sites, which you can give or remove at any time.
 - **Whether a page is using your camera, microphone, or screen sharing,** so a call isn't put to sleep. Only a yes or no leaves the page, never sound or video. This also needs access to sites.
+- **When each page started, and whether Gmail's Chat is loaded in a Gmail tab,** to offer reloading tabs open for days and to say what Chat costs. Only a time and a yes or no leave the page. This also needs access to sites.
 - **A sleeping tab's title,** to put "zzZ" before it just before the tab sleeps, so you can see the tab is asleep; the page brings back its own title when it wakes. The title is read and changed inside the page, and nothing comes back from the page but whether it worked. Chrome's history and its Recently closed list keep the marked title while the tab sleeps, and keep it if the tab is closed while asleep. This also needs access to sites.
 - **Your list of extensions,** only if you turn on resting extensions, so that during a session, or when memory is very tight, it can turn off extensions that aren't on your safe list, and turn them back on when the session ends or memory clears.
 - **How much memory your computer has free,** from Chrome.
@@ -19,7 +20,7 @@ All of this is read and used on your computer only.
 
 ## What it keeps
 
-In Chrome's own storage on your computer: your settings, the tabs you've chosen to keep loaded (with their address and title, so it can find them again after Chrome restarts), the tabs it put to sleep, your session, your safe list of extensions, and which bookmark folders it saved. Removing the extension deletes all of it. A saved window is an ordinary bookmark folder, so it stays in your bookmarks until you reopen or remove it, even if you remove the extension, and Chrome syncs it like any bookmark if you use Chrome sync.
+In Chrome's own storage on your computer: your settings, the tabs you've chosen to keep loaded (with their address and title, so it can find them again after Chrome restarts), the tabs it put to sleep, your session, your safe list of extensions, which bookmark folders it saved, and an activity log of what it did in the last 30 days (sites by host name only, never a full address or a title), which you can read and clear from Settings. Removing the extension deletes all of it. A saved window is an ordinary bookmark folder, so it stays in your bookmarks until you reopen or remove it, even if you remove the extension, and Chrome syncs it like any bookmark if you use Chrome sync.
 
 ## With Cool Head on a Mac
 

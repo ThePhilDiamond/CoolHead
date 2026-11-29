@@ -195,6 +195,37 @@ export const CLOSED_DUPS_NOTE = "Each page's copy you used last is still open. C
 export const DUPS_FAILED_LINE = 'Chrome did not close these the last time you asked.';
 export const CLOSED_DUPS_DONE = 'Done';
 
+// ---- tabs open for days ----
+// A page open for days uses more memory than a fresh one: one Gmail tab open for days used 1.4 GB, and about 0.8 GB
+// after a reload (measured 28 November 2026). Only tabs whose page loaded at least RELOAD_DAYS ago, and none with
+// typing not sent, a call, or sound (view.js, reloadable).
+export const RELOAD_DAYS = 2;
+export function reloadCard(rows) {
+  const n = rows.length;
+  return {
+    title: n === 1 ? 'A tab loaded days ago' : `${n} tabs loaded days ago`,
+    line: 'A page open for days often uses more memory than when it loaded. Reloading frees some of it.',
+    items: rows.map((r) => ({ id: r.id, title: r.title || 'Untitled tab', why: `${r.days} days` })),
+    note: 'Tabs with typing not sent, a call, or sound are left alone.',
+    button: `Reload ${plural(n, 'tab')}`,
+  };
+}
+
+// ---- Gmail's Chat ----
+// Gmail loads Chat in each Gmail tab, even for people who never open it: about 300 MB (263 MB and 308 MB, measured
+// with Chat on and off, 28 November 2026). Only Gmail can turn it off, in its own settings.
+export function chatCard(tabs) {
+  return {
+    title: 'Chat in Gmail uses about 300 MB',
+    line: tabs > 1
+      ? `Gmail loads Chat in each of your ${tabs} Gmail tabs, even if you never open it. If you do not use Chat, turning it off frees about 300 MB in each.`
+      : 'Gmail loads Chat even if you never open it. If you do not use Chat, turning it off frees about 300 MB.',
+  };
+}
+export const CHAT_STEPS = 'In Gmail: Settings, See all settings, Chat and Meet, then Chat: Off. Gmail reloads when you save.';
+export const CHAT_OPEN = 'Open Gmail\'s settings';
+export const CHAT_KEEP = 'I use Chat';
+
 // ---- option cues: one recommended option on the home screen, and what each card's main option does ----
 // The recommended option is the blue one; the line under it, under a thin rule, says so in words, with the reason
 // where the facts give one (src/logic/view.js, recommend), in Cool Head's words (docs/CARD-TEMPLATE.md, Options).
@@ -303,10 +334,18 @@ export const DONE = {
   saved: (n, name, already) => `Session ended. Saved ${plural(n, 'tab')} as ${quoted(name)}.${already > 0 ? ` ${plural(already, 'tab was', 'tabs were')} already in a group, so ${already === 1 ? 'it stays' : 'they stay'} there.` : ''}`,
   levelSet: (l) => `${LEVEL_NAME[l]} chosen.`,
   failed: "That did not work: Chrome refused it. Nothing changed.",
+  reloaded: (n, tried) => (tried === 0 ? 'No tabs to reload: none loaded days ago, or each would lose a call, sound, or typing not sent.'
+    : n === 0 ? `Chrome did not reload ${tried === 1 ? 'the tab' : 'the tabs'}, so nothing changed.`
+    : `Reloaded ${plural(n, 'tab')} open for days.${n < tried ? ` Chrome did not reload ${tried - n === 1 ? 'the other one' : `the other ${tried - n}`}.` : ''}`),
+  chatOpened: "Opened Gmail's settings at Chat and Meet. Turn Chat off there if you do not use it.",
+  chatHeld: "Left Gmail as it is, since it has a call, screen sharing, or typing not sent. Open its settings at Chat and Meet when you are done.",
 };
 
 // ---- settings ----
 export const SETTINGS = 'Settings';
+export const LOG_TITLE = 'Activity log';
+export const LOG_LINE = 'What Cool Head for Chrome did in the last 30 days: tabs it put to sleep and why, tabs that woke, tabs Chrome or another extension unloaded, and what Cool Head asked. Sites appear by name only, never a full address or a title. It stays in Chrome on this computer.';
+export const LOG_OPEN = 'Open the activity log';
 export const BACK = 'Back';
 export const LEAVE_TITLE = 'How soon a tab you leave sleeps';
 export const LEAVE_30 = '30 seconds after you leave';

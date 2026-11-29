@@ -26,6 +26,8 @@ export const LOCAL_DEFAULTS = {
   migrateLater: false,       // the person chose "Do it later" for moving a suspender's tabs (Settings still has it)
   savedWindows: [],          // [{ id, savedAt }]: bookmark folders Saved windows made (logic/windows.js)
   windowsFolderId: null,     // the "Cool Head windows" folder they live in
+  chatKept: false,           // the person said they use Gmail's Chat, so its card does not show (logic/days.js)
+  chatOpened: false,         // Gmail's settings were opened from the Chat card: without site access, only Gmail knows after that (logic/days.js)
 };
 
 export const SESSION_DEFAULTS = {
@@ -47,6 +49,8 @@ export const SESSION_DEFAULTS = {
   popupScreen: null,         // a screen for the popup to open on, set by Cool Head's "openExtensionsList"
   migrating: null,           // { running, total, done, failed }: moving a suspender's tabs (logic/migrate.js)
   migrated: null,            // { moved, failed, stuck, extIds }: the last move, until the person closes its result
+  loadedAt: {},              // { tabId: { at, origin } }: when its page started, and on which origin, from the page itself (content/typing.js; logic/days.js)
+  chatTabs: {},              // { tabId: time }: Gmail tabs whose Chat frame said it is there, and when it last said so (logic/days.js)
 };
 
 const LOCAL_KEYS = Object.keys(LOCAL_DEFAULTS);

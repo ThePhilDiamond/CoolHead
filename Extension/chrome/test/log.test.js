@@ -6,7 +6,7 @@ import { explainCheck, checkSentence, host, clock, logText, ago } from '../src/l
 import { TEST_BUILD } from '../src/build.js';
 import { tab, ctx, used, NOW, MIN } from './helpers.js';
 
-test('the repository and the store build keep the test log off', () => {
+test('the repository and the store build are not the test build', () => {
   assert.equal(TEST_BUILD, false);
 });
 

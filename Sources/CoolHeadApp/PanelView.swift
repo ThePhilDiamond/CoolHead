@@ -25,8 +25,8 @@ struct PanelView: View {
     /// Test my network, results and an option included (it was 560, or 62% of the screen, which cut the network page
     /// short), and on a short screen, the screen less the top row, the tools, and a margin.
     static var maxMiddle: CGFloat {
-        // screenshots of a whole long card (COOLHEAD_SNAPSHOT_TALL) aren't held to the screen's height
-        if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_TALL"] != nil { return 1600 }
+        // screenshots of a whole long card (COOLHEAD_SNAPSHOT_TALL, 1600 points, or the height it gives) aren't held to the screen's height
+        if let t = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_TALL"] { return Double(t).map { CGFloat($0) } ?? 1600 }
         return min(720, (NSScreen.main?.visibleFrame.height ?? 900) - 220)
     }
     @State private var middleHeight: CGFloat = 0
@@ -667,7 +667,8 @@ struct CardView: View {
                     pending = false
                     // a later press has its own note: this answer is only written while its option is the one pressed
                     guard noteFor == id else { return }
-                    note = r.map { $0.done } ?? "\(ChromeCompanion.name) did not answer. Is Chrome open?"
+                    // its own sentence, or Cool Head's when it gave none (ChromeLinkServer.note)
+                    note = ChromeLinkServer.note(a, r)
                     noteFailed = r?.ok != true; acted = r?.ok == true
                     guard a == .sleepHidden, let r, r.ok, let n = r.count, n > 0 else { return }
                     note = ChromeParts.gaveBack(count: n, done: r.done, before: before, after: nil, measuring: true)
@@ -2291,34 +2292,8 @@ struct FixRow: View {
     }
     let run: (Fix) -> Void
 
-    /// A picture for each kind of option, so the list scans at a glance.
-    var icon: String {
-        switch fix.kind {
-        case .wait: return "clock"
-        case .stop: return "stop.circle"
-        case .cooler: return cooled ? "hare" : "tortoise"
-        case .cpuCap: return "gauge.with.dots.needle.33percent"
-        case .lookUp: return "magnifyingglass"
-        case .quitApp: return "xmark.circle"
-        case .share: return "square.and.arrow.up"
-        case .openApp: return "arrow.up.forward.app"
-        case .reveal: return "folder"
-        case .guide: return "list.bullet"
-        case .openPage: return "gearshape"
-        case .pauseJob: return "pause.circle"
-        case .pauseSync: return "pause.circle"
-        case .resume: return "play.circle"
-        case .forceQuit: return "xmark.octagon"
-        case .restartBrowser: return "arrow.clockwise.circle"
-        case .restartApp: return "arrow.clockwise.circle"
-        case .stopAgent: return "power.circle"
-        case .unloadModels: return "memorychip"
-        case .chromeCompanion: return "arrow.triangle.2.circlepath"   // the sign that Cool Head and its Chrome extension work together
-        case .deleteBuildData: return "trash"
-        case .stopAndTrash: return "trash"
-        case .keepOutOfBackup: return "clock.arrow.circlepath"
-        }
-    }
+    /// A picture for each kind of option, so the list scans at a glance (Fix.symbol, in CoolHeadCore, where the selftest checks it).
+    var icon: String { fix.symbol(cooled: cooled) }
     /// For Pause syncing: how long, before anything happens.
     var runUntil: (Fix, Date) -> Void = { _, _ in }
     /// For the CPU limit: the level chosen on its gauge.
@@ -2353,10 +2328,8 @@ struct FixRow: View {
         return out
     }
 
-    /// Opens something outside Cool Head (a web search, an app's settings, a sync app): an arrow out, not along.
-    var opensElsewhere: Bool {
-        switch fix.kind { case .lookUp, .openPage, .pauseSync, .openApp, .reveal: return true; default: return false }
-    }
+    /// Opens something outside Cool Head: an arrow out, not along (Fix.opensElsewhere, in CoolHeadCore).
+    var opensElsewhere: Bool { fix.opensElsewhere }
     /// Risky (see `Fix.caution`): its icon in red, so the risk shows at a glance; quitting an app that loses nothing isn't.
     var ends: Bool { fix.caution }
 
