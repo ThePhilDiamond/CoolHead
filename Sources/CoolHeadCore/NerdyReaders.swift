@@ -27,7 +27,7 @@ public enum Origins {
         if let changed = changeTime(path), let start = e.start, changed > start.addingTimeInterval(1), o.version != nil || o.signature != nil {
             o.changedAt = changed
         }
-        o.launchItem = launchItem(for: path, args: e.args, in: dirs, now: now)
+        o.launchItem = launchItem(for: path, args: e.args, job: e.job, in: dirs, now: now)
         return o
     }
     static let known = Locked<[String: NerdyStuff.Origin]>([:])
@@ -138,9 +138,9 @@ public enum Origins {
     /// The interpreter a script's "#!" line names, as a family ("/usr/bin/env python3" is python): nil for a program
     /// that is not a script. Only a file on this Mac's own disks is opened, and without waiting, so a pipe or a stuck
     /// network drive in a launch item can never hold Cool Head up.
-    static func interpreter(_ path: String) -> String? {
+    static func interpreter(_ path: String, otherVolume: (String) -> Bool = onOtherVolume) -> String? {
         let resolved = (path as NSString).resolvingSymlinksInPath
-        guard !resolved.hasPrefix("/Volumes/"), !resolved.hasPrefix("/Network/") else { return nil }
+        guard !otherVolume(resolved) else { return nil }
         let fd = Darwin.open(resolved, O_RDONLY | O_NONBLOCK)
         guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }
@@ -155,6 +155,9 @@ public enum Origins {
         let named = (first as NSString).lastPathComponent == "env" ? words.dropFirst().first { !$0.hasPrefix("-") } : first
         return named.map(family)
     }
+
+    /// Whether a path is on another volume (an external or network drive), whose files may not answer.
+    static func onOtherVolume(_ path: String) -> Bool { path.hasPrefix("/Volumes/") || path.hasPrefix("/Network/") }
 
     /// An interpreter's family by its file's name, so the names one runs under match: python, python3, python3.12, and
     /// Python are python; sh, bash, zsh, and dash are sh (macOS's /bin/sh runs bash).
@@ -185,11 +188,19 @@ public enum Origins {
         return false
     }
 
-    /// The launch item that starts this process, the first in the folders' order (your own folder first). The process's
-    /// path is macOS's own (proc_pidpath), with any links already followed. Another user's process whose arguments
-    /// cannot be read matches only an item that gives none.
-    static func launchItem(for path: String, args: [String], in dirs: [String], now: Date = Date()) -> (plist: String, label: String)? {
-        launchCache.items(dirs, now: now).first { matches($0, path: path, args: args) }.map { ($0.plist, $0.label) }
+    /// The launch item that starts this process. Known when its environment can be read: launchd names the job it
+    /// started (Proc.job), so the item is the one with that label, or none when the label is no item's in these folders
+    /// (an app, a shell, or Apple's own). Only when it can't be read (another user's process) is it matched by program
+    /// and arguments, the first in the folders' order (your own folder first). The process's path is macOS's own
+    /// (proc_pidpath), with any links already followed. Another user's process whose arguments cannot be read matches
+    /// only an item that gives none.
+    static func launchItem(for path: String, args: [String], job: Evidence.Job = .unread, in dirs: [String], now: Date = Date()) -> (plist: String, label: String)? {
+        let items = launchCache.items(dirs, now: now)
+        switch job {
+        case .label(let label): return items.first { $0.label == label }.map { ($0.plist, $0.label) }
+        case .none: return nil
+        case .unread: return items.first { matches($0, path: path, args: args) }.map { ($0.plist, $0.label) }
+        }
     }
 
     /// The plists are read again when a folder or any plist in it has a new date (Apple's own plist tools save a plist
@@ -214,7 +225,10 @@ public enum Origins {
                 d + ":" + date(d) + ((try? fm.contentsOfDirectory(atPath: d)) ?? []).filter { $0.hasSuffix(".plist") }.sorted()
                     .map { "|\($0):" + date(d + "/" + $0) }.joined()
             }.joined(separator: "\n")
-            if k != key || dirs != self.dirs { list = Origins.launchItems(in: dirs); key = k; reads += 1 }
+            // a program given through a link is followed again at each check, so a link moved to another program is
+            // seen within 30 seconds, though no plist or folder changed
+            let moved = list.contains { ($0.given as NSString).resolvingSymlinksInPath != $0.program }
+            if k != key || dirs != self.dirs || moved { list = Origins.launchItems(in: dirs); key = k; reads += 1 }
             self.dirs = dirs
             checked = now
             return list
@@ -307,6 +321,9 @@ public final class CardRecord: @unchecked Sendable {
     static let again: TimeInterval = 3600
     /// When each card was last shown is saved at least this often while cards show, so a restart knows.
     static let saveEvery: TimeInterval = 300
+    /// A change in the cards shown is saved at most this often (a count at once), so a card coming and going with
+    /// every reading is not a write every few seconds.
+    static let showingEvery: TimeInterval = 60
     static let maxEntries = 500
 
     let defaults: UserDefaults
@@ -316,6 +333,10 @@ public final class CardRecord: @unchecked Sendable {
     var salt: Data?
     var saved: Date?
     var showing: Set<String> = []
+    /// The cards shown changed since the last save.
+    var showingChanged = false
+    /// How many times it was saved, for the selftest.
+    var saves = 0
 
     public init(_ d: UserDefaults = .standard) {
         defaults = d
@@ -383,8 +404,10 @@ public final class CardRecord: @unchecked Sendable {
         if seen.count > Self.maxEntries {
             seen = Dictionary(uniqueKeysWithValues: seen.sorted { $0.value > $1.value }.prefix(Self.maxEntries).map { ($0.key, $0.value) })
         }
-        if ids != showing { changed = true; showing = ids }
-        if changed || (!ids.isEmpty && (saved.map { now.timeIntervalSince($0) >= Self.saveEvery } ?? true)) {
+        if ids != showing { showingChanged = true; showing = ids }
+        // since the last save; a save later than now (the clock was set back) is due at once
+        let since = saved.map { now.timeIntervalSince($0) } ?? .infinity
+        if changed || (showingChanged && (since >= Self.showingEvery || since < 0)) || (!ids.isEmpty && (since >= Self.saveEvery || since < 0)) {
             save(now)
         }
         return Dictionary(uniqueKeysWithValues: ids.map { id in (id, counts.filter { $0.id == id && $0.at <= soon }.map(\.at)) })
@@ -392,6 +415,8 @@ public final class CardRecord: @unchecked Sendable {
 
     private func save(_ now: Date) {
         saved = now
+        saves += 1
+        showingChanged = false
         if counts.isEmpty && seen.isEmpty { defaults.removeObject(forKey: Self.key); return }
         let s = Stored(counts: counts, seen: seen.map { Entry(id: $0.key, at: $0.value) }.sorted { $0.id < $1.id })
         defaults.set(try? JSONEncoder().encode(s), forKey: Self.key)

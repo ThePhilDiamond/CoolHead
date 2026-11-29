@@ -153,6 +153,26 @@ extension Fixture {
             if CardRecord.program(real) != "app:com.apple.calculator" { bad.append("Chrome's kind of copy is kept as \(CardRecord.program(real))") }
             if Origins.bundle(of: cloneDir + "/Calculator.app.bundle/Contents/Frameworks/X.framework/X") != nil { bad.append("a framework in a copy is taken for the app") }
         } else { notes.append("no copy of Calculator for the clone check") }
+        // the quick check: an app of the test's own, signed ad hoc with its resources sealed, then one resource changed,
+        // still reads as signed ad hoc, since only the signature and the Info.plist it seals are checked (a full check,
+        // of every file, finds the changed resource and gives no answer). macOS's own apps can't show this: their
+        // resources are sealed by the system volume, not their signature.
+        let touched = dir + "/Touched.app"
+        try? fm.createDirectory(atPath: touched + "/Contents/MacOS", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: touched + "/Contents/Resources", withIntermediateDirectories: true)
+        try? fm.copyItem(atPath: "/usr/bin/true", toPath: touched + "/Contents/MacOS/Touched")
+        (["CFBundleIdentifier": "io.example.touched", "CFBundleExecutable": "Touched"] as NSDictionary).write(toFile: touched + "/Contents/Info.plist", atomically: true)
+        fm.createFile(atPath: touched + "/Contents/Resources/sealed.txt", contents: Data("sealed\n".utf8))
+        let sign = Process()
+        sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        sign.arguments = ["-s", "-", "-f", touched]
+        sign.standardError = FileHandle.nullDevice; sign.standardOutput = FileHandle.nullDevice
+        if (try? sign.run()) != nil, ({ sign.waitUntilExit(); return sign.terminationStatus == 0 })(),
+           let h = FileHandle(forWritingAtPath: touched + "/Contents/Resources/sealed.txt") {
+            h.seekToEndOfFile(); h.write(Data("changed\n".utf8)); h.closeFile()
+            let sig = Origins.signature(touched + "/Contents/MacOS/Touched")
+            if sig != .adHoc { bad.append("a changed resource is checked: \(String(describing: sig))") }
+        } else { notes.append("no app could be signed for the quick check") }
         let fakeApp = cloneDir + "/Fake.app.bundle"
         try? fm.createDirectory(atPath: fakeApp + "/Contents/MacOS", withIntermediateDirectories: true)
         (["CFBundleShortVersionString": "99.0", "CFBundleIdentifier": "io.example.fake"] as NSDictionary).write(toFile: fakeApp + "/Contents/Info.plist", atomically: true)
@@ -305,6 +325,42 @@ extension Fixture {
             ("another tool given the long script", bin + "/othertool", ["othertool", longJob], nil),
         ]
         for (what, path, args, want) in seen where found(path, args) != want { bad.append("\(what): \(found(path, args) ?? "none")") }
+        // when launchd's label can be read, it decides: the item with that label, whatever the arguments; none for a
+        // label no item has (a shell's "0") or no label, even with an item's exact program and arguments, so a linter
+        // or a hand-run command is not taken for the item
+        func labeled(_ path: String, _ args: [String], _ j: Evidence.Job) -> String? { Origins.launchItem(for: path, args: args, job: j, in: dirs, now: t)?.label }
+        if labeled(bin + "/other", ["other", "--anything"], .label("com.example.two")) != "com.example.two" { bad.append("launchd's label is not taken") }
+        if labeled(helper, [link, "--quiet"], .label("0")) != nil { bad.append("a label no item has is matched by arguments") }
+        if labeled(python, [python, py], .none) != nil { bad.append("a process with no label is matched by arguments") }
+        if labeled(helper, [link, "--quiet"], .unread) != "com.example.one" { bad.append("an unread label does not fall back to matching") }
+        // the label read from a real process's environment, only XPC_SERVICE_NAME: a copy of sleep, signed ad hoc, shows
+        // its environment; macOS's own sleep hides it, so it is unread and matched by its arguments instead
+        var jobNote = ""
+        let sleepCopy = bin + "/sleep-copy"
+        try? fm.copyItem(atPath: "/bin/sleep", toPath: sleepCopy)
+        func signed() -> Bool {
+            let c = Process(); c.executableURL = URL(fileURLWithPath: "/usr/bin/codesign"); c.arguments = ["-s", "-", "-f", sleepCopy]
+            c.standardError = FileHandle.nullDevice; c.standardOutput = FileHandle.nullDevice
+            guard (try? c.run()) != nil else { return false }
+            c.waitUntilExit(); return c.terminationStatus == 0
+        }
+        func jobOf(_ program: String, _ env: [String: String]) -> Evidence.Job {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: program)
+            p.arguments = ["5"]
+            p.environment = env
+            guard (try? p.run()) != nil else { return .unread }
+            defer { p.terminate(); p.waitUntilExit() }
+            for _ in 0..<200 where Proc.args(p.processIdentifier) != [program, "5"] { usleep(10_000) }
+            // as the watcher reads it
+            return Evidence.gather(pid: p.processIdentifier, measured: (0, 0))?.job ?? .unread
+        }
+        if signed() {
+            if jobOf(sleepCopy, ["XPC_SERVICE_NAME": "com.example.job", "PATH": "/usr/bin:/bin"]) != .label("com.example.job") { bad.append("the job label is not read from the environment") }
+            if jobOf(sleepCopy, ["PATH": "/usr/bin:/bin", "OTHER": "XPC_SERVICE_NAME=fake", "XPC_SERVICE_NAMES": "no"]) != Evidence.Job.none { bad.append("another variable is taken for the job label") }
+        } else { jobNote = "; no copy of sleep could be signed, so the job label was not read from a process" }
+        if jobOf("/bin/sleep", ["XPC_SERVICE_NAME": "com.example.job"]) != .unread { bad.append("a hidden environment is not unread") }
+        if Proc.job(1) != .unread { bad.append("launchd's own environment, another user's, is read") }
         // read once, then again only after 30 seconds and a change: a plist saved in place, as Apple's plist tools do,
         // without its folder's date changing (the dates set to whole seconds, so nothing but the plist's own differs)
         let fixed = Date(timeIntervalSince1970: 1_700_000_000)
@@ -326,15 +382,26 @@ extension Fixture {
         for d in [a, b] { try? fm.setAttributes([.modificationDate: fixed], ofItemAtPath: d) }
         t = now.addingTimeInterval(93)
         if found(helper, [helper]) != "com.example.renamed" { bad.append("a plist saved in place is not read again") }
+        // a link moved to another program, with no plist or folder changed: followed again within 30 seconds
+        let helper2 = bin + "/helper2"
+        fm.createFile(atPath: helper2, contents: Data([0xCF, 0xFA, 0xED, 0xFE]))
+        try? fm.removeItem(atPath: link)
+        try? fm.createSymbolicLink(atPath: link, withDestinationPath: helper2)
+        t = now.addingTimeInterval(124)
+        if found(helper2, ["renamed-helper", "--quiet"]) != "com.example.one" { bad.append("a link moved to another program is not followed again") }
+        // a script on another volume is never opened
+        if Origins.interpreter(job) != "sh" || Origins.interpreter(job, otherVolume: { _ in true }) != nil { bad.append("a script on another volume is opened") }
+        if !Origins.onOtherVolume("/Volumes/Backup/job.sh") || !Origins.onOtherVolume("/Network/Servers/a/job.sh")
+            || Origins.onOtherVolume("/Users/a/job.sh") || Origins.onOtherVolume("/VolumesX/job.sh") { bad.append("other volumes are not told apart") }
         // a plist removed
         try? fm.removeItem(atPath: a + "/com.example.one.plist")
-        t = now.addingTimeInterval(124)
+        t = now.addingTimeInterval(155)
         if found(helper, [link, "--quiet"]) != nil { bad.append("a removed plist is still read") }
         // and through Origins.read, as the watcher asks
         let o = Origins.read(catalogueProcess("helper", helper, start: now, cores: 1), launchFolders: dirs, now: t)
         if o?.launchItem?.label != "com.example.renamed" { bad.append("Origins.read finds \(String(describing: o?.launchItem))") }
         return ("nerdy-launch-item", bad.isEmpty,
-                bad.isEmpty ? "\(seen.count) processes as they show themselves, a shell, a script, and Python; read again only after a change" : bad.prefix(4).joined(separator: "; "))
+                bad.isEmpty ? "\(seen.count) processes as they show themselves, a shell, a script, and Python; launchd's label where macOS shows it; read again only after a change" + jobNote : bad.prefix(4).joined(separator: "; "))
     }
 
     static func cardRecordCheck(_ now: Date) -> (String, Bool, String) {
@@ -405,6 +472,20 @@ extension Fixture {
         leave = CardRecord(d)
         _ = leave.note(["leaves"], now: lat + 3700)
         if leave.counts.filter({ $0.id == "leaves" }).count != 1 { bad.append("a card that left is not saved, so a restart counts it again") }
+        // a card that comes and goes with every 10-second reading for 10 minutes: saved about once a minute, not 60
+        // times; and it is saved within a minute of leaving for good
+        let flap = CardRecord(d)
+        var fat = at.addingTimeInterval(3 * 86400)
+        _ = flap.note(["flaps"], now: fat)
+        let flapStart = flap.saves
+        for k in 1...60 { fat += 10; _ = flap.note(k % 2 == 0 ? ["flaps"] : [], now: fat) }
+        if flap.saves - flapStart > 12 { bad.append("a card coming and going saves \(flap.saves - flapStart) times in 10 minutes") }
+        if let sv = flap.saved, fat.timeIntervalSince(sv) > 60 { bad.append("the last change in the cards shown is not saved within a minute") }
+        // then gone: saved once for that, and not again while nothing shows
+        for _ in 0..<8 { fat += 10; _ = flap.note([], now: fat) }
+        let afterLeave = flap.saves
+        for _ in 0..<30 { fat += 10; _ = flap.note([], now: fat) }
+        if flap.saves != afterLeave { bad.append("saved \(flap.saves - afterLeave) times while nothing shows") }
         cadence = CardRecord(d)
         // only the cards the panel shows are counted: not one dismissed or waited on
         let shownOnes = Watcher.shownWithHistory(

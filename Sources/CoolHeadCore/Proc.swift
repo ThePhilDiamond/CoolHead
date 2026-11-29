@@ -121,15 +121,8 @@ public enum Proc {
 
     /// The command line: argv, from KERN_PROCARGS2.
     public static func args(_ pid: pid_t) -> [String] {
-        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-        var size = 0
-        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }
-        var buf = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return [] }
-        let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
-        var i = 4
-        while i < size && buf[i] != 0 { i += 1 }      // the executable path
-        while i < size && buf[i] == 0 { i += 1 }      // its padding
+        guard let (buf, size, start, argc) = procArgs(pid) else { return [] }
+        var i = start
         var out: [String] = []
         while out.count < argc && i < size {
             let s = i
@@ -138,6 +131,44 @@ public enum Proc {
             i += 1
         }
         return out
+    }
+
+    /// The launchd job that started the process, or that started the program that started it: launchd sets
+    /// XPC_SERVICE_NAME to a job's label in the environment of what it starts, and a child inherits it. Only that one
+    /// variable is looked at; the rest of the environment, which follows the arguments in the same buffer, is skipped
+    /// and never kept. Unread when macOS doesn't show it: another user's process, and many others (macOS's own
+    /// programs, and some apps', show their arguments but no environment), which are then matched by their arguments.
+    public static func job(_ pid: pid_t) -> Evidence.Job {
+        guard let (buf, size, start, argc) = procArgs(pid) else { return .unread }
+        var i = start, n = 0
+        while n < argc && i < size { while i < size && buf[i] != 0 { i += 1 }; i += 1; n += 1 }
+        let key = Array("XPC_SERVICE_NAME=".utf8)
+        var shown = false
+        while i < size {
+            let s = i
+            while i < size && buf[i] != 0 { i += 1 }
+            if i == s { break }                         // the end of the environment
+            shown = true
+            if i - s > key.count, buf[s..<(s + key.count)].elementsEqual(key) {
+                return .label(String(decoding: buf[(s + key.count)..<i], as: UTF8.self))
+            }
+            i += 1
+        }
+        return shown ? .none : .unread
+    }
+
+    /// KERN_PROCARGS2's buffer, where its first argument starts, and how many arguments there are.
+    private static func procArgs(_ pid: pid_t) -> ([UInt8], Int, Int, Int)? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
+        var buf = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return nil }
+        let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
+        var i = 4
+        while i < size && buf[i] != 0 { i += 1 }      // the executable path
+        while i < size && buf[i] == 0 { i += 1 }      // its padding
+        return (buf, size, i, argc)
     }
 
     public static func cwd(_ pid: pid_t) -> String? {
