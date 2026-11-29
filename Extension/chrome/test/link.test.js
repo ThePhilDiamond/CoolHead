@@ -12,14 +12,18 @@ import { LinkClient } from '../src/link-client.js';
 
 test('every message the extension sends carries v 1 and its type', () => {
   assert.deepEqual(hello('1.0.0', 'auto'), { v: 1, type: 'hello', extension: '1.0.0', browser: 'chrome', level: 'auto' });
-  const r = report({ asleep: 23, held: { sound: 1, call: 1, other: 9 }, session: { active: true, tabs: 4 }, duplicates: 2, extensionsResting: 0, level: 'light', toSleep: 12, toReload: 2, chatTabs: 1, duplicatesAwake: 1 });
+  const r = report({ asleep: 23, held: { sound: 1, call: 1, other: 9 }, session: { active: true, tabs: 4 }, duplicates: 2, extensionsResting: 0, level: 'light', toSleep: 12, toReload: 2, chatTabs: 1, duplicatesAwake: 1, groupsToFold: 3, checksTyping: true });
   assert.deepEqual(r, {
     v: 1, type: 'report', asleep: 23,
     held: { sound: 1, call: 1, screen: 0, typing: 0, pinned: 0, kept: 0, session: 0 },
     session: { active: true, tabs: 4 }, duplicates: 2, extensionsResting: 0, level: 'light', toSleep: 12, toReload: 2, chatTabs: 1, duplicatesAwake: 1,
+    groupsToFold: 3, checksTyping: true,
   });
-  // how many it would sleep, reload, or has Chat in is a count like the rest: never anything but a whole number
-  for (const k of ['toSleep', 'toReload', 'chatTabs', 'duplicatesAwake']) {
+  // whether typing is checked is a yes or no, never anything else, and no when not said
+  assert.equal(report({ checksTyping: 'https://secret.example/' }).checksTyping, true);
+  assert.equal(report({}).checksTyping, false);
+  // how many it would sleep, reload, fold, or has Chat in is a count like the rest: never anything but a whole number
+  for (const k of ['toSleep', 'toReload', 'chatTabs', 'duplicatesAwake', 'groupsToFold']) {
     assert.equal(report({ [k]: 'https://secret.example/' })[k], 0);
     assert.equal(report({ [k]: -3 })[k], 0);
   }
@@ -36,6 +40,8 @@ test('a report carries counts only: no addresses, titles, or names can get in', 
 test('incoming messages are checked; unknown types, fields, and actions are ignored', () => {
   assert.deepEqual(parseIncoming({ type: 'link', app: 'running' }), { kind: 'link', app: 'running' });
   assert.equal(parseIncoming({ v: 1, type: 'link', app: 'maybe' }).kind, 'ignore');
+  // Cool Head's "I use Chat" is a request it knows
+  assert.deepEqual(parseIncoming({ v: 1, type: 'request', id: 'k', action: 'keepChat' }), { kind: 'request', id: 'k', action: 'keepChat' });
   const st = parseIncoming({ v: 1, type: 'state', memory: 'veryTight', freeMB: 512, chromeMB: 3000, hiddenTabsMB: null, extensionsMB: 1600, auto: true, extra: 1 });
   assert.deepEqual(st, { kind: 'state', state: { memory: 'veryTight', freeMB: 512, chromeMB: 3000, hiddenTabsMB: null, extensionsMB: 1600, auto: true } });
   assert.equal(parseIncoming({ v: 1, type: 'state', memory: 'hot' }).kind, 'ignore');

@@ -7,7 +7,7 @@ import { MEMORY_STATES } from './auto.js';
 export const HOST_NAME = 'io.github.thephildiamond.coolhead';
 export const VERSION = 1;
 export const LEVELS = ['auto', 'light', 'balanced', 'focus'];
-export const ACTIONS = ['sleepHidden', 'closeDuplicates', 'hideUnusedGroups', 'restExtensions', 'openExtensionsList', 'openPopup', 'reloadOld', 'openChatSettings'];
+export const ACTIONS = ['sleepHidden', 'closeDuplicates', 'hideUnusedGroups', 'restExtensions', 'openExtensionsList', 'openPopup', 'reloadOld', 'openChatSettings', 'keepChat'];
 export const REPORT_EVERY_MS = 10 * 1000;
 
 const int = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
@@ -16,7 +16,7 @@ export function hello(extensionVersion, level) {
   return { v: VERSION, type: 'hello', extension: String(extensionVersion), browser: 'chrome', level: LEVELS.includes(level) ? level : 'balanced' };
 }
 
-export function report({ asleep, held, session, duplicates, duplicatesAwake, extensionsResting, level, toSleep, toReload, chatTabs }) {
+export function report({ asleep, held, session, duplicates, duplicatesAwake, extensionsResting, level, toSleep, toReload, chatTabs, groupsToFold, checksTyping }) {
   return {
     v: VERSION,
     type: 'report',
@@ -30,6 +30,8 @@ export function report({ asleep, held, session, duplicates, duplicatesAwake, ext
     toReload: int(toReload),
     chatTabs: int(chatTabs),
     duplicatesAwake: int(duplicatesAwake),
+    groupsToFold: int(groupsToFold),
+    checksTyping: Boolean(checksTyping),
   };
 }
 

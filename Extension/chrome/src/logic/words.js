@@ -79,8 +79,10 @@ export function freeLine(availableBytes, capacityBytes) {
   return `About ${gb(availableBytes)} of ${gb(capacityBytes)} free, by Chrome's count.`;
 }
 
-export const NOTICE_NOT_LINKED = 'With Cool Head, a free Mac app, tabs sleep only when memory is short, so they reload less.';
-export const NOTICE_NOT_RUNNING = 'Open Cool Head from your Applications folder, and tabs sleep only when memory is short, so they reload less.';
+export const NOTICE_NOT_LINKED = 'With Cool Head, a free Mac app, tabs sleep only when memory slows your Mac, so they reload less.';
+// for people who have Cool Head but have not linked it: the link is set up from Cool Head's side
+export const NOTICE_HAVE_IT = 'Have Cool Head already? In its Settings, press Set up beside Cool Head for Chrome.';
+export const NOTICE_NOT_RUNNING = 'Open Cool Head from your Applications folder, and tabs sleep only when memory slows your Mac, so they reload less.';
 export const GET_COOL_HEAD = 'Get Cool Head';
 export const GET_COOL_HEAD_LABEL = 'Get Cool Head, opens its website in a new tab';
 
@@ -120,12 +122,12 @@ export function levelLine(level, o = {}) {
     default: return '';
   }
 }
-export const AUTO_NEEDS = 'Auto needs Cool Head, which knows when memory is short.';
+export const AUTO_NEEDS = 'Auto needs Cool Head, which knows when memory slows your Mac.';
 
 // ---- held in memory ----
 export const PROTECTED = 'Protected';
 export const PROTECTED_TABS = 'Tabs';
-export const PAUSE_OFF = 'Pausing extensions is off, so they all stay on. Turn it on in Settings to choose which pause when memory is tight.';
+export const PAUSE_OFF = 'Pausing extensions is off, so they all stay on. Turn it on in Settings to choose which pause when memory is very tight.';
 export const PAUSE_ALLOW = 'Allow';
 export const OPEN_SETTINGS = 'Open Settings';
 // The pill under the band's title that goes back home from a tool, saying what waits there, as Cool Head's does.
@@ -324,6 +326,10 @@ export const DONE = {
   closedDuplicates: (n) => (n === 0 ? 'No duplicates to close.' : `Closed ${plural(n, 'duplicate tab')}. Chrome's History menu can reopen ${n === 1 ? 'it' : 'them'}.`),
   closedSomeDuplicates: (n, left) => `Closed ${plural(n, 'duplicate tab')}. Chrome did not close ${left === 1 ? 'the other one' : `the other ${left}`}.`,
   dupsFailed: 'Chrome did not close the duplicates, so nothing changed.',
+  noGroups: 'No tab groups are open, so there was nothing to fold.',
+  offlineHeld: 'Chrome is offline, so no tabs were put to sleep: they could not reload until you are back online. You can change this in Cool Head for Chrome\'s Settings, under Offline.',
+  openedExtensions: 'Opened the list of extensions in Cool Head for Chrome, where you choose which pause when memory is very tight.',
+  chatKept: 'Cool Head for Chrome will not suggest turning off Chat in Gmail again.',
   foldedGroups: (g, t) => (g === 0
     ? "No tab groups to fold: you've used each one today."
     : `Folded ${plural(g, 'tab group')} you have not used today and put ${plural(t, 'tab')} in them to sleep.`),
@@ -455,7 +461,7 @@ export const SETUP_STEPS = [
   ['Review your tabs', 'Click its icon to see which tabs are asleep, wake one, or keep one awake.'],
   ['Set the effort', 'Balanced, where it starts, keeps your 3 most used tabs loaded; the rest sleep 30 seconds after you leave them.'],
 ];
-export const SETUP_STEP_MAC = ['Link to the Mac app', 'With Cool Head, the free Mac app, open, choose Auto: tabs sleep only when memory is short.'];
+export const SETUP_STEP_MAC = ['Link to the Mac app', 'With Cool Head, the free Mac app, open, choose Auto: tabs sleep only when memory slows your Mac.'];
 export const setupStep = (n) => `Step ${n}`;
 export const SETUP_OPTIONAL = 'optional';
 export const SETUP_OPTIONAL_TAG = 'Optional';

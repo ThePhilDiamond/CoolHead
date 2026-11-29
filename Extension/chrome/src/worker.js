@@ -16,6 +16,7 @@ import { heldCounts, siteOf, siteRuleFor, heldReasons, risk } from './logic/reas
 import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn } from './logic/windows.js';
 import { report, sameReport, reportDue, REPORT_EVERY_MS } from './logic/protocol.js';
 import { buildView, buildStart, contextFrom, asleepCount } from './logic/view.js';
+import { toFold, unusedToday, midnightOf } from './logic/groups.js';
 import { reloadable, chatTabs, chatHeld, chatSettingsUrl, isGmail, originOf, hostOf, CHAT, CHAT_SETTINGS_URL } from './logic/days.js';
 import { LinkClient } from './link-client.js';
 import * as sites from './sites.js';
@@ -499,6 +500,9 @@ async function answerLinkRequest({ action }) {
   const { tabs, s, now, ctx } = await gather();
   switch (action) {
     case 'sleepHidden': {
+      // offline, with the hold on (Settings, Offline), nothing sleeps on Cool Head's asking either: a sleeping tab could
+      // not reload until Chrome is back online
+      if (s.offlineHold !== false && self.navigator.onLine === false) return { ok: false, count: 0, done: W.DONE.offlineHeld };
       const slept = await sleepMany(planSleepHidden(tabs, planCtx(s, ctx, now)), { why: () => "Cool Head's card asked to sleep tabs you are not looking at" });
       await refreshBadge();
       return { ok: true, count: slept.length, done: W.DONE.sleptMany(slept.length) };
@@ -512,15 +516,21 @@ async function answerLinkRequest({ action }) {
       return hideUnusedGroups(tabs, ctx);
     case 'restExtensions':
       return restExtensions('memory');
-    case 'openExtensionsList':
+    case 'openExtensionsList': {
       await store.save({ popupScreen: 'safe' });
-      return openPopup();
+      const r = await openPopup();
+      return r.ok ? { ...r, done: W.DONE.openedExtensions } : r;
+    }
     case 'openPopup':
       return openPopup();
     case 'reloadOld':
       return reloadOld();
     case 'openChatSettings':
       return openChatSettings({ create: false });
+    case 'keepChat':
+      // Cool Head's "I use Chat": the same as the popup's, so neither offers turning Chat off again
+      await store.save({ chatKept: true });
+      return { ok: true, count: 0, done: W.DONE.chatKept };
     default:
       return { ok: false, count: 0, done: '' };
   }
@@ -550,13 +560,12 @@ async function showPopup(windowId) {
 // to sleep. Folding, not closing: whether Chrome keeps a closed group saved is untested on Chrome 158 (design),
 // and folding loses nothing.
 async function hideUnusedGroups(tabs, ctx) {
-  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
   const groups = await chrome.tabGroups.query({});
+  if (!groups.length) return { ok: true, count: 0, done: W.DONE.noGroups };
   let folded = 0;
   const toSleep = [];
-  for (const g of groups) {
+  for (const g of unusedToday(groups, tabs, ctx.use, midnightOf(Date.now()))) {
     const inGroup = tabs.filter((t) => t.groupId === g.id);
-    if (inGroup.some((t) => t.active || (lastUsed(t, ctx.use) ?? 0) >= midnight.getTime())) continue;
     try {
       await chrome.tabGroups.update(g.id, { collapsed: true });
       folded += 1;
@@ -608,7 +617,7 @@ async function connectLink() {
 let reportTimer = null;
 async function maybeReport(force = false) {
   if (link.status !== 'linked') return;
-  const [{ tabs, s, now, ctx }, sites] = await Promise.all([gather(), hasSites()]);
+  const [{ tabs, s, now, ctx }, sites, groups] = await Promise.all([gather(), hasSites(), chrome.tabGroups.query({}).catch(() => [])]);
   const dups = findDuplicates(tabs, ctx);
   const r = report({
     asleep: asleepCount(tabs, s.asleep),
@@ -624,6 +633,10 @@ async function maybeReport(force = false) {
     // the reload card's tabs and the Chat card's Gmail tabs, so Cool Head's card offers the same (logic/days.js)
     toReload: reloadable(tabs, s, ctx, sites).length,
     chatTabs: chatTabs(tabs, s, sites).length,
+    // the groups "Fold tab groups not used today" would change, so Cool Head offers it only when there is one
+    groupsToFold: toFold(groups, tabs, ctx.use, midnightOf(now)).length,
+    // whether unsent typing and calls are checked (access to all sites), so Cool Head promises only what is checked
+    checksTyping: sites,
   });
   if (!force && sameReport(r, s.lastReport)) return;
   // On change, at most every 10 seconds (protocol, "report").
