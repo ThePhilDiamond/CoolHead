@@ -25,6 +25,12 @@ test('the requests from Cool Head that sleep, fold, reload, and open say what ha
   const reload = await ch.answerLinkRequest({ action: 'reloadOld' });
   assert.deepEqual([reload.ok, reload.count], [false, 0]);
   assert.match(reload.done, /^Chrome is offline, so no tabs were reloaded/);
+  // the popup's own Reload, Start a session, and Sleep on one tab wait the same way, with the same sentences
+  assert.match(await ch.act({ action: 'reloadOld' }), /^Chrome is offline, so no tabs were reloaded/);
+  assert.match(await ch.act({ action: 'startSession', tabIds: [] }), /^Chrome is offline, so no tabs were put to sleep/);
+  assert.equal((await ch.store.load()).session?.active ?? false, false);
+  assert.match(await ch.act({ action: 'sleep', tabId: hidden.id }), /^Chrome is offline, so no tabs were put to sleep/);
+  assert.equal(W.byId(hidden.id).discarded, false);
   // with the hold off, it sleeps offline too, as the person chose
   await ch.store.save({ offlineHold: false });
   const anyway = await ch.answerLinkRequest({ action: 'sleepHidden' });
@@ -34,7 +40,7 @@ test('the requests from Cool Head that sleep, fold, reload, and open say what ha
   // the extensions list: a sentence, never an empty note on Cool Head's card
   const list = await ch.answerLinkRequest({ action: 'openExtensionsList' });
   assert.equal(list.ok, true);
-  assert.equal(list.done, 'Opened the list of extensions in Cool Head for Chrome, where you choose which pause when memory is very tight.');
+  assert.equal(list.done, 'Opened the list of extensions in Cool Head for Chrome, where you choose which pause during a session, or when your Mac\'s memory is full.');
 
   // fold with no groups at all: says there are none, not that each was used today
   const none = await ch.answerLinkRequest({ action: 'hideUnusedGroups' });
@@ -43,5 +49,5 @@ test('the requests from Cool Head that sleep, fold, reload, and open say what ha
   W.tab({ windowId: 1, groupId: 7, lastAccessed: W.clock() - 60e3 });
   chrome.tabGroups.query = async () => [{ id: 7, collapsed: false }];
   const used = await ch.answerLinkRequest({ action: 'hideUnusedGroups' });
-  assert.equal(used.done, "No tab groups to fold: you've used each one today.");
+  assert.equal(used.done, 'No tab groups to fold: each one was used today or is already folded.');
 });

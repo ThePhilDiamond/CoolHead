@@ -328,10 +328,10 @@ export const DONE = {
   dupsFailed: 'Chrome did not close the duplicates, so nothing changed.',
   noGroups: 'No tab groups are open, so there was nothing to fold.',
   offlineHeld: 'Chrome is offline, so no tabs were put to sleep: they could not reload until you are back online. You can change this in Cool Head for Chrome\'s Settings, under Offline.',
-  openedExtensions: 'Opened the list of extensions in Cool Head for Chrome, where you choose which pause when memory is very tight.',
+  openedExtensions: 'Opened the list of extensions in Cool Head for Chrome, where you choose which pause during a session, or when your Mac\'s memory is full.',
   offlineNoReload: 'Chrome is offline, so no tabs were reloaded: they could not load again until you are back online. You can change this in Cool Head for Chrome\'s Settings, under Offline.',
   foldedGroups: (g, t) => (g === 0
-    ? "No tab groups to fold: you've used each one today."
+    ? 'No tab groups to fold: each one was used today or is already folded.'
     : `Folded ${plural(g, 'tab group')} you have not used today and put ${plural(t, 'tab')} in them to sleep.`),
   rested: (n) => (n === 0 ? 'No extensions to pause: the rest are protected.' : `Paused ${plural(n, 'extension')} until memory clears.`),
   restNeedsYes: 'Cool Head for Chrome needs your yes before it can pause extensions. Open it from the toolbar to allow that.',

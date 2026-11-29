@@ -289,6 +289,9 @@ async function findKeptAgain() {
 
 async function startSession(tabIds) {
   const { tabs, s, now, ctx } = await gather();
+  // offline, with the hold on (Settings, Offline), a session doesn't start: its other tabs would sleep and could not
+  // reload until Chrome is back online
+  if (offlineHeld(s)) { log('you', 'Start a session: Chrome is offline, so it did not start'); return W.DONE.offlineHeld; }
   const plan = startPlan(tabs, tabIds, ctx);
   await store.change(() => ({ session: { active: true, tabIds: plan.sessionIds, startedAt: now } }));
   const slept = await sleepMany(plan.sleep, { why: () => 'outside the session you started' });
@@ -341,6 +344,8 @@ function hasSites() {
 // have said its own new start meanwhile.
 async function reloadOld() {
   const [{ tabs, s, ctx }, sites] = await Promise.all([gather(), hasSites()]);
+  // offline, with the hold on, nothing reloads, whether Cool Head or the popup asks: the pages could not load again
+  if (offlineHeld(s)) { log('you', 'Reload tabs open for days: Chrome is offline, so none reloaded'); return { ok: false, count: 0, done: W.DONE.offlineNoReload }; }
   const rows = reloadable(tabs, s, ctx, sites);
   const done = (await Promise.all(rows.map((r) => chrome.tabs.reload(r.id).then(() => r, () => null)))).filter(Boolean);
   if (done.length) {
@@ -490,8 +495,9 @@ async function onLinkState(state) {
   else await maybeReport();
 }
 
-// While Chrome is offline with the hold on (Settings, Offline), nothing sleeps or reloads, whoever asks: a tab could
-// not load again until Chrome is back online.
+// While Chrome is offline with the hold on (Settings, Offline), nothing sleeps or reloads, whoever asks (Cool Head,
+// the popup, or a shortcut; reloadOld and startSession check it themselves): a tab could not load again until Chrome
+// is back online.
 const offlineHeld = (s) => s.offlineHold !== false && self.navigator.onLine === false;
 
 async function onLinkRequest(req) {
@@ -530,7 +536,6 @@ async function answerLinkRequest({ action }) {
     case 'openPopup':
       return openPopup();
     case 'reloadOld':
-      if (offlineHeld(s)) return { ok: false, count: 0, done: W.DONE.offlineNoReload };
       return reloadOld();
     case 'openChatSettings':
       return openChatSettings({ create: false });
@@ -890,6 +895,8 @@ async function act(m) {
     }
     case 'sleep': {
       if (!tab) return W.DONE.failed;
+      // offline, with the hold on, the popup's Sleep waits like the keyboard shortcut: the tab could not reload
+      if (offlineHeld(await store.load())) return W.DONE.offlineHeld;
       // The person chose this tab, so sound and pinning don't stop it; the popup has already asked once about a
       // call or typing.
       const ids = await sleepMany([m.tabId], { force: true });

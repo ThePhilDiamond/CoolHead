@@ -33,7 +33,7 @@ Cool Head to extension:
 
 ## Privacy
 
-No addresses, titles, or extension names cross the link; counts and the person's level only. Nothing goes over the network. The socket and host accept only this user's connections.
+No addresses, titles, or extension names cross the link: only counts, the person's level, whether typing is checked, and, in the hello, the extension's version and browser. Nothing goes over the network. The socket and host accept only this user's connections.
 
 ## Auto, decided together
 
