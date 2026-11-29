@@ -1,6 +1,7 @@
 // The popup: asks the worker for a view, draws it, and passes the person's choices back. The worker does all
 // the work, so the popup can close at any moment without leaving anything half done.
 import { render } from './render.js';
+import { applyLook } from '../src/logic/look.js';
 import { windowOnly } from '../src/logic/session.js';
 import * as W from '../src/logic/words.js';
 
@@ -51,6 +52,8 @@ function announce(text) {
 
 function draw() {
   if (!view) return;
+  // Appearance first: the toolbar icon drawings in Settings take their colors from the page's (render.js, iconCard)
+  applyLook(document.documentElement, view.settings?.look);
   render(root, view, ui, on);
   followResult();
 }
@@ -283,6 +286,7 @@ const on = {
   leaveDelay(ms) { act({ action: 'leaveDelay', ms }); },
   glanceSleep(on) { act({ action: 'glanceSleep', on }); },
   iconStyle(style) { act({ action: 'iconStyle', style }); },
+  look(look) { act({ action: 'look', look }); },
   // Chrome keeps the keys for every extension on one page of its own; an extension can open it but not set a key.
   keepSite(host, on) { act({ action: 'keepSite', host, on }); },
   offlineHold(on) { act({ action: 'offlineHold', on }); },
