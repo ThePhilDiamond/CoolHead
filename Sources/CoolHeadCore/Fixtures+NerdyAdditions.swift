@@ -267,6 +267,7 @@ extension Fixture {
         func put(_ path: String, _ d: [String: Any], atomically: Bool = true) { (d as NSDictionary).write(toFile: path, atomically: atomically) }
         put(a + "/com.example.one.plist", ["Label": "com.example.one", "ProgramArguments": [link, "--quiet"]])
         put(a + "/com.example.relative.plist", ["Label": "com.example.relative", "Program": "helper"])
+        put(b + "/com.example.onpath.plist", ["Label": "com.example.onpath", "ProgramArguments": ["helper-on-path", "x"]])
         put(a + "/nolabel.plist", ["Program": helper])
         put(a + "/com.example.script.plist", ["Label": "com.example.script", "Program": job])
         put(b + "/com.example.two.plist", ["Label": "com.example.two", "Program": helper])
@@ -293,7 +294,7 @@ extension Fixture {
         }
         let dirs = [a, b]
         let items = Origins.launchItems(in: dirs)
-        if items.map(\.label) != ["com.example.one", "com.example.script", "com.example.envjob", "com.example.envs", "com.example.linked", "com.example.long", "com.example.pipe", "com.example.piptool", "com.example.python", "com.example.shell", "com.example.tab", "com.example.tool", "com.example.two"] {
+        if items.map(\.label) != ["com.example.one", "com.example.relative", "com.example.script", "com.example.envjob", "com.example.envs", "com.example.linked", "com.example.long", "com.example.onpath", "com.example.pipe", "com.example.piptool", "com.example.python", "com.example.shell", "com.example.tab", "com.example.tool", "com.example.two"] {
             bad.append("items read: \(items.map(\.label))")
         }
         var t = now
@@ -333,6 +334,15 @@ extension Fixture {
         if labeled(helper, [link, "--quiet"], .label("0")) != nil { bad.append("a label no item has is matched by arguments") }
         if labeled(python, [python, py], .none) != nil { bad.append("a process with no label is matched by arguments") }
         if labeled(helper, [link, "--quiet"], .unread) != "com.example.one" { bad.append("an unread label does not fall back to matching") }
+        // an item whose program launchd finds on PATH: found by its label, never by a program's name
+        if labeled(bin + "/x", ["x"], .label("com.example.onpath")) != "com.example.onpath" { bad.append("an item given by name is not found by its label") }
+        if labeled("/usr/local/bin/helper-on-path", ["helper-on-path", "x"], .unread) != nil || labeled(helper, ["helper"], .unread) == "com.example.relative" {
+            bad.append("an item given by name is matched by a program's name")
+        }
+        // and through Origins.read, as the watcher asks: the label of a process that matches no item by its arguments
+        var labeledProcess = catalogueProcess("helper", helper, start: now, cores: 1)
+        labeledProcess.job = .label("com.example.envs")
+        if Origins.read(labeledProcess, launchFolders: dirs, now: t)?.launchItem?.label != "com.example.envs" { bad.append("Origins.read does not take launchd's label") }
         // the label read from a real process's environment, only XPC_SERVICE_NAME: a copy of sleep, signed ad hoc, shows
         // its environment; macOS's own sleep hides it, so it is unread and matched by its arguments instead
         var jobNote = ""
@@ -357,6 +367,8 @@ extension Fixture {
         }
         if signed() {
             if jobOf(sleepCopy, ["XPC_SERVICE_NAME": "com.example.job", "PATH": "/usr/bin:/bin"]) != .label("com.example.job") { bad.append("the job label is not read from the environment") }
+            // an empty environment is shown, as macOS's own strings follow it: none
+            if jobOf(sleepCopy, [:]) != Evidence.Job.none { bad.append("an empty environment is not read as no label") }
             if jobOf(sleepCopy, ["PATH": "/usr/bin:/bin", "OTHER": "XPC_SERVICE_NAME=fake", "XPC_SERVICE_NAMES": "no"]) != Evidence.Job.none { bad.append("another variable is taken for the job label") }
         } else { jobNote = "; no copy of sleep could be signed, so the job label was not read from a process" }
         if jobOf("/bin/sleep", ["XPC_SERVICE_NAME": "com.example.job"]) != .unread { bad.append("a hidden environment is not unread") }
@@ -392,6 +404,7 @@ extension Fixture {
         // a script on another volume is never opened
         if Origins.interpreter(job) != "sh" || Origins.interpreter(job, otherVolume: { _ in true }) != nil { bad.append("a script on another volume is opened") }
         if !Origins.onOtherVolume("/Volumes/Backup/job.sh") || !Origins.onOtherVolume("/Network/Servers/a/job.sh")
+            || !Origins.onOtherVolume("/System/Volumes/Data/Volumes/Backup/job.sh") || !Origins.onOtherVolume("/private/var/automount/Network/a/job.sh")
             || Origins.onOtherVolume("/Users/a/job.sh") || Origins.onOtherVolume("/VolumesX/job.sh") { bad.append("other volumes are not told apart") }
         // a plist removed
         try? fm.removeItem(atPath: a + "/com.example.one.plist")
@@ -486,6 +499,23 @@ extension Fixture {
         let afterLeave = flap.saves
         for _ in 0..<30 { fat += 10; _ = flap.note([], now: fat) }
         if flap.saves != afterLeave { bad.append("saved \(flap.saves - afterLeave) times while nothing shows") }
+        // a change not yet saved is saved at quit
+        _ = flap.note(["flaps"], now: fat + 10)
+        _ = flap.note([], now: fat + 20)
+        let beforeQuit = flap.saves
+        flap.flush(now: fat + 25)
+        if flap.saves != beforeQuit + 1 { bad.append("a change in the cards shown is not saved at quit") }
+        // with the clock set back past the last save, a change, and a card still showing, are saved at once
+        let clockBack = CardRecord(d)
+        let bat = at.addingTimeInterval(4 * 86400)
+        _ = clockBack.note(["back"], now: bat)
+        let b0 = clockBack.saves
+        _ = clockBack.note([], now: bat - 100)
+        if clockBack.saves != b0 + 1 { bad.append("a change with the clock set back is not saved") }
+        _ = clockBack.note(["back2"], now: bat)
+        let b1 = clockBack.saves
+        _ = clockBack.note(["back2"], now: bat - 200)
+        if clockBack.saves != b1 + 1 { bad.append("a card still showing with the clock set back is not saved") }
         cadence = CardRecord(d)
         // only the cards the panel shows are counted: not one dismissed or waited on
         let shownOnes = Watcher.shownWithHistory(

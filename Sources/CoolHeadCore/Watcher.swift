@@ -217,7 +217,7 @@ public final class Watcher {
     /// Processes stuck in one of the ways `Hang` looks for: which way, and since when it has been seen that way.
     @ObservationIgnored private var hangSince: [pid_t: (kind: Hang.Kind, since: Date)] = [:]
     /// When busy and stuck cards appeared, kept 7 days by scrambled ID (see CardRecord).
-    @ObservationIgnored let cardRecord = CardRecord()
+    @ObservationIgnored public let cardRecord = CardRecord()
     /// Process numbers of the jobs Cool Head paused itself, copied for the sampling queue: those aren't hangs.
     @ObservationIgnored private var ownPauses: Set<pid_t> = []
     /// Bytes coming in, by process, from the last 30 seconds of nettop readings (see BusyWith). Read once a tick, and

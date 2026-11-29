@@ -127,10 +127,12 @@ public enum Origins {
                     let path = dir + "/" + file
                     guard let data = FileManager.default.contents(atPath: path),
                           let d = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
-                          let label = d["Label"] as? String, let prog = BackgroundAgents.program(d), prog.hasPrefix("/") else { return nil }
+                          let label = d["Label"] as? String, let prog = BackgroundAgents.program(d) else { return nil }
                     let argv = (d["ProgramArguments"] as? [String]) ?? []
-                    return LaunchItem(plist: path, label: label, given: prog, program: (prog as NSString).resolvingSymlinksInPath,
-                                      interpreter: interpreter(prog), arguments: Array(argv.dropFirst()))
+                    // a program given by name, which launchd finds on PATH, is kept for launchd's label alone
+                    let full = prog.hasPrefix("/")
+                    return LaunchItem(plist: path, label: label, given: prog, program: full ? (prog as NSString).resolvingSymlinksInPath : prog,
+                                      interpreter: full ? interpreter(prog) : nil, arguments: Array(argv.dropFirst()))
                 }
         }
     }
@@ -157,7 +159,10 @@ public enum Origins {
     }
 
     /// Whether a path is on another volume (an external or network drive), whose files may not answer.
-    static func onOtherVolume(_ path: String) -> Bool { path.hasPrefix("/Volumes/") || path.hasPrefix("/Network/") }
+    static func onOtherVolume(_ path: String) -> Bool {
+        ["/Volumes/", "/Network/", "/System/Volumes/Data/Volumes/", "/System/Volumes/Data/Network/", "/private/var/automount/", "/net/"]
+            .contains { path.hasPrefix($0) }
+    }
 
     /// An interpreter's family by its file's name, so the names one runs under match: python, python3, python3.12, and
     /// Python are python; sh, bash, zsh, and dash are sh (macOS's /bin/sh runs bash).
@@ -177,6 +182,7 @@ public enum Origins {
     /// first line may hand it to another: pip's launcher runs /bin/sh, which starts Python), so an editor or a pager given
     /// the script's path is not taken for the item; the interpreter rule needs a runtime of the item's family.
     static func matches(_ i: LaunchItem, path me: String, args: [String]) -> Bool {
+        guard i.given.hasPrefix("/") else { return false }
         let rest = Array(args.dropFirst())
         if (i.program == me || args.first == i.given) && rest == i.arguments { return true }
         if let interp = i.interpreter, family(me) == interp || Evidence.isRuntime(path: me, name: ""),
@@ -227,7 +233,9 @@ public enum Origins {
             }.joined(separator: "\n")
             // a program given through a link is followed again at each check, so a link moved to another program is
             // seen within 30 seconds, though no plist or folder changed
-            let moved = list.contains { ($0.given as NSString).resolvingSymlinksInPath != $0.program }
+            // (not one on another volume, whose files may not answer, nor one given by name, which launchd finds on PATH)
+            let moved = list.contains { $0.given.hasPrefix("/") && !Origins.onOtherVolume($0.program)
+                && ($0.given as NSString).resolvingSymlinksInPath != $0.program }
             if k != key || dirs != self.dirs || moved { list = Origins.launchItems(in: dirs); key = k; reads += 1 }
             self.dirs = dirs
             checked = now
@@ -411,6 +419,12 @@ public final class CardRecord: @unchecked Sendable {
             save(now)
         }
         return Dictionary(uniqueKeysWithValues: ids.map { id in (id, counts.filter { $0.id == id && $0.at <= soon }.map(\.at)) })
+    }
+
+    /// Saves what is not saved yet: at quit.
+    public func flush(now: Date = Date()) {
+        lock.lock(); defer { lock.unlock() }
+        if showingChanged { save(now) }
     }
 
     private func save(_ now: Date) {

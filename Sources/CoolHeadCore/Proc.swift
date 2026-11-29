@@ -136,26 +136,37 @@ public enum Proc {
     /// The launchd job that started the process, or that started the program that started it: launchd sets
     /// XPC_SERVICE_NAME to a job's label in the environment of what it starts, and a child inherits it. Only that one
     /// variable is looked at; the rest of the environment, which follows the arguments in the same buffer, is skipped
-    /// and never kept. Unread when macOS doesn't show it: another user's process, and many others (macOS's own
-    /// programs, and some apps', show their arguments but no environment), which are then matched by their arguments.
+    /// and never kept. Unread when macOS doesn't show it (another user's process, and macOS's own programs) or it can't
+    /// be read to its end (a program that rewrites its own arguments in place): those are matched by their arguments.
     public static func job(_ pid: pid_t) -> Evidence.Job {
         guard let (buf, size, start, argc) = procArgs(pid) else { return .unread }
         var i = start, n = 0
         while n < argc && i < size { while i < size && buf[i] != 0 { i += 1 }; i += 1; n += 1 }
+        // The environment, then the strings macOS adds for the program itself ("ptr_munge=", "main_stack=", ...), which
+        // come only when the environment is shown. Empty strings are passed over (a program may clear a variable, or
+        // rewrite its arguments, in place), and "none" is said only on reaching macOS's own strings: anything else, a
+        // hidden environment or one cut short, is unread, so the item is matched by its arguments instead.
         let key = Array("XPC_SERVICE_NAME=".utf8)
-        var shown = false
         while i < size {
             let s = i
             while i < size && buf[i] != 0 { i += 1 }
-            if i == s { break }                         // the end of the environment
-            shown = true
-            if i - s > key.count, buf[s..<(s + key.count)].elementsEqual(key) {
-                return .label(String(decoding: buf[(s + key.count)..<i], as: UTF8.self))
+            if i > s {
+                if i - s > key.count, buf[s..<(s + key.count)].elementsEqual(key) {
+                    return .label(String(decoding: buf[(s + key.count)..<i], as: UTF8.self))
+                }
+                if let eq = buf[s..<i].firstIndex(of: UInt8(ascii: "=")), appleKeys.contains(String(decoding: buf[s..<eq], as: UTF8.self)) {
+                    return .none
+                }
             }
             i += 1
         }
-        return shown ? .none : .unread
+        return .unread
     }
+
+    /// The names macOS gives its own strings after a program's environment (xnu's exec_add_apple_strings).
+    static let appleKeys: Set<String> = ["executable_path", "ptr_munge", "main_stack", "executable_file", "dyld_file",
+                                         "executable_cdhash", "executable_boothash", "th_port", "arm64e_abi", "stack_guard",
+                                         "malloc_entropy", "pfz", "tsp", "dyld_flags", "executable_TeamID"]
 
     /// KERN_PROCARGS2's buffer, where its first argument starts, and how many arguments there are.
     private static func procArgs(_ pid: pid_t) -> ([UInt8], Int, Int, Int)? {
