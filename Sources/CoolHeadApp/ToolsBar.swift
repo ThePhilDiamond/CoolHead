@@ -497,7 +497,6 @@ struct TrustedView: View {
     /// + : choose an app in Applications to trust, or to always run cooler.
     func choose(cooler: Bool) {
         let open = NSOpenPanel()
-        open.appearance = Look.current
         open.title = cooler ? "Always run an app cooler" : "Trust an app"
         open.prompt = cooler ? "Add" : "Trust"
         open.allowedContentTypes = [.application]

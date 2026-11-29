@@ -434,7 +434,6 @@ final class CleanerModel: ObservableObject {
     /// Head read a private folder such as Downloads without asking.
     func checkFolder() {
         let panel = NSOpenPanel()
-        panel.appearance = Look.current
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         panel.prompt = "Check"

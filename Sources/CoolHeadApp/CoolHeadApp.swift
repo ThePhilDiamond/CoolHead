@@ -124,8 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             panel.close()
             // a shortcut menu, short: every setting, the version, and updates are on the Settings page in the panel,
             // behind the gear at the right of the toolbar
+            // in the Mac's own look, like every menu, whatever Appearance is set to: Appearance is for the panel
             let menu = NSMenu()
-            menu.appearance = Look.current
             menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
             menu.addItem(.separator())
             menu.addItem(withTitle: "About Cool Head", action: #selector(about), keyEquivalent: "").target = self
@@ -217,8 +217,6 @@ enum Alerts {
 /// The standard About panel, with what Cool Head is and where its source lives.
 @MainActor
 enum About {
-    /// The About window, once shown: macOS keeps it and shows the same one again.
-    static weak var window: NSWindow?
 
     static func show() {
         NSApp.activate(ignoringOtherApps: true)
@@ -236,12 +234,8 @@ enum About {
                                           attributes: [.font: body, .link: URL(string: "https://github.com/ThePhilDiamond/CoolHead/blob/main/TERMS.md")!]))
         credits.addAttribute(.paragraphStyle, value: center, range: NSRange(location: 0, length: credits.length))
         // macOS shows the version and then the build number in brackets; they're the same here, so the build is left out
-        let before = Set(NSApp.windows.map(ObjectIdentifier.init))
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits, .applicationName: "Cool Head",
                                                      .applicationVersion: "Version \(CoolHead.version)", .version: ""])
-        // the window macOS made for it the first time (the one that wasn't there before), in the look from Settings
-        if window == nil { window = NSApp.windows.first { !before.contains(ObjectIdentifier($0)) } }
-        window?.appearance = Look.current
         // in front of the panel, which floats at the menus' level, when it's open; otherwise About opens behind it
         // `NSApp.windows`, not `orderedWindows`, which is empty for an app without a Dock icon, so 0.11.0 found nothing
         // to raise and About still opened behind the panel (tested in a throwaway app)
@@ -251,18 +245,18 @@ enum About {
     }
 }
 
-/// Appearance from the Settings page (AppearanceChoice), given to each of Cool Head's own windows as it opens, and to
-/// those open when it changes: the panel, About, the right-click menu, and the folder choosers. One window at a time
-/// rather than NSApp.appearance, so nothing reaches the menu bar icon, which is drawn in the menu bar's own text color.
+/// Appearance from the Settings page (AppearanceChoice), for the panel only, set as it opens and when the choice changes.
+/// The right-click menu, About, and the folder choosers keep the Mac's own look, like any other app's menus and windows.
+/// Set on the panel's window rather than NSApp.appearance, so nothing else changes, the menu bar icon included, which is
+/// drawn in the menu bar's own text color.
 @MainActor
 enum Look {
     /// nil for System: the window follows the Mac, and changes when the Mac does.
     static var current: NSAppearance? { AppearanceChoice(stored: UserDefaults.standard.string(forKey: AppearanceChoice.key)).appearance }
 
-    /// After a change on the Settings page: every window of Cool Head's that's kept, open or not.
+    /// After a change on the Settings page: the panel, open or not.
     static func applyAll() {
         for w in NSApp.windows where w is MenuPanel { w.appearance = current }
-        About.window?.appearance = current
     }
 }
 
