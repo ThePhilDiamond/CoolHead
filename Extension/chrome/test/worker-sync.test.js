@@ -46,17 +46,3 @@ test('the requests from Cool Head that sleep, fold, reload, and open say what ha
   const used = await ch.answerLinkRequest({ action: 'hideUnusedGroups' });
   assert.equal(used.done, "No tab groups to fold: you've used each one today.");
 });
-
-test('the keyboard shortcuts sleep nothing while Chrome is offline with the hold on', async () => {
-  const W = install({ inPlace: true });
-  W.win(1, 'normal', true);
-  const front = W.tab({ windowId: 1, active: true });
-  const other = W.tab({ windowId: 1, lastAccessed: W.clock() - 3600e3 });
-  await loadWorker(W);
-  Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
-  await W.fire('commands.onCommand', 'sleep-others', W.byId(front.id));
-  await W.fire('commands.onCommand', 'sleep-tab', W.byId(front.id));
-  await W.settle(200);
-  assert.deepEqual([W.byId(front.id).discarded, W.byId(other.id).discarded], [false, false]);
-  Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
-});

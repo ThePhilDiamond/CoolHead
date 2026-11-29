@@ -10,7 +10,9 @@ test('the report carries the groups to fold and whether typing is checked', asyn
   W.tab({ windowId: 1, active: true });
   // a group whose one tab was last used two days ago, open and loaded: one to fold
   W.tab({ windowId: 1, groupId: 9, lastAccessed: W.clock() - 2 * 86400e3 });
-  chrome.tabGroups.query = async () => [{ id: 9, collapsed: false }];
+  // a folded group whose one loaded tab is pinned: folding would sleep nothing, so it isn't counted
+  W.tab({ windowId: 1, groupId: 10, pinned: true, lastAccessed: W.clock() - 2 * 86400e3 });
+  chrome.tabGroups.query = async () => [{ id: 9, collapsed: false }, { id: 10, collapsed: true }];
   const ch = await loadWorker(W);
   const sent = [];
   ch.link.status = 'linked';
@@ -28,4 +30,12 @@ test('the report carries the groups to fold and whether typing is checked', asyn
   await ch.store.save({ lastReport: null, lastReportAt: 0 });
   await ch.sweep();
   assert.equal(sent.filter((m) => m.type === 'report').at(-1).checksTyping, true);
+
+  // when Chrome won't list its groups, the count is left out, so Cool Head offers folding as before rather than
+  // taking it for none
+  chrome.tabGroups.query = async () => { throw new Error('no groups API'); };
+  await ch.store.save({ lastReport: null, lastReportAt: 0 });
+  await ch.sweep();
+  const unlisted = sent.filter((m) => m.type === 'report').at(-1);
+  assert.ok(!('groupsToFold' in unlisted), JSON.stringify(unlisted));
 });
