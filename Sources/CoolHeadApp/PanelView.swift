@@ -2281,6 +2281,7 @@ struct FixRow: View {
         case "Fixes the cause": symbol = "checkmark.seal.fill"
         case "Helps": symbol = "arrow.down.circle.fill"
         case "Helps later": symbol = "clock.fill"
+        case "Improves Cool Head": symbol = "wrench.and.screwdriver.fill"   // its makers' tools: it helps them, not this card
         default: symbol = "info.circle.fill"
         }
         var t = [OptionTag(words: fix.impact.uppercased(), symbol: symbol, color: Ink.text,

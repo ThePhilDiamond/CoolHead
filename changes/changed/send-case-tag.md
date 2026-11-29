@@ -1,0 +1,1 @@
+- Send this case now has its own tag, Improves Cool Head, in place of Tells you more, since sending a case doesn't help the card in front of you; it helps Cool Head's makers improve it. Its line now ends "so they can make Cool Head better for you and others."

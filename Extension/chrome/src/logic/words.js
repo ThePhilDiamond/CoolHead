@@ -203,7 +203,7 @@ export const REC_REASON = {
   onlyHelps: 'it is the only option that helps',
 };
 // What an option does about the problem, as its small tag, from the closed list Cool Head's options use (Fixes the
-// cause, Helps, Helps later, Tells you more), so each word means one thing everywhere. The popup uses two of them.
+// cause, Helps, Helps later, Tells you more, Improves Cool Head), so each word means one thing everywhere. The popup uses two of them.
 export const IMPACT_HELPS = 'Helps';             // Close duplicates: closing loaded copies frees memory now
 export const IMPACT_LATER = 'Helps later';       // Allow and choose: extensions turn off only when memory is very tight or a session runs
 
