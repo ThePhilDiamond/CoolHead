@@ -140,24 +140,38 @@ extension Fixture {
         // a script's program is its interpreter: no version or developer, which would be the interpreter's
         let script = Origins.read(process("python3", "/usr/bin/python3", args: ["/usr/bin/python3", dir + "/job.py"], start: now))
         if script?.signature != nil || script?.version != nil { bad.append("a script has its interpreter's developer") }
-        // a copy of a program in a "code_sign_clone" folder, as Chrome runs, is taken for the program its first argument
-        // names only when its signature checks out as that program's: a real copy of Calculator is; an unsigned file
-        // naming Calculator is not, and reads as itself
-        let calcExe = calc + "/Contents/MacOS/Calculator"
+        // a copy of an app in a "code_sign_clone" folder, its folder ending ".app.bundle", as Chrome runs: read as itself,
+        // its own Info.plist and signature, and kept by its bundle ID; what its first argument says is never taken or
+        // opened (a pipe there would hold the reader)
         let cloneDir = dir + "/code_sign_clone/code_sign_clone.AbCd12"
         try? fm.createDirectory(atPath: cloneDir, withIntermediateDirectories: true)
+        let calcVersion = Origins.version(app: calc)
         if (try? fm.copyItem(atPath: calc, toPath: cloneDir + "/Calculator.app.bundle")) != nil {
-            let real = process("Calculator", cloneDir + "/Calculator.app.bundle/Contents/MacOS/Calculator", args: [calcExe], start: now)
-            if Origins.programPath(real) != calcExe || CardRecord.program(real).contains("code_sign_clone") { bad.append("a signed copy is not read as its program") }
+            let real = process("Calculator", cloneDir + "/Calculator.app.bundle/Contents/MacOS/Calculator", args: ["/elsewhere/Other"], start: now)
+            let r = Origins.read(real)
+            if r?.version == nil || r?.version != calcVersion || r?.signature != .apple { bad.append("Chrome's kind of copy: version \(r?.version ?? "none"), \(String(describing: r?.signature))") }
+            if CardRecord.program(real) != "app:com.apple.calculator" { bad.append("Chrome's kind of copy is kept as \(CardRecord.program(real))") }
+            if Origins.bundle(of: cloneDir + "/Calculator.app.bundle/Contents/Frameworks/X.framework/X") != nil { bad.append("a framework in a copy is taken for the app") }
         } else { notes.append("no copy of Calculator for the clone check") }
-        fm.createFile(atPath: cloneDir + "/evil", contents: Data("not a program".utf8))
-        let fake = process("evil", cloneDir + "/evil", args: [calcExe], start: now)
+        let fakeApp = cloneDir + "/Fake.app.bundle"
+        try? fm.createDirectory(atPath: fakeApp + "/Contents/MacOS", withIntermediateDirectories: true)
+        (["CFBundleShortVersionString": "99.0", "CFBundleIdentifier": "io.example.fake"] as NSDictionary).write(toFile: fakeApp + "/Contents/Info.plist", atomically: true)
+        fm.createFile(atPath: fakeApp + "/Contents/MacOS/Fake", contents: Data("not a program".utf8))
+        let pipeArg = dir + "/first-pipe"
+        mkfifo(pipeArg, 0o600)
+        let fake = process("Fake", fakeApp + "/Contents/MacOS/Fake", args: [calc + "/Contents/MacOS/Calculator"], start: now)
         let fakeRead = Origins.read(fake)
-        if Origins.programPath(fake) != cloneDir + "/evil" || fakeRead?.signature == .apple || fakeRead?.version != nil {
-            bad.append("a file naming Calculator reads as Calculator: \(String(describing: fakeRead?.signature))")
+        if fakeRead?.signature != .unsigned || fakeRead?.version != "99.0" { bad.append("an unsigned copy naming Calculator: \(String(describing: fakeRead?.signature)), \(fakeRead?.version ?? "none")") }
+        let piped = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            _ = Origins.read(process("Fake", fakeApp + "/Contents/MacOS/Fake", args: [pipeArg], start: now))
+            _ = CardRecord.program(process("Fake", fakeApp + "/Contents/MacOS/Fake", args: [pipeArg], start: now))
+            piped.signal()
         }
-        let relative = process("evil", cloneDir + "/evil", args: ["Calculator"], start: now)
-        if Origins.programPath(relative) != cloneDir + "/evil" { bad.append("a first argument that is not a path is taken") }
+        if piped.wait(timeout: .now() + 1) == .timedOut {
+            bad.append("a pipe as a copy's first argument holds the reader")
+            repeat { let w = Darwin.open(pipeArg, O_WRONLY | O_NONBLOCK); if w >= 0 { Darwin.close(w) } } while piped.wait(timeout: .now() + 0.2) == .timedOut
+        }
         // the file changed after the process started: said 2 seconds after, not half a second after; never for a script
         if let ct = Origins.changeTime(exe) {
             let soon = Origins.read(catalogueProcess("Example", exe, start: ct.addingTimeInterval(-0.5), cores: 1))
@@ -223,6 +237,13 @@ extension Fixture {
         try? fm.createSymbolicLink(atPath: jobLink, withDestinationPath: job)
         let fifo = bin + "/pipe"
         mkfifo(fifo, 0o600)
+        // first lines that hand the script on, run long, use a tab, or give env options
+        let pipTool = bin + "/pip-tool", longJob = bin + "/long-job", tabJob = bin + "/tab-job", envsJob = bin + "/envs-job"
+        fm.createFile(atPath: pipTool, contents: Data("#!/bin/sh\n'''exec' \"/usr/bin/python3\" \"$0\" \"$@\"\n' '''\nprint(1)\n".utf8))
+        let longTool = "/opt/" + String(repeating: "a", count: 150) + "/mytool"
+        fm.createFile(atPath: longJob, contents: Data("#!\(longTool)\nrun\n".utf8))
+        fm.createFile(atPath: tabJob, contents: Data("#!/usr/bin/env\tmytool\nrun\n".utf8))
+        fm.createFile(atPath: envsJob, contents: Data("#!/usr/bin/env -S mytool -x\nrun\n".utf8))
         func put(_ path: String, _ d: [String: Any], atomically: Bool = true) { (d as NSDictionary).write(toFile: path, atomically: atomically) }
         put(a + "/com.example.one.plist", ["Label": "com.example.one", "ProgramArguments": [link, "--quiet"]])
         put(a + "/com.example.relative.plist", ["Label": "com.example.relative", "Program": "helper"])
@@ -235,6 +256,10 @@ extension Fixture {
         put(b + "/com.example.envjob.plist", ["Label": "com.example.envjob", "Program": envJob])
         put(b + "/com.example.tool.plist", ["Label": "com.example.tool", "ProgramArguments": [helper, py]])
         put(b + "/com.example.pipe.plist", ["Label": "com.example.pipe", "Program": fifo])
+        put(b + "/com.example.piptool.plist", ["Label": "com.example.piptool", "Program": pipTool])
+        put(b + "/com.example.long.plist", ["Label": "com.example.long", "Program": longJob])
+        put(b + "/com.example.tab.plist", ["Label": "com.example.tab", "Program": tabJob])
+        put(b + "/com.example.envs.plist", ["Label": "com.example.envs", "Program": envsJob])
         // a pipe given as a launch item's program is never opened and waited on
         let quick = DispatchSemaphore(value: 0)
         DispatchQueue.global().async { _ = Origins.launchItems(in: [a, b]); quick.signal() }
@@ -248,7 +273,7 @@ extension Fixture {
         }
         let dirs = [a, b]
         let items = Origins.launchItems(in: dirs)
-        if items.map(\.label) != ["com.example.one", "com.example.script", "com.example.envjob", "com.example.linked", "com.example.pipe", "com.example.python", "com.example.shell", "com.example.tool", "com.example.two"] {
+        if items.map(\.label) != ["com.example.one", "com.example.script", "com.example.envjob", "com.example.envs", "com.example.linked", "com.example.long", "com.example.pipe", "com.example.piptool", "com.example.python", "com.example.shell", "com.example.tab", "com.example.tool", "com.example.two"] {
             bad.append("items read: \(items.map(\.label))")
         }
         var t = now
@@ -273,6 +298,11 @@ extension Fixture {
             ("less reading the Python script", "/usr/bin/less", ["less", py], nil),
             ("a script whose first line runs env", python, [python, envJob], "com.example.envjob"),
             ("another program of the tool's name given its arguments", "/usr/local/bin/helper", ["helper", py], nil),
+            ("pip's launcher, run as the Python it starts", python, [python, pipTool], "com.example.piptool"),
+            ("a first line over 128 bytes", bin + "/mytool", [longTool, longJob], "com.example.long"),
+            ("env and a tab", bin + "/mytool", ["mytool", tabJob], "com.example.tab"),
+            ("env given -S", bin + "/mytool", ["mytool", envsJob], "com.example.envs"),
+            ("another tool given the long script", bin + "/othertool", ["othertool", longJob], nil),
         ]
         for (what, path, args, want) in seen where found(path, args) != want { bad.append("\(what): \(found(path, args) ?? "none")") }
         // read once, then again only after 30 seconds and a change: a plist saved in place, as Apple's plist tools do,

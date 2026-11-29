@@ -14,8 +14,8 @@ public enum Origins {
     /// interpreter's. When the program's file changed after the process started (an update replaced it, or its details
     /// changed), Nerdy stuff says so, since the version and developer read may then be the new file's.
     public static func read(_ e: Evidence, launchFolders dirs: [String] = launchFolders, now: Date = Date()) -> NerdyStuff.Origin? {
-        guard let path = programPath(e), let a = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
-        let app = Evidence.bundle(path)
+        guard let path = e.path, let a = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
+        let app = bundle(of: path)
         let plistDate = app.flatMap { (try? FileManager.default.attributesOfItem(atPath: $0 + "/Contents/Info.plist"))?[.modificationDate] as? Date }
         let key = [path, "\((a[.systemFileNumber] as? Int) ?? 0)", stamp(a[.modificationDate] as? Date), stamp(plistDate)].joined(separator: "|")
         var o: NerdyStuff.Origin
@@ -42,42 +42,16 @@ public enum Origins {
 
     static func stamp(_ d: Date?) -> String { d.map { "\($0.timeIntervalSince1970)" } ?? "-" }
 
-    /// The program's own path. Chrome runs from a copy of itself in a temporary folder ("code_sign_clone") and gives its
-    /// real path as its first argument. A process sets its own first argument, so that path is taken only when the
-    /// running copy's signature checks out as the same program by the same developer (`sameSigner`); otherwise the
-    /// running file is the program, whatever it says it is.
-    public static func programPath(_ e: Evidence) -> String? {
-        guard let p = e.path else { return nil }
-        if p.contains("/code_sign_clone"), let first = e.args.first, sameSigner(running: p, named: first) { return first }
-        return p
+    /// The app a program file belongs to. Chrome runs from a copy of itself in a temporary folder, its app's folder
+    /// renamed to end ".app.bundle" (".../code_sign_clone/code_sign_clone.H8dDjs/Google Chrome.app.bundle/Contents/MacOS/
+    /// Google Chrome"): that copy is the app, so its own Info.plist and signature are read. Nothing the process says
+    /// about itself (its first argument) is taken, since any process can say anything there.
+    public static func bundle(of path: String) -> String? {
+        if let b = Evidence.bundle(path) { return b }
+        guard path.contains("/code_sign_clone/"), let r = path.range(of: ".app.bundle/"),
+              path[r.upperBound...].hasPrefix("Contents/MacOS/") else { return nil }
+        return String(path[..<r.lowerBound]) + ".app.bundle"
     }
-
-    /// Whether the running file is signed, validly, as the same program (signing identifier) by the same developer (Team
-    /// ID) as the file it names. Cached per pair of files while both are unchanged.
-    static func sameSigner(running: String, named: String) -> Bool {
-        let fm = FileManager.default
-        let key = [running, named].map { p in "\(p)|\(stamp((try? fm.attributesOfItem(atPath: p))?[.modificationDate] as? Date))" }.joined(separator: "\n")
-        if let k = signers.value[key] { return k }
-        var answer = false
-        var code: SecStaticCode?, info: CFDictionary?
-        if SecStaticCodeCreateWithPath(URL(fileURLWithPath: named) as CFURL, [], &code) == errSecSuccess, let code,
-           SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-           let d = info as? [String: Any], let id = d[kSecCodeInfoIdentifier as String] as? String,
-           id.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil {
-            // a developer's program by its Team ID; Apple's own, which have none, by Apple's anchor
-            let team = (d[kSecCodeInfoTeamIdentifier as String] as? String) ?? ""
-            let requirement = team.isEmpty ? "identifier \"\(id)\" and anchor apple"
-                : team.range(of: #"^[A-Z0-9]+$"#, options: .regularExpression) != nil
-                    ? "identifier \"\(id)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\"" : nil
-            var run: SecStaticCode?
-            if let requirement, SecStaticCodeCreateWithPath(URL(fileURLWithPath: running) as CFURL, [], &run) == errSecSuccess, let run {
-                answer = meets(run, requirement, SecCSFlags(rawValue: kSecCSDoNotValidateResources | kSecCSDoNotValidateExecutable))
-            }
-        }
-        signers.with { if $0.count >= 100 { $0.removeAll() }; $0[key] = answer }
-        return answer
-    }
-    static let signers = Locked<[String: Bool]>([:])
 
     /// An app's version from its Info.plist, read from the file itself (Bundle keeps an old copy after an update).
     static func version(app: String?) -> String? {
@@ -170,11 +144,12 @@ public enum Origins {
         let fd = Darwin.open(resolved, O_RDONLY | O_NONBLOCK)
         guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }
-        var buf = [UInt8](repeating: 0, count: 128)
+        // macOS reads up to 512 bytes of a "#!" line
+        var buf = [UInt8](repeating: 0, count: 512)
         let n = Darwin.read(fd, &buf, buf.count)
         guard n > 2, buf[0] == UInt8(ascii: "#"), buf[1] == UInt8(ascii: "!") else { return nil }
         let line = String(decoding: buf[2..<n].prefix { $0 != UInt8(ascii: "\n") }, as: UTF8.self)
-        let words = line.split(separator: " ").map(String.init)
+        let words = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
         guard let first = words.first else { return nil }
         // "/usr/bin/env python3": the program env runs
         let named = (first as NSString).lastPathComponent == "env" ? words.dropFirst().first { !$0.hasPrefix("-") } : first
@@ -195,12 +170,13 @@ public enum Origins {
     /// interpreter, with the script's path among the first arguments; and an item that gives an interpreter a script
     /// by its full path matches by those arguments. Never by the program alone, so an item that runs a shell or
     /// Python is not taken for every shell or Python.
-    /// The script and interpreter rules also need the process to be that interpreter, so an editor, a pager, or another
-    /// program given the script's path is not taken for the item.
+    /// The script rule needs the process to be the interpreter the script's first line names, or a runtime (a script's
+    /// first line may hand it to another: pip's launcher runs /bin/sh, which starts Python), so an editor or a pager given
+    /// the script's path is not taken for the item; the interpreter rule needs a runtime of the item's family.
     static func matches(_ i: LaunchItem, path me: String, args: [String]) -> Bool {
         let rest = Array(args.dropFirst())
         if (i.program == me || args.first == i.given) && rest == i.arguments { return true }
-        if let interp = i.interpreter, family(me) == interp,
+        if let interp = i.interpreter, family(me) == interp || Evidence.isRuntime(path: me, name: ""),
            let at = args.prefix(3).dropFirst().firstIndex(where: { ($0 as NSString).resolvingSymlinksInPath == i.program }) {
             return Array(args[(at + 1)...]) == i.arguments
         }
@@ -353,8 +329,10 @@ public final class CardRecord: @unchecked Sendable {
     /// script's path, a program's path), or its path or name for a part of macOS. `readFiles` false for a process
     /// waiting on a drive: its path alone, since an app's bundle ID is read from its Info.plist, which may be on that drive.
     public static func program(_ e: Evidence, readFiles: Bool = true) -> String {
-        let path = Origins.programPath(e)
+        let path = e.path
         guard readFiles else { return "program:" + (path ?? e.name) }
+        // Chrome's copy of itself in a temporary folder, by its app's bundle ID, as Chrome itself is
+        if let p = path, let b = Origins.bundle(of: p), b.hasSuffix(".app.bundle") { return Trust.key(appPath: b) }
         return Trust.key(path: path, name: e.name, args: e.args, cwd: e.cwd) ?? path ?? e.name
     }
 
@@ -386,7 +364,7 @@ public final class CardRecord: @unchecked Sendable {
 
     /// Notes the cards shown now. A card counts once each time it appears after not being shown for an hour; while it
     /// shows, when it was last shown is kept current. Returns, for each, when cards like it appeared in the last 7 days,
-    /// this time included. A time later than now (the clock was set back) is not counted as recent.
+    /// this time included. A time later than now (the clock was set back while it showed) is recent: the same showing.
     public func note(_ shown: [String], now: Date) -> [String: [Date]] {
         lock.lock(); defer { lock.unlock() }
         let soon = now.addingTimeInterval(60)
@@ -397,7 +375,7 @@ public final class CardRecord: @unchecked Sendable {
         let ids = Set(shown)
         for id in ids.sorted() {
             // shown within the hour; or later than now, when the clock was set back while it showed: the same showing
-            let recent = seen[id].map { $0 > now || now.timeIntervalSince($0) < Self.again } ?? false
+            let recent = seen[id].map { now.timeIntervalSince($0) < Self.again } ?? false
             if !recent { counts.append(Entry(id: id, at: now)); changed = true }
             seen[id] = now
         }
