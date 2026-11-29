@@ -39,7 +39,7 @@ extension Fixture {
         let made = now.addingTimeInterval(-600)
         let full = O(version: "4.2.1", signature: .apple, launchItem: (plist, "com.example.helper"), changedAt: made)
         let want = ["Version: 4.2.1 (\(NerdyStuff.Source.infoPlist.rawValue))", "Developer: Apple" + tag,
-                    "Program file: changed at \(Fmt.time(made)), after the process started, so the version and developer are the new file's (\(NerdyStuff.Source.fileChanged.rawValue))",
+                    "Program file: changed at \(Fmt.time(made)), after the process started (an update, or a change to its details), so the version and developer may be the new file's (\(NerdyStuff.Source.fileChanged.rawValue))",
                     "Launch item: ~/Library/LaunchAgents/com.example.helper.plist, label com.example.helper (\(NerdyStuff.Source.launchd.rawValue))"]
         if full.lines != want { bad.append("all of them: \(full.lines)") }
         if !O().lines.isEmpty { bad.append("nothing read still writes lines") }
@@ -140,12 +140,39 @@ extension Fixture {
         // a script's program is its interpreter: no version or developer, which would be the interpreter's
         let script = Origins.read(process("python3", "/usr/bin/python3", args: ["/usr/bin/python3", dir + "/job.py"], start: now))
         if script?.signature != nil || script?.version != nil { bad.append("a script has its interpreter's developer") }
-        // Chrome runs from a copy of itself in a temporary folder, with its real path first among its arguments
-        let clone = { (f: String) in self.process("Google Chrome", "/private/var/folders/x/T/com.google.Chrome.code_sign_clone/code_sign_clone.\(f)/Google Chrome.app.bundle/Contents/MacOS/Google Chrome",
-                                                   args: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--flag"], start: now) }
-        if Origins.programPath(clone("AbCd12")) != "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-            || CardRecord.program(clone("AbCd12")) != CardRecord.program(clone("XyZw34")) || CardRecord.program(clone("AbCd12")).contains("code_sign_clone") {
-            bad.append("Chrome's copy of itself: \(CardRecord.program(clone("AbCd12")))")
+        // a copy of a program in a "code_sign_clone" folder, as Chrome runs, is taken for the program its first argument
+        // names only when its signature checks out as that program's: a real copy of Calculator is; an unsigned file
+        // naming Calculator is not, and reads as itself
+        let calcExe = calc + "/Contents/MacOS/Calculator"
+        let cloneDir = dir + "/code_sign_clone/code_sign_clone.AbCd12"
+        try? fm.createDirectory(atPath: cloneDir, withIntermediateDirectories: true)
+        if (try? fm.copyItem(atPath: calc, toPath: cloneDir + "/Calculator.app.bundle")) != nil {
+            let real = process("Calculator", cloneDir + "/Calculator.app.bundle/Contents/MacOS/Calculator", args: [calcExe], start: now)
+            if Origins.programPath(real) != calcExe || CardRecord.program(real).contains("code_sign_clone") { bad.append("a signed copy is not read as its program") }
+        } else { notes.append("no copy of Calculator for the clone check") }
+        fm.createFile(atPath: cloneDir + "/evil", contents: Data("not a program".utf8))
+        let fake = process("evil", cloneDir + "/evil", args: [calcExe], start: now)
+        let fakeRead = Origins.read(fake)
+        if Origins.programPath(fake) != cloneDir + "/evil" || fakeRead?.signature == .apple || fakeRead?.version != nil {
+            bad.append("a file naming Calculator reads as Calculator: \(String(describing: fakeRead?.signature))")
+        }
+        let relative = process("evil", cloneDir + "/evil", args: ["Calculator"], start: now)
+        if Origins.programPath(relative) != cloneDir + "/evil" { bad.append("a first argument that is not a path is taken") }
+        // the file changed after the process started: said 2 seconds after, not half a second after; never for a script
+        if let ct = Origins.changeTime(exe) {
+            let soon = Origins.read(catalogueProcess("Example", exe, start: ct.addingTimeInterval(-0.5), cores: 1))
+            let later = Origins.read(catalogueProcess("Example", exe, start: ct.addingTimeInterval(-2), cores: 1))
+            if soon?.changedAt != nil || later?.changedAt == nil { bad.append("the change time's second of grace is not kept") }
+        }
+        let oldScript = Origins.read(process("python3", "/usr/bin/python3", args: ["/usr/bin/python3", dir + "/job.py"], start: Date(timeIntervalSince1970: 0)))
+        if oldScript?.changedAt != nil { bad.append("a script gets the file-change line, which would be its interpreter's") }
+        // a change to the file's details (its permissions) is said too, in words that allow for it
+        if let ct0 = Origins.changeTime(exe) {
+            let start = ct0.addingTimeInterval(0.1)
+            usleep(1_200_000)
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe)
+            let after = Origins.read(catalogueProcess("Example", exe, start: start, cores: 1))
+            if after?.changedAt == nil || !(after?.lines.contains { $0.contains("a change to its details") } ?? false) { bad.append("a permissions change is not said as one") }
         }
         // a process waiting on a drive: no origin, and its record ID from its path alone, reading no file
         let drive = dir + "/Drive.app"
@@ -190,6 +217,12 @@ extension Fixture {
         fm.createFile(atPath: job, contents: Data("#!/bin/sh\nsleep 1\n".utf8))
         fm.createFile(atPath: py, contents: Data("print(1)\n".utf8))
         try? fm.createSymbolicLink(atPath: link, withDestinationPath: helper)
+        let envJob = bin + "/env-job.py"
+        fm.createFile(atPath: envJob, contents: Data("#!/usr/bin/env python3\nprint(1)\n".utf8))
+        let jobLink = bin + "/job-link.sh"
+        try? fm.createSymbolicLink(atPath: jobLink, withDestinationPath: job)
+        let fifo = bin + "/pipe"
+        mkfifo(fifo, 0o600)
         func put(_ path: String, _ d: [String: Any], atomically: Bool = true) { (d as NSDictionary).write(toFile: path, atomically: atomically) }
         put(a + "/com.example.one.plist", ["Label": "com.example.one", "ProgramArguments": [link, "--quiet"]])
         put(a + "/com.example.relative.plist", ["Label": "com.example.relative", "Program": "helper"])
@@ -198,9 +231,24 @@ extension Fixture {
         put(b + "/com.example.two.plist", ["Label": "com.example.two", "Program": helper])
         put(b + "/com.example.shell.plist", ["Label": "com.example.shell", "ProgramArguments": ["/bin/sh", "-c", "echo example"]])
         put(b + "/com.example.python.plist", ["Label": "com.example.python", "ProgramArguments": ["/usr/bin/python3", py]])
+        put(b + "/com.example.linked.plist", ["Label": "com.example.linked", "ProgramArguments": [jobLink, "--linked"]])
+        put(b + "/com.example.envjob.plist", ["Label": "com.example.envjob", "Program": envJob])
+        put(b + "/com.example.tool.plist", ["Label": "com.example.tool", "ProgramArguments": [helper, py]])
+        put(b + "/com.example.pipe.plist", ["Label": "com.example.pipe", "Program": fifo])
+        // a pipe given as a launch item's program is never opened and waited on
+        let quick = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async { _ = Origins.launchItems(in: [a, b]); quick.signal() }
+        if quick.wait(timeout: .now() + 1) == .timedOut {
+            // free the waiting reader, then stop: every later read of these folders would open the pipe and wait again,
+            // so the check would hang instead of failing
+            repeat {
+                let w = Darwin.open(fifo, O_WRONLY | O_NONBLOCK); if w >= 0 { Darwin.close(w) }
+            } while quick.wait(timeout: .now() + 0.2) == .timedOut
+            return ("nerdy-launch-item", false, "a pipe in a launch item holds the reader")
+        }
         let dirs = [a, b]
         let items = Origins.launchItems(in: dirs)
-        if items.map(\.label) != ["com.example.one", "com.example.script", "com.example.python", "com.example.shell", "com.example.two"] {
+        if items.map(\.label) != ["com.example.one", "com.example.script", "com.example.envjob", "com.example.linked", "com.example.pipe", "com.example.python", "com.example.shell", "com.example.tool", "com.example.two"] {
             bad.append("items read: \(items.map(\.label))")
         }
         var t = now
@@ -218,6 +266,13 @@ extension Fixture {
             ("the script with other arguments", "/bin/bash", ["/bin/sh", job, "--again"], nil),
             ("the Python item", python, [python, py], "com.example.python"),
             ("another Python", python, [python, bin + "/other.py"], nil),
+            ("its program, under another first argument", helper, ["helper-renamed", "--quiet"], "com.example.one"),
+            ("the script through a link", "/bin/bash", ["/bin/sh", jobLink, "--linked"], "com.example.linked"),
+            ("vim editing the script", "/usr/bin/vim", ["vim", job], nil),
+            ("tail on the script", "/usr/bin/tail", ["tail", "-f", job], nil),
+            ("less reading the Python script", "/usr/bin/less", ["less", py], nil),
+            ("a script whose first line runs env", python, [python, envJob], "com.example.envjob"),
+            ("another program of the tool's name given its arguments", "/usr/local/bin/helper", ["helper", py], nil),
         ]
         for (what, path, args, want) in seen where found(path, args) != want { bad.append("\(what): \(found(path, args) ?? "none")") }
         // read once, then again only after 30 seconds and a change: a plist saved in place, as Apple's plist tools do,
@@ -227,7 +282,11 @@ extension Fixture {
         try? fm.setAttributes([.modificationDate: fixed], ofItemAtPath: b + "/com.example.two.plist")
         t = now.addingTimeInterval(31)
         _ = found(helper, [helper])
-        let reads = Origins.launchCache.reads
+        let reads = Origins.launchCache.reads, checks = Origins.launchCache.checks
+        t = now.addingTimeInterval(41)
+        _ = found(helper, [helper])
+        if Origins.launchCache.checks != checks { bad.append("the plists' dates are looked at again within 30 seconds") }
+        t = now.addingTimeInterval(31)
         _ = found(helper, [helper])
         t = now.addingTimeInterval(62)
         _ = found(helper, [helper])
@@ -296,10 +355,35 @@ extension Fixture {
         // two stuck cards of one program, and a Mac card with no ID
         at += 60
         if tick([hang, hang, nil], at) != [first, first, "none"] { bad.append("two cards of one program, or a Mac card") }
-        // the clock set back to before the last count: a count dated later than now is not among the cards this week
+        // the clock set back to before the last count while the card shows: not counted again, and a count dated later
+        // than now is not among the cards this week
+        let countsBefore = r.counts.filter { $0.id == busy }.count
         let back = t0.addingTimeInterval(1810 + 3601 - 3600)
         let seen = r.note([busy], now: back)[busy] ?? []
         if seen.contains(where: { $0 > back.addingTimeInterval(60) }) { bad.append("a count dated later than now is shown") }
+        if r.counts.filter({ $0.id == busy }).count != countsBefore { bad.append("setting the clock back counts a card still showing") }
+        // saved every 5 minutes while a card shows
+        var cadence = CardRecord(d), cat = at.addingTimeInterval(86400)
+        _ = cadence.note(["cadence"], now: cat)
+        for _ in 0..<6 { cat += 60; _ = cadence.note(["cadence"], now: cat) }
+        if let sv = cadence.saved, cat.timeIntervalSince(sv) > 120 { bad.append("not saved within 5 minutes while showing") }
+        // a card that leaves is saved then, so a restart knows when it was last shown
+        var leave = CardRecord(d), lat = at.addingTimeInterval(2 * 86400)
+        _ = leave.note(["leaves"], now: lat)
+        _ = leave.note(["leaves"], now: lat + 60); _ = leave.note(["leaves"], now: lat + 120)
+        _ = leave.note([], now: lat + 180)
+        leave = CardRecord(d)
+        _ = leave.note(["leaves"], now: lat + 3700)
+        if leave.counts.filter({ $0.id == "leaves" }).count != 1 { bad.append("a card that left is not saved, so a restart counts it again") }
+        cadence = CardRecord(d)
+        // only the cards the panel shows are counted: not one dismissed or waited on
+        let shownOnes = Watcher.shownWithHistory(
+            [{ var c = LiveCard(id: "seen", pid: nil, card: Card(state: .working, headline: "", explanation: "", fixes: []), details: []); c.recordID = "shown-card"; c.nerdy = NerdyStuff(); return c }(),
+             { var c = LiveCard(id: "hidden", pid: nil, card: Card(state: .working, headline: "", explanation: "", fixes: []), details: []); c.recordID = "hidden-card"; c.nerdy = NerdyStuff(); return c }()],
+            hidden: { $0.id == "hidden" }, record: cadence, now: lat + 4000)
+        if shownOnes.map(\.id) != ["seen"] || cadence.counts.contains(where: { $0.id == "hidden-card" }) || !cadence.counts.contains(where: { $0.id == "shown-card" }) {
+            bad.append("a hidden card is counted")
+        }
         // scrambled: no name kept, and another Mac's random value gives another ID
         let json = d.data(forKey: CardRecord.key).map { String(decoding: $0, as: UTF8.self) } ?? ""
         if json.contains("Example") || json.contains("app:") || json.contains("Applications") || !json.contains(busy) { bad.append("stored: \(json.prefix(80))") }

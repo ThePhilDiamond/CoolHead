@@ -11,8 +11,8 @@ public enum Origins {
     /// A process's origin. Its version and signature are read once per program file and Info.plist, and again when
     /// either changes (an update replaces them); its launch item is looked up in the launch folders (see `Cache`).
     /// A script's program is its interpreter, so a script gets no version or developer, which would be the
-    /// interpreter's. When the program's file changed after the process started (an update replaced it), the
-    /// version and developer are the new file's, and Nerdy stuff says so.
+    /// interpreter's. When the program's file changed after the process started (an update replaced it, or its details
+    /// changed), Nerdy stuff says so, since the version and developer read may then be the new file's.
     public static func read(_ e: Evidence, launchFolders dirs: [String] = launchFolders, now: Date = Date()) -> NerdyStuff.Origin? {
         guard let path = programPath(e), let a = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
         let app = Evidence.bundle(path)
@@ -42,12 +42,42 @@ public enum Origins {
 
     static func stamp(_ d: Date?) -> String { d.map { "\($0.timeIntervalSince1970)" } ?? "-" }
 
-    /// The program's own path. Chrome runs from a copy of itself in a temporary folder ("code_sign_clone") that is
-    /// made again at each launch, and gives its real path as its first argument.
+    /// The program's own path. Chrome runs from a copy of itself in a temporary folder ("code_sign_clone") and gives its
+    /// real path as its first argument. A process sets its own first argument, so that path is taken only when the
+    /// running copy's signature checks out as the same program by the same developer (`sameSigner`); otherwise the
+    /// running file is the program, whatever it says it is.
     public static func programPath(_ e: Evidence) -> String? {
-        if let p = e.path, p.contains("/code_sign_clone"), let first = e.args.first, first.hasPrefix("/"), first.contains(".app/") { return first }
-        return e.path
+        guard let p = e.path else { return nil }
+        if p.contains("/code_sign_clone"), let first = e.args.first, sameSigner(running: p, named: first) { return first }
+        return p
     }
+
+    /// Whether the running file is signed, validly, as the same program (signing identifier) by the same developer (Team
+    /// ID) as the file it names. Cached per pair of files while both are unchanged.
+    static func sameSigner(running: String, named: String) -> Bool {
+        let fm = FileManager.default
+        let key = [running, named].map { p in "\(p)|\(stamp((try? fm.attributesOfItem(atPath: p))?[.modificationDate] as? Date))" }.joined(separator: "\n")
+        if let k = signers.value[key] { return k }
+        var answer = false
+        var code: SecStaticCode?, info: CFDictionary?
+        if SecStaticCodeCreateWithPath(URL(fileURLWithPath: named) as CFURL, [], &code) == errSecSuccess, let code,
+           SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+           let d = info as? [String: Any], let id = d[kSecCodeInfoIdentifier as String] as? String,
+           id.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil {
+            // a developer's program by its Team ID; Apple's own, which have none, by Apple's anchor
+            let team = (d[kSecCodeInfoTeamIdentifier as String] as? String) ?? ""
+            let requirement = team.isEmpty ? "identifier \"\(id)\" and anchor apple"
+                : team.range(of: #"^[A-Z0-9]+$"#, options: .regularExpression) != nil
+                    ? "identifier \"\(id)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\"" : nil
+            var run: SecStaticCode?
+            if let requirement, SecStaticCodeCreateWithPath(URL(fileURLWithPath: running) as CFURL, [], &run) == errSecSuccess, let run {
+                answer = meets(run, requirement, SecCSFlags(rawValue: kSecCSDoNotValidateResources | kSecCSDoNotValidateExecutable))
+            }
+        }
+        signers.with { if $0.count >= 100 { $0.removeAll() }; $0[key] = answer }
+        return answer
+    }
+    static let signers = Locked<[String: Bool]>([:])
 
     /// An app's version from its Info.plist, read from the file itself (Bundle keeps an old copy after an update).
     static func version(app: String?) -> String? {
@@ -67,7 +97,7 @@ public enum Origins {
         switch SecStaticCodeCheckValidity(code, quick, nil) {
         case errSecSuccess: break
         case errSecCSUnsigned: return .unsigned
-        case errSecCSSignatureFailed, errSecCSSignatureInvalid, errSecCSInfoPlistFailed, errSecCSBadResource: return .broken
+        case errSecCSSignatureFailed, errSecCSSignatureInvalid, errSecCSInfoPlistFailed: return .broken
         default: return nil
         }
         var info: CFDictionary?
@@ -103,14 +133,16 @@ public enum Origins {
     }
 
     /// A launch item: its plist, its label, the program it starts as the plist gives it and with any links followed,
-    /// whether that program is a script, and the arguments it gives it after the program's own name.
+    /// the interpreter its "#!" line names when that program is a script (as a family, `family`), and the arguments it
+    /// gives it after the program's own name.
     public struct LaunchItem: Equatable {
         public let plist: String
         public let label: String
         public let given: String
         public let program: String
-        public let script: Bool
+        public let interpreter: String?
         public let arguments: [String]
+        public var script: Bool { interpreter != nil }
     }
 
     /// Every launch item in these folders with a label and a program given by its full path, in the folders' order.
@@ -124,16 +156,37 @@ public enum Origins {
                           let label = d["Label"] as? String, let prog = BackgroundAgents.program(d), prog.hasPrefix("/") else { return nil }
                     let argv = (d["ProgramArguments"] as? [String]) ?? []
                     return LaunchItem(plist: path, label: label, given: prog, program: (prog as NSString).resolvingSymlinksInPath,
-                                      script: isScript(prog), arguments: Array(argv.dropFirst()))
+                                      interpreter: interpreter(prog), arguments: Array(argv.dropFirst()))
                 }
         }
     }
 
-    /// A file that starts "#!", which macOS runs with the interpreter it names.
-    static func isScript(_ path: String) -> Bool {
-        guard let h = FileHandle(forReadingAtPath: path) else { return false }
-        defer { try? h.close() }
-        return (try? h.read(upToCount: 2)) == Data("#!".utf8)
+    /// The interpreter a script's "#!" line names, as a family ("/usr/bin/env python3" is python): nil for a program
+    /// that is not a script. Only a file on this Mac's own disks is opened, and without waiting, so a pipe or a stuck
+    /// network drive in a launch item can never hold Cool Head up.
+    static func interpreter(_ path: String) -> String? {
+        let resolved = (path as NSString).resolvingSymlinksInPath
+        guard !resolved.hasPrefix("/Volumes/"), !resolved.hasPrefix("/Network/") else { return nil }
+        let fd = Darwin.open(resolved, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        defer { Darwin.close(fd) }
+        var buf = [UInt8](repeating: 0, count: 128)
+        let n = Darwin.read(fd, &buf, buf.count)
+        guard n > 2, buf[0] == UInt8(ascii: "#"), buf[1] == UInt8(ascii: "!") else { return nil }
+        let line = String(decoding: buf[2..<n].prefix { $0 != UInt8(ascii: "\n") }, as: UTF8.self)
+        let words = line.split(separator: " ").map(String.init)
+        guard let first = words.first else { return nil }
+        // "/usr/bin/env python3": the program env runs
+        let named = (first as NSString).lastPathComponent == "env" ? words.dropFirst().first { !$0.hasPrefix("-") } : first
+        return named.map(family)
+    }
+
+    /// An interpreter's family by its file's name, so the names one runs under match: python, python3, python3.12, and
+    /// Python are python; sh, bash, zsh, and dash are sh (macOS's /bin/sh runs bash).
+    static func family(_ path: String) -> String {
+        let name = (path as NSString).lastPathComponent.lowercased()
+        let base = String(name.prefix { $0.isLetter })
+        return ["sh", "bash", "zsh", "dash", "ksh"].contains(base) ? "sh" : base
     }
 
     /// Whether this launch item started this process: its program given its arguments, seen as the process sees it.
@@ -142,13 +195,17 @@ public enum Origins {
     /// interpreter, with the script's path among the first arguments; and an item that gives an interpreter a script
     /// by its full path matches by those arguments. Never by the program alone, so an item that runs a shell or
     /// Python is not taken for every shell or Python.
+    /// The script and interpreter rules also need the process to be that interpreter, so an editor, a pager, or another
+    /// program given the script's path is not taken for the item.
     static func matches(_ i: LaunchItem, path me: String, args: [String]) -> Bool {
         let rest = Array(args.dropFirst())
         if (i.program == me || args.first == i.given) && rest == i.arguments { return true }
-        if i.script, let at = args.prefix(3).dropFirst().firstIndex(where: { ($0 as NSString).resolvingSymlinksInPath == i.program }) {
+        if let interp = i.interpreter, family(me) == interp,
+           let at = args.prefix(3).dropFirst().firstIndex(where: { ($0 as NSString).resolvingSymlinksInPath == i.program }) {
             return Array(args[(at + 1)...]) == i.arguments
         }
-        if let first = i.arguments.first, first.hasPrefix("/"), rest == i.arguments { return true }
+        if let first = i.arguments.first, first.hasPrefix("/"), Evidence.isRuntime(path: i.given, name: ""),
+           family(me) == family(i.given), rest == i.arguments { return true }
         return false
     }
 
@@ -167,14 +224,15 @@ public enum Origins {
         var dirs: [String] = []
         var checked: Date?
         var list: [LaunchItem] = []
-        /// How many times the plists were read, for the selftest.
-        var reads = 0
+        /// How many times the plists were read, and their dates looked at, for the selftest.
+        var reads = 0, checks = 0
         static let every: TimeInterval = 30
 
         func items(_ dirs: [String], now: Date = Date()) -> [LaunchItem] {
             lock.lock(); defer { lock.unlock() }
             if dirs == self.dirs, let c = checked, now >= c, now.timeIntervalSince(c) < Cache.every { return list }
             let fm = FileManager.default
+            checks += 1
             let date = { (p: String) in Origins.stamp((try? fm.attributesOfItem(atPath: p))?[.modificationDate] as? Date) }
             let k = dirs.map { d in
                 d + ":" + date(d) + ((try? fm.contentsOfDirectory(atPath: d)) ?? []).filter { $0.hasSuffix(".plist") }.sorted()
@@ -338,7 +396,8 @@ public final class CardRecord: @unchecked Sendable {
         var changed = before != (counts.count, seen.count)
         let ids = Set(shown)
         for id in ids.sorted() {
-            let recent = seen[id].map { $0 <= soon && now.timeIntervalSince($0) < Self.again } ?? false
+            // shown within the hour; or later than now, when the clock was set back while it showed: the same showing
+            let recent = seen[id].map { $0 > now || now.timeIntervalSince($0) < Self.again } ?? false
             if !recent { counts.append(Entry(id: id, at: now)); changed = true }
             seen[id] = now
         }
@@ -347,7 +406,7 @@ public final class CardRecord: @unchecked Sendable {
             seen = Dictionary(uniqueKeysWithValues: seen.sorted { $0.value > $1.value }.prefix(Self.maxEntries).map { ($0.key, $0.value) })
         }
         if ids != showing { changed = true; showing = ids }
-        if changed || (!ids.isEmpty && (saved.map { now < $0 || now.timeIntervalSince($0) >= Self.saveEvery } ?? true)) {
+        if changed || (!ids.isEmpty && (saved.map { now.timeIntervalSince($0) >= Self.saveEvery } ?? true)) {
             save(now)
         }
         return Dictionary(uniqueKeysWithValues: ids.map { id in (id, counts.filter { $0.id == id && $0.at <= soon }.map(\.at)) })

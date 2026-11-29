@@ -346,7 +346,7 @@ public struct NerdyStuff {
             if let v = version { out.append("Version: \(v) (\(Source.infoPlist.rawValue))") }
             if let s = signature { out.append("Developer: \(Origin.words(s)) (\(Source.codeSignature.rawValue))") }
             if let r = changedAt {
-                out.append("Program file: changed at \(Fmt.time(r)), after the process started, so the version and developer are the new file's (\(Source.fileChanged.rawValue))")
+                out.append("Program file: changed at \(Fmt.time(r)), after the process started (an update, or a change to its details), so the version and developer may be the new file's (\(Source.fileChanged.rawValue))")
             }
             if let l = launchItem { out.append("Launch item: \(shown(l.plist)), label \(shown(l.label)) (\(Source.launchd.rawValue))") }
             return out

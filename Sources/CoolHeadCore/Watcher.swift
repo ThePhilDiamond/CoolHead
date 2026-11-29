@@ -1149,6 +1149,14 @@ public final class Watcher {
         publish(state, live, own: own / Double(max(1, state.cores)), ruled: ruled, look: look)
     }
 
+    /// The cards the panel shows (not dismissed or waited on), each with its history: only these are counted in the card
+    /// record. Static, so the selftest runs this same step.
+    static func shownWithHistory(_ live: [LiveCard], hidden: (LiveCard) -> Bool, record: CardRecord, now: Date) -> [LiveCard] {
+        var shown = live.filter { !hidden($0) }
+        addHistory(&shown, record: record, now: now)
+        return shown
+    }
+
     /// A stuck process's origin: none for a process waiting on a drive, whose program may be on that drive.
     static func hangOrigin(_ e: Evidence, kind: Hang.Kind) -> NerdyStuff.Origin? { kind == .diskWait ? nil : Origins.read(e) }
 
@@ -1389,9 +1397,7 @@ public final class Watcher {
             for (id, c) in before where after[id] == nil && !live.contains(where: { $0.cause == c.cause }) {
                 log("Cleared: \(c.reportSubject)", about: c.cause); seenIDs.remove(id)
             }
-            var shown = live.filter { !dismissed.contains($0.id) && !waitingOn($0) }
-            Watcher.addHistory(&shown, record: cardRecord, now: now)
-            cards = shown
+            cards = Watcher.shownWithHistory(live, hidden: { dismissed.contains($0.id) || waitingOn($0) }, record: cardRecord, now: now)
             // notify once for a card that has needed a look for 10 minutes; forget cards that went away
             let ids = Set(live.filter(\.needsLook).map(\.id))
             for c in live where c.needsLook {
