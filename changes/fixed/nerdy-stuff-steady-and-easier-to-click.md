@@ -1,0 +1,1 @@
+- Closing Nerdy stuff or a card no longer flashes a scroll bar that rewrapped the cards' text, with scroll bars set to always show; and Nerdy stuff is easier to click, with a click just off it no longer closing the card.
