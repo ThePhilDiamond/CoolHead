@@ -126,8 +126,9 @@ struct SettingsView: View {
 
     /// The tab that's open, kept between visits so Settings opens where it was left, as a Mac's Settings window does.
     @AppStorage("settingsTab") private var tab = SettingsTab.general.rawValue
-    /// Screenshots can show the Look tab (COOLHEAD_SNAPSHOT_SETTINGS=look) without changing the one kept.
-    static let snapshotTab = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SETTINGS"] == "look" ? SettingsTab.look : nil
+    /// Screenshots show General (COOLHEAD_SNAPSHOT_SETTINGS=1 or anything else) or Look (=look), never the tab kept on
+    /// the Mac taking them, and without changing it.
+    static let snapshotTab: SettingsTab? = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SETTINGS"].map { $0 == "look" ? .look : .general }
 
     /// The page's shape: rounded like every page, but square at the top left under an open first tab.
     static func page(_ open: SettingsTab) -> UnevenRoundedRectangle {
@@ -283,7 +284,11 @@ struct FolderTab: View {
         Button(action: choose) {
             HStack(spacing: 6) {
                 Image(systemName: tab.symbol).font(.system(size: 12, weight: .medium))
-                Text(tab.name).font(.callout.weight(open ? .semibold : .regular))
+                // the name's room is the bold one's either way, so the tabs beside it don't move on switching
+                ZStack {
+                    Text(tab.name).font(.callout.weight(.semibold)).hidden()
+                    Text(tab.name).font(.callout.weight(open ? .semibold : .regular))
+                }
             }
             .foregroundStyle(open ? Ink.accentText : hovering ? Ink.text : Ink.muted)
             .fixedSize()
@@ -293,9 +298,10 @@ struct FolderTab: View {
             }
             .background {
                 if open {
-                    // 1.5 points lower than the tab, over the page's edge, so the two are one shape
-                    UnevenRoundedRectangle(topLeadingRadius: 9, topTrailingRadius: 9).fill(Ink.card).padding(.bottom, -1.5)
-                        .overlay(OpenBottom(radius: 9).stroke(Ink.edge, lineWidth: 1).padding(.bottom, -1.5))
+                    // a point lower than the tab, over the page's edge, so the two are one shape; its sides end at the
+                    // edge (at 1.5 they ran half a point into the page)
+                    UnevenRoundedRectangle(topLeadingRadius: 9, topTrailingRadius: 9).fill(Ink.card).padding(.bottom, -1)
+                        .overlay(OpenBottom(radius: 9).stroke(Ink.edge, lineWidth: 1).padding(.bottom, -1))
                 }
             }
             .contentShape(Rectangle())
