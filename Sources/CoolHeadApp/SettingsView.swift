@@ -62,7 +62,7 @@ struct SettingsView: View {
             }
             Text("Look").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
             group {
-                // light or dark for Cool Head's own windows, or the Mac's own (see Look); first, as in System Settings
+                // light or dark for the panel, or the Mac's own (see Look); first, as in System Settings
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Appearance").font(.callout)

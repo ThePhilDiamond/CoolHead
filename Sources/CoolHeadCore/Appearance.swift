@@ -1,8 +1,8 @@
 import AppKit
 
-/// Appearance on the Settings page: System (the Mac's own light or dark), Light, or Dark, for Cool Head's own windows
-/// only (the panel, About, the right-click menu, and the folder choosers; see Look in the app). The menu bar icon
-/// isn't one of them: it's drawn in the menu bar's text color, and the menu bar follows the Mac and its wallpaper.
+/// Appearance on the Settings page: System (the Mac's own light or dark), Light, or Dark, for the panel only (see Look
+/// in the app). The right-click menu, About, and the folder choosers follow the Mac, and so does the menu bar icon: it's
+/// drawn in the menu bar's text color, and the menu bar follows the Mac and its wallpaper.
 public enum AppearanceChoice: String, CaseIterable {
     case system, light, dark
 
