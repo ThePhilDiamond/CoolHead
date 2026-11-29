@@ -1,0 +1,1 @@
+- Cool Head for Chrome no longer puts tabs to sleep when Cool Head asks while Chrome is offline with Do not sleep tabs while you're offline on, and describes when tabs sleep and extensions pause in the same words as Cool Head.

@@ -1,0 +1,1 @@
+- Settings has the switch for Cool Head for Chrome's Auto that the extension points to, and says what the extension does at the Effort level it is set to.
