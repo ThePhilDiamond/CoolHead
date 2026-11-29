@@ -50,6 +50,17 @@ public struct Evidence {
     public var atBackgroundPriority: Bool? = nil
     /// The app a macOS helper is working for, by its bundle (WebKit's page processes, the video decoder): see Served.
     public var servedBy: String? = nil
+    /// The launchd job that started it, from its environment (see Proc.job).
+    public var job: Job = .unread
+
+    public enum Job: Equatable {
+        /// Not read: another user's process, one whose environment macOS hides, or a made-up one.
+        case unread
+        /// Read, and no job named: not started by a launchd job (or its environment was cleared).
+        case none
+        /// The label launchd gave: a job's label, "0", or an app's "application." name.
+        case label(String)
+    }
 
     /// Samples the process twice, `interval` seconds apart, to measure CPU and graphics-chip use now.
     /// With `measured`, uses CPU, disk writes and graphics-chip share the caller already measured (the watcher) and
@@ -120,6 +131,7 @@ public struct Evidence {
                         bytesWrittenDuringSample: written, lastOutput: newest?.0, lastLine: last,
                         savesAsItGoes: false, workStart: workStart, gpuShare: gpuShare)
         e.servedBy = Served.app(pid: pid, path: e.path)
+        e.job = Proc.job(pid)
         return e
     }
 
