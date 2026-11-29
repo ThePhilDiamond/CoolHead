@@ -527,12 +527,23 @@ async function answerLinkRequest({ action }) {
 }
 
 async function openPopup() {
+  if (await showPopup()) return { ok: true, count: 0, done: '' };
+  return { ok: false, count: 0, done: `Click ${W.NAME} in Chrome's toolbar to open it.` };
+}
+
+// Opens the popup, in the given window or the one in front. Chrome shows it only in a normal window that's in front
+// ("Could not find an active browser window" otherwise: a shortcut pressed in an app's own window, or Chrome behind
+// another app), so then it brings the last normal window used to the front and opens it there. False when no Chrome
+// window can show it; that's no fault of the extension's, so it isn't an error.
+async function showPopup(windowId) {
+  try { await chrome.action.openPopup(windowId ? { windowId } : undefined); return true; } catch { /* no window in front */ }
+  const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+  if (!win) return false;
   try {
-    await chrome.action.openPopup();
-    return { ok: true, count: 0, done: '' };
-  } catch {
-    return { ok: false, count: 0, done: `Click ${W.NAME} in Chrome's toolbar to open it.` };
-  }
+    await chrome.windows.update(win.id, { focused: true });
+    await chrome.action.openPopup({ windowId: win.id });
+    return true;
+  } catch { return false; }
 }
 
 // "Hide groups not used today": folds each group none of whose tabs was used since midnight and puts its tabs
@@ -1323,7 +1334,9 @@ chrome.commands.onCommand.addListener((command, tab) => {
   // Save this window opens the popup at Saved windows with its save dialog open, for its few words and, the first
   // time, Chrome's question about bookmarks, which only a page can ask
   if (command === 'save-window') {
-    store.save({ popupScreen: 'windows' }).then(() => chrome.action.openPopup()).catch(oops);
+    store.save({ popupScreen: 'windows' }).then(() => showPopup(tab?.windowId)).then((shown) => {
+      if (!shown) log('you', 'Save this window: no Chrome window could show the popup');
+    }).catch(oops);
     return;
   }
   const run = { 'sleep-tab': sleepFrontTab, 'sleep-others': sleepOtherTabs }[command];
