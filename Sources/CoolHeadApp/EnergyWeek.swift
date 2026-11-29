@@ -50,8 +50,11 @@ struct EnergyWeek: View {
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(Ink.text)
+                // the same taller place to click as on the cards (CardView), with the spacing unchanged
+                .padding(.vertical, 8)
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { facts.toggle() } }
+                .padding(.vertical, -8)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel(facts ? "Hide the nerdy stuff" : "Show the nerdy stuff")

@@ -48,9 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // hiding the usual one hid the installed Cool Head too.
         if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT"] != nil { item.autosaveName = "snapshot"; item.isVisible = false }
 
-        let host = NSHostingController(rootView: PanelView(watcher: watcher))
-        host.sizingOptions = [.preferredContentSize]
-        panel.setContent(host)
+        panel.setContent(NSHostingController(rootView: PanelView(watcher: watcher)))
 
         // redraw the icon when the status level changes
         watcher.onPublish = { [weak self] in
@@ -144,10 +142,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     /// The panel, open on its Settings page.
     @objc func openSettings() {
-        showPanel()
+        // the page first, then the panel, so it's laid out and sized for Settings before it shows (MenuPanel.show)
         Tools.closeAll(Watcher.shared)
         PanelFocus.shared.foldSection()
         Tools.shared.settings = true
+        showPanel()
     }
 
     @objc func about() { About.show() }
@@ -740,19 +739,32 @@ final class MenuPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }      // for typing in Report a problem
 
+    /// The size the content last reported (PanelSize), kept as it arrives, inside a layout pass; the frame follows it
+    /// on the next turn of the main queue, or at once when the panel is about to show.
+    private var reported: NSSize?
+
+    /// The window's frame has one source, `fit`, from the size the content reports, and never changes inside a layout
+    /// pass. Nothing sizes it from constraints: the hosting controller has no sizing options, which would add
+    /// constraints for its preferred size (at priority 501, above the window's own 500), and the content fills the
+    /// window by its autoresizing mask. With those constraints, AppKit changed the frame inside layout, each change asked
+    /// for another layout, and on 29 November 2026 Cool Head 0.21.0 stopped with "more Update Constraints in Window passes
+    /// than there are views in the window" (NSWindow _postWindowNeedsUpdateConstraints, under
+    /// _changeWindowFrameFromConstraintsIfNecessary) when a card's Nerdy stuff was opened. They also overrode fit's cap at
+    /// the screen's height. The content keeps to the window's top left (PanelView), so in the turn before the frame
+    /// catches up, only the bottom edge is out of step, and the right edge too when the scroll bar's room comes or goes.
     func setContent(_ controller: NSHostingController<PanelView>) {
         host = controller
-        controller.sizingOptions = [.preferredContentSize]
-        controller.view.translatesAutoresizingMaskIntoConstraints = false
+        controller.sizingOptions = []
+        controller.view.translatesAutoresizingMaskIntoConstraints = true
+        controller.view.autoresizingMask = [.width, .height]
+        controller.view.frame = effect.bounds
         effect.addSubview(controller.view)
-        NSLayoutConstraint.activate([
-            controller.view.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
-            controller.view.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
-            controller.view.topAnchor.constraint(equalTo: effect.topAnchor),
-            controller.view.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
-        ])
-        // keep the top edge under the icon as the content grows or shrinks
-        PanelSize.report = { [weak self] size in self?.fit(size) }
+        // keep the top edge under the icon as the content grows or shrinks: after the layout that measured it, at the
+        // latest size reported, and only when the frame would change
+        PanelSize.report = { [weak self] size in
+            self?.reported = size
+            DispatchQueue.main.async { MainActor.assumeIsolated { if let self, let s = self.reported { self.fit(s) } } }
+        }
     }
 
     func show(under button: NSStatusBarButton) {
@@ -760,7 +772,10 @@ final class MenuPanel: NSPanel {
         for source in CardSources.all { source.panelOpened() }     // each at most once a minute
         PanelFocus.shared.opened += 1
         applyLook()
-        if let size = host?.preferredContentSize, size.height > 0 { fit(size) } else { fit(NSSize(width: PanelView.width, height: 300)) }
+        // laid out before it shows, so the first frame already has the content's size: show runs from a click or a menu
+        // item, never inside a layout pass, so the frame can be set here
+        host?.view.layoutSubtreeIfNeeded()
+        fit(reported ?? NSSize(width: PanelView.width, height: 300))
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
         // close on a click anywhere else
@@ -778,8 +793,11 @@ final class MenuPanel: NSPanel {
         // bar's room nothing in it moves sideways
         var x = isVisible ? frame.minX : iconFrame.midX - w / 2
         x = min(max(x, visible.minX + 8), visible.maxX - w - 8)
-        let top = iconFrame.minY - 6
-        setFrame(NSRect(x: x, y: top - h, width: w, height: h), display: true)
+        // whole points, so the frame the window keeps is the one compared: the size rounded up (the content's height is
+        // often a half point), the origin rounded, never widened by a half-point x
+        let rw = w.rounded(.up), rh = h.rounded(.up)
+        let r = NSRect(x: x.rounded(), y: (iconFrame.minY - 6).rounded() - rh, width: rw, height: rh)
+        if r != frame { setFrame(r, display: true) }
     }
 
     override func close() {

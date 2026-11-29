@@ -111,11 +111,18 @@ struct PanelView: View {
                     }
                 }
                 .padding(16)
+                // never wider than the panel, at its left: while the panel widens for a scroll bar that macOS hasn't
+                // drawn yet (a few hundredths of a second), the text keeps its lines rather than spreading into the room
+                .frame(maxWidth: PanelView.width, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id(watcher.panelSession)          // rebuilt after each close, so everything starts collapsed
                 .background(GeometryReader { g in Color.clear.preference(key: MiddleHeight.self, value: g.size.height) })
             }
             .frame(height: min(max(middleHeight, 40), PanelView.maxMiddle))
+            // a scroll bar only while the middle scrolls: as Nerdy stuff or a card closes, what's inside is taller than
+            // the middle until the animation ends, and macOS showed a scroll bar for that moment, which with scroll bars
+            // that take room narrowed the cards and rewrapped their text, then widened them again
+            .scrollIndicators(middleHeight > PanelView.maxMiddle ? .automatic : .never)
             .onPreferenceChange(MiddleHeight.self) { middleHeight = $0 }
             // with nothing else open, Managed by Cool Head is: each time the panel opens, and when the last tool closes
             .onChange(of: watcher.panelSession) { PanelFocus.shared.open = PanelFocus.onHold }
@@ -139,6 +146,10 @@ struct PanelView: View {
         .tint(Ink.accent)
         // the panel's window takes exactly this size, growing and shrinking with it (see PanelSize)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { PanelSize.report?($0) }
+        // at the window's top left whatever its size: for the turn before the window catches up with a change, and when
+        // the content is taller than the screen, where the window stops at the screen's height; centered, the top row
+        // went out of view
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// For screenshots: COOLHEAD_SNAPSHOT_ONLY shows only cards whose headline contains that phrase (or any of several, separated by |),
@@ -525,8 +536,12 @@ struct CardView: View {
                 }
                 .foregroundStyle(Ink.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // a taller place to click than the caption itself, into the space above and below it, which is the
+                // card's and closes it: a click just off the line closed the card. The card's spacing is unchanged.
+                .padding(.vertical, 8)
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { facts.toggle() } }
+                .padding(.vertical, -8)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel(facts ? "Hide the nerdy stuff" : "Show the nerdy stuff")
@@ -813,13 +828,13 @@ struct ShareView: View {
                     if let u = CaseReport.issueURL(title: title, report: report) { NSWorkspace.shared.open(u) }
                     done()
                 }
-                .buttonStyle(.borderedProminent).controlSize(.small)
+                .panelButton(prominent: true).controlSize(.small)
                 Button(copied ? "Copied" : "Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString("\(title)\n\n\(report)", forType: .string)
                     copied = true
                 }
-                .buttonStyle(.bordered).controlSize(.small)
+                .panelButton().controlSize(.small)
                 Button("Cancel", action: done).buttonStyle(.plain).font(.caption).foregroundStyle(Ink.muted)
             }
             Text("Nothing is posted until you press Submit on GitHub. No GitHub account? Use Copy.")
@@ -939,14 +954,14 @@ struct ProblemView: View {
                     if let u = ProblemReport.issueURL(title: issueTitle, words: draft.words, report: report) { NSWorkspace.shared.open(u) }
                     finish()
                 }
-                .buttonStyle(.borderedProminent).controlSize(.small)
+                .panelButton(prominent: true).controlSize(.small)
                 .disabled(noSummary)
                 Button(copied ? "Copied" : "Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString("\(issueTitle)\n\n\(draft.words)\n\n\(report)", forType: .string)
                     copied = true
                 }
-                .buttonStyle(.bordered).controlSize(.small)
+                .panelButton().controlSize(.small)
                 .disabled(noSummary)
                 Button("Cancel") { finish() }.buttonStyle(.plain).font(.callout).foregroundStyle(Ink.muted)
             }
@@ -977,7 +992,7 @@ struct WhatsNewCard: View {
                 }
             }
             HStack(spacing: 10) {
-                Button("Got it", action: done).buttonStyle(.borderedProminent).controlSize(.small)
+                Button("Got it", action: done).panelButton(prominent: true).controlSize(.small)
                 Button("All notes") {
                     NSWorkspace.shared.open(URL(string: "https://github.com/ThePhilDiamond/CoolHead/blob/main/CHANGELOG.md")!)
                 }
@@ -1176,7 +1191,7 @@ struct WelcomeCard: View {
             if ChromeCompanion.status == .notInstalled { CompanionRow() }
             Text("Click the snowflake to open. Change these and more any time with the gear below.")
                 .font(.callout).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-            Button("Got it", action: done).buttonStyle(.borderedProminent).controlSize(.small)
+            Button("Got it", action: done).panelButton(prominent: true).controlSize(.small)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1199,7 +1214,7 @@ struct UpdateBanner: View {
                 if let page = updater.releasePage {
                     Button("What's new") { NSWorkspace.shared.open(page) }.buttonStyle(.plain).font(.callout).foregroundStyle(Ink.muted)
                 }
-                Button("Install") { Task { await updater.install() } }.buttonStyle(.borderedProminent).controlSize(.small)
+                Button("Install") { Task { await updater.install() } }.panelButton(prominent: true).controlSize(.small)
             }
         case .installing, .checking, .upToDate:
             EmptyView()          // the Settings page, beside the version, says these
@@ -2482,7 +2497,7 @@ struct FixRow: View {
                     HStack(spacing: 6) {
                         Text("For").font(.callout).foregroundStyle(Ink.muted)
                         ForEach(pauseChoices, id: \.0) { label, until in
-                            Button(label) { choosing = false; runUntil(fix, until) }.buttonStyle(.bordered).controlSize(.regular)
+                            Button(label) { choosing = false; runUntil(fix, until) }.panelButton().controlSize(.regular)
                         }
                     }
                     .padding(.leading, 11)
@@ -2548,18 +2563,40 @@ struct OptionStyle: ButtonStyle {
     }
 }
 
-/// The recommended option: filled with the accent color, white text, whether or not the panel is the active window
-/// (macOS greys its own prominent buttons in an inactive window).
-struct RecommendedButton: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .foregroundStyle(.white)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Ink.accent.opacity(configuration.isPressed ? 0.75 : 1)))
-            .opacity(enabled ? 1 : 0.5)
-            .contentShape(Rectangle())
+/// A button on the panel's pages (Choose a folder…, Check Now, Open Storage, Test again) in the cards' option colors:
+/// the clear light blue with a blue edge and words in the text color (Ink.tint, Ink.tintEdge), and the main one in the
+/// deep blue with white (Ink.fill, 7.4:1). macOS's own bordered button, tinted Cool Head blue, drew blue words on a pale
+/// blue, too faint in light and dark alike; and the colors don't depend on the panel being the window in front.
+struct PanelButtonStyle: ButtonStyle {
+    let prominent: Bool
+    func makeBody(configuration: Configuration) -> some View { Tile(configuration: configuration, prominent: prominent) }
+
+    struct Tile: View {
+        let configuration: ButtonStyleConfiguration
+        let prominent: Bool
+        @Environment(\.controlSize) private var size
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovering = false
+        var body: some View {
+            let small = size == .small || size == .mini
+            let shape = RoundedRectangle(cornerRadius: small ? 6 : 7)
+            configuration.label
+                .font(small ? .callout : .body)
+                .foregroundStyle(prominent ? Ink.onFill : Ink.text)
+                .padding(.horizontal, small ? 9 : 12).padding(.vertical, small ? 3 : 5)
+                .background(shape.fill(prominent ? AnyShapeStyle(Ink.fill.opacity(configuration.isPressed ? 0.85 : 1))
+                                       : AnyShapeStyle(configuration.isPressed ? Ink.tintPressed : hovering && enabled ? Ink.tintHover : Ink.tint)))
+                .overlay(shape.strokeBorder(prominent ? Ink.fillEdge : Ink.tintEdge, lineWidth: 1))
+                .opacity(enabled ? 1 : 0.5)
+                .contentShape(shape)
+                .onHover { hovering = $0 }
+        }
     }
+}
+
+extension View {
+    /// The panel's own button (PanelButtonStyle); `prominent` for the page's main action.
+    func panelButton(prominent: Bool = false) -> some View { buttonStyle(PanelButtonStyle(prominent: prominent)) }
 }
 
 /// A small label on an option, top right or under its name, with a symbol, in its color.
@@ -2653,7 +2690,9 @@ enum Ink {
     static let tint = dynamic(0xD1E1F6, 0x1A3759)
     static let tintHover = dynamic(0xC2D7F3, 0x20416A)
     static let tintPressed = dynamic(0xB0CBEF, 0x274C7A)
-    /// Its edge: 3:1 or more on the panel's cards, as a control's edge.
+    /// Its edge: 3:1 or more on the panel's cards, as a control's edge (3.1 to 3.5:1). On the gray boxes inside a page in
+    /// dark (the Cleaner's, This Mac's) it measures 2.8:1; there the words (9:1 or more) set it apart, and the fill only
+    /// by its blue tint (1.06:1).
     static let tintEdge = dynamic(0x5585CC, 0x4F7FC0)
     static let fill = Color(nsColor: rgb(0x0F52AD))
     static let onFill = Color.white
