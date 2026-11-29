@@ -325,7 +325,7 @@ struct NetworkView: View {
         HStack(spacing: 10) {
             switch tester.phase {
             case .reading, .ready:
-                Button("Start test") { tester.start() }.buttonStyle(RecommendedButton()).font(.callout)
+                Button("Start test") { tester.start() }.panelButton(prominent: true).controlSize(.small)
                     .disabled(tester.phase == .reading)
                 if tester.setup?.mayBeMetered == true {
                     Label(NetworkCheck.meteredNote, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.orange)

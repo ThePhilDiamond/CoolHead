@@ -2584,20 +2584,6 @@ extension View {
     func panelButton(prominent: Bool = false) -> some View { buttonStyle(PanelButtonStyle(prominent: prominent)) }
 }
 
-/// The recommended option: filled with the accent color, white text, whether or not the panel is the active window
-/// (macOS greys its own prominent buttons in an inactive window).
-struct RecommendedButton: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .foregroundStyle(.white)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Ink.accent.opacity(configuration.isPressed ? 0.75 : 1)))
-            .opacity(enabled ? 1 : 0.5)
-            .contentShape(Rectangle())
-    }
-}
-
 /// A small label on an option, top right or under its name, with a symbol, in its color.
 struct OptionTag: View {
     let words: String
@@ -2689,7 +2675,8 @@ enum Ink {
     static let tint = dynamic(0xD1E1F6, 0x1A3759)
     static let tintHover = dynamic(0xC2D7F3, 0x20416A)
     static let tintPressed = dynamic(0xB0CBEF, 0x274C7A)
-    /// Its edge: 3:1 or more on the panel's cards, as a control's edge.
+    /// Its edge: 3:1 or more on the panel's cards, as a control's edge (3.1 to 3.5:1). On the gray boxes inside a page in
+    /// dark (the Cleaner's, This Mac's) it measures 2.8:1, where the fill and the words (9:1 or more) still set it apart.
     static let tintEdge = dynamic(0x5585CC, 0x4F7FC0)
     static let fill = Color(nsColor: rgb(0x0F52AD))
     static let onFill = Color.white
