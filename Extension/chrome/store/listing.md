@@ -21,7 +21,7 @@ What it does
 • Keeps what matters awake: sound, pinned tabs, any tab you keep, every tab from a site you choose, and, with access to sites, calls and unsent typing.
 • Shows which tabs are asleep: with access to sites, "zzZ" goes before a sleeping tab's title, in your theme's own text color.
 • Always on shows each tab it's keeping loaded and why, so you can keep it, sleep it, or close it.
-• Tools on the first screen: sleep the tab you're on, or every other tab in the window, or bring another window's tabs into this one, with Undo after.
+• Tools on the first screen: sleep the tab you're on or every other tab in the window, or bring another window's tabs into this one, so one fewer tab stays loaded in front. Sleeping the other tabs and bringing a window's tabs can be undone.
 • Start a session: tick the tabs a task needs, like a meeting or a project, and the rest sleep until you want them back. When it ends, you can save its tabs as a tab group.
 • Keyboard shortcuts: Command-Shift-S (Ctrl+Shift+S on Windows and Linux) sleeps the tab you're on, and another can sleep the rest of the window.
 • Does not sleep tabs while you're offline, when they could not reload, unless you choose otherwise.
@@ -59,7 +59,7 @@ Open source (AGPL): https://github.com/ThePhilDiamond/CoolHead
 **Single purpose:**
 
 ```
-Reduces how much memory Chrome uses. It puts tabs the user is not using to sleep and, if the user turns it on, temporarily pauses extensions they do not need, while keeping awake what they need: sound, calls and unsent typing (with access to sites), and the tabs, sites, and extensions they choose. Every feature serves that one purpose: choosing which tabs sleep, marking sleeping tabs, showing which tabs are holding memory and why, sessions that keep only one task's tabs loaded, keyboard shortcuts to sleep tabs, closing duplicate tabs, reloading tabs open for days, which hold more memory than fresh ones, saying when Gmail's Chat is loaded and how to turn it off in Gmail, saving a window as a bookmark folder to reopen later with its tabs asleep, moving tabs held by another tab suspender so they can sleep natively, a log on the computer of what it did, and optionally linking to Cool Head, a Mac app that reports when the computer's memory is short.
+Reduces how much memory Chrome uses. It puts tabs the user is not using to sleep and, if the user turns it on, temporarily pauses extensions they do not need, while keeping awake what they need: sound, calls and unsent typing (with access to sites), and the tabs, sites, and extensions they choose. Every feature serves that one purpose: choosing which tabs sleep, marking sleeping tabs, showing which tabs are holding memory and why, sessions that keep only one task's tabs loaded, keyboard shortcuts to sleep tabs, closing duplicate tabs, reloading tabs open for days, which hold more memory than fresh ones, saying when Gmail's Chat is loaded and how to turn it off in Gmail, saving a window as a bookmark folder to reopen later with its tabs asleep, merging another window's tabs into the one in use, since each window keeps its tab in front loaded, moving tabs held by another tab suspender so they can sleep natively, a log on the computer of what it did, and optionally linking to Cool Head, a Mac app that reports when the computer's memory is short.
 ```
 
 **Permission justifications:**
