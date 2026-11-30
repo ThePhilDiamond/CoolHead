@@ -242,9 +242,7 @@ struct PanelView: View {
         // read at once, so it still says so
         if watcher.firstLook && n == 0 && stuck == 0 { return heatWord.map { "\($0) · taking a first look" } ?? "Taking a first look" }
         let jobs = shownCards.filter { ($0.card.state == .working || $0.card.state == .starting) && !$0.id.hasPrefix("memory") }.count
-        var watch: String?
-        if stuck > 0 { watch = "\(stuck) looks stuck" + (n > stuck ? ", " + LakeRule.needALook(n - stuck) : "") }
-        else if n > 0 { watch = LakeRule.needALook(n) }
+        let watch = LakeRule.count(stuck: stuck, cards: n)
         let heat = heatWord
         switch (heat, watch) {
         case let (h?, w?): return "\(h) · \(w)"
