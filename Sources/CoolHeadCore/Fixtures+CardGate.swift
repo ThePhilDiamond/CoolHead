@@ -2,7 +2,7 @@ import Foundation
 
 /// The card gate (docs/CARD-TEMPLATE.md, What the selftest checks): on every sample card and every varied card the
 /// card-template check reads, each figure is said once, and the headline keeps its length (the first sentence at
-/// most 14 words, the verdict 3 to 6, and a verdict that leads the headline at most 14, as the first sentence); the
+/// most 14 words, the verdict 3 to 9, and a verdict that leads the headline at most 14, as the first sentence); the
 /// lines under a trusted card keep the word list.
 extension Fixture {
     static func cardGateSamples(_ now: Date) -> [(String, Card)] { [] }
@@ -137,7 +137,7 @@ extension Fixture {
     }
 
     /// The verdicts that lead the headline (`CardTemplate.verdictFirst`, the memory card's): held to the first
-    /// sentence's 14 words, where the verdict is the first sentence, not to a verdict's 3 to 6.
+    /// sentence's 14 words, where the verdict is the first sentence, not to a verdict's 3 to 9.
     static func leads(_ v: CardTemplate.Verdict) -> Bool {
         switch v {
         case .lowOnMemory, .veryLowOnMemory: return true
@@ -145,13 +145,17 @@ extension Fixture {
         }
     }
 
-    /// Verdicts outside 3 to 6 words, or over 14 for verdicts that lead the headline, each with its count.
+    /// A verdict's length: up to 9 words, so a forecast can say what it rests on in a whole sentence ("At this rate, it
+    /// will be low by 4:03pm."); a shorter one is less clear, and an unclear verdict does not help.
+    static let verdictWords = 3...9
+
+    /// Verdicts outside 3 to 9 words, or over 14 for verdicts that lead the headline, each with its count.
     static func verdictProblems(_ sentences: [String], leading: Bool = false) -> [String] {
-        sentences.filter { leading ? wordCount($0) > 14 : !(3...6).contains(wordCount($0)) }.map { "verdict \($0) (\(wordCount($0)) words)" }
+        sentences.filter { leading ? wordCount($0) > 14 : !verdictWords.contains(wordCount($0)) }.map { "verdict \($0) (\(wordCount($0)) words)" }
     }
 
     /// The headline's length (notes/card-template-grammar.md, Each slot's grammar): each sentence that is not the
-    /// verdict at most 14 words, and the verdict 3 to 6; a verdict that leads the headline is its first sentence, and
+    /// verdict at most 14 words, and the verdict 3 to 9; a verdict that leads the headline is its first sentence, and
     /// held to 14. Each problem with the sentence and its count.
     static func headlineProblems(_ c: Card) -> [String] {
         let verdict = c.template?.verdict?.sentence, leading = c.template?.verdictFirst == true
@@ -159,7 +163,7 @@ extension Fixture {
         for s in CardTemplate.split(c.headline) {
             let n = wordCount(s)
             if s == verdict && !leading {
-                if !(3...6).contains(n) { out.append("verdict of \(n) words (\(s))") }
+                if !verdictWords.contains(n) { out.append("verdict of \(n) words (\(s))") }
             } else if n > 14 {
                 out.append("first sentence of \(n) words (\(s))")
             }
@@ -257,7 +261,7 @@ extension Fixture {
             && head("is done", .lowOnMemory) == ["verdict of 11 words (\(CardTemplate.Verdict.lowOnMemory.sentence))"]
             && head("uses the most, 5.1 GB", .lowOnMemory, first: true).isEmpty
             && head("is done", nil).isEmpty && wordCount("It finishes at about 3:45pm.") == 5
-            && verdictProblems(["It is stuck.", "Stuck.", "One two three four five six seven."]) == ["verdict Stuck. (1 words)", "verdict One two three four five six seven. (7 words)"]
+            && verdictProblems(["It is stuck.", "Stuck.", "One two three four five six seven eight nine.", "One two three four five six seven eight nine ten."]) == ["verdict Stuck. (1 words)", "verdict One two three four five six seven eight nine ten. (10 words)"]
             && verdictProblems(["Seven words lead the headline on this card.", "\(thirteen) twelve thirteen fourteen."], leading: true) == ["verdict \(thirteen) twelve thirteen fourteen. (15 words)"]
             && everyVerdict(now).filter(leads).count == 2
             // 25 verdicts: a new one adds its place in verdictPosition, in everyVerdict, and here
@@ -286,7 +290,7 @@ extension Fixture {
             verdicts.append("a forecast 3 days off: \(farHead) with Nerdy stuff \(farDetails.filter { $0.hasPrefix("Finishes") })")
         }
         let headline = ("headline-length", long.isEmpty && verdicts.isEmpty,
-                        long.isEmpty && verdicts.isEmpty ? "all \(cards.count) cards: first sentence at most 14 words, verdict 3 to 6 (14 when it leads); every verdict too, and a forecast's clock time in Nerdy stuff when it is days off; the made-up ones found"
+                        long.isEmpty && verdicts.isEmpty ? "all \(cards.count) cards: first sentence at most 14 words, verdict 3 to 9 (14 when it leads); every verdict too, and a forecast's clock time in Nerdy stuff when it is days off; the made-up ones found"
                         : (long + verdicts).joined(separator: "; "))
         // trust-words: every line under a trusted card, with card-template's word check (the lines are not written from
         // the template, so card-template does not read them): each reason a trusted card is shown anyway, the memory
