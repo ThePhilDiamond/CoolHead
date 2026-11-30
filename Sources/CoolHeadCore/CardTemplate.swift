@@ -204,8 +204,11 @@ public struct CardTemplate: Equatable {
             // so the verdict stays 3 to 6 words
             case .almostFullAt(let t):
                 let cal = Calendar.current
-                if cal.isDateInToday(t) { return "It gets low at about \(Fmt.time(t))." }
-                return cal.isDateInTomorrow(t) ? "It gets low tomorrow." : "It gets low on \(Fmt.day(t))."
+                if cal.isDateInToday(t) { return "At this rate, low by \(Fmt.clock(t))." }
+                // the forecast reaches at most 3 days ahead (StorageWatch.horizon), so a day's name is never unclear, and
+                // "by Wednesday" keeps 6 words where "by 3 December" takes 7
+                let weekday = DateFormatter(); weekday.locale = Locale(identifier: "en_US_POSIX"); weekday.dateFormat = "EEEE"
+                return cal.isDateInTomorrow(t) ? "At this rate, low tomorrow." : "At this rate, low by \(weekday.string(from: t))."
             }
         }
 

@@ -237,7 +237,7 @@ public enum StorageWatch {
         let cause: Cause = f.map { StorageWatch.cause($0, folders: folders, writers: writers) } ?? .unknown
         let clearable = last.important.map { $0 > last.free ? $0 - last.free : 0 } ?? 0
         let clearSentence = clearable >= namedAtLeast ? "macOS can clear about \(gbText(clearable)) more by itself when it needs the room." : nil
-        let updateSentence = update.map { "\($0.name) installed at \(Fmt.time($0.at)), and macOS usually clears its update files in about a day." }
+        let updateSentence = update.map { "\($0.name) installed \(Fmt.at($0.at)), and macOS usually clears its update files in about a day." }
 
         var card: Card
         let falling: Bool
@@ -318,7 +318,7 @@ public enum StorageWatch {
             let part = parts[w.name]
             let who = part?.plain ?? w.name
             if w.name == "iconservicesagent" {
-                return (["\(who) probably causes it: it wrote \(gbText(w.bytes)) \(timeSaid ? "in that time" : "in the same \(hours)")."], [full] + [part?.note].compactMap { $0 },
+                return (["\(who) is probably causing it: it wrote \(gbText(w.bytes)) \(timeSaid ? "in that time" : "in the same \(hours)")."], [full] + [part?.note].compactMap { $0 },
                         [clearIcons, restartForIcons, disk])
             }
             var fixes: [Fix] = []
@@ -328,7 +328,7 @@ public enum StorageWatch {
             }
             fixes.append(Card.lookUp("\(w.name) fills storage on Mac", recommended: fixes.isEmpty))
             fixes.append(disk)
-            return (["\(who) probably causes it: it wrote \(gbText(w.bytes)) \(timeSaid ? "in that time" : "in the same \(hours)")."], [full] + [part?.note].compactMap { $0 }, fixes)
+            return (["\(who) is probably causing it: it wrote \(gbText(w.bytes)) \(timeSaid ? "in that time" : "in the same \(hours)")."], [full] + [part?.note].compactMap { $0 }, fixes)
         case .unknown:
             disk.recommended = true
             return (["Cool Head cannot see what fills it: no folder it can read grew this much, and no app or program wrote this much.",
@@ -343,7 +343,7 @@ public enum StorageWatch {
         if let f {
             saw.append(.init("Fall", "\(gbText(f.fallen)) in \(Fmt.duration(f.awake)) awake, about \(rate(f)) an hour", .storageReadings))
             if let at = almostFullAt(free: last.free, fall: f, now: now) {
-                saw.append(.init("Reaches \(gbText(almostFull)) free", "about \(Fmt.time(at)), at this rate", .storageReadings))
+                saw.append(.init("Reaches \(gbText(almostFull)) free", (Fmt.dayFirst(at).isEmpty ? "" : Fmt.dayFirst(at) + " ") + "at about \(Fmt.clock(at)), at this rate", .storageReadings))
             }
         }
         var identity: [String] = []
@@ -357,7 +357,7 @@ public enum StorageWatch {
         case .unknown:
             break
         }
-        if let u = update { saw.append(.init("Installed", "\(u.name), \(Fmt.time(u.at))", .installHistory)) }
+        if let u = update { saw.append(.init("Installed", "\(u.name), \(Fmt.at(u.at))", .installHistory)) }
         return NerdyStuff.facts([], source: .storageReadings, verdict: [
             "Shown when free storage falls by \(gbText(minimumFall)) or more in at least \(minimumHours) hours awake, or by \(gbText(fastFall)) or more in \(fastHours) hour awake, falling in every hour and in the last \(Int(stillFalling / 60)) minutes, and the rate reaches \(gbText(almostFull)) free within \(Int(horizon / 86400)) days; or when less than \(gbText(almostFull)) is free.",
             "Time asleep, or with Cool Head not running, is left out; a rise of \(gbText(step)) or more across it ends the fall.",
