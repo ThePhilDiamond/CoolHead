@@ -15,7 +15,7 @@ extension Fixture {
     /// The figures in a text, each as the card writes it: a macOS version ("macOS 26.4"), a time of day ("6:25am",
     /// "2pm"), a percentage or a temperature ("80%", "108°F"), or a number with its unit or what it counts ("5.1 GB",
     /// "30 W", "3 days", "1,000 cycles", "2 Chrome tabs", "6 of these errors"), or a date ("15 November"). A number
-    /// inside a word or a name ("llama3.2:3b") is not one, nor one after its noun ("USB-C port 1").
+    /// inside a word or a name ("llama3.2:3b", "an M2 chip") is not one, nor one after its noun ("USB-C port 1").
     static func figures(_ s: String) -> [String] {
         let n = #"(?<![\w.,:/-])\d[\d,]*(?:\.\d+)?"#
         let pattern = [#"\bmacOS \d+(?:\.\d+)*"#,
@@ -142,7 +142,7 @@ extension Fixture {
         // now and a break in any of them shows, whatever the real cards say
         let read = figures("Pages uses 5.1 GB, 600 MB, and 80% of it at 6:25am or 2pm, after 3 days, at 108°F and 30 W, on macOS 26.4, for 1,000 cycles, on 15 November, in 2 Chrome tabs, with 6 of these errors.")
         let readOK = read == ["5.1 GB", "600 MB", "80%", "6:25am", "2pm", "3 days", "108°F", "30 W", "macOS 26.4", "1,000 cycles", "15 November", "2 Chrome", "6 of"]
-            && figures("llama3.2:3b and v2.1 and com.apple.mds on USB-C port 1 for power").isEmpty
+            && figures("llama3.2:3b and v2.1 and com.apple.mds on USB-C port 1 for power, an M2 chip, and x86 apps").isEmpty
             && figureKey("3 days") == figureKey("3 day") && figureKey("80%") != figureKey("80 cycles")
         // every place a card shows words: a repeat between the headline and a step, a title and a step shown in Finder,
         // and a consequence and the explanation, each found; a figure in quotes in a step (what the person types or says)
