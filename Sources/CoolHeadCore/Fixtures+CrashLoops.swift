@@ -96,7 +96,12 @@ extension Fixture {
         let s1a: Bool = stoppedRun?.needsLook == false && stoppedRun?.card.state == .quiet && stoppedRun?.card.headline.hasSuffix(", then stopped.") == true
         // its times as one range, the day said once (Fmt.range)
         let span = Fmt.range(stoppedCrashes.map(\.time).min()!, stoppedCrashes.map(\.time).max()!)
-        let s1b: Bool = stoppedRun?.card.headline == "Backblaze crashed 5 times from \(span), then stopped." && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
+        // and a run that started and stopped yesterday says "yesterday" once
+        let cal = Calendar.current, yesterday = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now))!
+        let lastNight = CrashLoops.cards([CrashLoops.Loop(app: "Backblaze", bundle: nil, count: 5, first: cal.date(bySettingHour: 13, minute: 10, second: 0, of: yesterday)!,
+                                                          last: cal.date(bySettingHour: 13, minute: 50, second: 0, of: yesterday)!)], now: now).first
+        let s1b: Bool = stoppedRun?.card.headline == "Backblaze crashed 5 times from \(span), then stopped."
+            && lastNight?.card.headline == "Backblaze crashed 5 times from 1:10pm to 1:50pm yesterday, then stopped." && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
         let s1c: Bool = goingRun?.needsLook == true && goingRun?.card.headline.contains(" starting at ") == true
         let s1 = s1a && s1b && s1c
         review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))
