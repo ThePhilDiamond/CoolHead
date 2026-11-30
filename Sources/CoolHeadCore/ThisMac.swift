@@ -28,7 +28,7 @@ public enum ThisMac {
     }
 
     /// The startup disk's free space out of its size. Free is read as the memory card reads it (MacState), so the page
-    /// and the card never give two numbers; low is the card's own line (MemoryAdvice.lowDiskBytes, 20 GB).
+    /// and the card never give two numbers; low is the card's own line (MemoryAdvice.lowDiskBytes, 30 GB).
     public struct Space: Equatable {
         public let free: UInt64
         public let total: UInt64

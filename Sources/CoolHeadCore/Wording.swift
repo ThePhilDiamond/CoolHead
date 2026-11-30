@@ -127,7 +127,12 @@ public enum Wording {
         for f in c.fixes {
             s += "  \(f.recommended ? "→" : "·") [\(f.doer == .coolHead ? "one click" : "you")] [\(f.impact)\(f.caution ? ", Caution" : "")] \(f.title)" + (f.consequence.isEmpty ? "" : ": \(Fmt.plain(f.consequence))") + "\n"
             if f.recommended, let why = c.why { s += "      \(why)\n" }
-            if case .guide(let steps) = f.kind { for (i, step) in steps.enumerated() { s += "      \(i + 1). \(Fmt.plain(step))\n" } }
+            if case .guide(let steps) = f.kind {
+                for (i, step) in steps.enumerated() {
+                    s += "      \(i + 1). \(Fmt.plain(step))\n"
+                    if let c = f.commands[i] { s += "         $ \(c)\n" }
+                }
+            }
         }
         return s
     }

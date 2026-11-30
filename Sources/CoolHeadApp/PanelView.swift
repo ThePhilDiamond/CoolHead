@@ -1713,6 +1713,9 @@ struct FrozenList: View {
 /// don't pass for a window's buttons. A click anywhere on it copies the details, which is what people open it to do,
 /// so the whole pane is the button; no cursor, since nothing can be typed here.
 struct TerminalPane: View {
+    /// Its title bar: "nerdy stuff" for Nerdy stuff, "Terminal" for a command in a guide.
+    var title = "nerdy stuff"
+    var hint = "Copies the details."
     let lines: [String]
     let copied: Bool
     let copy: () -> Void
@@ -1723,7 +1726,7 @@ struct TerminalPane: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { _ in Circle().fill(Color.white.opacity(0.16)).frame(width: 7, height: 7) }
-                Text("nerdy stuff").font(.system(size: 10, design: .monospaced)).foregroundStyle(Color.white.opacity(0.45)).padding(.leading, 4)
+                Text(title).font(.system(size: 10, design: .monospaced)).foregroundStyle(Color.white.opacity(0.45)).padding(.leading, 4)
                 Spacer(minLength: 0)
                 Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "square.on.square")
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
@@ -1763,7 +1766,7 @@ struct TerminalPane: View {
         .help(copied ? "Copied" : "Click to copy the details")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(copied ? "Copied." : "Copies the details.")
+        .accessibilityHint(copied ? "Copied." : hint)
         .accessibilityAction(.default, copy)
     }
 }
@@ -2371,6 +2374,8 @@ struct FixRow: View {
     /// For an option that shows how: the steps, shown under it once pressed.
     var guideSteps: [String]? { if case .guide(let steps) = fix.kind { return steps }; return nil }
     @State private var showingSteps = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_STEPS"] != nil   // screenshots show the guides
+    /// The guide's command copied last, by its step, so its pane says Copied.
+    @State private var copiedCommand: Int? = nil
     /// 1 hour, 3 hours, and until 8pm while that is more than an hour away.
     var pauseChoices: [(String, Date)] {
         let now = Date()
@@ -2548,11 +2553,20 @@ struct FixRow: View {
                                 Text("\(i + 1).").monospacedDigit().foregroundStyle(Ink.muted)
                                 Text(ui: step).fixedSize(horizontal: false, vertical: true)
                             }
+                            // a command to type in Terminal: shown exactly, and copied on a click, so nobody types it
+                            if let command = fix.commands[i] {
+                                TerminalPane(title: "Terminal", hint: "Copies the command.", lines: [command], copied: copiedCommand == i) {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(command, forType: .string)
+                                    copiedCommand = i
+                                }
+                                .padding(.leading, 18).padding(.vertical, 2)
+                            }
                         }
                     }
                     .font(.callout).foregroundStyle(Ink.text)
                     .padding(.horizontal, 11).padding(.vertical, 2)
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: fix.commands.isEmpty ? .combine : .contain)
                     .onTapGesture {}              // reading the steps doesn't close the card
                 }
         }
