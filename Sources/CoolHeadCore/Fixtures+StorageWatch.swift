@@ -73,7 +73,7 @@ extension Fixture {
         }
         let t2 = S.fall(twoSteps)
         let runawayCard = S.cards(storagePoints(hours: 2, perHour: 132, endFree: 30, now: now), now: now)
-        let rFast = runaway?.hours == 2 && abs((runaway?.perHour ?? 0) / gb - 132) < 2 && quick?.hours == 2 && slowQuick == nil
+        let rFast = runaway?.hours == 2 && abs((runaway?.perHour ?? 0) / gb - 132) < 2 && quick?.hours == 2 && abs((quick?.perHour ?? 0) / gb - 16) < 0.5 && slowQuick == nil
             && t2?.hours == 6 && abs((t2?.perHour ?? 0) / gb - 1) < 0.05 && runawayCard.count == 1
         review.append(("storage-fall-fast", rFast, "132 GB an hour for 2 hours: \(fallText(runaway)), \(runawayCard.first?.card.headline ?? "no card"); 24 GB in 1.5 hours: \(fallText(quick)); 18 GB in 1.5 hours: \(fallText(slowQuick)); two 5 GB steps 2 hours apart: \(fallText(t2))"))
 
@@ -94,12 +94,12 @@ extension Fixture {
         review.append(("storage-almost-full", r4, "\(low.first?.card.headline ?? "none") | at 30 GB: \(atLine.count) cards | a byte under: \(justUnder.first?.card.headline ?? "none")"))
 
         // a cause: a folder that grew at least half the fall beats a writer; a writer needs half the fall and 1 GB
-        let fall = S.Fall(hours: 6, fallen: 12_000_000_000, perHour: 2_000_000_000)
+        let fall = S.Fall(hours: 6, fallen: 12_000_000_000, perHour: 2_000_000_000, since: now.addingTimeInterval(-6 * 3600))
         let folderWins = S.cause(fall, folders: [codeCache(5, during: 4 * 3600)], writers: [icons(11)])
         let smallFolder = S.cause(fall, folders: [codeCache(3, during: 4 * 3600)], writers: [icons(11)])
         let smallWriter = S.cause(fall, folders: [], writers: [icons(5.9)])
         let r5 = folderWins == .folder(codeCache(5, during: 4 * 3600)) && smallFolder == .writer(icons(11)) && smallWriter == .unknown
-            && S.cause(S.Fall(hours: 3, fallen: 1_200_000_000, perHour: 400_000_000), folders: [], writers: [icons(0.9)]) == .unknown
+            && S.cause(S.Fall(hours: 3, fallen: 1_200_000_000, perHour: 400_000_000, since: now.addingTimeInterval(-3 * 3600)), folders: [], writers: [icons(0.9)]) == .unknown
         review.append(("storage-cause-rule", r5, "folder 5 GB of 8: \(folderWins); folder 3 GB of 8: \(smallFolder); writer 5.9 GB of 12: \(smallWriter)"))
 
         // the options: the cause's own quit first; a part of macOS has a search; an unknown cause has making room, the
@@ -169,7 +169,7 @@ extension Fixture {
         add("storage-almost-full", S.cards(storagePoints(hours: 6, perHour: 0, endFree: 14, clearable: 9, now: now), buildData: 8_400_000_000, now: now))
         // almost full after a macOS update
         add("storage-almost-full-after-update", S.cards(storagePoints(hours: 6, perHour: 0, endFree: 16, clearable: 0.5, now: now),
-                                                        update: ("macOS Tahoe 26.2", now.addingTimeInterval(-2 * 3600)), now: now))
+                                                        update: ("macOS 26.2", now.addingTimeInterval(-2 * 3600)), now: now))
         // almost full and still falling, with an app writing
         add("storage-almost-full-falling", S.cards(storagePoints(hours: 5, perHour: 2, endFree: 12, now: now),
                                                    writers: [.init(name: "Docker", pid: 2210, path: "/Applications/Docker.app/Contents/MacOS/com.docker.backend",

@@ -50,6 +50,8 @@ extension Fixture {
         let groups = [chrome0] + [("Slack", 1.2, 6), ("Docker", 0.9, 4), ("Mail", 0.6, 3), ("Xcode", 0.54, 2), ("Music", 0.3, 1), ("Notes", 0.2, 1)]
             .map { MemGroup(key: $0.0, name: $0.0, kind: .app, bundle: "/Applications/\($0.0).app", bytes: UInt64($0.1 * 1_073_741_824), count: $0.2) }
         out.append(("memory-chrome", made("memory-warning", card: mc, NerdyStuff.memory(groups, mac: tight, card: mc, now: now))))
+        // storage, as the app makes each sample card
+        out += storageWatchLive(now)
         return out
     }
 

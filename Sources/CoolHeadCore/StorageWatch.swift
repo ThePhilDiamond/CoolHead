@@ -7,24 +7,30 @@ import Foundation
 /// that grew, or a program of the person's own that wrote, in the same hours. Where neither accounts for it, the card
 /// says so.
 ///
-/// This file holds the rules and the cards, from readings it is given; reading the Mac is not wired in yet (the
-/// design waits for a look at its render).
+/// This file holds the rules and the cards, from readings it is given; StorageReadings.swift keeps the readings, and
+/// the app's StorageCards.swift takes them.
 public enum StorageWatch {
     /// One reading of the startup disk: free space without what macOS may clear (`volumeAvailableCapacity`), and with
     /// it (`volumeAvailableCapacityForImportantUsage`), whose gap is about what macOS can clear by itself.
-    public struct Point: Equatable {
+    public struct Point: Equatable, Codable {
         public var at: Date
         public var free: UInt64
         public var important: UInt64?
         public init(at: Date, free: UInt64, important: UInt64? = nil) { self.at = at; self.free = free; self.important = important }
     }
 
-    /// A steady fall: how many hours it ran (each one falling), how much fell in them, and the rate while the Mac was awake.
+    /// A steady fall: how many hours it ran (each one falling), how much fell in them, the rate while the Mac was awake,
+    /// and when it began (the reading its first falling change starts from), so writers and folders are measured over
+    /// the same time.
     public struct Fall: Equatable {
         public var hours: Int
         public var fallen: UInt64
         /// Bytes an hour, counting only time with readings (a sleeping Mac writes nothing and counts no time).
         public var perHour: Double
+        public var since: Date
+        public init(hours: Int, fallen: UInt64, perHour: Double, since: Date) {
+            self.hours = hours; self.fallen = fallen; self.perHour = perHour; self.since = since
+        }
     }
 
     /// A program of the person's own that wrote while storage fell: its bytes written in the same hours
@@ -90,9 +96,18 @@ public enum StorageWatch {
     public static let share = 0.5
     public static let namedAtLeast: UInt64 = 1_000_000_000
 
-    /// The steady fall that ends at the latest reading, or nil. Hours are counted back from the latest reading; an hour
-    /// without readings (asleep) is passed over, and the first hour that does not fall ends the run.
+    /// The steady fall that ends at the latest reading, or nil: a run (below) long and large enough to count.
     public static func fall(_ points: [Point]) -> Fall? {
+        guard let r = run(points) else { return nil }
+        let steady = r.hours >= minimumHours && r.fallen >= minimumFall
+        let fast = r.hours >= fastHours && r.fallen >= fastFall
+        return steady || fast ? r : nil
+    }
+
+    /// The run of falling hours that ends at the latest reading, however short or small, or nil when the latest hour
+    /// does not fall. Hours are counted back from the latest reading; an hour without readings (asleep) is passed over,
+    /// and the first hour that does not fall ends the run. The app scans folders once a run has lasted an hour.
+    public static func run(_ points: [Point]) -> Fall? {
         let p = points.sorted { $0.at < $1.at }
         guard let end = p.last?.at else { return nil }
         // each pair's change and time, steps and gaps left out, put in the hour (counted back from the end) it ends in
@@ -100,24 +115,28 @@ public enum StorageWatch {
         func largeFall(_ i: Int) -> Bool {
             pairs.indices.contains(i) && pairs[i].dt > 0 && pairs[i].dt <= gap && pairs[i].d <= -Double(step)
         }
-        var change: [Int: Double] = [:], time: [Int: TimeInterval] = [:]
+        var counted: [(hour: Int, start: Date, dt: TimeInterval, d: Double)] = []
         for (i, x) in pairs.enumerated() {
             guard x.dt > 0, x.dt <= gap else { continue }
             // a step on its own is left out; a large fall next to another large fall is a runaway, and counts
             if abs(x.d) >= Double(step), !(largeFall(i) && (largeFall(i - 1) || largeFall(i + 1))) { continue }
-            let hour = Int(end.timeIntervalSince(x.at) / 3600)
-            change[hour, default: 0] += x.d; time[hour, default: 0] += x.dt
+            counted.append((Int(end.timeIntervalSince(x.at) / 3600), x.at.addingTimeInterval(-x.dt), x.dt, x.d))
         }
-        var hours = 0, fallen = 0.0, awake: TimeInterval = 0
+        // the hours that fall, counted back from the end; an hour whose whole change is not a fall ends the run
+        var change: [Int: Double] = [:]
+        for x in counted { change[x.hour, default: 0] += x.d }
+        var hours: Set<Int> = []
         for h in 0...(change.keys.max() ?? 0) {
             guard let c = change[h] else { continue }          // asleep: passed over
             guard c < 0 else { break }
-            hours += 1; fallen -= c; awake += time[h] ?? 0
+            hours.insert(h)
         }
-        let steady = hours >= minimumHours && fallen >= Double(minimumFall)
-        let fast = hours >= fastHours && fallen >= Double(fastFall)
-        guard steady || fast, awake > 0 else { return nil }
-        return Fall(hours: hours, fallen: UInt64(fallen), perHour: fallen / awake * 3600)
+        // the run begins at its first falling change, so steady readings before it, in the same hour, add no time
+        guard let since = counted.filter({ hours.contains($0.hour) && $0.d < 0 }).map(\.start).min() else { return nil }
+        let run = counted.filter { hours.contains($0.hour) && $0.start >= since }
+        let fallen = -run.reduce(0) { $0 + $1.d }, awake = run.reduce(0) { $0 + $1.dt }
+        guard fallen > 0, awake > 0 else { return nil }
+        return Fall(hours: hours.count, fallen: UInt64(fallen), perHour: fallen / awake * 3600, since: since)
     }
 
     /// When free space reaches the line at this rate (now, at the line itself); nil when it is already under it.
