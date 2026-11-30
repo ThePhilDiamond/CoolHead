@@ -3,7 +3,7 @@ import Foundation
 /// Storage that fills by itself (notes/storage-research.md and notes/storage-watch-design.md, kept on the owner's Mac):
 /// a runaway cache, a looping log, or a sync that keeps writing fills the startup disk in hours or days, and once it is
 /// full apps cannot save and macOS cannot add swap. Cool Head watches free space, works out how fast it falls and when
-/// it reaches the line where it is almost full, and names the cause only from facts it carries: a folder it can read
+/// it reaches the line where it is low, and names the cause only from facts it carries: a folder it can read
 /// that grew, or a program of the person's own that wrote, in the same hours. Where neither accounts for it, the card
 /// says so.
 ///
@@ -196,7 +196,10 @@ public enum StorageWatch {
 
     /// The effect every storage card ends with (research section 3: writes fail, screenshots vanish unsaved, and
     /// macOS cannot add swap).
-    static let full = "When storage is full, apps cannot save your work."
+    /// Low storage first, since it affects more people day to day: with little free space macOS cannot add the swap
+    /// files memory needs, so the Mac slows (research rows 1 and 4), and below about 30 GB a macOS update may not
+    /// install (Oakley); then full, where saves fail.
+    static let full = "When storage is low, the Mac may slow and macOS may not install updates; when it is full, apps cannot save your work."
 
     /// The icon store's options (research: Howard Oakley's two commands, then a restart; the store comes back in 2 days
     /// to 2 weeks; no report shows a restart alone shrinking it, and none shows it failing). The person types the
@@ -225,7 +228,7 @@ public enum StorageWatch {
 
     // MARK: The card
 
-    /// This Mac's storage card, or none: a fall that reaches the line within 3 days, or storage already almost full.
+    /// This Mac's storage card, or none: a fall that reaches the line within 3 days, or storage already low.
     /// One card at most, since it is about one disk.
     public static func cards(_ points: [Point], folders: [Growth] = [], writers: [Writer] = [],
                              buildData: UInt64? = nil, update: (name: String, at: Date)? = nil, now: Date) -> [LiveCard] {
@@ -247,7 +250,7 @@ public enum StorageWatch {
                         fixes: fixes)
             falling = true
         } else {
-            // already almost full: the fall, where there is one, is evidence, and its cause follows it
+            // already low: the fall, where there is one, is evidence, and its cause follows it
             var evidence = [updateSentence, clearSentence].compactMap { $0 }
             var fixes: [Fix] = []
             if let f {
@@ -274,7 +277,7 @@ public enum StorageWatch {
         c.nerdy = nerdy(c.card, last: last, fall: f, cause: cause, update: update, now: now)
         c.causeKey = "storage"
         c.displaySubject = "Your Mac's storage"
-        c.reportSubject = falling ? "storage that keeps filling" : "storage that is almost full"
+        c.reportSubject = falling ? "storage that keeps filling" : "storage that is low"
         return [c]
     }
 

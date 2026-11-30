@@ -187,7 +187,7 @@ extension Fixture {
         func writer(_ b: UInt64) -> S.Writer { .init(name: "edge", pid: 1, path: "/x/edge", bytes: b) }
         let edges = [S.cause(f12, folders: [folder(4_000_000_000)], writers: []), S.cause(f12, folders: [folder(3_999_999_999)], writers: []),
                      S.cause(f12, folders: [], writers: [writer(6_000_000_000)]), S.cause(f12, folders: [], writers: [writer(5_999_999_999)])]
-        let rV = S.fall(shuffled) == S.fall(ordered) && S.fall(ordered) != nil && zero == "Your Mac's storage has 0 GB free. It is almost full."
+        let rV = S.fall(shuffled) == S.fall(ordered) && S.fall(ordered) != nil && zero == "Your Mac's storage has 0 GB free. It is low."
             && edges == [.folder(folder(4_000_000_000)), .unknown, .writer(writer(6_000_000_000)), .unknown]
         review.append(("storage-varied-inputs", rV, "out of order \(S.fall(shuffled) == S.fall(ordered)); 0 free: \(zero ?? "no card"); at half and a byte under: \(edges.map { if case .unknown = $0 { return "none" } else { return "named" } }.joined(separator: ", "))"))
 

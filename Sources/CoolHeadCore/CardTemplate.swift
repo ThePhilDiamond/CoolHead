@@ -195,8 +195,8 @@ public struct CardTemplate: Equatable {
             case .letItCool: return "Let it cool."
             case .finishAt(let t): return "It will finish at about \(Fmt.time(t))."
             case .almostDone: return "It is almost done."
-            case .almostFull: return "It is almost full."
-            case .almostFullAt(let t): return "It will be almost full at about \(Fmt.time(t))."
+            case .almostFull: return "It is low."
+            case .almostFullAt(let t): return "At this rate, it will be low by about \(Fmt.time(t))."
             }
         }
 

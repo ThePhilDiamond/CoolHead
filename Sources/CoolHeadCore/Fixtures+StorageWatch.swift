@@ -2,7 +2,7 @@ import Foundation
 
 /// Checks for the storage card (see StorageWatch.swift): a fall needs 3 hours, every hour falling, and 2 GB; steps and
 /// sleep are left out of the rate; the card shows only while the rate reaches the almost-full line within 3 days, or
-/// once storage is almost full; and a cause is named only when a folder grew, or a program wrote, at least half the fall.
+/// once storage is low; and a cause is named only when a folder grew, or a program wrote, at least half the fall.
 extension Fixture {
     static let gb: Double = 1_000_000_000
 
@@ -86,11 +86,11 @@ extension Fixture {
         let r3 = soon.count == 1 && far.isEmpty && steady.isEmpty && soon.first?.needsLook == true
         review.append(("storage-horizon", r3, "\(soon.first?.card.headline ?? "none") | 100 hours away: \(far.count) cards | steady: \(steady.count) cards"))
 
-        // almost full under 30 GB, falling or not; the line itself is not under it
+        // low under 30 GB, falling or not; the line itself is not under it
         let low = S.cards(storagePoints(hours: 6, perHour: 0, endFree: 14, now: now), now: now)
         let atLine = S.cards(storagePoints(hours: 6, perHour: 0, endFree: 30, now: now), now: now)
         let justUnder = S.cards([.init(at: now, free: S.almostFull - 1)], now: now)
-        let r4 = low.first?.card.headline == "Your Mac's storage has 14 GB free. It is almost full." && atLine.isEmpty && justUnder.first?.card.headline == "Your Mac's storage has 29 GB free. It is almost full."
+        let r4 = low.first?.card.headline == "Your Mac's storage has 14 GB free. It is low." && atLine.isEmpty && justUnder.first?.card.headline == "Your Mac's storage has 29 GB free. It is low."
         review.append(("storage-almost-full", r4, "\(low.first?.card.headline ?? "none") | at 30 GB: \(atLine.count) cards | a byte under: \(justUnder.first?.card.headline ?? "none")"))
 
         // a cause: a folder that grew at least half the fall beats a writer; a writer needs half the fall and 1 GB
@@ -103,7 +103,7 @@ extension Fixture {
         review.append(("storage-cause-rule", r5, "folder 5 GB of 8: \(folderWins); folder 3 GB of 8: \(smallFolder); writer 5.9 GB of 12: \(smallWriter)"))
 
         // the options: the cause's own quit first; a part of macOS has a search; an unknown cause has making room, the
-        // snapshots, and sending the case; almost full recommends Xcode's build data where there is enough
+        // snapshots, and sending the case; low recommends Xcode's build data where there is enough
         let ids = storageWatchSamples(now).map { ($0.0, $0.1.fixes.map(\.id), $0.1.recommended?.id ?? "none") }
         let want: [String: ([String], String)] = [
             "storage-filling-icons": (["icons", "restart", "disk"], "icons"),
@@ -165,12 +165,12 @@ extension Fixture {
         // nothing Cool Head can read accounts for it
         add("storage-filling-unknown", S.cards(storagePoints(hours: 4, perHour: 6, endFree: 52, now: now),
                                                writers: [icons(0.4)], now: now))
-        // almost full, not falling, with Xcode's build data to delete and space macOS can clear
+        // low, not falling, with Xcode's build data to delete and space macOS can clear
         add("storage-almost-full", S.cards(storagePoints(hours: 6, perHour: 0, endFree: 14, clearable: 9, now: now), buildData: 8_400_000_000, now: now))
-        // almost full after a macOS update
+        // low after a macOS update
         add("storage-almost-full-after-update", S.cards(storagePoints(hours: 6, perHour: 0, endFree: 16, clearable: 0.5, now: now),
                                                         update: ("macOS 26.2", now.addingTimeInterval(-2 * 3600)), now: now))
-        // almost full and still falling, with an app writing
+        // low and still falling, with an app writing
         add("storage-almost-full-falling", S.cards(storagePoints(hours: 5, perHour: 2, endFree: 12, now: now),
                                                    writers: [.init(name: "Docker", pid: 2210, path: "/Applications/Docker.app/Contents/MacOS/com.docker.backend",
                                                                    app: "/Applications/Docker.app", bytes: 9_000_000_000)], now: now))
