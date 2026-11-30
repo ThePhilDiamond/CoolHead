@@ -65,7 +65,7 @@ extension Fixture {
         let stoppedRun = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter + 60, now: now), now: now).first
         let goingRun = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter - 60, now: now), now: now).first
         let s1 = stoppedRun?.needsLook == false && stoppedRun?.card.state == .quiet && stoppedRun?.card.headline.hasSuffix(", then stopped.") == true
-            && stoppedRun?.card.headline.hasPrefix("Backblaze crashed 5 times from ") == true && stoppedRun?.card.fixes.map(\.id) == ["console"]
+            && stoppedRun?.card.headline.hasPrefix("Backblaze crashed 5 times from ") == true && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
             && goingRun?.needsLook == true && goingRun?.card.headline.contains(" starting at ") == true
         review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))
 

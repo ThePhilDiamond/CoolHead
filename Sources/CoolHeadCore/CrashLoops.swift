@@ -102,7 +102,7 @@ public enum CrashLoops {
             let card = now.timeIntervalSince(l.last) > stoppedAfter
                 ? Card(state: .quiet,
                        CardTemplate(l.app, .words("crashed \(l.count) times from \(Fmt.time(l.first)) to \(Fmt.time(l.last))\(with), then stopped"), nil,
-                                    evidence: ["It needs nothing now. If it starts crashing again, this card says so."]),
+                                    evidence: ["It needs nothing now. If it starts crashing again, this card warns you."]),
                        fixes: [reports])
                 : Card(state: .unknown,
                        CardTemplate(l.app, .words("crashed \(l.count) times starting at \(Fmt.time(l.first))\(with), the latest at \(Fmt.time(l.last))"), .moreThanUsual,
