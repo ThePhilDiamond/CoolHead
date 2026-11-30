@@ -242,3 +242,29 @@ test('what a tool just did shows under the tools, with Undo only where it can be
   const without = tree([tab({ active: true })], state(), { done: { text: 'Nothing to sleep.', undo: null } });
   assert.equal(without.key('undo'), undefined);
 });
+
+test('the review\'s small points: one tab stop in Effort, Auto waiting says what it needs, Merge names its card, and a result is not "nothing to suggest"', () => {
+  // Auto chosen but waiting for Cool Head: the one tab stop is Auto, the chosen one
+  const t = tree([tab({ active: true })], state({ level: 'auto' }));
+  const radios = t.all.filter((e) => e.attrs.role === 'radio');
+  assert.deepEqual(radios.map((e) => e.attrs.tabindex), ['0', '-1', '-1', '-1']);
+  // a level stored that is not offered here (Auto, off a Mac): the first level is the tab stop
+  const alone = tree([tab({ active: true })], state({ level: 'auto' }), {}, { isMac: false });
+  assert.deepEqual(alone.all.filter((e) => e.attrs.role === 'radio').map((e) => e.attrs.tabindex), ['0', '-1', '-1']);
+  // hovering Auto while it waits says only what it needs, not "Auto: Auto needs"
+  const l = tree([tab({ active: true })], state({ level: 'light' }));
+  const auto = l.all.find((e) => e.attrs['data-level'] === 'auto');
+  auto.listeners.mouseenter();
+  assert.equal(l.all.find((e) => e.attrs.id === 'eff-line').textContent, Words.AUTO_NEEDS);
+  // Merge's row points at the card it opens, only while it is open
+  const m = tree([tab({ active: true })], state(), { merge: true });
+  assert.equal(m.key('merge').attrs['aria-controls'], 'merge-card');
+  assert.ok(m.all.some((e) => e.attrs.id === 'merge-card'));
+  assert.equal(tree([tab({ active: true })], state()).key('merge').attrs['aria-controls'], undefined);
+  // just after Close duplicates, the result card is on the page, and the page does not say there is nothing
+  const done = tree([tab({ active: true })], state({ extRecDismissed: true, closedDups: { at: NOW - 1000, groups: [{ title: 'A', n: 1 }] } }), { screen: 'suggestions' });
+  assert.ok(done.all.some((e) => e.attrs.id === 'dup-h'));
+  assert.ok(!done.all.some((e) => e.textContent === Words.SUGGESTIONS_NONE && e.tagName === 'P'));
+  const none = tree([tab({ active: true })], state({ extRecDismissed: true }), { screen: 'suggestions' });
+  assert.ok(none.all.some((e) => e.tagName === 'P' && e.textContent === Words.SUGGESTIONS_NONE));
+});

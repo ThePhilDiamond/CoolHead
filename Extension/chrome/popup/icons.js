@@ -30,7 +30,6 @@ export const PATHS = {
   warn: '<path d="M8 1.8l6.6 11.6H1.4z"/><path d="M8 6.2v3.3"/><path d="M8 11.6v.1"/>',
   bolt: '<path d="M9 1.5L3.5 9h4L7 14.5 12.5 7h-4z"/>',
   shield: '<path d="M8 1.8l5.2 2v4c0 3.1-2.2 5.4-5.2 6.4-3-1-5.2-3.3-5.2-6.4v-4z"/><path d="M5.7 8.1l1.6 1.6 3-3.1"/>',
-  gauge: '<path d="M2.4 11.8a5.8 5.8 0 1 1 11.2 0"/><path d="M8 10l2.8-3.3"/><path d="M8 10h.01"/>',
   globe: '<circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4"/><path d="M8 1.8c-2.2 2.4-2.2 10 0 12.4M8 1.8c2.2 2.4 2.2 10 0 12.4"/>',
   tray: '<path d="M8 1.8v7"/><path d="M5.2 6.2L8 9l2.8-2.8"/><path d="M1.8 9.5h3.4l1 2h3.6l1-2h3.4"/><path d="M1.8 9.5v4.2h12.4V9.5L12.6 4M3.4 4L1.8 9.5"/>',
   trash: '<path d="M2.6 4.2h10.8"/><path d="M6.2 4.2V2.4h3.6v1.8"/><path d="M3.9 4.2l.8 9.4h6.6l.8-9.4"/><path d="M6.7 6.8v4.4M9.3 6.8v4.4"/>',

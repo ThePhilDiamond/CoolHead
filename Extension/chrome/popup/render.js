@@ -46,7 +46,7 @@ function band(view, ui, on) {
   // and a click opens Settings, whose first card says it in full. No icon where there is no Cool Head to work with.
   const corner = b.link ? h('button', {
     class: `iconbtn corner link${b.link.state === 'linked' ? '' : ' off'}`, title: b.link.text, 'aria-label': b.link.text, 'data-key': 'link',
-    onclick: (e) => { e.stopPropagation(); on.openSettings(); },
+    onclick: (e) => { e.stopPropagation(); on.showSettings(); },
   }, icon(b.link.state === 'linked' ? 'sync' : 'syncOff')) : null;
   // With a tool open (Saved, Always on, Settings, or Suggestions), a pill under the title says what waits elsewhere,
   // and the whole band goes back home on a click, as in Cool Head. Suggestions waiting: the pill opens them.
@@ -358,7 +358,8 @@ function effortBar(view, on) {
   const steps = ['light', 'balanced', 'focus'];
   // the chosen level's line, or what it is doing now when that is more than its line says (view.js: a session
   // pausing it, or Auto waiting for Cool Head)
-  const says = (o) => [h('b', { text: `${o.label}: ` }), o.disabled && l.needs ? l.needs : o.bar];
+  // a level and what it does; Auto, waiting for Cool Head, says only what it needs
+  const says = (o) => (o.disabled && l.needs ? [l.needs] : [h('b', { text: `${o.label}: ` }), o.bar]);
   const own = () => (l.status ? [l.status] : chosen ? says(chosen) : []);
   const line = h('p', { class: 'effline', id: 'eff-line' }, ...own());
   const show = (o) => {
@@ -367,7 +368,9 @@ function effortBar(view, on) {
     line.replaceChildren(...(other ? says(o) : own()));
   };
   const keydown = (e) => {
-    const i = enabled.findIndex((o) => o.id === e.currentTarget.dataset.level);
+    // from Auto waiting for Cool Head (not in the list that can be chosen), right goes to the first, left to the last
+    const at = enabled.findIndex((o) => o.id === e.currentTarget.dataset.level);
+    const i = at < 0 ? (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? 0 : -1) : at;
     let next = null;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = enabled[(i + 1) % enabled.length];
     if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = enabled[(i - 1 + enabled.length) % enabled.length];
@@ -378,13 +381,14 @@ function effortBar(view, on) {
       e.currentTarget.parentElement.querySelector(`[data-level="${next.id}"]`)?.focus();
     }
   };
-  const chosenEnabled = enabled.some((o) => o.id === l.chosen);
+  // one tab stop in the group: the chosen level, even one waiting for Cool Head, or the first that can be chosen
+  const chosenShown = l.options.some((o) => o.id === l.chosen);
   const buttons = l.options.map((o) => {
     const on_ = o.id === l.chosen;
     const k = steps.indexOf(o.id) + 1;
     return h('button', {
       class: `${o.id === 'auto' ? 'auto' : 'step'}${on_ ? ' on' : ''}`,
-      role: 'radio', 'aria-checked': on_ ? 'true' : 'false', tabindex: on_ || (!chosenEnabled && o === enabled[0]) ? '0' : '-1',
+      role: 'radio', 'aria-checked': on_ ? 'true' : 'false', tabindex: on_ || (!chosenShown && o === enabled[0]) ? '0' : '-1',
       'aria-disabled': o.disabled ? 'true' : null, title: o.disabled && l.needs ? l.needs : o.what,
       'data-level': o.id, 'data-key': `level-${o.id}`,
       onclick: () => { if (!o.disabled) on.level(o.id); }, onkeydown: keydown,
@@ -503,7 +507,7 @@ function toolsList(view, ui, on) {
   return h('div', { class: 'lcard', role: 'group', 'aria-label': W.TOOLS },
     row('sleep-tab', W.TOOL.sleepTab, { onclick: on.sleepTab }),
     row('sleep-others', W.TOOL.sleepOthers, { onclick: on.sleepOthers }),
-    row('merge', W.TOOL.merge, { 'aria-expanded': ui.merge ? 'true' : 'false', onclick: on.mergeOpen }, ui.merge ? ' on' : '', ui.merge ? 'chevUp' : 'chevDown'),
+    row('merge', W.TOOL.merge, { 'aria-expanded': ui.merge ? 'true' : 'false', 'aria-controls': ui.merge ? 'merge-card' : null, onclick: on.mergeOpen }, ui.merge ? ' on' : '', ui.merge ? 'chevUp' : 'chevDown'),
     view.session
       ? row('start', [W.TOOL.session[0], W.TOOL_SESSION_ON], { onclick: on.showSession }, ' on', 'chevDown')
       : row('start', W.TOOL.session, { onclick: on.openStart }, rec ? ' rec' : '', 'chevRight'));
@@ -521,7 +525,7 @@ function toolSaid(ui, on) {
 // Merge, opened: the other windows, each by its front tab and how many tabs it has, with Merge here; Cancel closes it.
 function mergeCard(view, on) {
   const others = view.merge?.others || [];
-  return h('section', { class: 'card', 'aria-labelledby': 'mg-h' },
+  return h('section', { class: 'card', id: 'merge-card', 'aria-labelledby': 'mg-h' },
     h('div', { class: 'head' }, h('h2', { id: 'mg-h', text: W.MERGE_TITLE })),
     h('p', { text: others.length ? W.MERGE_LINE : W.MERGE_NONE }),
     others.length ? h('ul', { class: 'sitelist' }, others.map((o) => h('li', { class: 'ext' },
@@ -545,7 +549,8 @@ function suggestionsRow(view, on) {
 function suggestionsScreen(view, ui, on) {
   const main = h('main', { class: 'middle', 'aria-label': W.SUGGESTIONS }, screenTitle(W.SUGGESTIONS, on),
     questions(view, on), duplicatesCard(view, on), reloadCard(view, on), chatCard(view, on), extRecCard(view, on),
-    view.suggestions.count ? null : h('p', { class: 'lede', text: W.SUGGESTIONS_NONE }));
+    // while a Close duplicates result shows, its card is there, so the page is not empty
+    view.suggestions.count || view.closedDups ? null : h('p', { class: 'lede', text: W.SUGGESTIONS_NONE }));
   return [band(view, ui, on), main, toolbar(view, ui, on)];
 }
 

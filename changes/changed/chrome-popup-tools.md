@@ -3,5 +3,5 @@
   - Sleep others says why, counted, when no tab could sleep.
   - The cards are on a Suggestions page; a row under the tools says how many there are and which is recommended.
   - Effort is always in view above the bottom bar, with Auto set apart and pills for how many tabs each level puts to sleep.
-  - The bottom bar is Tools, Saved, Always on (was Protected), and Settings; Save this window is at the top of Saved.
+  - The bottom bar is Tools, Saved, Always on (was Protected), and Settings.
   - The menu's title row is gone; the icon in the top band's corner says whether it is working with Cool Head, and opens Settings.

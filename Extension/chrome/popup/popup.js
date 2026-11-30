@@ -13,9 +13,11 @@ const ui = {
   screen: 'home',
   confirm: null,
   merge: false,     // Merge's choice of window, open under the tools
-  // What a tool just did, and how to undo it: { text, undo }. Set by a tool's result; cleared by the next tool, by Undo,
-  // by leaving home for a tool, after DONE_MS, or when the popup closes (it lives only here).
+  // What a tool just did: { text, undo, from }, where undo is the worker's token for it (worker.js, offerUndo) and from
+  // the tool's key, for focus. Set by the newest tool's result, only while home shows; cleared by the next tool, by
+  // Undo, by leaving home (a tool or Start a session), after DONE_MS, or when the popup closes (it lives only here).
   done: null,
+  busy: false,      // a tool is at work: another press waits for it, so a double click runs it once
   ending: false,
   groupName: null,
   start: null,
@@ -38,6 +40,7 @@ const ui = {
 const BOOKMARKS = { permissions: ['bookmarks'] };
 let view = null;
 let doneTimer = null;
+let toolRun = 0;  // the newest tool run, so an older run's result arriving late is said but not shown
 const DONE_MS = 60000;
 
 function ask(msg) {
@@ -134,18 +137,33 @@ function dropDialog() {
 
 function clearDone() {
   clearTimeout(doneTimer);
+  toolRun++;
   ui.done = null;
 }
 
-// A tool's result: said aloud, and shown under the tools with Undo where it can be undone.
-async function runTool(m) {
+// every caller clears the line first (clearDone), timer included
+function showDone(done) {
+  ui.done = done;
+  doneTimer = setTimeout(() => { ui.done = null; draw(); }, DONE_MS);
+}
+
+// A tool's result: said aloud, and shown under the tools with Undo where it can be undone, focus on Undo, or back on
+// the tool. A result that arrives after the person left home, or after a newer tool, is said but not shown.
+async function runTool(m, from) {
+  if (ui.busy) return;
   clearDone();
   ui.merge = false;
-  const r = await act(m);
-  ui.done = { text: r.said, undo: r.undo || null };
-  doneTimer = setTimeout(() => { ui.done = null; draw(); }, DONE_MS);
-  draw();
-  return r;
+  ui.busy = true;
+  const mine = toolRun;
+  try {
+    const r = await act(m);
+    if (mine !== toolRun || ui.screen !== 'home') return;
+    showDone({ text: r.said, undo: r.undo || null, from });
+    draw();
+    root.querySelector(`[data-key="${r.undo ? 'undo' : from}"]`)?.focus({ preventScroll: true });
+  } finally {
+    ui.busy = false;
+  }
 }
 
 async function openTool(screen) {
@@ -166,30 +184,41 @@ const on = {
   openWindows() { openTool('windows').catch(console.error); },
   openSuggestions() { openTool('suggestions').catch(console.error); },
   // The tools on home (render.js, toolsList). Sleep tab may close the popup: Chrome moves to the next tab first.
-  sleepTab() { runTool({ action: 'sleepTab' }).catch(console.error); },
-  sleepOthers() { runTool({ action: 'sleepOthers' }).catch(console.error); },
+  sleepTab() { runTool({ action: 'sleepTab' }, 'sleep-tab').catch(console.error); },
+  sleepOthers() { runTool({ action: 'sleepOthers' }, 'sleep-others').catch(console.error); },
   mergeOpen() {
     ui.merge = !ui.merge;
     draw();
     root.querySelector(`[data-key="${ui.merge ? 'merge-cancel' : 'merge'}"]`)?.focus({ preventScroll: true });
   },
-  merge(from) { runTool({ action: 'merge', from }).catch(console.error); },
+  merge(from) { runTool({ action: 'merge', from }, 'merge').catch(console.error); },
+  // Undo, by the worker's token; offline it answers with the token again, so Undo stays offered. Focus goes back to
+  // the tool that was undone.
   async undo() {
-    const undo = ui.done?.undo;
-    if (!undo) return;
+    const d = ui.done;
+    if (!d?.undo || ui.busy) return;
     clearDone();
-    const r = await act({ action: 'undo', undo });
-    ui.done = { text: r.said, undo: null };
-    doneTimer = setTimeout(() => { ui.done = null; draw(); }, DONE_MS);
-    draw();
-    root.querySelector('[data-key="sleep-tab"]')?.focus({ preventScroll: true });
+    ui.busy = true;
+    const mine = toolRun;
+    try {
+      const r = await act({ action: 'undo', token: d.undo });
+      if (mine !== toolRun || ui.screen !== 'home') return;
+      showDone({ text: r.said, undo: r.undo || null, from: d.from });
+      draw();
+      root.querySelector(`[data-key="${r.undo ? 'undo' : d.from}"]`)?.focus({ preventScroll: true });
+    } finally {
+      ui.busy = false;
+    }
   },
-  // During a session, the Session row brings its card into view, at End session.
+  // During a session, the Session row brings its card into view, at End session, or at the group's name while the
+  // session's save form shows.
   showSession() {
-    const end = root.querySelector('[data-key="end"]');
+    const end = root.querySelector('[data-key="end"]') || root.querySelector('[data-key="group-name"]');
     end?.scrollIntoView({ block: 'nearest' });
     end?.focus({ preventScroll: true });
   },
+  // The corner icon in the band: opens Settings, and stays there if it is open already.
+  showSettings() { if (ui.screen !== 'settings') openTool('settings').catch(console.error); },
   // The dialog opens with the words typed before, if any, and focus in its field; closing it goes back to the tool,
   // focus on the button that opens it again.
   saveDialog() {
@@ -256,7 +285,7 @@ const on = {
     ui.confirm = null;
     dropDialog();
     draw();
-    root.querySelector(`[data-key="${from === 'suggestions' ? 'suggestions' : from}"]`)?.focus({ preventScroll: true });
+    root.querySelector(`[data-key="${from}"]`)?.focus({ preventScroll: true });
   },
   // A click on the Effort bar sets the level at once; the line under the bar says what it does, and so does the
   // live region, with what the level does now.
@@ -285,6 +314,8 @@ const on = {
   keepAnswer(key, tabId) { act({ action: 'keepAnswer', key, tabId }); },
 
   async openStart() {
+    clearDone();
+    ui.merge = false;
     ui.start = await ask({ type: 'start' });
     ui.ticked = new Set(ui.start.suggested);
     ui.windowOnly = false;

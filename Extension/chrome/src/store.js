@@ -43,6 +43,10 @@ export const SESSION_DEFAULTS = {
   activeByWindow: {},
   minimizedAt: {},           // { windowId: when it was first seen minimized } (logic/minimized.js)
   frontAsleep: {},           // { tabId: { inPlace } }: minimized windows' front tabs this worker slept, to wake when back
+  // The popup's last tool that can be undone (worker.js, toolUndo): { token, at, kind, ... }. Set by the tool's result,
+  // replaced by the next tool's, cleared by Undo; past UNDO_MS it is not used. Tab IDs in it follow tabs.onReplaced.
+  undo: null,
+  wokenUntil: {},            // { tabId: until }: tabs Undo woke, which the level leaves awake until then (logic/plan.js)
   link: { status: 'connecting', app: '', state: null, stateAt: null, attemptAt: null },
   auto: AUTO_OFF,
   lastReport: null,

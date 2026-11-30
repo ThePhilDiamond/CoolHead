@@ -26,8 +26,12 @@ function oldestFirst(tabs, use) {
 
 // ctx: { now, level, leaveDelayMs, use, kept, sessionIds, audibleAt, media, typing, frontTabId,
 //        autoMode ('off' | 'slowed' | 'veryTight'), autoAllowed (bool) }
+// How long the level leaves awake a tab that Undo woke, so Undo is not reversed by the next check.
+export const WOKEN_MS = 10 * 60 * 1000;
+
 export function planSleep(tabs, ctx) {
-  const eligible = tabs.filter((t) => canSleepOnItsOwn(t, ctx));
+  const woken = ctx.wokenUntil || {};
+  const eligible = tabs.filter((t) => canSleepOnItsOwn(t, ctx) && !(woken[t.id] > ctx.now));
 
   // During a session everything outside it sleeps at once; the level waits until the session ends.
   if (ctx.sessionIds) return oldestFirst(eligible, ctx.use).map((t) => t.id);
@@ -71,8 +75,6 @@ export function nextDueAt(tabs, ctx) {
   return soonest;
 }
 
-// "Sleep tabs you aren't looking at" (Cool Head's one-click card): every tab that could sleep on its own,
-// whatever the level, keeping the protections and the keep list.
 // Why each of these tabs could not sleep, counted, for the popup's Sleep others when it put none to sleep: already
 // asleep; a page Chrome does not unload (its own pages, or one marked not to be); or kept awake (in front, a call,
 // sound, typing, pinned, kept by you, or in a session). Checked in canSleepOnItsOwn's order, so each tab counts once.
@@ -87,6 +89,8 @@ export function whyAwake(tabs, ctx) {
   return c;
 }
 
+// "Sleep tabs you aren't looking at" (Cool Head's one-click card): every tab that could sleep on its own,
+// whatever the level, keeping the protections and the keep list.
 export function planSleepHidden(tabs, ctx) {
   return oldestFirst(tabs.filter((t) => canSleepOnItsOwn(t, ctx)), ctx.use).map((t) => t.id);
 }

@@ -190,9 +190,6 @@ button.tabtitle.show:hover svg { color: var(--accent); }
 .badge { position: absolute; top: -5px; right: -11px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 .tool.open .badge { background: #FFFFFF; color: var(--tool-open); }
 /* the effort choices: a row each, its name and what it does; the chosen one in Cool Head blue's wash, with a check */
-.levelmain { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.levelname { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.setnow { font-size: 12px; font-weight: 600; color: var(--accent); }
 
 /* with a tool open, a pill under the band's title goes back home, as in Cool Head; the whole band goes back too */
 .band.goes-home { cursor: pointer; }

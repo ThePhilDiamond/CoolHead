@@ -40,6 +40,7 @@ export function contextFrom(s, tabs, focusedWindowId, now, minimizedIds = []) {
     frontTabId: front?.id ?? null,
     focusedWindowId: front?.windowId ?? focusedWindowId ?? null,
     minimized: new Set(minimizedIds),         // windows minimized now: their front tabs may sleep (minimized.js)
+    wokenUntil: s.wokenUntil || {},           // tabs Undo woke, left awake by the level until then (plan.js)
   };
 }
 
@@ -255,7 +256,6 @@ export function buildView(i) {
     // recommend turning off unneeded extensions until allowed or set aside (see popup render.js extRecCard)
     extRec,
     recommended,
-    start: { label: W.START, note: W.START_NOTE },
     levels,
     settings: {
       leaveDelayMs: s.leaveDelayMs,

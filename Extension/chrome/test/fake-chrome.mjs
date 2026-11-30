@@ -45,6 +45,10 @@ export function install({ inPlace = true } = {}) {
   let nextTab = 1000;
   let lastFocused = null;
   const calls = { reload: [], discard: [], executeScript: [], moved: [], windowsCreated: [] };
+  // what Chrome refuses in a scenario: a discard, a tab brought forward (update), or a move, by tab ID
+  const refuse = { discard: new Set(), update: new Set(), move: new Set() };
+  const groups = new Map(); // a group's title, color, and collapsed, by its ID
+  let nextGroup = 900;
   const slowScript = new Set(); // tab IDs whose executeScript never answers (the 1-second race in titleMark wins)
   const copy = (o) => (o ? structuredClone(o) : o);
   const local = {}; const session = {};
@@ -90,12 +94,13 @@ export function install({ inPlace = true } = {}) {
       getRegisteredContentScripts: async () => [], registerContentScripts: async () => {}, unregisterContentScripts: async () => {},
     },
     tabGroups: {
-      query: async () => [], update: async () => {},
-      get: async (id) => { if (!tabs.some((t) => t.groupId === id)) throw new Error('no group'); return { id }; },
+      query: async () => [],
+      update: async (id, p) => { groups.set(id, { ...(groups.get(id) || {}), ...p }); return { id, ...groups.get(id) }; },
+      get: async (id) => { if (!tabs.some((t) => t.groupId === id)) throw new Error('no group'); return { id, ...(groups.get(id) || {}) }; },
       // a group moves whole, its tabs in their order, to the window's end (index -1) or the index given
       move: async (id, { windowId, index }) => {
         const ids = tabs.filter((t) => t.groupId === id).sort((a, b) => a.index - b.index).map((t) => t.id);
-        if (!ids.length) throw new Error('no group');
+        if (!ids.length || ids.some((x) => refuse.move.has(x))) throw new Error('no group');
         moveTabs(ids, windowId, index);
         return { id };
       },
@@ -132,6 +137,7 @@ export function install({ inPlace = true } = {}) {
       discard: async (id) => {
         const t = tabs.find((x) => x.id === id);
         calls.discard.push(id);
+        if (refuse.discard.has(id)) return undefined;
         if (!t || t.discarded) return undefined;
         if (inPlace) {
           t.discarded = true; t.status = 'unloaded';
@@ -145,17 +151,25 @@ export function install({ inPlace = true } = {}) {
       },
       reload: async (id) => { const t = tabs.find((x) => x.id === id); calls.reload.push({ id, at: clock, wasStatus: t?.status }); if (t) { t.discarded = false; t.status = 'complete'; } },
       update: async (id, p) => {
-        const t = tabs.find((x) => x.id === id); if (!t) throw new Error('no tab');
+        const t = tabs.find((x) => x.id === id); if (!t || refuse.update.has(id)) throw new Error('no tab');
         if (p.active) { for (const o of tabs) if (o.windowId === t.windowId) o.active = false; t.active = true; }
         Object.assign(t, Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'active')));
         return copy(t);
       },
       create: async () => { throw new Error('not modelled'); },
       remove: async (ids) => { tabs = tabs.filter((t) => !(Array.isArray(ids) ? ids : [ids]).includes(t.id)); },
+      // a new group around these tabs, in their window (or the one named)
+      group: async ({ tabIds, createProperties = {} }) => {
+        const gid = nextGroup++;
+        if (createProperties.windowId != null) moveTabs(tabIds, createProperties.windowId, -1);
+        for (const id of tabIds) tabs.find((x) => x.id === id).groupId = gid;
+        return gid;
+      },
       // to another window or within one; pinned tabs keep their pin, and a tab moved alone leaves its group
       move: async (ids, { windowId, index }) => {
         const list = Array.isArray(ids) ? ids : [ids];
-        for (const id of list) { const t = tabs.find((x) => x.id === id); if (!t) throw new Error('no tab'); if (!t.pinned) t.groupId = -1; }
+        for (const id of list) if (!tabs.some((x) => x.id === id) || refuse.move.has(id)) throw new Error('no tab');
+        for (const id of list) { const t = tabs.find((x) => x.id === id); if (!t.pinned) t.groupId = -1; }
         moveTabs(list, windowId, index);
         return list.map((id) => copy(tabs.find((x) => x.id === id)));
       },
@@ -170,7 +184,7 @@ export function install({ inPlace = true } = {}) {
 
   // ---- helpers for the scenarios ----
   const W = {
-    clock: () => clock, advance, settle, fire, calls, slowScript, local, session, timers,
+    clock: () => clock, advance, settle, fire, calls, slowScript, local, session, timers, refuse, groups,
     win(id, state = 'normal', focused = false) { windows.set(id, { id, state, focused, type: 'normal' }); if (focused) lastFocused = id; },
     setWin(id, p) { Object.assign(windows.get(id), p); if (p.focused) { lastFocused = id; for (const w of windows.values()) if (w.id !== id) w.focused = false; } },
     tab(p) { const t = { id: nextTab++, windowId: 1, index: tabs.filter((x) => x.windowId === (p.windowId ?? 1)).length, active: false, discarded: false, status: 'complete', url: `https://site${nextTab}.example/`, title: `Page ${nextTab}`, audible: false, pinned: false, autoDiscardable: true, lastAccessed: clock - 3600e3, ...p }; tabs.push(t); return t; },

@@ -119,6 +119,11 @@ export function mergeChoices(windows, tabs, intoId) {
   return windows.filter((w) => w.id !== intoId && Boolean(w.incognito) === Boolean(into.incognito)).map((w) => {
     const here = tabs.filter((t) => t.windowId === w.id);
     const front = here.find((t) => t.active) || here[0];
-    return here.length ? { id: w.id, title: front.title || front.url || 'Untitled tab', n: here.length } : null;
+    return here.length ? { id: w.id, title: windowName(front), n: here.length } : null;
   }).filter(Boolean);
+}
+
+// A window's name, in Merge's list and its result: the title of its tab in front, or its address without one.
+export function windowName(front) {
+  return front?.title || front?.url || 'Untitled tab';
 }

@@ -250,7 +250,6 @@ export const IMPACT_LATER = 'Helps later';       // Allow and choose: extensions
 
 // ---- sessions ----
 export const START = 'Start a session';
-export const START_NOTE = "For one task, like a meeting or a report: tick the tabs it needs, and the others sleep until you end the session, so the task gets the memory. Ending it can save those tabs as a named group to come back to.";
 export const START_LEDE = 'Tick the tabs this task needs. The others sleep: they stay in your tab bar and reload when you click them. A tab you open during the session joins it.';
 export const WINDOW_ONLY = 'This window only';
 export function windowOnlyWhy(n) {
@@ -333,9 +332,10 @@ export const MERGE_NONE = 'No other window is open, so there is nothing to merge
 export function mergeRow(n) { return plural(n, 'tab'); }
 export function merged(n, title) { return `${plural(n, 'tab')} from the ${quoted(title)} window moved here.`; }
 export const MERGE_GONE = 'That window closed meanwhile, so nothing moved.';
-export function woke(n) { return `${plural(n, 'tab')} ${n === 1 ? 'is' : 'are'} awake again.`; }
+export function woke(n) { return `${plural(n, 'tab')} ${n === 1 ? 'is' : 'are'} awake again. Effort leaves ${n === 1 ? 'it' : 'them'} awake for 10 minutes.`; }
 export function unmerged(n) { return `${plural(n, 'tab')} moved back to a window of their own.`; }
 export const UNDO_GONE = 'Those tabs closed meanwhile, so there was nothing to undo.';
+export const UNDO_EXPIRED = 'That can no longer be undone.';
 
 // ---- suggestions: the cards, on a page of their own ----
 export const SUGGESTIONS = 'Suggestions';
