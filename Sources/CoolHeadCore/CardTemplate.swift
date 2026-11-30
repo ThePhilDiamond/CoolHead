@@ -165,6 +165,10 @@ public struct CardTemplate: Equatable {
         case finishAt(Date)
         /// Its own estimate has passed.
         case almostDone
+        /// Storage with less than 20 GB free (StorageWatch.almostFull, the memory card's line).
+        case almostFull
+        /// A forecast from storage's own steady fall: when it reaches the almost-full line (see StorageWatch).
+        case almostFullAt(Date)
 
         public var sentence: String {
             switch self {
@@ -191,6 +195,8 @@ public struct CardTemplate: Equatable {
             case .letItCool: return "Let it cool."
             case .finishAt(let t): return "It will finish at about \(Fmt.time(t))."
             case .almostDone: return "It is almost done."
+            case .almostFull: return "It is almost full."
+            case .almostFullAt(let t): return "It will be almost full at about \(Fmt.time(t))."
             }
         }
 
