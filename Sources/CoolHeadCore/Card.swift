@@ -642,16 +642,21 @@ public enum Fmt {
         if #available(macOS 13, *) { return Locale.current.measurementSystem == .us }
         return !Locale.current.usesMetricSystem
     }
-    public static func time(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = Calendar.current.component(.minute, from: d) == 0 ? "ha" : "h:mma"
-        let s = f.string(from: d).lowercased()
+    public static func time(_ d: Date) -> String { clock(d) + daySaid(d) }
+
+    /// What a time says of its day, after the clock time: nothing today, " tomorrow", " yesterday", or " on 3 December".
+    static func daySaid(_ d: Date) -> String {
         let cal = Calendar.current
-        if cal.isDateInToday(d) { return s }
-        if cal.isDateInTomorrow(d) { return "\(s) tomorrow" }
-        if cal.isDateInYesterday(d) { return "\(s) yesterday" }
-        return "\(s) on \(day(d))"
+        if cal.isDateInToday(d) { return "" }
+        if cal.isDateInTomorrow(d) { return " tomorrow" }
+        if cal.isDateInYesterday(d) { return " yesterday" }
+        return " on \(day(d))"
+    }
+
+    /// Two times, with their day said once when they share it: "4:40am to 12:15pm on 16 November", "1:10pm to 5:30pm
+    /// yesterday"; across midnight each says its own: "11:40pm yesterday to 7:15am".
+    public static func range(_ a: Date, _ b: Date) -> String {
+        daySaid(a) == daySaid(b) ? "\(clock(a)) to \(clock(b))\(daySaid(a))" : "\(time(a)) to \(time(b))"
     }
 
     /// A day alone: 3 December.
