@@ -193,7 +193,7 @@ struct SettingSwitch: View {
 /// level means.
 struct IconStylePicker: View {
     @Binding var style: String
-    static let levels: [(Watcher.Level, String)] = [(.good, "All good"), (.warning, "Worth watching"), (.issue, "Problem")]
+    static let levels: [(Watcher.Level, String)] = [(.good, "All good"), (.warning, "Needs a look"), (.issue, "Problem")]
     /// Each style's name, and how it shows the level besides color: both work without it, the badge by its shapes and the
     /// melting snowflake by its drawings, so each line says so.
     static let styles: [(String, String, String)] = [("badge", "Status badge", "Shapes and colors"),

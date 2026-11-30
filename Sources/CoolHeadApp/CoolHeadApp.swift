@@ -365,7 +365,7 @@ enum MenuIcon {
         Badge.path(level, in: box).fill(with: level)
     }
 
-    /// Calm: a whole snowflake. Worth watching (something slowing the Mac or needing a look): its lower half has melted,
+    /// Calm: a whole snowflake. Needs a look (something slowing the Mac or needing a look): its lower half has melted,
     /// dripping into a small puddle. A serious problem: it bursts into flames. The level is `Watcher.level(_:)`.
     /// Each drawing fills the whole icon. A yellow or red bar underneath was tried and dropped, because making room for
     /// it shrank the drawings too much; without it they can be bigger.

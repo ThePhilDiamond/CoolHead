@@ -308,7 +308,7 @@ struct RunningStrip: View {
         HStack(spacing: 12) {
             Image(nsImage: Snowflake.image(icon: r.icon, scale: 2.2))
                 .opacity(looking ? 0.4 : 1)
-                .accessibilityLabel(looking ? "Taking a first look" : level == .good ? "All good" : level == .warning ? "Worth watching" : "Problem")
+                .accessibilityLabel(looking ? "Taking a first look" : level == .good ? "All good" : level == .warning ? "Needs a look" : "Problem")
             VStack(alignment: .leading, spacing: 2) {
                 // each part kept whole, so a line breaks only at the "·": "Running hot ·" over "1 needs a look", never "1" over "needs a look"
                 Text(title.components(separatedBy: " · ").map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: " · "))
