@@ -52,8 +52,10 @@ test('Sleep others that finds nothing to sleep says why, counted, and offers no 
     W.tab({ windowId: 1, url: 'chrome://settings/' });
   });
   const r = await CH.act({ action: 'sleepOthers' });
-  assert.equal(r.said, Words.noneToSleep({ asleep: 2, kept: 1, chrome: 1 }));
+  assert.equal(r.said, 'No other tab could sleep: 2 are already asleep, 1 is kept awake, and 1 is a page Chrome does not put to sleep.');
   assert.equal(r.undo, undefined);
+  assert.equal(Words.noneToSleep({ asleep: 1 }), 'No other tab could sleep: 1 is already asleep.');
+  assert.equal(Words.noneToSleep({ asleep: 0, kept: 0, chrome: 0 }), 'No other tabs are open in this window.');
 });
 
 test('Sleep tab brings the next tab forward, sleeps the one you were on, and Undo brings it back', async () => {
