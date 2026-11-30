@@ -118,6 +118,24 @@ extension Fixture {
         let r6 = ids.count == want.count && ids.allSatisfy(matches)
         review.append(("storage-options", r6, ids.map { "\($0.0): \($0.1.joined(separator: ",")) → \($0.2)" }.joined(separator: "; ")))
 
+        // the icon store's guide: Oakley's two commands, exactly, each in its own copyable pane under the step that says to
+        // copy it, never typed into a step's words; and across every sample card, a command sits under a step that exists
+        let iconFix = storageWatchSamples(now).first { $0.0 == "storage-filling-icons" }?.1.fixes.first { $0.id == "icons" }
+        var iconSteps: [String] = []
+        if case .guide(let st)? = iconFix?.kind { iconSteps = st }
+        let exact = iconFix?.commands == [4: "sudo rm -rfv /Library/Caches/com.apple.iconservices.store",
+                                          5: "sudo find /private/var/folders/ \\( -name com.apple.dock.iconcache -or -name com.apple.iconservices \\) -exec rm -rfv {} \\;"]
+        let typed = iconSteps.filter { $0.contains("sudo rm") || $0.contains("sudo find") }
+        var misplaced: [String] = []
+        for (id, c) in Wording.samples(now: now) {
+            for f in c.fixes where !f.commands.isEmpty {
+                guard case .guide(let st) = f.kind else { misplaced.append("\(id) \(f.id): commands on an option that is not a guide"); continue }
+                for (i, cmd) in f.commands where !st.indices.contains(i) || cmd.isEmpty { misplaced.append("\(id) \(f.id): command at step \(i + 1) of \(st.count)") }
+            }
+        }
+        let rCmd = exact && typed.isEmpty && iconSteps.count == 7 && misplaced.isEmpty
+        review.append(("storage-icon-commands", rCmd, "commands \(iconFix?.commands.keys.sorted().map { $0 + 1 } ?? []) of \(iconSteps.count) steps, exact \(exact); typed into steps \(typed.count); misplaced \(misplaced.isEmpty ? "none" : misplaced.joined(separator: "; "))"))
+
         // the words: every sample follows the template, and its Nerdy stuff keeps the clarity rules and names its sources
         let made = storageWatchLive(now)
         var bad: [String] = []

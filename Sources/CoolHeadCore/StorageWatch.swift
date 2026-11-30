@@ -170,10 +170,16 @@ public enum StorageWatch {
         "This shows the steps. You type your administrator's password in Terminal, and macOS builds the store again. It can grow again within two weeks.",
         steps: ["Save your work, and back up your Mac.",
                 "Open Terminal, in Applications, then Utilities.",
-                "Type \u{201C}sudo rm -rfv /Library/Caches/com.apple.iconservices.store\u{201D} and press Return. Type your password when asked; Terminal does not show it.",
-                "Type \u{201C}sudo find /private/var/folders/ \\( -name com.apple.dock.iconcache -or -name com.apple.iconservices \\) -exec rm -rfv {} \\;\u{201D} and press Return.",
+                "These two commands delete the icon store and the Dock's icon caches, and nothing else. macOS builds them again, so none of your files are lost.",
+                "The risk is a typing mistake: sudo lets a command change any file, and a wrong path can delete other files. Copy each command; do not type it.",
+                "Click Copy beside the first command, paste it in Terminal, and press Return. Type your password when asked; Terminal does not show it.",
+                "Do the same with the second command.",
                 "Restart your Mac. App icons may look blank for a moment while macOS builds the store again."],
+        commands: [4: iconCommands[0], 5: iconCommands[1]],
         recommended: true)
+    /// Howard Oakley's two commands, exactly as he gives them (Eclectic Light, 2019; the same paths reported on macOS 26).
+    static let iconCommands = ["sudo rm -rfv /Library/Caches/com.apple.iconservices.store",
+                               "sudo find /private/var/folders/ \\( -name com.apple.dock.iconcache -or -name com.apple.iconservices \\) -exec rm -rfv {} \\;"]
     static let restartForIcons = Fix.guide("restart", "Restart your Mac",
         "This shows how. A restart alone is not known to shrink this store, so it may not free the space.",
         steps: ["Save your work.", "Choose \(Fmt.path("Apple menu", "Restart"))."])

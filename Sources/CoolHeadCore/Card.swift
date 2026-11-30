@@ -89,6 +89,10 @@ public struct Fix: Identifiable {
     public var holdBack = false
     /// Set where the option is made when what it loses differs from its kind's usual (see `caution`).
     public var cautionOverride: Bool? = nil
+    /// For a guide: a Terminal command shown under a step (by the step's index), exactly as it must be typed, in a pane
+    /// that copies it on a click, so nobody types a command that needs an administrator's password. Cool Head never
+    /// runs it. Commands are not words, so the card's word checks leave them out.
+    public var commands: [Int: String] = [:]
 
     public init(id: String, title: String, consequence: String, kind: Kind, recommended: Bool = false,
                 resultOverride: Result? = nil, holdBack: Bool = false, cautionOverride: Bool? = nil) {
@@ -111,8 +115,11 @@ public struct Fix: Identifiable {
     }
 
     /// An option that shows how to do something Cool Head can't do itself: `steps` appear under it when pressed.
-    public static func guide(_ id: String, _ title: String, _ consequence: String, steps: [String], recommended: Bool = false) -> Fix {
-        Fix(id: id, title: title, consequence: consequence, kind: .guide(steps), recommended: recommended)
+    public static func guide(_ id: String, _ title: String, _ consequence: String, steps: [String], commands: [Int: String] = [:],
+                             recommended: Bool = false) -> Fix {
+        var f = Fix(id: id, title: title, consequence: consequence, kind: .guide(steps), recommended: recommended)
+        f.commands = commands
+        return f
     }
 
     static let activityMonitor = "/System/Applications/Utilities/Activity Monitor.app"
