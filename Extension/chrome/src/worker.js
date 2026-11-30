@@ -391,13 +391,30 @@ async function openChatSettings({ create = true } = {}) {
 const restRefused = (st, reason) => {
   if (!st.restEnabled) return W.PAUSE_OFF;
   if (reason === 'memory' && (st.auto?.mode || 'off') === 'off') return W.PAUSE_NOT_NEEDED;
+  // a session ended before its pause was recorded: nothing would end the pause
+  if (reason === 'session' && !st.session?.active) return W.DONE.ended;
   return '';
+};
+// Whether the pause for this reason is still on: an ended session or a memory pause ended by Auto clears it.
+const restLive = (st, reason) => (reason === 'session' ? st.rest.session : st.rest.memory);
+
+// Pausing and waking take turns: each runs to its end before the next starts, so a wake never runs while a pause is
+// still turning extensions off, and the last word on each extension is the record's.
+let managing = Promise.resolve();
+const takingTurns = (fn) => {
+  const run = managing.then(fn);
+  managing = run.catch(() => {});
+  return run;
 };
 
 // Every way to pause extensions comes through here, so the checks live here rather than in each caller. They are
 // checked again as the pause is recorded and before each extension is turned off, since the person can change a
-// setting, or memory can clear, while Chrome answers.
-async function restExtensions(reason) {
+// setting, end the session, or memory can clear, while Chrome answers; a wake asked for meanwhile runs after.
+function restExtensions(reason) {
+  return takingTurns(() => restNow(reason));
+}
+
+async function restNow(reason) {
   const s = await store.load();
   const refused = restRefused(s, reason);
   if (refused) return { ok: false, count: 0, done: refused };
@@ -419,24 +436,35 @@ async function restExtensions(reason) {
   if (late) return { ok: false, count: 0, done: late };
   if (spared.length) log('rest', `Left on ${exts.filter((e) => spared.includes(e.id)).map((e) => e.name).join(', ')}: its tabs are open`);
   const rested = [];
+  let skipped = 0;
   for (const id of ids) {
-    // Pause extensions turned off, the pause ended, or this one moved to Always on, since the last one: it stays on.
+    // The pause ended (Pause extensions turned off, the session ended, or memory cleared), or this one moved to
+    // Always on, since the last one: it stays on.
     const now = await store.load();
-    if (restRefused(now, reason) || !now.rest.ids.includes(id)) continue;
+    if (!restLive(now, reason) || !now.rest.ids.includes(id)) { skipped++; continue; }
     try {
       await chrome.management.setEnabled(id, false);
       rested.push(id);
     } catch { /* Chrome refused (it may be required by policy): leave it on */ }
   }
   const names = exts.filter((e) => rested.includes(e.id)).map((e) => e.name);
-  log('rest', `Turned off ${rested.length} of ${ids.length} extensions (${reason === 'session' ? 'a session' : 'memory'})${names.length ? `: ${names.join(', ')}` : ''}`);
+  const refusedBy = ids.length - rested.length - skipped;
+  log('rest', `Turned off ${W.plural(rested.length, 'extension')} (${reason === 'session' ? 'a session' : 'memory'})${names.length ? `: ${names.join(', ')}` : ''}${skipped ? `; ${skipped} stayed on, as the pause ended or a setting changed meanwhile` : ''}${refusedBy ? `; Chrome kept ${refusedBy} on` : ''}`);
   await maybeReport();
+  // the pause ended meanwhile: the ones turned off come back on with the wake that follows, so the answer says so
+  const after = await store.load();
+  const ended = restRefused(after, reason) || (restLive(after, reason) ? '' : W.DONE.ended);
+  if (ended && reason === 'memory') return { ok: false, count: 0, done: restRefused(after, reason) || W.PAUSE_NOT_NEEDED };
   return { ok: true, count: rested.length, done: W.DONE.rested(rested.length) };
 }
 
 // Rested extensions come back as soon as no reason to rest is left, so a dropped link or an ended session never
 // leaves the person's extensions off.
-async function wakeExtensionsIfDone() {
+function wakeExtensionsIfDone() {
+  return takingTurns(wakeNow);
+}
+
+async function wakeNow() {
   const s = await store.load();
   if (!shouldWake(s.rest)) return;
   // Without the permission they can't be turned on; the list is kept, so they come back if it is given again.
@@ -446,7 +474,7 @@ async function wakeExtensionsIfDone() {
     await chrome.management.setEnabled(id, true).catch(() => {});
     woken.push(id);
   }
-  if (woken.length) log('rest', `Turned ${woken.length} extensions back on`);
+  if (woken.length) log('rest', `Turned ${W.plural(woken.length, 'extension')} back on`);
   // Only the ones turned back on leave the list: a rest that started meanwhile keeps its own.
   await store.change((st) => ({ rest: { ...st.rest, ids: st.rest.ids.filter((id) => !woken.includes(id)) } }));
   await maybeReport();
@@ -998,14 +1026,22 @@ async function act(m) {
       }
       return '';
     case 'safeMove': {
-      const s = await store.change((st) => ({ safeList: move(st.safeList, m.id, m.toAlwaysOn) }));
-      // Kept on now: one paused earlier comes back at once, rather than when its pause ends.
-      if (m.toAlwaysOn && s.rest.ids.includes(m.id) && (await hasManagement())) {
+      // Kept on now: one paused earlier comes back at once, rather than when its pause ends. It leaves the list at
+      // once, so a pause still turning extensions off skips it; it is turned on in turn with pausing, so that pause
+      // cannot turn it off after this turns it on. Without Chrome's permission it stays on the list, to come back
+      // with the rest once the permission is given again.
+      const canTurnOn = Boolean(m.toAlwaysOn) && (await hasManagement());
+      let paused = false;
+      await store.change((st) => {
+        paused = canTurnOn && st.rest.ids.includes(m.id);
+        const safeList = move(st.safeList, m.id, m.toAlwaysOn);
+        return paused ? { safeList, rest: { ...st.rest, ids: st.rest.ids.filter((x) => x !== m.id) } } : { safeList };
+      });
+      if (paused) await takingTurns(async () => {
         await chrome.management.setEnabled(m.id, true).catch(() => {});
-        await store.change((st) => ({ rest: { ...st.rest, ids: st.rest.ids.filter((x) => x !== m.id) } }));
         log('rest', 'Turned 1 extension back on: you moved it to Always on');
         await maybeReport();
-      }
+      });
       return '';
     }
     case 'keepSite': {
