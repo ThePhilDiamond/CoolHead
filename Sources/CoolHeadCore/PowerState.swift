@@ -223,7 +223,7 @@ public enum PowerState {
                 state: .quiet,
                 // what woke it most, in words that say what it is, since a class name alone didn't explain the wakes
                 CardTemplate("Your Mac", .words("lost \(drop)% of its battery while asleep, and woke \(n.total) times"), .moreThanUsual,
-                             evidence: ["It slept from \(Fmt.range(n.from, n.to)). " + (whyWoke[top.key] ?? "Most wakes were for \(top.key).")],
+                             evidence: ["It slept \(Fmt.range(n.from, n.to)). " + (whyWoke[top.key] ?? "Most wakes were for \(top.key).")],
                              effect: ["A sleeping Mac usually loses only a few percent overnight."]),
                 fixes: [Fix(id: "battery-options", title: network ? "Stop network wakes on battery" : "Turn off Power Nap",
                             consequence: network ? "This opens Battery settings. Under Options, you can set Wake for network access to Only on Power Adapter." : "This opens Battery settings. Under Options, you can turn off Power Nap and waking for the network.",

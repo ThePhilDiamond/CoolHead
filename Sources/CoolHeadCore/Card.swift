@@ -660,10 +660,33 @@ public enum Fmt {
         return " on \(day(d))"
     }
 
-    /// Two times, with their day said once when they share it: "4:40am to 12:15pm on 16 November", "1:10pm to 5:30pm
-    /// yesterday"; across midnight each says its own: "11:40pm yesterday to 7:15am".
+    /// A day as it leads its time: `today` (nothing, or "today"), "yesterday", "tomorrow", or "on 3 December" ("3
+    /// December" with `on` false, after "from" or "to").
+    static func dayFirst(_ d: Date, today: String = "", on: Bool = true) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return today }
+        if cal.isDateInYesterday(d) { return "yesterday" }
+        if cal.isDateInTomorrow(d) { return "tomorrow" }
+        return (on ? "on " : "") + day(d)
+    }
+
+    /// A time with its day first, where a day is said: "at 2:10pm", "yesterday at 11:50pm", "on 16 November at 4:40am";
+    /// `sayToday` gives "today at 12:27am".
+    public static func at(_ d: Date, sayToday: Bool = false) -> String {
+        let lead = dayFirst(d, today: sayToday ? "today" : "")
+        return (lead.isEmpty ? "" : lead + " ") + "at \(clock(d))"
+    }
+
+    /// Two times as a span, the day first and said once when they share it: "from 2:10pm to 2:50pm", "yesterday from
+    /// 1:10pm to 5:30pm", "on 16 November from 4:40am to 12:15pm"; across days each names its own, today included: "from
+    /// yesterday at 11:40pm to today at 7:15am". A shared day said last reads as two days.
     public static func range(_ a: Date, _ b: Date) -> String {
-        daySaid(a) == daySaid(b) ? "\(clock(a)) to \(clock(b))\(daySaid(a))" : "\(time(a)) to \(time(b))"
+        if daySaid(a) == daySaid(b) {
+            let lead = dayFirst(a)
+            return (lead.isEmpty ? "" : lead + " ") + "from \(clock(a)) to \(clock(b))"
+        }
+        func named(_ d: Date) -> String { dayFirst(d, today: "today", on: false) + " at \(clock(d))" }
+        return "from \(named(a)) to \(named(b))"
     }
 
     /// A day alone: 3 December.
