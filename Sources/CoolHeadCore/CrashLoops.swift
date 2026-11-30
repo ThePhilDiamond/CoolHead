@@ -128,7 +128,7 @@ public enum CrashLoops {
                 : Card(state: .unknown,
                        CardTemplate(l.app, .words("crashed \(l.count) times \(once ? "at \(first)" : "starting at \(first), the latest at \(last)")"), .moreThanUsual,
                                     evidence: [includes + "An app that crashes this often cannot stay open, and macOS writes a report each time, which takes about a minute of work."],
-                                    effect: ["Update it first. If it keeps crashing, reinstall it or tell its developer."]),
+                                    effect: ["Update it first, and if it keeps crashing, reinstall it or tell its developer."]),
                        fixes: [Card.lookUp("\(l.app) keeps crashing on Mac", recommended: true), reports])
             var c = LiveCard(id: "crash-loop-\(l.app)", pid: nil, card: card, details: [])
             c.nerdy = NerdyStuff.facts([], source: .reports,

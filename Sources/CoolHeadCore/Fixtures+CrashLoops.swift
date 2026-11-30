@@ -59,6 +59,8 @@ extension Fixture {
         let h1 = folded.count == 1 && folded.first?.displaySubject == "Google Chrome" && folded.first?.card.headline.hasPrefix("Google Chrome crashed 5 times starting at ") == true
             && folded.first?.card.headline.contains(", the latest at ") == true && !(folded.first?.card.headline.contains("program") ?? true)
             && folded.first?.card.explanation.hasPrefix("The count includes the programs Google Chrome runs as parts of it. An app that crashes") == true
+            && folded.first?.card.explanation.hasSuffix(" Update it first, and if it keeps crashing, reinstall it or tell its developer.") == true
+            && c?.card.explanation.hasSuffix(" Update it first, and if it keeps crashing, reinstall it or tell its developer.") == true
             && !(c?.card.explanation.contains("program") ?? true) && CrashLoops.parent("Google Chrome Helper (GPU)") == "Google Chrome"
             && CrashLoops.parent("Backblaze") == "Backblaze"
         review.append(("crash-loop-helpers", h1, folded.map { $0.card.headline + " " + $0.card.explanation }.joined(separator: " | ")))
