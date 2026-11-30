@@ -192,7 +192,7 @@ public enum BackgroundWork {
         let subject = e.name
         if !active { return Card(state: .quiet, CardTemplate(subject, .quiet, nil), fixes: []) }
         let low = r?.cool == true
-        // an hour or more above background priority: worth watching, and the stuck card takes over after a day
+        // an hour or more above background priority: it needs a look, and the stuck card takes over after a day
         let watch = !low && busyFor >= 3600
         // at low priority there's no load to report: it runs on the efficiency cores and makes little heat; once worth
         // watching, the verdict says so and the next step replaces how it runs
