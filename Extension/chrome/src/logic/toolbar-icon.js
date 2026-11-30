@@ -147,7 +147,7 @@ function melting(ctx, level, stroke) {
 // drawMelting), a white snowflake on a Cool Head blue tile, with the badge style's shapes and colors at its top right.
 // Contrast, against Chrome's light toolbars (#FFFFFF, #F1F3F4) and dark ones (#35363A, #3C3C3C, #202124): the flake on
 // the tile 5.28:1; the tile on a light toolbar 4.74:1 or more. On a dark toolbar the tile alone is 2.09:1 to 3.05:1, so
-// it has a rim of the lighter blue, 4.01:1 or more. Each badge has a near-black outline, 4.54:1 or more against its
+// it has a rim of the lighter blue, 4.00:1 or more. Each badge has a near-black outline, 4.53:1 or more against its
 // color and 14.46:1 or more against a light toolbar; on a dark toolbar the outline fades into it, and the colors there
 // are 3.11:1 or more. The drops and puddle stay pale, as on the extension's icon, so the flake leads; they say nothing
 // about the level.
@@ -171,10 +171,12 @@ function tile(ctx, size, level, dark) {
   ctx.ellipse(8.6, 2.0, 4.2, 0.75, 0, 0, Math.PI * 2);
   ctx.fill();
   if (!level) return;
-  // a clear gap cut from the tile around the badge, as in the badge style, so the badge stands apart from it
+  // a clear gap cut from the tile around the badge, as in the badge style, so the badge stands apart from it; erasing
+  // takes the fill's opacity, so an opaque fill, not the drops' pale one, or the gap would be only partly clear
   const x = 11.6, y = 10.4, w = 8;
   ctx.save();
   ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000';
   ctx.beginPath();
   ctx.arc(x + w / 2, y + w / 2, w / 2 + (level === 'warning' ? 1.7 : 1.1), 0, Math.PI * 2);
   ctx.fill();
@@ -188,8 +190,8 @@ function tile(ctx, size, level, dark) {
   ctx.stroke();
 }
 
-// Draws the icon into a 2D context of `size` pixels. `dark` is whether Chrome's toolbar is dark, for the flake's color;
-// `style` is 'badge' (the default, and for any other value), 'melting', or 'tile'.
+// Draws the icon into a 2D context of `size` pixels. `dark` is whether Chrome's toolbar is dark, for the flake's color,
+// or the blue tile's rim; `style` is 'badge' (the default, and for any other value), 'melting', or 'tile'.
 export function drawToolbarIcon(ctx, size, level, dark, style = 'badge') {
   const s = size / 20;
   ctx.save();
@@ -211,6 +213,7 @@ export function drawToolbarIcon(ctx, size, level, dark, style = 'badge') {
     const x = 12, y = 10.5, w = 7.5;
     ctx.save();
     ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = '#000';  // opaque, so the ring is fully clear (erasing takes the fill's opacity)
     ctx.beginPath();
     ctx.arc(x + w / 2, y + w / 2, w / 2 + (level === 'warning' ? 1.6 : 1), 0, Math.PI * 2);
     ctx.fill();
