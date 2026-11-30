@@ -385,24 +385,44 @@ async function openChatSettings({ create = true } = {}) {
   return { ok: true, count: 0, done: W.DONE.chatOpened };
 }
 
+// Why extensions may not pause now, or '' when they may: only with Pause extensions on (the person's own setting),
+// and for memory only while Auto says memory is short, since the pause ends when Auto goes back to off; started with
+// Auto already off, nothing would end it.
+const restRefused = (st, reason) => {
+  if (!st.restEnabled) return W.PAUSE_OFF;
+  if (reason === 'memory' && (st.auto?.mode || 'off') === 'off') return W.PAUSE_NOT_NEEDED;
+  return '';
+};
+
+// Every way to pause extensions comes through here, so the checks live here rather than in each caller. They are
+// checked again as the pause is recorded and before each extension is turned off, since the person can change a
+// setting, or memory can clear, while Chrome answers.
 async function restExtensions(reason) {
   const s = await store.load();
-  // Every way to pause extensions comes through here, so the checks live here rather than in each caller: only with
-  // Pause extensions on (the person's own setting), and for memory only while Auto says memory is short, since the
-  // pause ends when Auto goes back to off; started with Auto already off, nothing would end it.
-  if (!s.restEnabled) return { ok: false, count: 0, done: W.PAUSE_OFF };
-  if (reason === 'memory' && (s.auto?.mode || 'off') === 'off') return { ok: false, count: 0, done: W.PAUSE_NOT_NEEDED };
+  const refused = restRefused(s, reason);
+  if (refused) return { ok: false, count: 0, done: refused };
   if (!(await hasManagement())) return { ok: false, count: 0, done: W.DONE.restNeedsYes };
   const [exts, tabs] = await Promise.all([chrome.management.getAll(), tabsNow({})]);
   const open = withOpenTabs(tabs);
-  const ids = restPlan(exts, s.safeList, chrome.runtime.id, open);
-  const spared = restPlan(exts, s.safeList, chrome.runtime.id).filter((id) => !ids.includes(id));
-  if (spared.length) log('rest', `Left on ${exts.filter((e) => spared.includes(e.id)).map((e) => e.name).join(', ')}: its tabs are open`);
   // Recorded before any is turned off, so a worker stopped halfway still knows to turn them back on. Turning on
   // one that was never turned off does nothing, so recording too many is harmless; recording too few isn't.
-  await store.change((st) => ({ rest: { ids: [...new Set([...st.rest.ids, ...ids])], session: st.rest.session || reason === 'session', memory: st.rest.memory || reason === 'memory' } }));
+  let ids = [];
+  let spared = [];
+  let late = '';
+  await store.change((st) => {
+    late = restRefused(st, reason);
+    if (late) return null;
+    ids = restPlan(exts, st.safeList, chrome.runtime.id, open);
+    spared = restPlan(exts, st.safeList, chrome.runtime.id).filter((id) => !ids.includes(id));
+    return { rest: { ids: [...new Set([...st.rest.ids, ...ids])], session: st.rest.session || reason === 'session', memory: st.rest.memory || reason === 'memory' } };
+  });
+  if (late) return { ok: false, count: 0, done: late };
+  if (spared.length) log('rest', `Left on ${exts.filter((e) => spared.includes(e.id)).map((e) => e.name).join(', ')}: its tabs are open`);
   const rested = [];
   for (const id of ids) {
+    // Pause extensions turned off, the pause ended, or this one moved to Always on, since the last one: it stays on.
+    const now = await store.load();
+    if (restRefused(now, reason) || !now.rest.ids.includes(id)) continue;
     try {
       await chrome.management.setEnabled(id, false);
       rested.push(id);
@@ -1466,7 +1486,7 @@ chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'tick') {
     // Cool Head sends a reading every 10 seconds; if none has come for 35, act as if the link dropped.
     store.load().then(async (s) => {
-      if (s.link.status === 'linked' && !autoAllowed(s.link, Date.now()) && s.auto.mode !== 'off') {
+      if (s.link.status === 'linked' && !autoAllowed(s.link, Date.now()) && (s.auto.mode !== 'off' || s.rest.memory)) {
         await store.change((st) => ({ auto: AUTO_OFF, rest: { ...st.rest, memory: false } }));
         await wakeExtensionsIfDone();
       }
