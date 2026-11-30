@@ -1,0 +1,1 @@
+- Settings opens on General every time, instead of on whichever tab was open when it last closed. Switching to Look still holds until Settings closes.
