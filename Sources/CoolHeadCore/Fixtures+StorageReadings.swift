@@ -203,6 +203,7 @@ extension Fixture {
         // a fall of 2 hours 5 minutes is not 3 hours; a 20-minute runaway is not 1 hour; three 10-minute awake spells are
         // 30 minutes, not 3 hours
         let twoFive = S.fall(steadyFall(minutes: 125, perReading: 0.125, endFree: 40))
+        let twoForty = S.fall(steadyFall(minutes: 160, perReading: 0.125, endFree: 40))      // rounds to 3 hours, has not run 3
         let twenty = S.fall(steadyFall(minutes: 20, perReading: 5, endFree: 200))
         var spells: [S.Point] = []
         for h in [2.0, 1, 0] { for i in 0...2 { spells.append(.init(at: now.addingTimeInterval(-h * 3600 - Double(2 - i) * 300), free: UInt64((40 + h + 0.5 * Double(2 - i)) * gb))) } }
@@ -226,11 +227,11 @@ extension Fixture {
         let nerdyFree = under?.nerdy?.saw.first { $0.name == "Free storage" }?.value
         let oneHour = S.cards(storagePoints(hours: 1, perHour: 30, endFree: 100, now: now), now: now).first
         let fallRow = oneHour?.nerdy?.saw.first { $0.name == "Fall" }?.value ?? ""
-        let rRev = twoFive == nil && twenty == nil && S.fall(spells) == nil && stopped50.isEmpty && stopped20.count == 1 && S.run(restarted) == nil
+        let rRev = twoFive == nil && twoForty == nil && twenty == nil && S.fall(spells) == nil && stopped50.isEmpty && stopped20.count == 1 && S.run(restarted) == nil
             && missedBytes?.bytes == UInt64(36 * 0.15 * gb) && missedBytes?.app != nil && endedWriter?.bytes == missedBytes?.bytes && endedWriter?.app == nil
             && under?.card.headline.contains("29 GB free") == true && nerdyFree?.hasPrefix("29 GB") == true
             && fallRow.contains("1 hour awake") && !fallRow.contains("hours")
-        review.append(("storage-review-cases", rRev, "2 h 5 min: \(twoFive == nil ? "none" : "a fall"); 20 minutes at 60 GB an hour: \(twenty == nil ? "none" : "a fall"); three 10-minute spells: \(S.fall(spells) == nil ? "none" : "a fall"); 50 minutes steady: \(stopped50.count) cards, 20 minutes: \(stopped20.count); freed by a restart: \(S.run(restarted) == nil ? "none" : "a run"); one missed reading: \(missedBytes.map { S.gbText($0.bytes) } ?? "none"), ended: \(endedWriter.map { S.gbText($0.bytes) + ($0.app == nil ? ", no Quit" : ", Quit") } ?? "none"); free under the line: \(nerdyFree ?? "none"); fall row: \(fallRow)"))
+        review.append(("storage-review-cases", rRev, "2 h 5 min: \(twoFive == nil ? "none" : "a fall"); 2 h 40 min: \(twoForty == nil ? "none" : "a fall"); 20 minutes at 60 GB an hour: \(twenty == nil ? "none" : "a fall"); three 10-minute spells: \(S.fall(spells) == nil ? "none" : "a fall"); 50 minutes steady: \(stopped50.count) cards, 20 minutes: \(stopped20.count); freed by a restart: \(S.run(restarted) == nil ? "none" : "a run"); one missed reading: \(missedBytes.map { S.gbText($0.bytes) } ?? "none"), ended: \(endedWriter.map { S.gbText($0.bytes) + ($0.app == nil ? ", no Quit" : ", Quit") } ?? "none"); free under the line: \(nerdyFree ?? "none"); fall row: \(fallRow)"))
 
         review.append(("storage-recent-update", rU, "2 hours ago: \(S.recentUpdate(u, now: now)?.name ?? "none")"))
         return review
