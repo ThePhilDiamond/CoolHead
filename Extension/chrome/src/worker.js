@@ -296,7 +296,7 @@ async function startSession(tabIds) {
   await store.change(() => ({ session: { active: true, tabIds: plan.sessionIds, startedAt: now } }));
   const slept = await sleepMany(plan.sleep, { why: () => 'outside the session you started' });
   log('you', `Started a session with ${plan.sessionIds.length} tabs; ${slept.length} slept`);
-  if (s.restEnabled) await restExtensions('session');
+  await restExtensions('session');
   await refreshBadge();
   await maybeReport(true);
   return W.DONE.started(plan.sessionIds.length, slept.length);
@@ -386,8 +386,13 @@ async function openChatSettings({ create = true } = {}) {
 }
 
 async function restExtensions(reason) {
-  if (!(await hasManagement())) return { ok: false, count: 0, done: W.DONE.restNeedsYes };
   const s = await store.load();
+  // Every way to pause extensions comes through here, so the checks live here rather than in each caller: only with
+  // Pause extensions on (the person's own setting), and for memory only while Auto says memory is short, since the
+  // pause ends when Auto goes back to off; started with Auto already off, nothing would end it.
+  if (!s.restEnabled) return { ok: false, count: 0, done: W.PAUSE_OFF };
+  if (reason === 'memory' && (s.auto?.mode || 'off') === 'off') return { ok: false, count: 0, done: W.PAUSE_NOT_NEEDED };
+  if (!(await hasManagement())) return { ok: false, count: 0, done: W.DONE.restNeedsYes };
   const [exts, tabs] = await Promise.all([chrome.management.getAll(), tabsNow({})]);
   const open = withOpenTabs(tabs);
   const ids = restPlan(exts, s.safeList, chrome.runtime.id, open);
@@ -483,12 +488,13 @@ async function onLinkState(state) {
   if (after !== before) {
     log('memory', `Auto went from ${before} to ${after}`);
     // Resting on tight memory is part of Auto, and only when the person lets Auto follow Cool Head.
-    if (after === 'veryTight' && s.restEnabled && s.level === 'auto' && autoAllowed(s.link, now)) await restExtensions('memory');
-    // Memory has cleared: extensions rested for memory come back, whoever asked (Auto or Cool Head's card).
-    if (after === 'off') {
-      await store.change((st) => ({ rest: { ...st.rest, memory: false } }));
-      await wakeExtensionsIfDone();
-    }
+    if (after === 'veryTight' && s.level === 'auto' && autoAllowed(s.link, now)) await restExtensions('memory');
+  }
+  // Memory has cleared: extensions rested for memory come back, whoever asked (Auto or Cool Head's card). Checked on
+  // every reading with Auto off, not only the one that turned it off, so a pause for memory never outlasts it.
+  if (after === 'off' && s.rest.memory) {
+    await store.change((st) => ({ rest: { ...st.rest, memory: false } }));
+    await wakeExtensionsIfDone();
   }
   // Auto sleeps one tab per reading, oldest first; the next reading, 10 seconds on, decides whether another goes.
   if (s.level === 'auto' && !s.session?.active) await sweep();
@@ -527,8 +533,7 @@ async function answerLinkRequest({ action }) {
       if (offlineHeld(s)) return { ok: false, count: 0, done: W.DONE.offlineHeld };
       return hideUnusedGroups(tabs, ctx);
     case 'restExtensions':
-      // only with Pause extensions on, the person's own setting: nothing from outside it turns an extension off
-      if (!s.restEnabled) return { ok: false, count: 0, done: W.PAUSE_OFF };
+      // only with Pause extensions on, and only while memory is short: restExtensions checks both
       return restExtensions('memory');
     case 'openExtensionsList': {
       await store.save({ popupScreen: 'safe' });
@@ -972,9 +977,17 @@ async function act(m) {
         await wakeExtensionsIfDone();
       }
       return '';
-    case 'safeMove':
-      await store.change((s) => ({ safeList: move(s.safeList, m.id, m.toAlwaysOn) }));
+    case 'safeMove': {
+      const s = await store.change((st) => ({ safeList: move(st.safeList, m.id, m.toAlwaysOn) }));
+      // Kept on now: one paused earlier comes back at once, rather than when its pause ends.
+      if (m.toAlwaysOn && s.rest.ids.includes(m.id) && (await hasManagement())) {
+        await chrome.management.setEnabled(m.id, true).catch(() => {});
+        await store.change((st) => ({ rest: { ...st.rest, ids: st.rest.ids.filter((x) => x !== m.id) } }));
+        log('rest', 'Turned 1 extension back on: you moved it to Always on');
+        await maybeReport();
+      }
       return '';
+    }
     case 'keepSite': {
       const host = String(m.host || '').toLowerCase();
       if (!host) return W.DONE.failed;
