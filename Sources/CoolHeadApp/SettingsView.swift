@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage("iconStyle") private var iconStyle = "badge"
     @AppStorage(RunningStrip.gaugesKey) private var gauges = false
     @AppStorage(Verbose.key) private var verbose = false
+    @AppStorage(LakeRule.settingKey) private var lake = true
     @AppStorage(AppearanceChoice.key) private var appearance = AppearanceChoice.system.rawValue
     @AppStorage(ChromeLinkServer.autoKey) private var chromeAuto = true
     @State private var login = LoginItem.on
@@ -107,6 +108,9 @@ struct SettingsView: View {
                             SettingSwitch(title: "Show usage and temperature",
                                           detail: "Gauges at the top of the panel.", on: $gauges)
                             Divider()
+                            // on to start: the calm state, a lake under the top row while nothing needs a look
+                            SettingSwitch(title: "Show the lake", detail: "At the top of the panel while nothing needs a look.", on: $lake)
+                            Divider()
                             // off to start: for power users, who want the figures and sources on the card itself
                             SettingSwitch(title: "Verbose mode", detail: "Key figures in place of each card's explanation.", on: $verbose)
                         }
@@ -189,7 +193,7 @@ struct SettingSwitch: View {
 /// level means.
 struct IconStylePicker: View {
     @Binding var style: String
-    static let levels: [(Watcher.Level, String)] = [(.good, "All good"), (.warning, "Worth watching"), (.issue, "Problem")]
+    static let levels: [(Watcher.Level, String)] = [(.good, "All good"), (.warning, "Needs a look"), (.issue, "Problem")]
     /// Each style's name, and how it shows the level besides color: both work without it, the badge by its shapes and the
     /// melting snowflake by its drawings, so each line says so.
     static let styles: [(String, String, String)] = [("badge", "Status badge", "Shapes and colors"),

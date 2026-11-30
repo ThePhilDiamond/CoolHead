@@ -25,7 +25,7 @@ The pale blue keeps the text color, 11.4:1 or more in light and 9.2:1 or more in
 | Status | Color | Used for |
 |---|---|---|
 | All good | macOS green | the top row's wash, gauges, the menu bar badge |
-| Worth watching | yellow `#FFBD00` | the same |
+| Needs a look | yellow `#FFBD00` | the same |
 | Problem | macOS red | the same; "ends without saving" on options |
 | Caution | macOS orange | warnings on cards |
 | The Caution tag on an option | white on red `#C62828`, 5.6:1, the same in light and dark | Caution beside an option's other tags; red words on a gray or pink tag measured 2.0:1 to 2.4:1 |
