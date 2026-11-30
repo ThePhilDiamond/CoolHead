@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <title>Toolbar icon preview</title>
-  <!-- The toolbar icon at every level, on a light and a dark toolbar, at its real sizes and enlarged; for screenshots. -->
+  <!-- The toolbar icon at every level, on a light and a dark toolbar, at its real sizes and enlarged; for screenshots.
+       ?style=melting or ?style=tile for the other styles; the badge style without it. -->
   <style>
     body { margin: 0; font: 13px -apple-system, system-ui, sans-serif; }
     .bar { display: flex; gap: 28px; align-items: flex-end; padding: 18px 24px; }
@@ -17,6 +18,7 @@
   <div class="bar dark" id="dark"></div>
   <script type="module">
     import { drawToolbarIcon } from '../src/logic/toolbar-icon.js';
+    const style = new URLSearchParams(location.search).get('style') || 'badge';
     const levels = [[null, 'Not linked'], ['good', 'Fine'], ['warning', 'Tight'], ['issue', 'Very tight']];
     for (const dark of [false, true]) {
       const bar = document.getElementById(dark ? 'dark' : 'light');
@@ -27,7 +29,7 @@
           c.width = size * 2; c.height = size * 2;  // drawn at 2x, as on a Retina screen
           c.style.width = cls ? '' : `${size}px`;
           if (cls) c.className = cls;
-          drawToolbarIcon(c.getContext('2d'), size * 2, level, dark);
+          drawToolbarIcon(c.getContext('2d'), size * 2, level, dark, style);
           fig.append(c, ' ');
         }
         const cap = document.createElement('figcaption'); cap.textContent = name; fig.append(cap);

@@ -3,6 +3,7 @@
 // right whose shape and color both carry the level, for people who can't tell the colors apart: green circle, memory
 // is fine; yellow triangle, memory is tight or slowing the Mac; red octagon, memory is very tight. No badge when
 // there's no reading from Cool Head, since Chrome's own memory figure on a Mac doesn't say whether memory is short.
+// Two more styles from Settings: the melting snowflake, as Cool Head's; and the blue tile, Chrome's own, for contrast.
 // Drawn in the menu bar icon's 20 by 18 point box, y up, and scaled, so it's sharp at 16 and 32 pixels.
 
 const ICE = '#59B8FF';
@@ -115,9 +116,15 @@ function badgePath(ctx, level, x, y, w) {
   }
 }
 
-// The two styles, as Cool Head's Settings offer them (SettingsView.swift, IconStylePicker): the badge shows the level
-// by its shape and color; the melting snowflake by its drawing alone, with no color needed.
-export const ICON_STYLES = ['badge', 'melting'];
+// The styles: the first two as Cool Head's Settings offer them (SettingsView.swift, IconStylePicker), the badge showing
+// the level by its shape and color and the melting snowflake by its drawing alone, with no color needed; then the blue
+// tile, which Cool Head's menu bar doesn't have, the badge's shapes and colors on the extension's own icon.
+export const ICON_STYLES = ['badge', 'melting', 'tile'];
+
+// The stored style, or the badge for anything else (nothing stored yet, or a value from another version).
+export function iconStyleOf(v) {
+  return ICON_STYLES.includes(v) ? v : 'badge';
+}
 
 // The melting style (MenuIcon.melting): a whole snowflake when all is well or there's no reading; tight, it droops and
 // drips into a puddle; very tight, it bursts into flames.
@@ -136,8 +143,55 @@ function melting(ctx, level, stroke) {
   flake(ctx, 10, 9, 7.5, 1.4);
 }
 
-// Draws the icon into a 2D context of `size` pixels. `dark` is whether Chrome's toolbar is dark, for the flake's color;
-// `style` is 'badge' (the default) or 'melting'.
+// The blue tile style, for people who want more contrast: the extension's own icon (scripts/make-icon.swift,
+// drawMelting), a white snowflake on a Cool Head blue tile, with the badge style's shapes and colors at its top right.
+// Contrast, against Chrome's light toolbars (#FFFFFF, #F1F3F4) and dark ones (#35363A, #3C3C3C, #202124): the flake on
+// the tile 5.28:1; the tile on a light toolbar 4.74:1 or more. On a dark toolbar the tile alone is 2.09:1 to 3.05:1, so
+// it has a rim of the lighter blue, 4.00:1 or more. Each badge has a near-black outline, 4.53:1 or more against its
+// color and 14.46:1 or more against a light toolbar; on a dark toolbar the outline fades into it, and the colors there
+// are 3.11:1 or more. The drops and puddle stay pale, as on the extension's icon, so the flake leads; they say nothing
+// about the level.
+const TILE = '#1769D1', TILE_RIM = '#4A9EFF', OUTLINE = '#202124';
+function tile(ctx, size, level, dark) {
+  const small = size <= 16;
+  ctx.beginPath();
+  ctx.roundRect(0.6, 0.4, 16.4, 16.4, 3.6);
+  ctx.fillStyle = TILE;
+  ctx.fill();
+  if (dark) {
+    ctx.strokeStyle = TILE_RIM;
+    ctx.lineWidth = small ? 1.1 : 0.8;
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#FFFFFF';
+  const tips = droopingFlake(ctx, 8.6, 9.4, 6.0, small ? 1.7 : 1.5);
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  tips.forEach((t, k) => drop(ctx, t[0], t[1] - 1.9 - (k % 2) * 0.6, 0.85));
+  ctx.beginPath();
+  ctx.ellipse(8.6, 2.0, 4.2, 0.75, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (!level) return;
+  // a clear gap cut from the tile around the badge, as in the badge style, so the badge stands apart from it; erasing
+  // takes the fill's opacity, so an opaque fill, not the drops' pale one, or the gap would be only partly clear
+  const x = 11.6, y = 10.4, w = 8;
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.arc(x + w / 2, y + w / 2, w / 2 + (level === 'warning' ? 1.7 : 1.1), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  badgePath(ctx, level, x, y, w);
+  ctx.fillStyle = BADGE[level];
+  ctx.fill();
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = small ? 1.0 : 0.8;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+
+// Draws the icon into a 2D context of `size` pixels. `dark` is whether Chrome's toolbar is dark, for the flake's color,
+// or the blue tile's rim; `style` is 'badge' (the default, and for any other value), 'melting', or 'tile'.
 export function drawToolbarIcon(ctx, size, level, dark, style = 'badge') {
   const s = size / 20;
   ctx.save();
@@ -146,6 +200,7 @@ export function drawToolbarIcon(ctx, size, level, dark, style = 'badge') {
   ctx.translate(0, size - (size - 18 * s) / 2);
   ctx.scale(s, -s);
   if (style === 'melting') { melting(ctx, level, dark ? '#E8EAED' : '#3C4043'); ctx.restore(); return; }
+  if (style === 'tile') { tile(ctx, size, level, dark); ctx.restore(); return; }
   ctx.strokeStyle = dark ? '#E8EAED' : '#3C4043';
   const tips = droopingFlake(ctx, 8.5, 10.2, 6.4, size <= 16 ? 1.6 : 1.4);
   ctx.fillStyle = ICE;
@@ -158,6 +213,7 @@ export function drawToolbarIcon(ctx, size, level, dark, style = 'badge') {
     const x = 12, y = 10.5, w = 7.5;
     ctx.save();
     ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = '#000';  // opaque, so the ring is fully clear (erasing takes the fill's opacity)
     ctx.beginPath();
     ctx.arc(x + w / 2, y + w / 2, w / 2 + (level === 'warning' ? 1.6 : 1), 0, Math.PI * 2);
     ctx.fill();

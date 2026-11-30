@@ -62,3 +62,32 @@ test('choosing one asks for it by name', () => {
   r.radios.find((e) => e.value === 'dark').listeners.change();
   assert.deepEqual(r.asked.filter((a) => a[0] === 'look'), [['look', 'dark']]);
 });
+
+// The toolbar icon card in the same Settings: a row for each style, the stored one checked, and a click asks for it.
+function iconPicker(iconStyle) {
+  const s = { ...structuredClone(LOCAL_DEFAULTS), ...structuredClone(SESSION_DEFAULTS), ...(iconStyle === undefined ? {} : { iconStyle }) };
+  const v = buildView({ tabs: [], s, now: NOW, focusedWindowId: 1, isMac: true, memInfo: null, version: '1.0.0' });
+  const asked = [];
+  const on = new Proxy({}, { get: (_, k) => (...a) => asked.push([k, ...a]) });
+  const root = new El('div');
+  render(root, v, { screen: 'settings', ticked: new Set() }, on);
+  const rows = [...root.walk()].filter((e) => e.attrs['data-key']?.startsWith('icon-'));
+  return { rows, asked, checked: rows.filter((e) => e.attrs['aria-checked'] === 'true').map((e) => e.attrs['data-key']) };
+}
+
+test('Toolbar icon in Settings: three styles, the blue tile third, the stored one checked, the badge when none or unknown', () => {
+  for (const [stored, want] of [[undefined, 'icon-badge'], ['melting', 'icon-melting'], ['tile', 'icon-tile'], ['sparkly', 'icon-badge']]) {
+    const r = iconPicker(stored);
+    assert.deepEqual(r.rows.map((e) => e.attrs['data-key']), ['icon-badge', 'icon-melting', 'icon-tile'], String(stored));
+    assert.deepEqual(r.checked, [want], String(stored));
+  }
+  const tile = iconPicker('badge').rows[2];
+  assert.equal(tile.attrs['aria-label'], 'Blue tile. Higher contrast');
+  assert.equal([...tile.walk()].filter((e) => e.tagName === 'CANVAS').length, 3);
+});
+
+test('choosing the blue tile asks for it by name', () => {
+  const r = iconPicker('badge');
+  r.rows[2].listeners.click();
+  assert.deepEqual(r.asked.filter((a) => a[0] === 'iconStyle'), [['iconStyle', 'tile']]);
+});

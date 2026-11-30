@@ -365,7 +365,7 @@ export const LOOK_TITLE = 'Appearance';
 export const LOOK_CHOICES = [['system', 'System', 'Matches Chrome, which follows your computer unless you set it.'], ['light', 'Light', null], ['dark', 'Dark', null]];
 export const ICON_TITLE = 'Toolbar icon';
 export const ICON_LEVELS = ['Memory fine', 'Tight', 'Very tight'];
-export const ICON_STYLES = [['badge', 'Status badge', 'Shapes and colors'], ['melting', 'Melting snowflake', 'Color-blind friendly']];
+export const ICON_STYLES = [['badge', 'Status badge', 'Shapes and colors'], ['melting', 'Melting snowflake', 'Color-blind friendly'], ['tile', 'Blue tile', 'Higher contrast']];
 export const GLANCE_TITLE = 'Back to sleep after a quick look';
 export const GLANCE_WHY = "A sleeping tab you open and leave within 10 seconds sleeps again at once, and does not count as one you use. Not one with a call, typing, or sound.";
 
