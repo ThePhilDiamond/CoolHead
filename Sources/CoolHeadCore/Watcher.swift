@@ -1220,20 +1220,39 @@ public final class Watcher {
         return out
     }
 
+    /// Fast charging while the Mac is warm, at `watts` into the battery. Its own function, so the selftest checks the
+    /// same card the panel shows (card-template, figure-once).
+    static func chargingCard(watts w: Double, now: Date) -> Card {
+        Card(state: .working,
+             CardTemplate("Fast charging", .words("adds heat"), .normal,
+                          evidence: ["Your Mac charges at about \(Int(w.rounded())) W. Charging slows after 80%."]),
+             fixes: [Card.wait(until: nil, now: now, recommended: true),
+                     Fix.guide("unplug", "Unplug for a while", "This shows how. Charging stops adding heat until you connect the charger again.",
+                               steps: ["Unplug the charger.", "Connect it again when your Mac feels cooler."], recommended: true)])
+    }
+
+    /// The Mac is warm with no busy process or charging to point to: the busiest program, if one uses 0.25 cores or
+    /// more, and whether memory is full. Its own function, so the selftest checks the same card the panel shows.
+    static func warmCard(busiest: (String, Double)?, memoryFull: Bool, now: Date) -> Card {
+        Card(state: .working,
+             CardTemplate("Your Mac", .words("is warm, but nothing works hard right now"), .letItCool,
+                          evidence: [busiest.map { "The busiest program is \($0.0), at about \(Fmt.cores($0.1))." },
+                                     memoryFull ? "Apps and programs also use almost all of its memory, so your Mac moves data between memory and storage, which adds work and some heat." : nil].compactMap { $0 },
+                          // rule 8: with little load, heat is the room, the surface or the charger (Apple 102336: 10 to 35°C)
+                          effect: ["Heat can stay after heavy work, or come from a warm room, a soft surface, or charging. Apple says Macs work best between \(Fmt.temperature(10)) and \(Fmt.temperature(35))."]),
+             fixes: [Card.wait(until: nil, now: now, recommended: true),
+                     Fix.guide("air", "Give it air", "This shows how. A hard surface, out of the sun, helps it cool.",
+                               steps: ["Move it onto a hard, flat surface. A bed, sofa, or lap traps heat.", "Keep it out of the sun, with nothing over its vents.", "If you have a stand that lifts it, use it."], recommended: true)])
+    }
+
     /// Cards about the Mac as a whole, which no single process explains.
     private func macCards(_ s: MacState, now: Date, explained: Bool) -> [LiveCard] {
         var out: [LiveCard] = []
         let warm = s.thermal != "nominal"
         let fastCharging = s.charging && (s.batteryWatts ?? 0) > 15
         if fastCharging, let w = s.batteryWatts, warm {
-            var lc = LiveCard(id: "charging", pid: nil, card: Card(
-                state: .working,
-                CardTemplate("Fast charging", .words("adds heat"), .normal,
-                             evidence: ["Your Mac charges at about \(Int(w.rounded())) W. Charging slows after 80%."]),
-                fixes: [Card.wait(until: nil, now: now, recommended: true),
-                        Fix.guide("unplug", "Unplug for a while", "This shows how. Charging stops adding heat until you connect the charger again.",
-                                  steps: ["Unplug the charger.", "Connect it again when your Mac feels cooler."], recommended: true)]),
-                details: [], reportSubject: "fast charging adding heat")
+            var lc = LiveCard(id: "charging", pid: nil, card: Watcher.chargingCard(watts: w, now: now),
+                              details: [], reportSubject: "fast charging adding heat")
             lc.nerdy = NerdyStuff.charging(s, card: lc.card, now: now, log: activity, key: lc.cause)
             lc.heatCause = true
             out.append(lc)
@@ -1243,17 +1262,8 @@ public final class Watcher {
             let me = getpid()
             let top = tracks.filter { $0.key != me && $0.value.cores >= 0.25 }.max { $0.value.cores < $1.value.cores }
             let busiest = top.flatMap { t in Proc.path(t.key).map { (($0 as NSString).lastPathComponent, t.value.cores) } }
-            var lc = LiveCard(id: "heat", pid: nil, card: Card(
-                state: .working,
-                CardTemplate("Your Mac", .words("is warm, but nothing works hard right now"), .letItCool,
-                             evidence: [busiest.map { "The busiest program is \($0.0), at about \(Fmt.cores($0.1))." },
-                                        s.memoryLevel != nil ? "Apps and programs also use almost all of its memory, so your Mac moves data between memory and storage, which adds work and some heat." : nil].compactMap { $0 },
-                             // rule 8: with little load, heat is the room, the surface or the charger (Apple 102336: 10 to 35°C)
-                             effect: ["Heat can stay after heavy work, or come from a warm room, a soft surface, or charging. Apple says Macs work best between \(Fmt.temperature(10)) and \(Fmt.temperature(35))."]),
-                fixes: [Card.wait(until: nil, now: now, recommended: true),
-                        Fix.guide("air", "Give it air", "This shows how. A hard surface, out of the sun, helps it cool.",
-                                  steps: ["Move it onto a hard, flat surface. A bed, sofa, or lap traps heat.", "Keep it out of the sun, with nothing over its vents.", "If you have a stand that lifts it, use it."], recommended: true)]),
-                details: [], reportSubject: "warm with no single cause")
+            var lc = LiveCard(id: "heat", pid: nil, card: Watcher.warmCard(busiest: busiest, memoryFull: s.memoryLevel != nil, now: now),
+                              details: [], reportSubject: "warm with no single cause")
             let busyList = tracks.filter { $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
                 .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
             lc.nerdy = NerdyStuff.warm(s, card: lc.card, busiest: busyList, now: now, log: activity, key: lc.cause)

@@ -245,34 +245,7 @@ public struct Fixture {
         // and on inputs the samples don't cover (an independent review's counterexamples): every catalogue entry, calm and
         // long; hangs with programs waiting on them; the memory card with every note at once and storage nearly full; an
         // extra, a rule line, and the CPU limit added to a card. The same rules, and each card from the template.
-        var varied: [(String, Card)] = []
-        // every entry in the catalogue, not only the samples' six: a process that matches it, calm and running long
-        var unmatched: [String] = []
-        for k in Pattern.catalogue {
-            let name = k.names.first ?? "worker"
-            let path = k.pathContains.first.map { "/System/Library/PrivateFrameworks/\($0)/\(name)" } ?? "/usr/libexec/\(name)"
-            let e = catalogueProcess(name, path, mine: false, start: now.addingTimeInterval(-48 * 3600), cores: 1)
-            guard Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == k.id else { unmatched.append(k.id); continue }
-            varied.append(("catalogue \(k.id) calm", Card.make(e, now: now, busySince: now.addingTimeInterval(-300))))
-            varied.append(("catalogue \(k.id) long", Card.make(e, now: now, busySince: now.addingTimeInterval(-min(k.usualHours * 2, 20) * 3600))))
-        }
-        for x in catalogueExamples(now) where unmatched.contains(x.id) {
-            unmatched.removeAll { $0 == x.id }
-            varied.append(("catalogue \(x.id) calm", Card.make(x.evidence, now: now, busySince: now.addingTimeInterval(-300))))
-            varied.append(("catalogue \(x.id) long", Card.make(x.evidence, now: now, busySince: now.addingTimeInterval(-x.long))))
-        }
-        let pausedJob = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "export.py"], cwd: "/Users/x/Photos", start: now.addingTimeInterval(-7200), cores: 0)
-        let appE = Evidence.sample(name: "Foo", path: "/Applications/Foo.app/Contents/MacOS/Foo", start: now.addingTimeInterval(-7200), cores: 1.5)
-        varied += [("hang drive", Hang.card(.diskWait, pausedJob, stuckFor: 300, waiting: ["ffmpeg"], volumes: ["Backup"], now: now)),
-                   ("hang paused in Terminal", Hang.card(.paused, pausedJob, stuckFor: 3600, waiting: ["ffmpeg", "ffmpeg"], terminal: "/System/Applications/Utilities/Terminal.app", now: now)),
-                   ("hang not responding", Hang.card(.notResponding, appE, stuckFor: 60, waiting: ["helper"], now: now))]
-        var full = MacState(); full.memoryPressure = "critical"; full.swapUsedMB = 3000; full.swapTotalMB = 4000; full.swappedOutMB = 900; full.diskFreeBytes = 9_000_000_000
-        varied.append(("memory, every note", MemoryAdvice.card([MemGroup(key: "c", name: "Google Chrome", kind: .browser, bundle: "/Applications/Google Chrome.app", bytes: 5_500_000_000, count: 41)],
-                                                         mac: full, now: now, context: MemoryContext(week: PressureHistory.Week(count: 3, minutes: 0, chromeCount: 3), chrome: chromeParts(now, browserGB: 3.2), companion: .notInstalled),
-                                                         buildData: 14_000_000_000, tabMemoryOn: false)))
-        if let rule = samples["app-on-the-graphics-chip"] { varied.append(("rule line", rule.underRule(app: true))) }
-        if let cap = samples["job-no-signs"] { varied.append(("cpu limit offered", cap.offeringCap(app: false, cores: 3))) }
-        if let intel = samples["intel-app-26"] { varied.append(("intel extra", intel)) }
+        let (varied, unmatched) = Fixture.variedCards(now, samples: samples)
         for (name, c) in varied {
             guard let t = c.template else { templateProblems.append("\(name): not from the template"); continue }
             if c.headline != t.headline { templateProblems.append("\(name): headline is not the template's") }
@@ -531,5 +504,49 @@ extension Fixture {
     static func memoryFigures(_ s: String) -> [String] {
         let re = try! NSRegularExpression(pattern: "[0-9][0-9,.]* (GB|MB)")
         return re.matches(in: s, range: NSRange(s.startIndex..., in: s)).compactMap { Range($0.range, in: s).map { String(s[$0]) } }
+    }
+}
+
+extension Fixture {
+    /// Cards on inputs the samples do not cover (an independent review's counterexamples), for the checks that read
+    /// every card (card-template, figure-once, headline-length): every catalogue entry, calm and long; hangs with
+    /// programs waiting on them; the memory card with every note at once and storage nearly full; an extra, a rule
+    /// line, and the CPU limit added to a card; and the two cards about the Mac as a whole, warm with no cause and fast
+    /// charging. Also the catalogue entries no made-up process matched.
+    static func variedCards(_ now: Date, samples: [String: Card]) -> (cards: [(String, Card)], unmatched: [String]) {
+        var varied: [(String, Card)] = []
+        // every entry in the catalogue, not only the samples' six: a process that matches it, calm and running long
+        var unmatched: [String] = []
+        for k in Pattern.catalogue {
+            let name = k.names.first ?? "worker"
+            let path = k.pathContains.first.map { "/System/Library/PrivateFrameworks/\($0)/\(name)" } ?? "/usr/libexec/\(name)"
+            let e = catalogueProcess(name, path, mine: false, start: now.addingTimeInterval(-48 * 3600), cores: 1)
+            guard Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == k.id else { unmatched.append(k.id); continue }
+            varied.append(("catalogue \(k.id) calm", Card.make(e, now: now, busySince: now.addingTimeInterval(-300))))
+            varied.append(("catalogue \(k.id) long", Card.make(e, now: now, busySince: now.addingTimeInterval(-min(k.usualHours * 2, 20) * 3600))))
+        }
+        for x in catalogueExamples(now) where unmatched.contains(x.id) {
+            unmatched.removeAll { $0 == x.id }
+            varied.append(("catalogue \(x.id) calm", Card.make(x.evidence, now: now, busySince: now.addingTimeInterval(-300))))
+            varied.append(("catalogue \(x.id) long", Card.make(x.evidence, now: now, busySince: now.addingTimeInterval(-x.long))))
+        }
+        let pausedJob = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "export.py"], cwd: "/Users/x/Photos", start: now.addingTimeInterval(-7200), cores: 0)
+        let appE = Evidence.sample(name: "Foo", path: "/Applications/Foo.app/Contents/MacOS/Foo", start: now.addingTimeInterval(-7200), cores: 1.5)
+        varied += [("hang drive", Hang.card(.diskWait, pausedJob, stuckFor: 300, waiting: ["ffmpeg"], volumes: ["Backup"], now: now)),
+                   ("hang paused in Terminal", Hang.card(.paused, pausedJob, stuckFor: 3600, waiting: ["ffmpeg", "ffmpeg"], terminal: "/System/Applications/Utilities/Terminal.app", now: now)),
+                   ("hang not responding", Hang.card(.notResponding, appE, stuckFor: 60, waiting: ["helper"], now: now))]
+        var full = MacState(); full.memoryPressure = "critical"; full.swapUsedMB = 3000; full.swapTotalMB = 4000; full.swappedOutMB = 900; full.diskFreeBytes = 9_000_000_000
+        varied.append(("memory, every note", MemoryAdvice.card([MemGroup(key: "c", name: "Google Chrome", kind: .browser, bundle: "/Applications/Google Chrome.app", bytes: 5_500_000_000, count: 41)],
+                                                         mac: full, now: now, context: MemoryContext(week: PressureHistory.Week(count: 3, minutes: 0, chromeCount: 3), chrome: chromeParts(now, browserGB: 3.2), companion: .notInstalled),
+                                                         buildData: 14_000_000_000, tabMemoryOn: false)))
+        if let rule = samples["app-on-the-graphics-chip"] { varied.append(("rule line", rule.underRule(app: true))) }
+        if let cap = samples["job-no-signs"] { varied.append(("cpu limit offered", cap.offeringCap(app: false, cores: 3))) }
+        if let intel = samples["intel-app-26"] { varied.append(("intel extra", intel)) }
+        // the cards about the Mac as a whole (Watcher.macCards), as the panel makes them: warm with the busiest program
+        // and full memory, warm with neither, and fast charging
+        varied += [("warm, busiest program and full memory", Watcher.warmCard(busiest: ("mds_stores", 0.4), memoryFull: true, now: now)),
+                   ("warm, nothing named", Watcher.warmCard(busiest: nil, memoryFull: false, now: now)),
+                   ("fast charging", Watcher.chargingCard(watts: 61.4, now: now))]
+        return (varied, unmatched)
     }
 }

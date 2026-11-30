@@ -1,0 +1,200 @@
+import Foundation
+
+/// The card gate (docs/CARD-TEMPLATE.md, What the selftest checks): on every sample card and every varied card the
+/// card-template check reads, each figure is said once, and the headline keeps its length (the first sentence at
+/// most 14 words, the verdict 3 to 6).
+extension Fixture {
+    static func cardGateSamples(_ now: Date) -> [(String, Card)] { [] }
+
+    /// Every card the gate reads: the samples, then the varied cards (Fixture.variedCards), each with its name.
+    static func gateCards(_ now: Date) -> [(String, Card)] {
+        let samples = Dictionary(Wording.samples(now: now).map { ($0.0, $0.1) }, uniquingKeysWith: { a, _ in a })
+        return samples.sorted { $0.key < $1.key } + variedCards(now, samples: samples).cards
+    }
+
+    /// The figures in a text, each as the card writes it: a macOS version ("macOS 26.4"), a time of day ("6:25am",
+    /// "2pm"), a percentage or a temperature ("80%", "108°F"), or a number with its unit or what it counts ("5.1 GB",
+    /// "30 W", "3 days", "1,000 cycles", "2 Chrome tabs", "6 of these errors"), or a date ("15 November"). A number
+    /// inside a word or a name ("llama3.2:3b") is not one, nor one after its noun ("USB-C port 1").
+    static func figures(_ s: String) -> [String] {
+        let n = #"(?<![\w.,:/-])\d[\d,]*(?:\.\d+)?"#
+        let pattern = [#"\bmacOS \d+(?:\.\d+)*"#,
+                       #"(?<![\w.,:/-])\d{1,2}(?::\d{2})?(?:am|pm)\b"#,
+                       n + #"(?:%|°[FC])"#,
+                       n + #" (?:GB|MB|KB|TB|W)\b"#,
+                       n + #" (?:January|February|March|April|May|June|July|August|September|October|November|December)\b"#,
+                       n + #" (?!(?:and|or|to|in|at|on|by|for|from|with|is|are|a|an|the)\b)[A-Za-z]+\b"#].joined(separator: "|")
+        let re = try! NSRegularExpression(pattern: pattern)
+        return re.matches(in: s, range: NSRange(s.startIndex..., in: s)).compactMap { Range($0.range, in: s).map { String(s[$0]) } }
+    }
+
+    /// A figure's key, so "3 day" and "3 days" are one figure: lowercase, a plural "s" dropped.
+    static func figureKey(_ f: String) -> String {
+        let l = f.lowercased()
+        return l.range(of: #"^\d[\d,.]* [a-z]+s$"#, options: .regularExpression) != nil ? String(l.dropLast()) : l
+    }
+
+    /// The words a card shows, part by part, in reading order: headline, explanation, then each option's title,
+    /// consequence, and steps (an option that opens an app says its steps in its consequence). The line under the
+    /// recommended option is left out: it is written from fixed words and has no figure. Names with a digit are masked, as
+    /// CardTemplate.problems masks names, so a number in an app's name is not a figure. In a step, quoted words are
+    /// what the person types or says, and a figure there stays in its step (notes/card-figures-stage3.md, Readings to
+    /// confirm): they are left out.
+    static func shownParts(_ c: Card) -> [(String, String)] {
+        var parts = [("headline", c.headline), ("explanation", c.explanation)]
+        for f in c.fixes {
+            parts += [("\(f.id) title", f.title), ("\(f.id) consequence", f.consequence)]
+            switch f.kind {
+            case .guide(let steps): parts += steps.map { ("\(f.id) step", $0) }
+            case .reveal(_, let steps): parts.append(("\(f.id) step", steps))
+            default: break
+            }
+        }
+        let names = (c.names + [c.template?.subject].compactMap { $0 }).filter { !$0.isEmpty && $0.range(of: #"\d"#, options: .regularExpression) != nil }
+            .sorted { $0.count > $1.count }
+        return parts.map { part, raw in
+            var t = raw
+            for n in names { t = t.replacingOccurrences(of: n, with: "Name") }
+            if part.hasSuffix(" step") {
+                t = t.replacingOccurrences(of: #"[\x{201C}"][^\x{201D}"]*[\x{201D}"]"#, with: "Quote", options: .regularExpression)
+            }
+            return (part, t)
+        }
+    }
+
+    /// Each figure said more than once on a card, with every place it is: "80%: explanation, explanation".
+    static func repeatedFigures(_ c: Card) -> [String] {
+        var places: [String: [String]] = [:], order: [String] = []
+        for (part, text) in shownParts(c) {
+            for f in figures(text) {
+                let k = figureKey(f)
+                if places[k] == nil { order.append(k) }
+                places[k, default: []].append(part)
+            }
+        }
+        return order.filter { places[$0]!.count > 1 }.map { "\($0): \(places[$0]!.joined(separator: ", "))" }
+    }
+
+    /// Words in a sentence, as a reader counts them: "3:45pm" and "Mac's" are one each.
+    static func wordCount(_ s: String) -> Int { s.split(whereSeparator: \.isWhitespace).count }
+
+    /// Every verdict, for the length check on verdicts no card in the samples uses. `verdictPosition` has no default,
+    /// so a new verdict stops the build until it has a place, and headline-reader checks that the list holds every
+    /// place in order, so one left out of the list fails too.
+    static func everyVerdict(_ now: Date) -> [CardTemplate.Verdict] {
+        [.normal, .normalAfterUpdate, .notBusyNow, .waitsForYou, .probablyHarmful, .probablyForgot, .longerThanUsual, .moreThanUsual,
+         .waitAFewMinutes, .probablyStuck, .stuck, .notResponding, .stillAddsHeat, .lowOnMemory, .veryLowOnMemory, .probablyLeaks,
+         .mayFail, .needsService, .normalWear, .batteryDrains, .letItCool, .finishAt(now), .almostDone]
+    }
+
+    static func verdictPosition(_ v: CardTemplate.Verdict) -> Int {
+        switch v {
+        case .normal: return 0
+        case .normalAfterUpdate: return 1
+        case .notBusyNow: return 2
+        case .waitsForYou: return 3
+        case .probablyHarmful: return 4
+        case .probablyForgot: return 5
+        case .longerThanUsual: return 6
+        case .moreThanUsual: return 7
+        case .waitAFewMinutes: return 8
+        case .probablyStuck: return 9
+        case .stuck: return 10
+        case .notResponding: return 11
+        case .stillAddsHeat: return 12
+        case .lowOnMemory: return 13
+        case .veryLowOnMemory: return 14
+        case .probablyLeaks: return 15
+        case .mayFail: return 16
+        case .needsService: return 17
+        case .normalWear: return 18
+        case .batteryDrains: return 19
+        case .letItCool: return 20
+        case .finishAt: return 21
+        case .almostDone: return 22
+        }
+    }
+
+    /// Verdicts outside 3 to 6 words, each with its count.
+    static func verdictProblems(_ sentences: [String]) -> [String] {
+        sentences.filter { !(3...6).contains(wordCount($0)) }.map { "verdict \($0) (\(wordCount($0)) words)" }
+    }
+
+    /// The headline's length (notes/card-template-grammar.md, Each slot's grammar): each sentence that is not the
+    /// verdict at most 14 words, and the verdict 3 to 6. Each problem with the sentence and its count.
+    static func headlineProblems(_ c: Card) -> [String] {
+        let verdict = c.template?.verdict?.sentence
+        var out: [String] = []
+        for s in CardTemplate.split(c.headline) {
+            let n = wordCount(s)
+            if s == verdict {
+                if !(3...6).contains(n) { out.append("verdict of \(n) words (\(s))") }
+            } else if n > 14 {
+                out.append("first sentence of \(n) words (\(s))")
+            }
+        }
+        return out
+    }
+
+    static func cardGateChecks(_ now: Date) -> [(String, Bool, String)] {
+        let cards = gateCards(now)
+        // figure-reader: the reader itself, on made-up text and cards, one case for each thing it does, so each passes
+        // now and a break in any of them shows, whatever the real cards say
+        let read = figures("Pages uses 5.1 GB, 600 MB, and 80% of it at 6:25am or 2pm, after 3 days, at 108°F and 30 W, on macOS 26.4, for 1,000 cycles, on 15 November, in 2 Chrome tabs, with 6 of these errors.")
+        let readOK = read == ["5.1 GB", "600 MB", "80%", "6:25am", "2pm", "3 days", "108°F", "30 W", "macOS 26.4", "1,000 cycles", "15 November", "2 Chrome", "6 of"]
+            && figures("llama3.2:3b and v2.1 and com.apple.mds on USB-C port 1 for power").isEmpty
+            && figureKey("3 days") == figureKey("3 day") && figureKey("80%") != figureKey("80 cycles")
+        // every place a card shows words: a repeat between the headline and a step, a title and a step shown in Finder,
+        // and a consequence and the explanation, each found; a figure in quotes in a step (what the person types or says)
+        // left out; a number in a name left out
+        func made(_ head: String, _ explanation: String, _ fixes: [Fix], names: [String] = []) -> Card {
+            var c = Card(state: .working, headline: head, explanation: explanation, fixes: fixes); c.names = names; return c
+        }
+        let places: [(Card, [String])] = [
+            (made("Site is still busy after 3 hours.", "", [Fix.guide("g", "Wait", "This shows how.", steps: ["Wait 3 hours."])]), ["3 hour: headline, g step"]),
+            (made("Xcode build data uses 14 GB.", "", [Fix(id: "r", title: "Delete 14 GB of build data", consequence: "This shows it in Finder.", kind: .reveal("/tmp", "Move 14 GB to the Trash."))]),
+             ["14 gb: headline, r title, r step"]),
+            (made("Site is busy.", "It uses 2 cores.", [Fix(id: "s", title: "Stop it", consequence: "This stops 2 cores.", kind: .stop)]), ["2 core: explanation, s consequence"]),
+            (made("dasd is still busy after 3 days.", "", [Fix.guide("tell", "Tell Apple", "This shows how.", steps: ["In Feedback Assistant, write \u{201C}dasd is busy for 3 days\u{201D}."])]), []),
+            (made("Logic Pro 11 Beta uses 5 GB.", "", [Fix(id: "q", title: "Quit Logic Pro 11 Beta", consequence: "This closes it.", kind: .quitApp("/Applications/Logic Pro.app"))], names: ["Logic Pro 11 Beta"]), []),
+        ]
+        let placeMiss = places.filter { repeatedFigures($0.0) != $0.1 }.map { "\($0.0.headline) gave \(repeatedFigures($0.0)), not \($0.1)" }
+        // and the cards the gate reads: the samples and every kind of varied card, the two cards about the Mac included
+        let names = Set(cards.map(\.0))
+        let inputs = ["memory-chrome", "stuck-after-restart", "hardware-battery-worn", "catalogue-contacts-sync-long", "hang drive", "memory, every note",
+                      "rule line", "cpu limit offered", "warm, busiest program and full memory", "warm, nothing named", "fast charging"].filter { !names.contains($0) }
+        let catalogue = cards.filter { $0.0.hasPrefix("catalogue ") && ($0.0.hasSuffix(" calm") || $0.0.hasSuffix(" long")) }.count
+        let readerOK = readOK && placeMiss.isEmpty && inputs.isEmpty && catalogue == 2 * Pattern.catalogue.count
+        let reader = ("figure-reader", readerOK,
+                      readerOK ? "every kind of figure read, every place on a card, quotes in steps and names left out; \(cards.count) cards read, \(catalogue) of them catalogue entries"
+                      : (["read \(read)"] + placeMiss + inputs.map { "\($0) not read" } + ["\(catalogue) catalogue cards for \(Pattern.catalogue.count) entries"]).joined(separator: "; "))
+        // figure-once: every card the gate reads
+        var repeats: [String] = []
+        for (id, c) in cards { repeats += repeatedFigures(c).map { "\(id) \($0)" } }
+        let figureOnce = ("figure-once", repeats.isEmpty,
+                          repeats.isEmpty ? "all \(cards.count) cards say each figure once" : "\(repeats.count) said twice: " + repeats.joined(separator: "; "))
+        // headline-reader: the count on made-up headlines, a reading of 14 words and one of 15, a verdict of 4 words and
+        // one of 11, and a verdict that leads the headline
+        func head(_ reading: String, _ v: CardTemplate.Verdict?, first: Bool = false) -> [String] {
+            headlineProblems(Card(state: .working, CardTemplate("Photo Export", .words(reading), v, verdictFirst: first), fixes: []))
+        }
+        let thirteen = "is one two three four five six seven eight nine ten eleven"
+        let measureOK = head(thirteen, .moreThanUsual).isEmpty
+            && head(thirteen + " twelve", .moreThanUsual) == ["first sentence of 15 words (Photo Export \(thirteen) twelve.)"]
+            && head("is done", .lowOnMemory) == ["verdict of 11 words (\(CardTemplate.Verdict.lowOnMemory.sentence))"]
+            && head("uses the most, 5.1 GB", .lowOnMemory, first: true) == ["verdict of 11 words (\(CardTemplate.Verdict.lowOnMemory.sentence))"]
+            && head("is done", nil).isEmpty && wordCount("It will finish at about 3:45pm.") == 6
+            && verdictProblems(["It is stuck.", "Stuck.", "One two three four five six seven."]) == ["verdict Stuck. (1 words)", "verdict One two three four five six seven. (7 words)"]
+            // 23 verdicts: a new one adds its place in verdictPosition, in everyVerdict, and here
+            && everyVerdict(now).map(verdictPosition) == Array(0...22) && Set(everyVerdict(now).map(\.sentence)).count == 23
+        let headReader = ("headline-reader", measureOK, measureOK ? "14 words pass and 15 fail; a verdict of 4 passes and 11 fails, leading or not" : "the count is wrong on made-up headlines")
+        // headline-length: every card's headline, and every verdict, used by a sample or not
+        var long: [String] = []
+        for (id, c) in cards { long += headlineProblems(c).map { "\(id): \($0)" } }
+        let verdicts = verdictProblems(everyVerdict(now).map(\.sentence))
+        let headline = ("headline-length", long.isEmpty && verdicts.isEmpty,
+                        long.isEmpty && verdicts.isEmpty ? "all \(cards.count) cards: first sentence at most 14 words, verdict 3 to 6; every verdict 3 to 6"
+                        : (long + verdicts).joined(separator: "; "))
+        return [reader, figureOnce, headReader, headline]
+    }
+}
