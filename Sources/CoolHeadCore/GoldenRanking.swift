@@ -69,6 +69,13 @@ enum GoldenRanking {
     virtual-machine · job · unknown · → lookup · lookup, stop, cooler, share
     web-page-in-app · web-page-in-app · unknown · → quit · quit, lookup
     macos-service-for-app · served · unknown · → quit · quit, lookup
+    storage-filling-icons · - · unknown · → icons · icons, restart, disk
+    storage-filling-fast · - · unknown · → disk · disk, snapshots, share
+    storage-filling-folder · - · unknown · → quit · quit, folder
+    storage-filling-unknown · - · unknown · → disk · disk, snapshots, share
+    storage-almost-full · - · unknown · → builddata · builddata, disk
+    storage-almost-full-after-update · - · unknown · → disk · disk
+    storage-almost-full-falling · - · unknown · → quit · quit, disk, lookup
     macos-unknown-low-priority · unknown-service · working · → none · lookup
     macos-unknown-normal-priority · unknown-service · unknown · → none · lookup
     background-helper · job · unknown · → cooler · cooler, agent, lookup, share

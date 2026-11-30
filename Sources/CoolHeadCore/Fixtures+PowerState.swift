@@ -106,6 +106,9 @@ extension Fixture {
         var small = night!; small.chargeTo = 80
         let n1 = nightCards.first?.card.headline == "Your Mac lost 19% of its battery while asleep, and woke 30 times. This is more than usual."
             && nightCards.first?.card.explanation.contains("Most wakes were for the network") == true
+            // when it slept, the day first (Fmt.range), on the card and in Nerdy stuff
+            && nightCards.first?.card.explanation.hasPrefix("It slept \(Fmt.range(night!.from, night!.to)). ") == true
+            && nightCards.first?.details.contains { $0.hasPrefix("Slept: \(Fmt.range(night!.from, night!.to)) (") } == true
             && cards(busy: false, lowPower: nil, night: plugged).isEmpty && cards(busy: false, lowPower: nil, night: small).isEmpty
             && PowerState.cards(lowPower: nil, lowPowerNow: false, onPower: true, busy: false, holds: [], who: who, night: night,
                                 now: morning.addingTimeInterval(8 * 3600)).isEmpty

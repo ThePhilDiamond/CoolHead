@@ -89,6 +89,10 @@ public struct Fix: Identifiable {
     public var holdBack = false
     /// Set where the option is made when what it loses differs from its kind's usual (see `caution`).
     public var cautionOverride: Bool? = nil
+    /// For a guide: a Terminal command shown under a step (by the step's index), exactly as it must be typed, in a pane
+    /// that copies it on a click, so nobody types a command that needs an administrator's password. Cool Head never
+    /// runs it. Commands are not words, so the card's word checks leave them out.
+    public var commands: [Int: String] = [:]
 
     public init(id: String, title: String, consequence: String, kind: Kind, recommended: Bool = false,
                 resultOverride: Result? = nil, holdBack: Bool = false, cautionOverride: Bool? = nil) {
@@ -111,8 +115,11 @@ public struct Fix: Identifiable {
     }
 
     /// An option that shows how to do something Cool Head can't do itself: `steps` appear under it when pressed.
-    public static func guide(_ id: String, _ title: String, _ consequence: String, steps: [String], recommended: Bool = false) -> Fix {
-        Fix(id: id, title: title, consequence: consequence, kind: .guide(steps), recommended: recommended)
+    public static func guide(_ id: String, _ title: String, _ consequence: String, steps: [String], commands: [Int: String] = [:],
+                             recommended: Bool = false) -> Fix {
+        var f = Fix(id: id, title: title, consequence: consequence, kind: .guide(steps), recommended: recommended)
+        f.commands = commands
+        return f
     }
 
     static let activityMonitor = "/System/Applications/Utilities/Activity Monitor.app"
@@ -653,10 +660,33 @@ public enum Fmt {
         return " on \(day(d))"
     }
 
-    /// Two times, with their day said once when they share it: "4:40am to 12:15pm on 16 November", "1:10pm to 5:30pm
-    /// yesterday"; across midnight each says its own: "11:40pm yesterday to 7:15am".
+    /// A day as it leads its time: `today` (nothing, or "today"), "yesterday", "tomorrow", or "on 3 December".
+    static func dayFirst(_ d: Date, today: String = "") -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return today }
+        if cal.isDateInYesterday(d) { return "yesterday" }
+        if cal.isDateInTomorrow(d) { return "tomorrow" }
+        return "on \(day(d))"
+    }
+
+    /// A time with its day first, where a day is said: "at 2:10pm", "yesterday at 11:50pm", "on 16 November at 4:40am";
+    /// `sayToday` gives "today at 12:27am".
+    public static func at(_ d: Date, sayToday: Bool = false) -> String {
+        let lead = dayFirst(d, today: sayToday ? "today" : "")
+        return (lead.isEmpty ? "" : lead + " ") + "at \(clock(d))"
+    }
+
+    /// Two times as a span, the day first and said once when they share it: "from 2:10pm to 2:50pm", "yesterday from
+    /// 1:10pm to 5:30pm", "on 16 November from 4:40am to 12:15pm" (a shared day said last reads as two days). Across
+    /// days each time keeps its own day beside it, today included, which is two words shorter than the day first:
+    /// "from 11:40pm yesterday to 7:15am today", "from 11:40pm on 15 November to 7:15am on 16 November".
     public static func range(_ a: Date, _ b: Date) -> String {
-        daySaid(a) == daySaid(b) ? "\(clock(a)) to \(clock(b))\(daySaid(a))" : "\(time(a)) to \(time(b))"
+        if daySaid(a) == daySaid(b) {
+            let lead = dayFirst(a)
+            return (lead.isEmpty ? "" : lead + " ") + "from \(clock(a)) to \(clock(b))"
+        }
+        func named(_ d: Date) -> String { clock(d) + (daySaid(d).isEmpty ? " today" : daySaid(d)) }
+        return "from \(named(a)) to \(named(b))"
     }
 
     /// A day alone: 3 December.

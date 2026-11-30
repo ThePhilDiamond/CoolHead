@@ -16,7 +16,7 @@ If a fix caused trouble, or Cool Head is not working right, use **Report a probl
 
 ## Share a case it couldn't explain
 
-When a card says "Can't tell" or "looks stuck", **Share this case** shows you an anonymised report and opens it as a GitHub issue for you to submit. You see every word first. `coolhead case <name or PID>` prints the same report in Terminal (see [Command line](README.md#command-line) for how to run it).
+When a card says "Can't tell" or "probably stuck", **Share this case** shows you an anonymised report and opens it as a GitHub issue for you to submit. You see every word first. `coolhead case <name or PID>` prints the same report in Terminal (see [Command line](README.md#command-line) for how to run it).
 
 ## Teach it a pattern
 

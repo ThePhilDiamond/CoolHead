@@ -2,7 +2,7 @@ import Foundation
 
 /// The card gate (docs/CARD-TEMPLATE.md, What the selftest checks): on every sample card and every varied card the
 /// card-template check reads, each figure is said once, and the headline keeps its length (the first sentence at
-/// most 14 words, the verdict 3 to 6, and a verdict that leads the headline at most 14, as the first sentence); the
+/// most 14 words, the verdict 3 to 9, and a verdict that leads the headline at most 14, as the first sentence); the
 /// lines under a trusted card keep the word list.
 extension Fixture {
     static func cardGateSamples(_ now: Date) -> [(String, Card)] { [] }
@@ -102,7 +102,8 @@ extension Fixture {
                 .waitAFewMinutes, .probablyStuck, .stuck, .notResponding, .stillAddsHeat, .lowOnMemory, .veryLowOnMemory, .probablyLeaks,
                 .mayFail, .needsService, .normalWear, .batteryDrains, .letItCool,
                 .finishAt(today), .finishAt(day(1).addingTimeInterval(20 * 60)), .finishAt(day(3).addingTimeInterval(3 * 3600 + 29 * 60)),
-                .almostDone]
+                .almostDone, .almostFull,
+                .almostFullAt(today), .almostFullAt(day(1).addingTimeInterval(20 * 60)), .almostFullAt(day(3).addingTimeInterval(3 * 3600 + 29 * 60))]
     }
 
     static func verdictPosition(_ v: CardTemplate.Verdict) -> Int {
@@ -130,11 +131,13 @@ extension Fixture {
         case .letItCool: return 20
         case .finishAt: return 21
         case .almostDone: return 22
+        case .almostFull: return 23
+        case .almostFullAt: return 24
         }
     }
 
     /// The verdicts that lead the headline (`CardTemplate.verdictFirst`, the memory card's): held to the first
-    /// sentence's 14 words, where the verdict is the first sentence, not to a verdict's 3 to 6.
+    /// sentence's 14 words, where the verdict is the first sentence, not to a verdict's 3 to 9.
     static func leads(_ v: CardTemplate.Verdict) -> Bool {
         switch v {
         case .lowOnMemory, .veryLowOnMemory: return true
@@ -142,13 +145,17 @@ extension Fixture {
         }
     }
 
-    /// Verdicts outside 3 to 6 words, or over 14 for verdicts that lead the headline, each with its count.
+    /// A verdict's length: up to 9 words, so a forecast can say what it rests on in a whole sentence ("At this rate, it
+    /// will be low by 4:03pm."); a shorter one is less clear, and an unclear verdict does not help.
+    static let verdictWords = 3...9
+
+    /// Verdicts outside 3 to 9 words, or over 14 for verdicts that lead the headline, each with its count.
     static func verdictProblems(_ sentences: [String], leading: Bool = false) -> [String] {
-        sentences.filter { leading ? wordCount($0) > 14 : !(3...6).contains(wordCount($0)) }.map { "verdict \($0) (\(wordCount($0)) words)" }
+        sentences.filter { leading ? wordCount($0) > 14 : !verdictWords.contains(wordCount($0)) }.map { "verdict \($0) (\(wordCount($0)) words)" }
     }
 
     /// The headline's length (notes/card-template-grammar.md, Each slot's grammar): each sentence that is not the
-    /// verdict at most 14 words, and the verdict 3 to 6; a verdict that leads the headline is its first sentence, and
+    /// verdict at most 14 words, and the verdict 3 to 9; a verdict that leads the headline is its first sentence, and
     /// held to 14. Each problem with the sentence and its count.
     static func headlineProblems(_ c: Card) -> [String] {
         let verdict = c.template?.verdict?.sentence, leading = c.template?.verdictFirst == true
@@ -156,7 +163,7 @@ extension Fixture {
         for s in CardTemplate.split(c.headline) {
             let n = wordCount(s)
             if s == verdict && !leading {
-                if !(3...6).contains(n) { out.append("verdict of \(n) words (\(s))") }
+                if !verdictWords.contains(n) { out.append("verdict of \(n) words (\(s))") }
             } else if n > 14 {
                 out.append("first sentence of \(n) words (\(s))")
             }
@@ -172,12 +179,16 @@ extension Fixture {
         let readOK = read == ["5.1 GB", "600 MB", "80%", "6:25am", "2pm", "3 days", "108°F", "30 W", "macOS 26.4", "1,000 cycles", "15 November", "2 Chrome", "6 of", "-5°C"]
             && figures("llama3.2:3b and v2.1 and com.apple.mds on USB-C port 1 for power, an M2 chip, and x86 apps").isEmpty
             && figureKey("3 days") == figureKey("3 day") && figureKey("80%") != figureKey("80 cycles")
-        // two times say their day once when they share it (Fmt.range), on any day; each its own across midnight
+        // times say their day first (Fmt.range, Fmt.at), once when two share it; across days each its own, beside it
         let cal = Calendar.current, midnight = cal.startOfDay(for: now)
         func at(_ day: Int, _ h: Int, _ m: Int) -> Date { cal.date(bySettingHour: h, minute: m, second: 0, of: cal.date(byAdding: .day, value: day, to: midnight)!)! }
-        let rangeOK = Fmt.range(at(0, 4, 40), at(0, 12, 15)) == "4:40am to 12:15pm" && Fmt.range(at(-1, 13, 10), at(-1, 17, 30)) == "1:10pm to 5:30pm yesterday"
-            && Fmt.range(at(-1, 23, 40), at(0, 7, 15)) == "11:40pm yesterday to 7:15am"
-            && Fmt.range(at(-5, 4, 40), at(-5, 12, 15)) == "4:40am to 12:15pm on \(Fmt.day(at(-5, 0, 0)))"
+        let rangeOK = Fmt.range(at(0, 4, 40), at(0, 12, 15)) == "from 4:40am to 12:15pm" && Fmt.range(at(-1, 13, 10), at(-1, 17, 30)) == "yesterday from 1:10pm to 5:30pm"
+            && Fmt.range(at(-1, 23, 40), at(0, 7, 15)) == "from 11:40pm yesterday to 7:15am today"
+            && Fmt.range(at(-5, 4, 40), at(-5, 12, 15)) == "on \(Fmt.day(at(-5, 0, 0))) from 4:40am to 12:15pm"
+            && Fmt.range(at(-5, 23, 40), at(-4, 7, 15)) == "from 11:40pm on \(Fmt.day(at(-5, 0, 0))) to 7:15am on \(Fmt.day(at(-4, 0, 0)))"
+            && Fmt.range(at(0, 23, 40), at(1, 7, 15)) == "from 11:40pm today to 7:15am tomorrow"
+            && Fmt.at(at(0, 14, 10)) == "at 2:10pm" && Fmt.at(at(0, 14, 10), sayToday: true) == "today at 2:10pm" && Fmt.at(at(-1, 23, 50)) == "yesterday at 11:50pm"
+            && Fmt.at(at(1, 9, 0)) == "tomorrow at 9am" && Fmt.range(at(1, 9, 0), at(1, 9, 30)) == "tomorrow from 9am to 9:30am"
         // every place a card shows words: a repeat between the headline and a step, a title and a step shown in Finder,
         // and a consequence and the explanation, each found; a figure in quotes in a step (what the person types or says)
         // left out; a number in a name left out
@@ -206,12 +217,13 @@ extension Fixture {
         // and the cards the gate reads: the samples and every kind of varied card, the two cards about the Mac included
         let names = Set(cards.map(\.0))
         let inputs = ["memory-chrome", "stuck-after-restart", "hardware-battery-worn", "catalogue-contacts-sync-long", "hang drive", "memory, every note",
-                      "rule line", "cpu limit offered", "warm, busiest program and full memory", "warm, nothing named", "fast charging"].filter { !names.contains($0) }
+                      "rule line", "cpu limit offered", "warm, busiest program and full memory", "warm, nothing named", "fast charging",
+                      "crash loop across midnight, two-word name"].filter { !names.contains($0) }
         let catalogue = cards.filter { $0.0.hasPrefix("catalogue ") && ($0.0.hasSuffix(" calm") || $0.0.hasSuffix(" long")) }.count
-        if !rangeOK { placeMiss.append("a time range on one day gave \(Fmt.range(at(-1, 13, 10), at(-1, 17, 30)))") }
+        if !rangeOK { placeMiss.append("a time range on one day gave \(Fmt.range(at(-1, 13, 10), at(-1, 17, 30))), across days \(Fmt.range(at(-1, 23, 40), at(0, 7, 15)))") }
         let readerOK = readOK && placeMiss.isEmpty && inputs.isEmpty && catalogue == 2 * Pattern.catalogue.count
         let reader = ("figure-reader", readerOK,
-                      readerOK ? "every kind of figure read, every place on a card, quotes in steps and names left out, a time range's day said once; \(cards.count) cards read, \(catalogue) of them catalogue entries"
+                      readerOK ? "every kind of figure read, every place on a card, quotes in steps and names left out, a time's day said first and once; \(cards.count) cards read, \(catalogue) of them catalogue entries"
                       : (["read \(read)"] + placeMiss + inputs.map { "\($0) not read" } + ["\(catalogue) catalogue cards for \(Pattern.catalogue.count) entries"]).joined(separator: "; "))
         // figure-once: every card the gate reads, as it reads normally and in verbose mode (where the readings carry
         // their figures), and the trust line under a trusted job's card, at each of its limits
@@ -251,11 +263,11 @@ extension Fixture {
             && head("is done", .lowOnMemory) == ["verdict of 11 words (\(CardTemplate.Verdict.lowOnMemory.sentence))"]
             && head("uses the most, 5.1 GB", .lowOnMemory, first: true).isEmpty
             && head("is done", nil).isEmpty && wordCount("It finishes at about 3:45pm.") == 5
-            && verdictProblems(["It is stuck.", "Stuck.", "One two three four five six seven."]) == ["verdict Stuck. (1 words)", "verdict One two three four five six seven. (7 words)"]
+            && verdictProblems(["It is stuck.", "Stuck.", "One two three four five six seven eight nine.", "One two three four five six seven eight nine ten."]) == ["verdict Stuck. (1 words)", "verdict One two three four five six seven eight nine ten. (10 words)"]
             && verdictProblems(["Seven words lead the headline on this card.", "\(thirteen) twelve thirteen fourteen."], leading: true) == ["verdict \(thirteen) twelve thirteen fourteen. (15 words)"]
             && everyVerdict(now).filter(leads).count == 2
-            // 23 verdicts: a new one adds its place in verdictPosition, in everyVerdict, and here
-            && Array(Set(everyVerdict(now).map(verdictPosition))).sorted() == Array(0...22) && Set(everyVerdict(now).map(\.sentence)).count == 25
+            // 25 verdicts: a new one adds its place in verdictPosition, in everyVerdict, and here
+            && Array(Set(everyVerdict(now).map(verdictPosition))).sorted() == Array(0...24) && Set(everyVerdict(now).map(\.sentence)).count == 29
         let headReader = ("headline-reader", measureOK, measureOK ? "14 words pass and 15 fail; a verdict of 4 passes and 11 fails, and passes when it leads; a leading verdict of 15 fails" : "the count is wrong on made-up headlines")
         // headline-length: every card's headline, and every verdict, used by a sample or not
         // each sweep with a made-up headline of 15 words, a verdict of 1, and a leading verdict of 15, which must be found
@@ -280,7 +292,7 @@ extension Fixture {
             verdicts.append("a forecast 3 days off: \(farHead) with Nerdy stuff \(farDetails.filter { $0.hasPrefix("Finishes") })")
         }
         let headline = ("headline-length", long.isEmpty && verdicts.isEmpty,
-                        long.isEmpty && verdicts.isEmpty ? "all \(cards.count) cards: first sentence at most 14 words, verdict 3 to 6 (14 when it leads); every verdict too, and a forecast's clock time in Nerdy stuff when it is days off; the made-up ones found"
+                        long.isEmpty && verdicts.isEmpty ? "all \(cards.count) cards: first sentence at most 14 words, verdict 3 to 9 (14 when it leads); every verdict too, and a forecast's clock time in Nerdy stuff when it is days off; the made-up ones found"
                         : (long + verdicts).joined(separator: "; "))
         // trust-words: every line under a trusted card, with card-template's word check (the lines are not written from
         // the template, so card-template does not read them): each reason a trusted card is shown anyway, the memory

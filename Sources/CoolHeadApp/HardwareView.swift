@@ -145,7 +145,7 @@ struct HardwareView: View {
                 .accessibilityHidden(true)
                 HStack(spacing: 8) {
                     if space.low {
-                        Text("Under 20 GB free can slow the Mac.").font(.caption).foregroundStyle(Ink.muted)
+                        Text("Under \(MemoryAdvice.diskGB(MemoryAdvice.lowDiskBytes)) free can slow the Mac.").font(.caption).foregroundStyle(Ink.muted)
                     }
                     Spacer(minLength: 0)
                     if space.low {

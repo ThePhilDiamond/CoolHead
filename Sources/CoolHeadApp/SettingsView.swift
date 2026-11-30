@@ -21,12 +21,12 @@ struct SettingsView: View {
     let updater = Updater.shared
 
     var body: some View {
-        let open = SettingsView.snapshotTab ?? SettingsTab(rawValue: tab) ?? .general
+        let open = SettingsView.snapshotTab ?? tools.settingsPage.tab
         VStack(alignment: .leading, spacing: 0) {
             // the tabs on top of the page, the open one joined to it (see FolderTab), and the ✕ at the right
             HStack(alignment: .center, spacing: 2) {
                 ForEach(SettingsTab.allCases, id: \.self) { t in
-                    FolderTab(tab: t, open: open == t) { tab = t.rawValue }
+                    FolderTab(tab: t, open: open == t) { tools.settingsPage.tab = t }
                 }
                 Spacer()
                 Button { tools.settings = false } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
@@ -135,10 +135,8 @@ struct SettingsView: View {
         .onChange(of: appearance) { Look.applyAll() }
     }
 
-    /// The tab that's open, kept between visits so Settings opens where it was left, as a Mac's Settings window does.
-    @AppStorage("settingsTab") private var tab = SettingsTab.general.rawValue
-    /// Screenshots show General (COOLHEAD_SNAPSHOT_SETTINGS=1 or anything else) or Look (=look), never the tab kept on
-    /// the Mac taking them, and without changing it.
+    /// Screenshots show General (COOLHEAD_SNAPSHOT_SETTINGS=1 or anything else) or Look (=look), whatever tab is clicked.
+    /// The open tab otherwise is Tools.shared.settingsPage.tab, back to General each time Settings opens.
     static let snapshotTab: SettingsTab? = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SETTINGS"].map { $0 == "look" ? .look : .general }
 
     /// The page's shape: rounded like every page, but square at the top left under an open first tab.
@@ -277,13 +275,6 @@ struct CompanionRow: View {
     }
 }
 
-
-/// Settings' two tabs.
-enum SettingsTab: String, CaseIterable {
-    case general, look
-    var name: String { self == .general ? "General" : "Look" }
-    var symbol: String { self == .general ? "gearshape" : "circle.lefthalf.filled" }
-}
 
 /// A tab on top of a page, like a folder's: the open one is the page's own color and edge, open at the bottom into the
 /// page, with its name in Cool Head blue and a short blue bar under it, inset from the tab's sides and above its foot so it

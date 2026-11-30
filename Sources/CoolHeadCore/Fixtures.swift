@@ -55,6 +55,8 @@ public struct Fixture {
         let privacy = [("problem-report-leaks-nothing", problemFound.isEmpty, problemFound.isEmpty ? "no private detail in the problem report" : "leaked: \(problemFound)"),
                        ("case-report-leaks-nothing", found.isEmpty, found.isEmpty ? "no private detail in the report" : "leaked: \(found)"),
                        ("case-report-names-macos", mdsReport.contains("mds_stores (part of macOS)"), "macOS processes keep their name"),
+                       // the report says what the card said, in the card's words
+                       ("case-report-state-words", CaseReport.stateWords(.stalled) == "probably stuck" && CardTemplate.Verdict.probablyStuck.sentence.contains(CaseReport.stateWords(.stalled)), CaseReport.stateWords(.stalled)),
                        // the issue's title is the person's few words, tidied and kept short; the kind only when none were typed
                        ("problem-report-title", ProblemReport.title(kind: "Something else", summary: "  Chrome's limit\ndid not lift ") == "Problem: Chrome's limit did not lift"
                             && ProblemReport.title(kind: "Something else", summary: "") == "Problem: Something else"
@@ -244,7 +246,8 @@ public struct Fixture {
         review.append(("terms-footer", termsOK, "\(samples.values.filter { !defined([$0]).isEmpty }.count) sample cards bring up: \(CardTemplate.terms.map(\.definition).joined(separator: " "))"))
         // and on inputs the samples don't cover (an independent review's counterexamples): every catalogue entry, calm and
         // long; hangs with programs waiting on them; the memory card with every note at once and storage nearly full; an
-        // extra, a rule line, and the CPU limit added to a card. The same rules, and each card from the template.
+        // extra, a rule line, and the CPU limit added to a card; a crash loop that stopped across midnight. The same rules,
+        // and each card from the template.
         let (varied, unmatched) = Fixture.variedCards(now, samples: samples)
         for (name, c) in varied {
             guard let t = c.template else { templateProblems.append("\(name): not from the template"); continue }
@@ -511,8 +514,9 @@ extension Fixture {
     /// Cards on inputs the samples do not cover (an independent review's counterexamples), for the checks that read
     /// every card (card-template, figure-once, headline-length): every catalogue entry, calm and long; hangs with
     /// programs waiting on them; the memory card with every note at once and storage nearly full; an extra, a rule
-    /// line, and the CPU limit added to a card; and the two cards about the Mac as a whole, warm with no cause and fast
-    /// charging. Also the catalogue entries no made-up process matched.
+    /// line, and the CPU limit added to a card; the two cards about the Mac as a whole, warm with no cause and fast
+    /// charging; and a crash loop that stopped across midnight, with a two-word name (the longest form of its headline).
+    /// Also the catalogue entries no made-up process matched.
     static func variedCards(_ now: Date, samples: [String: Card]) -> (cards: [(String, Card)], unmatched: [String]) {
         var varied: [(String, Card)] = []
         // every entry in the catalogue, not only the samples' six: a process that matches it, calm and running long
@@ -547,6 +551,11 @@ extension Fixture {
         varied += [("warm, busiest program and full memory", Watcher.warmCard(busiest: ("mds_stores", 0.4), memoryFull: true, now: now)),
                    ("warm, nothing named", Watcher.warmCard(busiest: nil, memoryFull: false, now: now)),
                    ("fast charging", Watcher.chargingCard(watts: 61.4, now: now))]
+        // a crash loop that stopped across midnight, with a two-word name: the longest form of its headline
+        let midnight = Calendar.current.startOfDay(for: now)
+        varied += CrashLoops.cards([CrashLoops.Loop(app: "Google Chrome", bundle: nil, count: 5, first: midnight.addingTimeInterval(-57 * 60),
+                                                    last: midnight.addingTimeInterval(27 * 60))], now: midnight.addingTimeInterval(3 * 3600))
+            .map { ("crash loop across midnight, two-word name", $0.card) }
         return (varied, unmatched)
     }
 }
