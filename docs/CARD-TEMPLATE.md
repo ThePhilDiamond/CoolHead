@@ -67,7 +67,7 @@ Four words, each with one meaning: none for a fact (macOS, the program, or a mea
 
 ## Times
 
-A time today is the clock time alone: "at 2:10pm". A single time on another day takes whichever form is shortest and still clear: "It finishes at about 12:20am tomorrow." Two times put the day first and say it once when they share it ("yesterday from 11:03pm to 11:27pm", "on 16 November from 4:40am to 12:15pm"), and across days each names its own, today included ("from yesterday at 11:40pm to today at 7:15am"): a shared day said last reads as two days. Several events within one minute are one time, said as a burst: "yesterday at 11:50pm, all within a minute". `Fmt.range` and `Fmt.at` write these.
+A time today is the clock time alone: "at 2:10pm"; a Nerdy stuff line that stands alone names it ("Counted as stopped: today at 12:27am"). A single time on another day takes whichever form is shortest and still clear: "It finishes at about 12:20am tomorrow." Two times put the day first and say it once when they share it ("yesterday from 11:03pm to 11:27pm", "on 16 November from 4:40am to 12:15pm"), and across days each names its own, today included ("from yesterday at 11:40pm to today at 7:15am"): a shared day said last reads as two days. Several events within one minute are one time, said as a burst: "yesterday at 11:50pm, all within a minute". `Fmt.range` and `Fmt.at` write these.
 
 ## One word for each idea
 

@@ -180,6 +180,7 @@ extension Fixture {
             && Fmt.range(at(-5, 4, 40), at(-5, 12, 15)) == "on \(Fmt.day(at(-5, 0, 0))) from 4:40am to 12:15pm"
             && Fmt.range(at(-5, 23, 40), at(-4, 7, 15)) == "from \(Fmt.day(at(-5, 0, 0))) at 11:40pm to \(Fmt.day(at(-4, 0, 0))) at 7:15am"
             && Fmt.at(at(0, 14, 10)) == "at 2:10pm" && Fmt.at(at(0, 14, 10), sayToday: true) == "today at 2:10pm" && Fmt.at(at(-1, 23, 50)) == "yesterday at 11:50pm"
+            && Fmt.at(at(1, 9, 0)) == "tomorrow at 9am" && Fmt.range(at(1, 9, 0), at(1, 9, 30)) == "tomorrow from 9am to 9:30am"
         // every place a card shows words: a repeat between the headline and a step, a title and a step shown in Finder,
         // and a consequence and the explanation, each found; a figure in quotes in a step (what the person types or says)
         // left out; a number in a name left out
