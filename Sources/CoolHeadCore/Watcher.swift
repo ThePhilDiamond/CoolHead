@@ -429,7 +429,7 @@ public final class Watcher {
     /// saying the trust was seen.
     static func applyMemoryTrust(_ c: inout LiveCard, critical: Bool) {
         c.trusted = false
-        c.trustNote = Trust.contains(c.trustKey) ? "You trust \(c.trustName), but memory is \(critical ? "very tight" : "tight")." : nil
+        c.trustNote = Trust.contains(c.trustKey) ? Trust.memoryNote(name: c.trustName, critical: critical) : nil
     }
 
     /// Marks a card trusted, or flagged anyway with the reason, from the trust list and its limits.
@@ -437,7 +437,7 @@ public final class Watcher {
         guard Trust.contains(lc.trustKey) else { lc.trusted = false; lc.trustNote = nil; return }
         if let why = Trust.overLimit(state: lc.card.state, thermal: thermal, busyFor: busyFor) {
             lc.trusted = false
-            lc.trustNote = "You trust \(lc.trustName), but \(why)."
+            lc.trustNote = Trust.flaggedNote(name: lc.trustName, why: why)
         } else {
             lc.trusted = true
             lc.heatCause = false

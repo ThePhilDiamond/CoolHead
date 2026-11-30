@@ -20,7 +20,9 @@ extension Fixture {
         let n = #"(?<![\w.,:/-])\d[\d,]*(?:\.\d+)?"#
         let pattern = [#"\bmacOS \d+(?:\.\d+)*"#,
                        #"(?<![\w.,:/-])\d{1,2}(?::\d{2})?(?:am|pm)\b"#,
-                       n + #"(?:%|°[FC])"#,
+                       n + #"%"#,
+                       // a temperature, below zero too ("-5°C")
+                       #"(?<![\w.,:/])-?\d+°[FC]"#,
                        // a unit ("GB", "W"), what it counts ("days", "Chrome tabs", "of these errors"), or a month: the
                        // word after the number, unless it is one that joins words
                        n + #" (?!(?:and|or|to|in|at|on|by|for|from|with|is|are|a|an|the)\b)[A-Za-z]+\b"#].joined(separator: "|")
@@ -34,14 +36,15 @@ extension Fixture {
         return l.range(of: #"^\d[\d,.]* [a-z]+s$"#, options: .regularExpression) != nil ? String(l.dropLast()) : l
     }
 
-    /// The words a card shows, part by part, in reading order: headline, explanation, then each option's title,
+    /// The words a card shows, part by part, in reading order: headline, any line drawn under it (`also`: the trust
+    /// line), explanation, then each option's title,
     /// consequence, and steps (an option that opens an app says its steps in its consequence). The line under the
     /// recommended option is left out: it is written from fixed words and has no figure. Names with a digit are masked, as
     /// CardTemplate.problems masks names, so a number in an app's name is not a figure. In a step, quoted words are
     /// what the person types or says, and a figure there stays in its step (notes/card-figures-stage3.md, Readings to
     /// confirm): they are left out.
-    static func shownParts(_ c: Card) -> [(String, String)] {
-        var parts = [("headline", c.headline), ("explanation", c.explanation)]
+    static func shownParts(_ c: Card, also: [(String, String)] = []) -> [(String, String)] {
+        var parts = [("headline", c.headline)] + also + [("explanation", c.explanation)]
         for f in c.fixes {
             parts += [("\(f.id) title", f.title), ("\(f.id) consequence", f.consequence)]
             switch f.kind {
@@ -63,9 +66,9 @@ extension Fixture {
     }
 
     /// Each figure said more than once on a card, with every place it is: "80%: explanation, explanation".
-    static func repeatedFigures(_ c: Card) -> [String] {
+    static func repeatedFigures(_ c: Card, also: [(String, String)] = []) -> [String] {
         var places: [String: [String]] = [:], order: [String] = []
-        for (part, text) in shownParts(c) {
+        for (part, text) in shownParts(c, also: also) {
             for f in figures(text) {
                 let k = figureKey(f)
                 if places[k] == nil { order.append(k) }
@@ -75,16 +78,29 @@ extension Fixture {
         return order.filter { places[$0]!.count > 1 }.map { "\($0): \(places[$0]!.joined(separator: ", "))" }
     }
 
+    /// The card as verbose mode shows it: the readings with their figures in the headline, every sentence of the
+    /// explanation; the same options and names.
+    static func verboseCard(_ c: Card) -> Card {
+        var v = Card(state: c.state, headline: c.verboseHeadline, explanation: c.verboseExplanation, fixes: c.fixes)
+        v.names = c.names + [c.template?.subject].compactMap { $0 }
+        return v
+    }
+
     /// Words in a sentence, as a reader counts them: "3:45pm" and "Mac's" are one each.
     static func wordCount(_ s: String) -> Int { s.split(whereSeparator: \.isWhitespace).count }
 
-    /// Every verdict, for the length check on verdicts no card in the samples uses. `verdictPosition` has no default,
-    /// so a new verdict stops the build until it has a place, and headline-reader checks that the list holds every
-    /// place in order, so one left out of the list fails too.
+    /// Every verdict, for the length check on verdicts no card in the samples uses, and a forecast in each of its
+    /// forms: today, tomorrow, and another day ("It will finish at about 3:29am on 3 December."). `verdictPosition` has
+    /// no default, so a new verdict stops the build until it has a place, and headline-reader checks that the list
+    /// holds every place, so one left out of the list fails too.
     static func everyVerdict(_ now: Date) -> [CardTemplate.Verdict] {
-        [.normal, .normalAfterUpdate, .notBusyNow, .waitsForYou, .probablyHarmful, .probablyForgot, .longerThanUsual, .moreThanUsual,
-         .waitAFewMinutes, .probablyStuck, .stuck, .notResponding, .stillAddsHeat, .lowOnMemory, .veryLowOnMemory, .probablyLeaks,
-         .mayFail, .needsService, .normalWear, .batteryDrains, .letItCool, .finishAt(now), .almostDone]
+        let cal = Calendar.current, midnight = cal.startOfDay(for: now)
+        let soon = cal.isDateInToday(now.addingTimeInterval(60)) ? now.addingTimeInterval(60) : now
+        return [.normal, .normalAfterUpdate, .notBusyNow, .waitsForYou, .probablyHarmful, .probablyForgot, .longerThanUsual, .moreThanUsual,
+                .waitAFewMinutes, .probablyStuck, .stuck, .notResponding, .stillAddsHeat, .lowOnMemory, .veryLowOnMemory, .probablyLeaks,
+                .mayFail, .needsService, .normalWear, .batteryDrains, .letItCool,
+                .finishAt(soon), .finishAt(midnight.addingTimeInterval(24 * 3600 + 20 * 60)), .finishAt(midnight.addingTimeInterval(3 * 24 * 3600 + 3 * 3600 + 29 * 60)),
+                .almostDone]
     }
 
     static func verdictPosition(_ v: CardTemplate.Verdict) -> Int {
@@ -140,8 +156,8 @@ extension Fixture {
         let cards = gateCards(now)
         // figure-reader: the reader itself, on made-up text and cards, one case for each thing it does, so each passes
         // now and a break in any of them shows, whatever the real cards say
-        let read = figures("Pages uses 5.1 GB, 600 MB, and 80% of it at 6:25am or 2pm, after 3 days, at 108°F and 30 W, on macOS 26.4, for 1,000 cycles, on 15 November, in 2 Chrome tabs, with 6 of these errors.")
-        let readOK = read == ["5.1 GB", "600 MB", "80%", "6:25am", "2pm", "3 days", "108°F", "30 W", "macOS 26.4", "1,000 cycles", "15 November", "2 Chrome", "6 of"]
+        let read = figures("Pages uses 5.1 GB, 600 MB, and 80% of it at 6:25am or 2pm, after 3 days, at 108°F and 30 W, on macOS 26.4, for 1,000 cycles, on 15 November, in 2 Chrome tabs, with 6 of these errors, at -5°C.")
+        let readOK = read == ["5.1 GB", "600 MB", "80%", "6:25am", "2pm", "3 days", "108°F", "30 W", "macOS 26.4", "1,000 cycles", "15 November", "2 Chrome", "6 of", "-5°C"]
             && figures("llama3.2:3b and v2.1 and com.apple.mds on USB-C port 1 for power, an M2 chip, and x86 apps").isEmpty
             && figureKey("3 days") == figureKey("3 day") && figureKey("80%") != figureKey("80 cycles")
         // every place a card shows words: a repeat between the headline and a step, a title and a step shown in Finder,
@@ -158,7 +174,13 @@ extension Fixture {
             (made("dasd is still busy after 3 days.", "", [Fix.guide("tell", "Tell Apple", "This shows how.", steps: ["In Feedback Assistant, write \u{201C}dasd is busy for 3 days\u{201D}."])]), []),
             (made("Logic Pro 11 Beta uses 5 GB.", "", [Fix(id: "q", title: "Quit Logic Pro 11 Beta", consequence: "This closes it.", kind: .quitApp("/Applications/Logic Pro.app"))], names: ["Logic Pro 11 Beta"]), []),
         ]
-        let placeMiss = places.filter { repeatedFigures($0.0) != $0.1 }.map { "\($0.0.headline) gave \(repeatedFigures($0.0)), not \($0.1)" }
+        var placeMiss = places.filter { repeatedFigures($0.0) != $0.1 }.map { "\($0.0.headline) gave \(repeatedFigures($0.0)), not \($0.1)" }
+        let under = repeatedFigures(made("Site is still busy after 8 hours.", "", []), also: [("trust", "You trust Site, but it is still busy after more than 8 hours.")])
+        if under != ["8 hour: headline, trust"] { placeMiss.append("a line under the headline gave \(under)") }
+        // verbose mode: the reading's figure is in the headline there, so a figure the explanation says too is a repeat
+        let busy = Card(state: .working, CardTemplate("Site", .coresFor(1.5, 3600), .moreThanUsual, evidence: ["It uses about 1.5 cores."]), fixes: [])
+        let verbose = repeatedFigures(verboseCard(busy))
+        if !repeatedFigures(busy).isEmpty || verbose != ["1.5 core: headline, explanation"] { placeMiss.append("verbose mode gave \(verbose)") }
         // and the cards the gate reads: the samples and every kind of varied card, the two cards about the Mac included
         let names = Set(cards.map(\.0))
         let inputs = ["memory-chrome", "stuck-after-restart", "hardware-battery-worn", "catalogue-contacts-sync-long", "hang drive", "memory, every note",
@@ -168,11 +190,23 @@ extension Fixture {
         let reader = ("figure-reader", readerOK,
                       readerOK ? "every kind of figure read, every place on a card, quotes in steps and names left out; \(cards.count) cards read, \(catalogue) of them catalogue entries"
                       : (["read \(read)"] + placeMiss + inputs.map { "\($0) not read" } + ["\(catalogue) catalogue cards for \(Pattern.catalogue.count) entries"]).joined(separator: "; "))
-        // figure-once: every card the gate reads
+        // figure-once: every card the gate reads, as it reads normally and in verbose mode (where the readings carry
+        // their figures), and the trust line under a trusted job's card, at each of its limits
         var repeats: [String] = []
-        for (id, c) in cards { repeats += repeatedFigures(c).map { "\(id) \($0)" } }
+        for (id, c) in cards {
+            repeats += repeatedFigures(c).map { "\(id) \($0)" }
+            repeats += repeatedFigures(verboseCard(c)).filter { !repeatedFigures(c).contains($0) }.map { "\(id) verbose \($0)" }
+        }
+        let trusted = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "export.py"], cwd: "/Users/x/Photos",
+                                      start: now.addingTimeInterval(-40 * 3600), cores: 1.5)
+        for (hours, thermal) in [(3.0, "nominal"), (3.0, "serious"), (8.1, "nominal"), (9.5, "nominal"), (30, "nominal")] {
+            let busy = hours * 3600
+            let c = Card.make(trusted, now: now, busySince: now.addingTimeInterval(-busy))
+            let line = Trust.overLimit(state: c.state, thermal: thermal, busyFor: busy).map { Trust.flaggedNote(name: "export.py", why: $0) } ?? Trust.promise
+            repeats += repeatedFigures(c, also: [("trust", line)]).filter { !repeatedFigures(c).contains($0) }.map { "trusted job after \(hours) hours \($0)" }
+        }
         let figureOnce = ("figure-once", repeats.isEmpty,
-                          repeats.isEmpty ? "all \(cards.count) cards say each figure once" : "\(repeats.count) said twice: " + repeats.joined(separator: "; "))
+                          repeats.isEmpty ? "all \(cards.count) cards say each figure once" : "\(repeats.count) repeats: " + repeats.joined(separator: "; "))
         // headline-reader: the count on made-up headlines, a reading of 14 words and one of 15, a verdict of 4 words and
         // one of 11, and a verdict that leads the headline
         func head(_ reading: String, _ v: CardTemplate.Verdict?, first: Bool = false) -> [String] {
@@ -186,7 +220,7 @@ extension Fixture {
             && head("is done", nil).isEmpty && wordCount("It will finish at about 3:45pm.") == 6
             && verdictProblems(["It is stuck.", "Stuck.", "One two three four five six seven."]) == ["verdict Stuck. (1 words)", "verdict One two three four five six seven. (7 words)"]
             // 23 verdicts: a new one adds its place in verdictPosition, in everyVerdict, and here
-            && everyVerdict(now).map(verdictPosition) == Array(0...22) && Set(everyVerdict(now).map(\.sentence)).count == 23
+            && Array(Set(everyVerdict(now).map(verdictPosition))).sorted() == Array(0...22) && Set(everyVerdict(now).map(\.sentence)).count == 25
         let headReader = ("headline-reader", measureOK, measureOK ? "14 words pass and 15 fail; a verdict of 4 passes and 11 fails, leading or not" : "the count is wrong on made-up headlines")
         // headline-length: every card's headline, and every verdict, used by a sample or not
         var long: [String] = []
