@@ -61,7 +61,7 @@ final class StorageReader {
         let low = history.points.last.map { $0.free < StorageWatch.almostFull } ?? false
         cards = StorageWatch.cards(history.points, folders: folders.growth(), writers: fall.map { writes.writers(since: $0.since) } ?? [],
                                    buildData: low ? Leftovers.buildDataSize(now: now) : nil, update: update, now: now)
-        if folders.due(run, now: now) { scan(now: now) }
+        if let free = history.points.last?.free, folders.due(run, free: free, now: now) { scan(now: now) }
     }
 
     private func scan(now: Date) {

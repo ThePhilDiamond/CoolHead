@@ -70,8 +70,9 @@ extension StorageWatch {
     ///
     /// Lifetime: a program is added at the first reading at which it has written `tracked`, and a sample is added at
     /// each reading after. Samples older than 48 hours are dropped, all but the newest of them, which stays as the
-    /// starting point. A program is dropped at the first reading it is not in (it ended), and a process ID that comes
-    /// back with another start time is another program. Kept in memory only: after Cool Head starts again, a program's
+    /// starting point. A program missing from readings is kept for `missing` (one failed read loses nothing, and one
+    /// that ended still counts for what it wrote, with no Quit option), then dropped; a process ID that comes back
+    /// with another start time is another program. Kept in memory only: after Cool Head starts again, a program's
     /// writing is counted from Cool Head's first reading, unless it started during the fall. Only the storage card
     /// reads it.
     public struct WriteLog {
@@ -79,8 +80,13 @@ extension StorageWatch {
         struct Entry {
             var about: ProcessWrites
             var samples: [(at: Date, written: UInt64)]
+            var seen: Date
         }
         var entries: [Key: Entry] = [:]
+        /// The latest reading, so a program not in it is known to have ended or been missed.
+        var latest: Date?
+        /// How long a program missing from readings is kept.
+        public static let missing: TimeInterval = 30 * 60
         /// A program that wrote less than this is not kept. A program first kept part-way through a fall is counted from
         /// its first sample, so what it wrote before then (under this, plus one reading's writing) is left out.
         public static let tracked: UInt64 = 100_000_000
@@ -91,24 +97,28 @@ extension StorageWatch {
 
         public mutating func note(_ readings: [ProcessWrites], at: Date) {
             var next: [Key: Entry] = [:]
+            // missing from this reading: kept for a while, as it was
+            for (k, e) in entries where e.seen <= at && at.timeIntervalSince(e.seen) <= Self.missing { next[k] = e }
+            latest = at
             for r in readings {
                 let k = Key(pid: r.pid, start: r.start)
                 if var e = entries[k] {
-                    e.about = r
+                    e.about = r; e.seen = at
                     // a sample later than this one is from a clock set back: dropped, so samples stay in order
                     e.samples.removeAll { $0.at >= at }
                     e.samples.append((at, r.written))
                     if let i = e.samples.lastIndex(where: { at.timeIntervalSince($0.at) > History.keep }), i > 0 { e.samples.removeFirst(i) }
                     next[k] = e
                 } else if r.written >= Self.tracked {
-                    next[k] = Entry(about: r, samples: [(at, r.written)])
+                    next[k] = Entry(about: r, samples: [(at, r.written)], seen: at)
                 }
             }
             entries = next
         }
 
         /// What each program wrote from `since` to its latest sample: from its newest sample at or before `since`; from
-        /// nothing, when it started at or after `since`; otherwise from its first sample.
+        /// nothing, when it started at or after `since`; otherwise from its first sample. A program not in the latest
+        /// reading carries no app, so its card offers no Quit.
         public func writers(since: Date) -> [Writer] {
             entries.values.compactMap { e in
                 guard let last = e.samples.last else { return nil }
@@ -117,7 +127,7 @@ extension StorageWatch {
                 else if e.about.start >= since { from = 0 }
                 else { from = e.samples.first?.written ?? last.written }
                 guard last.written > from else { return nil }
-                return Writer(name: e.about.name, pid: e.about.pid, path: e.about.path, app: e.about.app, bytes: last.written - from)
+                return Writer(name: e.about.name, pid: e.about.pid, path: e.about.path, app: e.seen == latest ? e.about.app : nil, bytes: last.written - from)
             }
             .sorted { $0.bytes != $1.bytes ? $0.bytes > $1.bytes : $0.pid < $1.pid }
         }
@@ -157,9 +167,14 @@ extension StorageWatch {
 
         public init() {}
 
-        /// Whether a scan is due now, for the run of falling hours (any length) that ends now; never when there is none.
-        public func due(_ run: Fall?, now: Date) -> Bool {
-            guard let run, now.timeIntervalSince(run.since) >= Self.firstAfter else { return false }
+        /// Whether a scan is due now, for the run of falling hours that ends now: once it has run an hour, fallen 1 GB,
+        /// and either free storage is under the line or the rate reaches it within 3 days, so a slow decline that can
+        /// never make a card never walks the folders. Never when storage is not falling.
+        public func due(_ run: Fall?, free: UInt64, now: Date) -> Bool {
+            guard let run, now.timeIntervalSince(run.since) >= Self.firstAfter, run.fallen >= namedAtLeast else { return false }
+            if free >= almostFull {
+                guard let at = almostFullAt(free: free, fall: run, now: now), at.timeIntervalSince(now) <= horizon else { return false }
+            }
             guard let last = scans.last, last.at >= run.since, last.at <= now else { return true }
             return now.timeIntervalSince(last.at) >= Self.every
         }
@@ -234,7 +249,7 @@ extension StorageWatch {
     /// and not an app inside another app's bundle, such as Chrome's helper apps, which quit with their app.
     public static func quittable(_ path: String, home: String = NSHomeDirectory()) -> Bool {
         guard path.hasSuffix(".app"), path.hasPrefix("/Applications/") || path.hasPrefix(home + "/Applications/") else { return false }
-        return !(path as NSString).deletingLastPathComponent.contains(".app")
+        return !(path as NSString).deletingLastPathComponent.split(separator: "/").contains { $0.hasSuffix(".app") }
     }
 
     /// Every child of each root, and Chrome's folder whole, with its size (`totalFileAllocatedSize`; a file by its own

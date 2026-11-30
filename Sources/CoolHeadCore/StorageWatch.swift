@@ -19,17 +19,20 @@ public enum StorageWatch {
         public init(at: Date, free: UInt64, important: UInt64? = nil) { self.at = at; self.free = free; self.important = important }
     }
 
-    /// A steady fall: how many hours it ran (each one falling), how much fell in them, the rate while the Mac was awake,
-    /// and when it began (the reading its first falling change starts from), so writers and folders are measured over
-    /// the same time.
+    /// A steady fall: how long it ran while the Mac was awake, how much fell in that time, the rate, and when it began
+    /// (the reading its first falling change starts from), so writers and folders are measured over the same time.
     public struct Fall: Equatable {
+        /// The awake time, to the nearest hour, for the card's words; the rules read `awake` itself.
         public var hours: Int
         public var fallen: UInt64
         /// Bytes an hour, counting only time with readings (a sleeping Mac writes nothing and counts no time).
         public var perHour: Double
         public var since: Date
-        public init(hours: Int, fallen: UInt64, perHour: Double, since: Date) {
+        /// Seconds with readings from `since` to the latest reading, steps and gaps left out.
+        public var awake: TimeInterval
+        public init(hours: Int, fallen: UInt64, perHour: Double, since: Date, awake: TimeInterval? = nil) {
             self.hours = hours; self.fallen = fallen; self.perHour = perHour; self.since = since
+            self.awake = awake ?? Double(hours) * 3600
         }
     }
 
@@ -90,8 +93,12 @@ public enum StorageWatch {
     /// step but a runaway (more than 36 GB an hour at a reading every 5 minutes), so a large fall counts when the change
     /// before or after it is also a large fall.
     public static let step: UInt64 = 3_000_000_000
-    /// Readings further apart than this (the Mac slept) add no time and no change.
+    /// Readings further apart than this (the Mac slept, or Cool Head was not running) add no time and no change; but a
+    /// rise of a step or more across them (a restart that freed space) ends a fall.
     public static let gap: TimeInterval = 15 * 60
+    /// A fall is still going on only while the last 30 minutes awake fell; it ends 30 minutes after storage stops
+    /// falling (or after the person quits what filled it), not an hour after.
+    public static let stillFalling: TimeInterval = 30 * 60
     /// A folder or a writer is named when it accounts for at least half of the fall in the same time, and 1 GB.
     public static let share = 0.5
     public static let namedAtLeast: UInt64 = 1_000_000_000
@@ -99,44 +106,53 @@ public enum StorageWatch {
     /// The steady fall that ends at the latest reading, or nil: a run (below) long and large enough to count.
     public static func fall(_ points: [Point]) -> Fall? {
         guard let r = run(points) else { return nil }
-        let steady = r.hours >= minimumHours && r.fallen >= minimumFall
-        let fast = r.hours >= fastHours && r.fallen >= fastFall
+        let steady = r.awake >= Double(minimumHours) * 3600 && r.fallen >= minimumFall
+        let fast = r.awake >= Double(fastHours) * 3600 && r.fallen >= fastFall
         return steady || fast ? r : nil
     }
 
-    /// The run of falling hours that ends at the latest reading, however short or small, or nil when the latest hour
-    /// does not fall. Hours are counted back from the latest reading; an hour without readings (asleep) is passed over,
-    /// and the first hour that does not fall ends the run. The app scans folders once a run has lasted an hour.
+    /// The run of falling hours that ends at the latest reading, however short or small, or nil when storage is not
+    /// falling now. Time is the Mac's awake time, counted back from the latest reading in hours: readings further apart
+    /// than `gap` are passed over (but a rise of a step or more across them ends the run), the last 30 minutes must fall,
+    /// and the first hour that does not fall ends the run.
     public static func run(_ points: [Point]) -> Fall? {
         let p = points.sorted { $0.at < $1.at }
-        guard let end = p.last?.at else { return nil }
-        // each pair's change and time, steps and gaps left out, put in the hour (counted back from the end) it ends in
+        // each pair's change and time
         let pairs = zip(p, p.dropFirst()).map { a, b in (at: b.at, dt: b.at.timeIntervalSince(a.at), d: Double(b.free) - Double(a.free)) }
         func largeFall(_ i: Int) -> Bool {
             pairs.indices.contains(i) && pairs[i].dt > 0 && pairs[i].dt <= gap && pairs[i].d <= -Double(step)
         }
-        var counted: [(hour: Int, start: Date, dt: TimeInterval, d: Double)] = []
-        for (i, x) in pairs.enumerated() {
-            guard x.dt > 0, x.dt <= gap else { continue }
+        // walking back from the latest reading: `back` is the awake time after the pair's end
+        var counted: [(back: TimeInterval, start: Date, dt: TimeInterval, d: Double)] = []
+        var back: TimeInterval = 0
+        for i in pairs.indices.reversed() {
+            let x = pairs[i]
+            guard x.dt > 0 else { continue }
+            if x.dt > gap {
+                if x.d >= Double(step) { break }               // space freed while Cool Head was not reading
+                continue                                       // asleep: passed over
+            }
             // a step on its own is left out; a large fall next to another large fall is a runaway, and counts
             if abs(x.d) >= Double(step), !(largeFall(i) && (largeFall(i - 1) || largeFall(i + 1))) { continue }
-            counted.append((Int(end.timeIntervalSince(x.at) / 3600), x.at.addingTimeInterval(-x.dt), x.dt, x.d))
+            counted.append((back, x.at.addingTimeInterval(-x.dt), x.dt, x.d))
+            back += x.dt
         }
-        // the hours that fall, counted back from the end; an hour whose whole change is not a fall ends the run
+        // still falling: the last 30 minutes awake fell
+        guard counted.filter({ $0.back < stillFalling }).reduce(0, { $0 + $1.d }) < 0 else { return nil }
+        // hours of awake time, counted back; an hour whose whole change is not a fall ends the run
         var change: [Int: Double] = [:]
-        for x in counted { change[x.hour, default: 0] += x.d }
+        for x in counted { change[Int(x.back / 3600), default: 0] += x.d }
         var hours: Set<Int> = []
         for h in 0...(change.keys.max() ?? 0) {
-            guard let c = change[h] else { continue }          // asleep: passed over
-            guard c < 0 else { break }
+            guard let c = change[h], c < 0 else { break }
             hours.insert(h)
         }
         // the run begins at its first falling change, so steady readings before it, in the same hour, add no time
-        guard let since = counted.filter({ hours.contains($0.hour) && $0.d < 0 }).map(\.start).min() else { return nil }
-        let run = counted.filter { hours.contains($0.hour) && $0.start >= since }
+        guard let since = counted.filter({ hours.contains(Int($0.back / 3600)) && $0.d < 0 }).map(\.start).min() else { return nil }
+        let run = counted.filter { hours.contains(Int($0.back / 3600)) && $0.start >= since }
         let fallen = -run.reduce(0) { $0 + $1.d }, awake = run.reduce(0) { $0 + $1.dt }
         guard fallen > 0, awake > 0 else { return nil }
-        return Fall(hours: hours.count, fallen: UInt64(fallen), perHour: fallen / awake * 3600, since: since)
+        return Fall(hours: max(1, Int((awake / 3600).rounded())), fallen: UInt64(fallen), perHour: fallen / awake * 3600, since: since, awake: awake)
     }
 
     /// When free space reaches the line at this rate (now, at the line itself); nil when it is already under it.
@@ -318,10 +334,10 @@ public enum StorageWatch {
     }
 
     static func nerdy(_ card: Card, last: Point, fall f: Fall?, cause: Cause, update: (name: String, at: Date)?, now: Date) -> NerdyStuff {
-        var saw: [NerdyStuff.Reading] = [.init("Free storage", gbText(last.free), .diskSpace, at: last.at, check: "df -H /")]
+        var saw: [NerdyStuff.Reading] = [.init("Free storage", freeText(last.free), .diskSpace, at: last.at, check: "df -H /")]
         if let i = last.important { saw.append(.init("Free for important use, with what macOS can clear", gbText(i), .importantSpace, at: last.at)) }
         if let f {
-            saw.append(.init("Fall", "\(gbText(f.fallen)) in \(f.hours) hours, about \(rate(f)) an hour while awake", .storageReadings))
+            saw.append(.init("Fall", "\(gbText(f.fallen)) in \(Fmt.duration(f.awake)) awake, about \(rate(f)) an hour", .storageReadings))
             if let at = almostFullAt(free: last.free, fall: f, now: now) {
                 saw.append(.init("Reaches \(gbText(almostFull)) free", "about \(Fmt.time(at)), at this rate", .storageReadings))
             }
@@ -332,14 +348,15 @@ public enum StorageWatch {
             saw.append(.init("Folder growth", "\(g.path), \(gbText(g.grew)) in \(Fmt.duration(g.during))", .folderSize, check: "du -sh \"\(g.path)\""))
             identity = ["Folder: \(g.path)", "Owner: \(g.owner)" + (g.app.map { ", \($0)" } ?? "")]
         case .writer(let w):
-            saw.append(.init("Bytes written by \(w.name)", "\(gbText(w.bytes)) in the same \(f?.hours ?? 0) hours", .rusage))
+            saw.append(.init("Bytes written by \(w.name)", "\(gbText(w.bytes)) in the same \(Fmt.duration(Double(f?.hours ?? 0) * 3600))", .rusage))
             identity = ["Program: \(w.name), PID \(w.pid)", "Path: \(w.path)"]
         case .unknown:
             break
         }
         if let u = update { saw.append(.init("Installed", "\(u.name), \(Fmt.time(u.at))", .installHistory)) }
         return NerdyStuff.facts([], source: .storageReadings, verdict: [
-            "Shown when free storage falls by \(gbText(minimumFall)) or more in at least \(minimumHours) hours, or by \(gbText(fastFall)) or more in \(fastHours) hour, falling in every hour, and the rate reaches \(gbText(almostFull)) free within \(Int(horizon / 86400)) days; or when less than \(gbText(almostFull)) is free.",
+            "Shown when free storage falls by \(gbText(minimumFall)) or more in at least \(minimumHours) hours awake, or by \(gbText(fastFall)) or more in \(fastHours) hour awake, falling in every hour and in the last \(Int(stillFalling / 60)) minutes, and the rate reaches \(gbText(almostFull)) free within \(Int(horizon / 86400)) days; or when less than \(gbText(almostFull)) is free.",
+            "Time asleep, or with Cool Head not running, is left out; a rise of \(gbText(step)) or more across it ends the fall.",
             "A change of \(gbText(step)) or more between two readings is left out of the rate, as macOS clearing space, a snapshot, an update, or a large copy, unless the change before or after it is also a fall that large.",
             "A folder is named when it grew by at least half the fall in the same time and \(gbText(namedAtLeast)); a program, when it wrote that much in the same hours. Writing is not growth, so a program is the probable cause.",
         ] + (iconCause(cause) ? ["The steps to clear the icon store are Howard Oakley's (Eclectic Light, 2019); the same paths are reported on macOS 26."] : []),
