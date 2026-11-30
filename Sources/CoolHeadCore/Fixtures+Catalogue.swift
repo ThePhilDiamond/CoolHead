@@ -86,7 +86,7 @@ extension Fixture {
 
         // every entry names its source, and its text follows the house style: no em dashes or exclamation marks
         let style = Pattern.catalogue.filter { k in
-            k.source.isEmpty || [k.doing, k.usually, k.whenLong, k.risk ?? ""].contains { $0.contains("\u{2014}") || $0.contains("!") }
+            k.source.isEmpty || ([k.doing, k.usually, k.whenLong, k.risk ?? ""] + (k.steps ?? [])).contains { $0.contains("\u{2014}") || $0.contains("!") }
         }.map(\.id)
         review.append(("catalogue-sources-and-style", style.isEmpty, style.isEmpty ? "\(Pattern.catalogue.count) entries name a source" : "check \(style)"))
         return review

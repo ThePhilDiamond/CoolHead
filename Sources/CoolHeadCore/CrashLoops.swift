@@ -118,11 +118,11 @@ public enum CrashLoops {
     public static func cards(_ loops: [Loop], now: Date) -> [LiveCard] {
         loops.map { l in
             let includes = l.helpers ? "The count includes the programs \(l.app) runs as parts of it. " : ""
-            let first = Fmt.time(l.first), last = Fmt.time(l.last), once = oneTime(l.first, l.last)
+            let first = Fmt.time(l.first), last = Fmt.time(l.last), once = oneTime(l.first, l.last), span = Fmt.range(l.first, l.last)
             let reports = Fix.openApp("console", "See the crash reports", bundle: console, steps: "Choose Crash Reports, then \(l.app).")
             let card = now.timeIntervalSince(l.last) > stoppedAfter
                 ? Card(state: .quiet,
-                       CardTemplate(l.app, .words("crashed \(l.count) times \(once ? "at \(first)" : "from \(first) to \(last)"), then stopped"), nil,
+                       CardTemplate(l.app, .words("crashed \(l.count) times \(once ? "at \(first)" : "from \(span)"), then stopped"), nil,
                                     evidence: [includes + "It needs nothing now. If it starts crashing again, this card warns you."]),
                        fixes: [reports])
                 : Card(state: .unknown,

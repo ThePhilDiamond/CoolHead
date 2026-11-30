@@ -223,7 +223,7 @@ public enum PowerState {
                 state: .quiet,
                 // what woke it most, in words that say what it is, since a class name alone didn't explain the wakes
                 CardTemplate("Your Mac", .words("lost \(drop)% of its battery while asleep, and woke \(n.total) times"), .moreThanUsual,
-                             evidence: ["It slept from \(Fmt.time(n.from)) to \(Fmt.time(n.to)). " + (whyWoke[top.key] ?? "Most wakes were for \(top.key).")],
+                             evidence: ["It slept from \(Fmt.range(n.from, n.to)). " + (whyWoke[top.key] ?? "Most wakes were for \(top.key).")],
                              effect: ["A sleeping Mac usually loses only a few percent overnight."]),
                 fixes: [Fix(id: "battery-options", title: network ? "Stop network wakes on battery" : "Turn off Power Nap",
                             consequence: network ? "This opens Battery settings. Under Options, you can set Wake for network access to Only on Power Adapter." : "This opens Battery settings. Under Options, you can turn off Power Nap and waking for the network.",
@@ -231,7 +231,7 @@ public enum PowerState {
                 details: [], reportSubject: "battery drained overnight while asleep")
             var nerdy = NerdyStuff.facts([], source: .sleepLog,
                                          verdict: ["Shown for 6 hours after a sleep of 4 hours or more on battery that lost 10% or more and woke 10 times or more."],
-                                         card: lc.card, before: [.init("Slept", "\(Fmt.time(n.from)) to \(Fmt.time(n.to))", .sleepLog, check: "pmset -g log | grep DarkWake"),
+                                         card: lc.card, before: [.init("Slept", Fmt.range(n.from, n.to), .sleepLog, check: "pmset -g log | grep DarkWake"),
                                                                  .init("Charge", "\(n.chargeFrom ?? 0)% to \(n.chargeTo ?? 0)%", .sleepLog)])
             nerdy.lists.append(.init("Wakes (\(NerdyStuff.Source.sleepLog.rawValue))", n.wakes.sorted { $0.value > $1.value }.map { "\($0.value)  for \($0.key)" }))
             lc.nerdy = nerdy

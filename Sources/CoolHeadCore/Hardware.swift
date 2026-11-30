@@ -515,7 +515,7 @@ extension HardwareReport {
                 let rated = b.designCycles.map { "Apple rates it to keep 80% for \(Hardware.count(UInt64($0))) cycles" } ?? "Apple rates it to keep 80% for 1,000 cycles"
                 card("battery", .quiet, CardTemplate("the battery", .words("holds \(m)% of its original charge"), .normalWear,
                                                      evidence: [rated + (b.cycles.map { ", and it is at \(Hardware.count(UInt64($0))) cycles." } ?? ".")],
-                                                     effect: ["Batteries wear with use, so you get less time on battery. Below 80%, AppleCare replaces it."]),
+                                                     effect: ["Batteries wear with use, so you get less time on battery. AppleCare replaces a battery this worn."]),
                      [check], b.lines, subject: "the battery")
             }
             // plugged in but not charging: usually on purpose, so a calm card that says why
