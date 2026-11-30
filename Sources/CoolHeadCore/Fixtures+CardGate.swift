@@ -172,13 +172,14 @@ extension Fixture {
         let readOK = read == ["5.1 GB", "600 MB", "80%", "6:25am", "2pm", "3 days", "108°F", "30 W", "macOS 26.4", "1,000 cycles", "15 November", "2 Chrome", "6 of", "-5°C"]
             && figures("llama3.2:3b and v2.1 and com.apple.mds on USB-C port 1 for power, an M2 chip, and x86 apps").isEmpty
             && figureKey("3 days") == figureKey("3 day") && figureKey("80%") != figureKey("80 cycles")
-        // times say their day first (Fmt.range, Fmt.at): once when two share it, on any day; across days each its own
+        // times say their day first (Fmt.range, Fmt.at), once when two share it; across days each its own, beside it
         let cal = Calendar.current, midnight = cal.startOfDay(for: now)
         func at(_ day: Int, _ h: Int, _ m: Int) -> Date { cal.date(bySettingHour: h, minute: m, second: 0, of: cal.date(byAdding: .day, value: day, to: midnight)!)! }
         let rangeOK = Fmt.range(at(0, 4, 40), at(0, 12, 15)) == "from 4:40am to 12:15pm" && Fmt.range(at(-1, 13, 10), at(-1, 17, 30)) == "yesterday from 1:10pm to 5:30pm"
-            && Fmt.range(at(-1, 23, 40), at(0, 7, 15)) == "from yesterday at 11:40pm to today at 7:15am"
+            && Fmt.range(at(-1, 23, 40), at(0, 7, 15)) == "from 11:40pm yesterday to 7:15am today"
             && Fmt.range(at(-5, 4, 40), at(-5, 12, 15)) == "on \(Fmt.day(at(-5, 0, 0))) from 4:40am to 12:15pm"
-            && Fmt.range(at(-5, 23, 40), at(-4, 7, 15)) == "from \(Fmt.day(at(-5, 0, 0))) at 11:40pm to \(Fmt.day(at(-4, 0, 0))) at 7:15am"
+            && Fmt.range(at(-5, 23, 40), at(-4, 7, 15)) == "from 11:40pm on \(Fmt.day(at(-5, 0, 0))) to 7:15am on \(Fmt.day(at(-4, 0, 0)))"
+            && Fmt.range(at(0, 23, 40), at(1, 7, 15)) == "from 11:40pm today to 7:15am tomorrow"
             && Fmt.at(at(0, 14, 10)) == "at 2:10pm" && Fmt.at(at(0, 14, 10), sayToday: true) == "today at 2:10pm" && Fmt.at(at(-1, 23, 50)) == "yesterday at 11:50pm"
             && Fmt.at(at(1, 9, 0)) == "tomorrow at 9am" && Fmt.range(at(1, 9, 0), at(1, 9, 30)) == "tomorrow from 9am to 9:30am"
         // every place a card shows words: a repeat between the headline and a step, a title and a step shown in Finder,

@@ -127,8 +127,14 @@ extension Fixture {
         let s1e: Bool = goingToday?.card.headline == "Backblaze crashed 5 times starting at 11:10am, the latest at 11:50am. This is more than usual."
             && stoppedToday?.card.headline == "Backblaze crashed 5 times from 9:10am to 9:50am, then stopped."
             && stoppedToday?.details.contains { $0.hasPrefix("Counted as stopped: today at 10:50am, an hour after the latest crash (") } == true
+        // stopped across midnight: each time keeps its day beside it, two words shorter than the day first
+        let firstAcross = cal.date(bySettingHour: 23, minute: 3, second: 0, of: yesterday)!, lastAcross = cal.startOfDay(for: now).addingTimeInterval(27 * 60)
+        let stoppedAcross = CrashLoops.cards([CrashLoops.Loop(app: "Google Chrome", bundle: nil, count: 5, first: firstAcross, last: lastAcross)],
+                                             now: lastAcross.addingTimeInterval(2 * 3600)).first
+        let s1f: Bool = stoppedAcross?.card.headline == "Google Chrome crashed 5 times from 11:03pm yesterday to \(Fmt.clock(lastAcross)) today, then stopped."
+            && stoppedAcross?.details.contains { $0.hasPrefix("Crashes in the last 24 hours: 5, from 11:03pm yesterday to \(Fmt.clock(lastAcross)) today (") } == true
         let s1c: Bool = goingRun?.needsLook == true && goingRun?.card.headline.contains("starting ") == true
-        let s1 = s1a && s1b && s1c && s1d && s1e
+        let s1 = s1a && s1b && s1c && s1d && s1e && s1f
         review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun, goingYesterday, goingAcross].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))
 
         // test tools: never a loop card; one calm card naming each, helpers with their app; none when none crashed

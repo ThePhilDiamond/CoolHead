@@ -549,6 +549,11 @@ extension Fixture {
         varied += [("warm, busiest program and full memory", Watcher.warmCard(busiest: ("mds_stores", 0.4), memoryFull: true, now: now)),
                    ("warm, nothing named", Watcher.warmCard(busiest: nil, memoryFull: false, now: now)),
                    ("fast charging", Watcher.chargingCard(watts: 61.4, now: now))]
+        // a crash loop that stopped across midnight, with a two-word name: the longest form of its headline
+        let midnight = Calendar.current.startOfDay(for: now)
+        varied += CrashLoops.cards([CrashLoops.Loop(app: "Google Chrome", bundle: nil, count: 5, first: midnight.addingTimeInterval(-57 * 60),
+                                                    last: midnight.addingTimeInterval(27 * 60))], now: midnight.addingTimeInterval(3 * 3600))
+            .map { ("crash loop across midnight, two-word name", $0.card) }
         return (varied, unmatched)
     }
 }
