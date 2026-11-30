@@ -45,7 +45,7 @@ const linkedState = (memory) => ({ status: 'linked', app: '0.16.0', state: { mem
 const s = {
   ...structuredClone(LOCAL_DEFAULTS),
   ...structuredClone(SESSION_DEFAULTS),
-  level: 'auto',
+  level: q.get('level') || 'auto',
   keepSites: q.get('sites') ? q.get('sites').split(',') : [],
   use,
   asleep: asleep.map((t) => t.id),
@@ -76,8 +76,8 @@ if (screen === 'alone') {
 }
 const protectedScreen = ['held', 'confirm', 'protected-ext'].includes(screen);
 if (protectedScreen) { ui.screen = 'protected'; s.restEnabled = true; }
-if (screen === 'levels' || screen === 'levels-set') ui.screen = 'effort';
-if (screen === 'levels-set') ui.levelSet = 'auto';
+// The cards' page: ?screen=suggestions, and the screens that show a card (tabs open for days, Close duplicates pressed)
+if (['suggestions', 'days', 'dups-closed', 'dups-gone', 'dups-failed'].includes(screen)) ui.screen = 'suggestions';
 if (screen === 'confirm') ui.confirm = { tabId: form.id, action: 'close' };
 
 // Close duplicates pressed: ?screen=dups-closed (1 second after, the result showing), dups-gone (5 seconds after: the
@@ -147,6 +147,14 @@ if (screen === 'windows-remove') ui.confirmWindow = { id: 'f2', action: 'remove'
 if (screen.startsWith('windows-dialog')) { ui.saveDialog = true; ui.windowWords = 'Trip planning'; }
 if (screen === 'windows-dialog-risky') { view.windows.risky = ['Travel expense form']; ui.windowRisky = true; }
 if (screen === 'windows-dialog-failed') ui.windowSaid = W.WINDOWS_FAILED;
+
+// Merge's choice of windows (made-up windows): ?screen=merge opens it under the tools
+view.merge = { others: [{ id: 2, title: 'Team wiki', n: 8 }, { id: 3, title: 'Kitchen renovation ideas', n: 5 }] };
+if (screen === 'merge') ui.merge = true;
+// What a tool just did (made-up results): ?screen=slept, slept-none, merged
+if (screen === 'slept') ui.done = { text: W.sleptOthers(8), undo: { kind: 'wake', tabIds: [] } };
+if (screen === 'slept-none') ui.done = { text: W.noneToSleep({ asleep: 5, kept: 2, chrome: 1 }), undo: null };
+if (screen === 'merged') ui.done = { text: W.merged(8, 'Team wiki'), undo: { kind: 'unmerge' } };
 
 const noop = () => {};
 const on = new Proxy({}, { get: () => noop });

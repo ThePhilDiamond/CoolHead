@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planSleep, planSleepHidden, nextDueAt, canSleepOnItsOwn } from '../src/logic/plan.js';
+import { planSleep, planSleepHidden, nextDueAt, canSleepOnItsOwn, whyAwake } from '../src/logic/plan.js';
 import { tab, ctx, used, NOW, MIN } from './helpers.js';
 
 test('never sleeps the tab in front, a non-web page, an asleep tab, or one Chrome protects', () => {
@@ -112,4 +112,28 @@ test('Sleep tabs you aren\'t looking at keeps the protections and the keep list'
   const kept = tab(); const plain = tab(); const typing = tab();
   const c = ctx({ kept: new Set([kept.id]), typing: { [typing.id]: true } });
   assert.deepEqual(planSleepHidden([front, kept, plain, typing], c), [plain.id]);
+});
+
+// Undo's woken tabs: the level leaves them awake for WOKEN_MS; a session sleeps everything outside it, them included.
+test('a tab Undo woke is left awake by the level until its time, but not during a session', async () => {
+  const { WOKEN_MS } = await import('../src/logic/plan.js');
+  const t = tab({ id: 77, lastAccessed: NOW - 60 * MIN });
+  const front = tab({ id: 1, active: true });
+  const c = { ...ctx({ level: 'focus', leaveDelayMs: 0, frontTabId: 1 }), wokenUntil: { 77: NOW + WOKEN_MS } };
+  assert.deepEqual(planSleep([front, t], c), [], 'held');
+  assert.deepEqual(planSleep([front, t], { ...c, wokenUntil: { 77: NOW - 1 } }), [77], 'its time over');
+  assert.deepEqual(planSleep([front, t], { ...c, sessionIds: new Set() }), [77], 'a session sleeps it');
+});
+
+// Sleep others, when it puts nothing to sleep, says why: each tab counted once, by the first rule that keeps it awake.
+test('why tabs stayed awake: asleep already, a page Chrome does not unload, or kept awake, each counted once', () => {
+  const c = ctx();
+  const tabs = [
+    tab({ discarded: true }), tab({ discarded: true, pinned: true }),
+    tab({ url: 'chrome://settings/' }), tab({ autoDiscardable: false }),
+    tab({ audible: true }), tab({ pinned: true }), tab({ active: true }),
+    tab(),
+  ];
+  assert.deepEqual(whyAwake(tabs, c), { asleep: 2, chrome: 2, kept: 3 });
+  assert.deepEqual(whyAwake([], c), { asleep: 0, chrome: 0, kept: 0 });
 });

@@ -33,7 +33,7 @@ p{font-size:24px;line-height:1.45;color:#3A3A3A}
 SHOTS = [
     ("1-tabs", "days-light.png", "days", "light", "Tabs open for days often hold more memory than fresh ones.", "One click reloads them. Tabs with typing not sent, a call, or sound are left alone."),
     ("2-extensions", "protected-extensions-light.png", "protected-ext", "light", "Extensions you do not need pause for a while, then come back on by themselves.", "Nothing is removed. During a session, or when memory is very tight, they give back their memory. Password managers, blockers, VPNs, and security tools stay on."),
-    ("3-protected", "protected-light.png", "held", "light", "Tabs playing sound and sites you choose stay awake.", "With access to sites, calls and unsent typing do too. Protected shows each tab it keeps loaded and why, so you choose: keep it, sleep it, or close it."),
+    ("3-protected", "protected-light.png", "held", "light", "Tabs playing sound and sites you choose stay awake.", "With access to sites, calls and unsent typing do too. Always on shows each tab it keeps loaded and why, so you choose: keep it, sleep it, or close it."),
     ("4-windows", "save-window-light.png", "windows-dialog", "light", "Done with a window for now? Save it and close it.", "Its tabs go into a bookmark folder. Reopen it later with every tab asleep, or with Chrome's own Open all."),
     ("5-alone", "alone-dark.png", "alone", "dark", "Works on its own, or with Cool Head on a Mac.", "On its own, you set the Effort: how many tabs stay loaded. With Cool Head, a free Mac app, tabs sleep only when memory slows your Mac."),
 ]

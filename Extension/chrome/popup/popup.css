@@ -176,7 +176,6 @@ button.tabtitle.show:hover svg { color: var(--accent); }
 .screenhead { display: flex; align-items: center; gap: 8px; }
 .screenhead .iconbtn.back { margin: 0 -2px 0 -6px; color: var(--text); }   /* the arrow lines up with the text below it */
 .screenhead .iconbtn { margin-right: -6px; }
-.levelrows { margin-top: 10px; }
 .screenhead h2 { flex: 1; font-size: 15px; margin: 0; }
 
 /* the bottom bar, with the same wash as the top, as in the app: each tool is an icon over its name; the open one is
@@ -191,17 +190,6 @@ button.tabtitle.show:hover svg { color: var(--accent); }
 .badge { position: absolute; top: -5px; right: -11px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 .tool.open .badge { background: #FFFFFF; color: var(--tool-open); }
 /* the effort choices: a row each, its name and what it does; the chosen one in Cool Head blue's wash, with a check */
-.levelrows { display: flex; flex-direction: column; gap: 4px; }
-.levelrow { display: flex; gap: 8px; align-items: flex-start; width: 100%; padding: 7px 10px 8px 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); text-align: left; font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer; }
-.levelrow:hover { background: var(--fill-hover); }
-.levelrow.chosen { background: var(--accent-soft); border-color: var(--accent); }
-.levelrow[aria-disabled="true"] { color: var(--muted); cursor: default; }
-.levelrow .mark { flex: none; width: 16px; padding-top: 1px; color: var(--accent); }
-.levelrow .mark .ico { width: 14px; height: 14px; stroke-width: 2.4; }
-.levelmain { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.levelname { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.setnow { font-size: 12px; font-weight: 600; color: var(--accent); }
-.levelrow .why { font-size: 12px; color: var(--muted); }
 
 /* with a tool open, a pill under the band's title goes back home, as in Cool Head; the whole band goes back too */
 .band.goes-home { cursor: pointer; }
@@ -317,3 +305,60 @@ button.tabtitle.show:hover svg { color: var(--accent); }
 
 /* the version, its own line at the top of About */
 .card p.version { font-weight: 600; color: var(--text); margin-bottom: 4px; }
+
+/* ---- the band without its title: the link to Cool Head as an icon in the corner ---- */
+.band { position: relative; padding-top: 14px; }
+.band .status { margin-top: 0; }
+.band h1 { padding-right: 30px; }
+.iconbtn.corner { position: absolute; top: 8px; right: 10px; }
+.iconbtn.corner .ico { width: 18px; height: 18px; color: var(--linked); }
+.iconbtn.corner.off .ico { color: var(--muted); }
+.linkline { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; }
+.linkline .ico { color: var(--linked); }
+.linkline.off .ico { color: var(--muted); }
+
+/* ---- the tools on home: one card, a row a tool, a chevron on the two that open more ---- */
+.lcard { border: 1px solid var(--edge); border-radius: 12px; background: var(--card); overflow: hidden; }
+.lrow { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent; color: var(--text); padding: 7px 12px; text-align: left; cursor: pointer; font: 13px/1.25 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.lrow + .lrow { border-top: 1px solid var(--edge); }
+.lrow:hover { background: var(--fill-hover); }
+.lrow .lico { display: inline-flex; flex: none; width: 18px; justify-content: center; }
+.lrow .lmain, .sugrow .lmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lrow .lname, .sugrow .lname { font-weight: 600; }
+.lrow .lwhy, .sugrow .lwhy { font-size: 11.5px; color: var(--muted); }
+.lrow .lchev, .sugrow .lchev { flex: none; width: 14px; height: 14px; color: var(--muted); }
+.lrow.on { background: var(--tint); }
+.lrow.rec .lname { color: var(--accent); }
+/* what a tool just did, with Undo */
+.toolsaid { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: -4px 2px 0; font-size: 12px; color: var(--text); }
+.linkbtn { flex: none; border: 0; background: none; padding: 2px 4px; border-radius: 4px; color: var(--accent); font: 600 12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer; }
+.linkbtn:hover { background: var(--fill-hover); }
+/* the suggestions row */
+.sugrow { display: flex; align-items: center; gap: 10px; width: 100%; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--text); padding: 9px 12px; text-align: left; cursor: pointer; font: 13px/1.25 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.sugrow:hover { background: var(--fill-hover); }
+.sugrow .sugn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 12px; }
+
+/* ---- Effort, above the bottom bar ---- */
+.effortbar { padding: 2px 4px 8px; }
+.efflabel { display: block; margin-bottom: 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.effpill { display: grid; grid-template-columns: 1fr 1fr 1.25fr 1fr; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; background: var(--card); }
+.effpill.three { grid-template-columns: 1fr 1.25fr 1fr; }
+.effpill button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; background: transparent; color: var(--muted); font: 12px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 5px 0; border-radius: 999px; cursor: pointer; }
+.effpill button:hover { color: var(--text); }
+/* Auto: its contents centred in a box of its own, a faint fill, and a soft divider after it */
+.effpill .auto { flex-direction: row; gap: 4px; margin-right: 7px; background: light-dark(rgba(0,0,0,0.055), rgba(255,255,255,0.08)); }
+.effpill .auto::after { content: ''; position: absolute; right: -5px; top: 5px; bottom: 5px; width: 1.5px; border-radius: 1px; background: light-dark(#C2C2C2, #585858); }
+.effpill .auto .ico { width: 13px; height: 13px; }
+/* between the levels: short, thin dividers, hidden beside the one chosen */
+.effpill .step + .step::before { content: ''; position: absolute; left: 0; top: 30%; bottom: 30%; width: 1px; background: light-dark(#D2D2D2, #4A4A4A); }
+.effpill .step.on::before, .effpill .step.on + .step::before { display: none; }
+/* chosen: one light blue for every option; the border only on Auto */
+.effpill button.on { background: var(--tint); color: light-dark(var(--tool-open), #CFE0F8); font-weight: 600; }
+.effpill .auto.on { box-shadow: inset 0 0 0 1px var(--tint-edge); }
+.effpill button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.pips { display: flex; gap: 3px; height: 3px; }
+.pips i { display: block; width: 12px; height: 3px; border-radius: 2px; background: light-dark(#9A9A9A, #8A8A8A); }
+.effpill button.on .pips i { background: currentColor; }
+.effline { margin: 5px 2px 0; font-size: 11.5px; line-height: 1.3; color: var(--muted); }
+.effline.preview { font-style: italic; }
+.effline b { color: var(--text); font-weight: 600; }

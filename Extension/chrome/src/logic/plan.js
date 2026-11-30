@@ -24,13 +24,20 @@ function oldestFirst(tabs, use) {
   return [...tabs].sort((a, b) => (lastUsed(a, use) ?? 0) - (lastUsed(b, use) ?? 0));
 }
 
-// ctx: { now, level, leaveDelayMs, use, kept, sessionIds, audibleAt, media, typing, frontTabId,
-//        autoMode ('off' | 'slowed' | 'veryTight'), autoAllowed (bool) }
-export function planSleep(tabs, ctx) {
-  const eligible = tabs.filter((t) => canSleepOnItsOwn(t, ctx));
+// How long the level leaves awake a tab that Undo woke, so Undo is not reversed by the next check.
+export const WOKEN_MS = 10 * 60 * 1000;
 
-  // During a session everything outside it sleeps at once; the level waits until the session ends.
-  if (ctx.sessionIds) return oldestFirst(eligible, ctx.use).map((t) => t.id);
+// ctx: { now, level, leaveDelayMs, use, kept, sessionIds, audibleAt, media, typing, frontTabId,
+//        autoMode ('off' | 'slowed' | 'veryTight'), autoAllowed (bool), wokenUntil ({ tabId: until }) }
+export function planSleep(tabs, ctx) {
+  const all = tabs.filter((t) => canSleepOnItsOwn(t, ctx));
+
+  // During a session everything outside it sleeps at once; the level waits until the session ends, and so does the
+  // time a tab Undo woke is left awake.
+  if (ctx.sessionIds) return oldestFirst(all, ctx.use).map((t) => t.id);
+
+  const woken = ctx.wokenUntil || {};
+  const eligible = all.filter((t) => !(woken[t.id] > ctx.now));
 
   if (ctx.level === 'auto') {
     if (!ctx.autoAllowed || !IDLE_MS[ctx.autoMode]) return [];
@@ -69,6 +76,20 @@ export function nextDueAt(tabs, ctx) {
     if (due > ctx.now && (soonest == null || due < soonest)) soonest = due;
   }
   return soonest;
+}
+
+// Why each of these tabs could not sleep, counted, for the popup's Sleep others when it put none to sleep: already
+// asleep; a page Chrome does not unload (its own pages, or one marked not to be); or kept awake (in front, a call,
+// sound, typing, pinned, kept by you, or in a session). Checked in canSleepOnItsOwn's order, so each tab counts once.
+export function whyAwake(tabs, ctx) {
+  const c = { asleep: 0, chrome: 0, kept: 0 };
+  for (const t of tabs) {
+    if (canSleepOnItsOwn(t, ctx)) continue;
+    if (t.discarded) c.asleep++;
+    else if (!isWebPage(t.url) || t.autoDiscardable === false) c.chrome++;
+    else c.kept++;
+  }
+  return c;
 }
 
 // "Sleep tabs you aren't looking at" (Cool Head's one-click card): every tab that could sleep on its own,

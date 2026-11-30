@@ -50,23 +50,29 @@ function draw(tabs, s, ui = {}) {
     described: all.filter((e) => e.attrs['aria-describedby']).every((e) => all.some((x) => x.attrs.id === e.attrs['aria-describedby'])),
     lines: all.filter((e) => e.className === 'recline').length,
     live: all.filter((e) => ['alert', 'status'].includes(e.attrs.role)).length,
+    sessionBlue: all.some((e) => e.attrs['data-key'] === 'start' && e.className.split(/\s+/).includes('rec')),
   };
 }
 const session = { active: true, tabIds: [], startedAt: NOW - MIN };
 
-test('one blue button on home, whatever shows, and its line tied to it', () => {
+// The cards are on the Suggestions page; home names the recommended one in its suggestions row, and Session's name is
+// blue there only when no card is recommended, as Start a session's button was.
+test('one blue button among the suggestions, whatever shows, and its line tied to it', () => {
   const cases = [
-    ['duplicates awake, extensions card', pair(), state(), ['dups']],
-    ['duplicates asleep, extensions card', pair({ discarded: true }), state(), ['extrec-allow']],
-    ['extensions card alone', [tab({ active: true })], state(), ['extrec-allow']],
-    ['nothing', [tab({ active: true })], state({ extRecDismissed: true }), ['start']],
-    ['a session running, nothing', [tab({ active: true })], state({ extRecDismissed: true, session }), []],
+    ['duplicates awake, extensions card', pair(), state(), ['dups'], false],
+    ['duplicates asleep, extensions card', pair({ discarded: true }), state(), ['extrec-allow'], false],
+    ['extensions card alone', [tab({ active: true })], state(), ['extrec-allow'], false],
+    ['nothing', [tab({ active: true })], state({ extRecDismissed: true }), [], true],
+    ['a session running, nothing', [tab({ active: true })], state({ extRecDismissed: true, session }), [], false],
   ];
-  for (const [name, tabs, s, blue] of cases) {
-    const d = draw(tabs, s);
+  for (const [name, tabs, s, blue, sessionBlue] of cases) {
+    const d = draw(tabs, s, { screen: 'suggestions' });
     assert.deepEqual(d.blue, blue, name);
     assert.ok(d.described, name);
     assert.ok(d.lines <= 1, name);
+    const home = draw(tabs, s);
+    assert.deepEqual(home.blue, [], `${name}: no blue button on home`);
+    assert.equal(home.sessionBlue, sessionBlue, `${name}: Session blue on home`);
   }
 });
 
@@ -83,22 +89,20 @@ test('a duplicates result or failure is not a live region rebuilt on each redraw
 
 // Tonal: a card's main button that isn't the recommended one is tinted, the same size, never the plain gray that reads
 // as switched off; every main button on home is one or the other.
-test('every main button on home that is not blue is tonal', () => {
-  const main = ['start', 'dups', 'extrec-allow'];
+test('every main button among the suggestions that is not blue is tonal', () => {
+  const main = ['dups', 'extrec-allow'];
   const cases = [
     ['duplicates awake, extensions card', pair(), state()],
     ['duplicates asleep, extensions card', pair({ discarded: true }), state()],
     ['extensions card alone', [tab({ active: true })], state()],
-    ['nothing', [tab({ active: true })], state({ extRecDismissed: true })],
   ];
   for (const [name, tabs, s] of cases) {
-    const d = draw(tabs, s);
+    const d = draw(tabs, s, { screen: 'suggestions' });
     const shown = [...d.blue, ...d.tonal];
     assert.equal(d.blue.length, 1, name);
     assert.ok(d.tonal.every((k) => main.includes(k)), name);
     assert.ok(!d.tonal.some((k) => d.blue.includes(k)), name);
-    assert.ok(shown.includes('start'), name);
-    if (name !== 'nothing') assert.ok(shown.includes('extrec-allow'), name);
+    assert.ok(shown.includes('extrec-allow'), name);
     if (name.startsWith('duplicates')) assert.ok(shown.includes('dups'), name);
   }
 });
@@ -119,4 +123,148 @@ test('a tonal button is the same size as a blue one, alone and in a row', async 
     assert.equal(value('.row .btn.tonal', prop), value('.row .btn.primary', prop), `in a row: ${prop}`);
     assert.ok(value('.row .btn.primary', prop), `in a row: ${prop} set`);
   }
+});
+
+// ---------- the new home: the tools, the suggestions row, Effort, and the bottom bar ----------
+
+const Words = await import('../src/logic/words.js');
+// Settings draws the toolbar icon's styles on canvases; here a drawing context that draws nothing
+El.prototype.getContext = function getContext() {
+  const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => ({ addColorStop() {} })), set: (o, k, v) => { o[k] = v; return true; } });
+  return ctx;
+};
+function tree(tabs, s, ui = {}, i = {}) {
+  const v = buildView({ tabs, s, now: NOW, focusedWindowId: 1, isMac: true, memInfo: null, version: '1.0.0', ...i });
+  Object.assign(v, { merge: { others: [] }, windows: { saved: [{ id: 'f' }, { id: 'g' }] } }, i.extra || {});
+  const root = new El('div');
+  render(root, v, { screen: 'home', ticked: new Set(), ...ui }, on);
+  const all = [...root.walk()];
+  const key = (k) => all.find((e) => e.attrs['data-key'] === k);
+  const has = (e, c) => e && e.className.split(/\s+/).includes(c);
+  return { v, root, all, key, has, text: (e) => (e ? e.textContent : null) };
+}
+
+test('home: the four tools with a line each, a chevron on the two that open more, and no cards', () => {
+  const t = tree(pair(), state());
+  const rows = t.all.filter((e) => t.has(e, 'lrow')).map((e) => e.attrs['data-key']);
+  assert.deepEqual(rows, ['sleep-tab', 'sleep-others', 'merge', 'start']);
+  for (const [k, w] of [['sleep-tab', Words.TOOL.sleepTab], ['sleep-others', Words.TOOL.sleepOthers], ['merge', Words.TOOL.merge], ['start', Words.TOOL.session]]) {
+    assert.equal(t.text(t.key(k)), w.join(''), k);
+  }
+  const chev = (k) => [...t.key(k).walk()].some((e) => t.has(e, 'lchev'));
+  assert.deepEqual(['sleep-tab', 'sleep-others', 'merge', 'start'].map(chev), [false, false, true, true]);
+  assert.equal(t.key('dups'), undefined, 'the cards are on the Suggestions page');
+});
+
+test('the suggestions row counts every card once and names the recommended one; none, no row', () => {
+  const t = tree(pair(), state());
+  assert.equal(t.v.suggestions.count, 2, 'duplicates and the extensions card');
+  assert.equal(t.text(t.key('suggestions')), `2${Words.suggestions(2)}${Words.recommendedIs(t.v.duplicates.button)}`);
+  const calm = tree([tab({ active: true })], state({ extRecDismissed: true }));
+  assert.equal(calm.v.suggestions.count, 0);
+  assert.equal(calm.key('suggestions'), undefined);
+  // the band's way back from a tool says the same count, and opens the suggestions
+  const away = tree(pair(), state(), { screen: 'settings' });
+  assert.equal(away.text(away.key('home')), Words.suggestions(2));
+  const there = tree(pair(), state(), { screen: 'suggestions' });
+  assert.equal(there.text(there.key('home')), 'Tools', 'on the Suggestions page itself, the way back says Tools');
+});
+
+test('during a session the Session row shows it is on, and the session card says how it works above its tabs', () => {
+  const t = tree([tab({ active: true })], state({ extRecDismissed: true, session: { active: true, tabIds: [], startedAt: NOW - MIN } }));
+  assert.ok(t.has(t.key('start'), 'on'));
+  assert.equal(t.text(t.key('start')), `${Words.TOOL.session[0]}${Words.TOOL_SESSION_ON}`);
+  const card = t.all.find((e) => t.has(e, 'session'));
+  const kids = card.children.map((e) => (e.tagName === 'P' ? 'note' : e.tagName === 'UL' ? 'tabs' : e.tagName));
+  assert.ok(kids.indexOf('note') < kids.indexOf('tabs'), 'the line comes before the tabs');
+});
+
+test('Effort: Auto apart, then one, two, and three pills; the chosen level says what it does under the bar', () => {
+  const t = tree([tab({ active: true })], state({ level: 'balanced' }));
+  const opts = t.all.filter((e) => e.attrs.role === 'radio');
+  assert.deepEqual(opts.map((e) => e.attrs['data-level']), ['auto', 'light', 'balanced', 'focus']);
+  assert.deepEqual(opts.map((e) => [...e.walk()].filter((x) => x.tagName === 'I').length), [0, 1, 2, 3]);
+  assert.deepEqual(opts.map((e) => e.attrs['aria-checked']), ['false', 'false', 'true', 'false']);
+  assert.ok(t.has(opts[0], 'auto') && opts.slice(1).every((e) => t.has(e, 'step')));
+  assert.equal(opts[0].attrs['aria-disabled'], 'true', 'Auto waits for Cool Head, which is not linked here');
+  assert.equal(opts[0].attrs.title, Words.AUTO_NEEDS);
+  const line = t.all.find((e) => e.attrs.id === 'eff-line');
+  assert.equal(line.textContent, `Balanced: ${Words.LEVEL_BAR.balanced}`);
+  assert.equal(opts[2].attrs.title, Words.LEVEL_SHORT.balanced, 'the full line on hover');
+  // with no Cool Head to work with (not a Mac), three levels and no Auto
+  const alone = tree([tab({ active: true })], state({ level: 'light' }), {}, { isMac: false });
+  const three = alone.all.filter((e) => e.attrs.role === 'radio');
+  assert.deepEqual(three.map((e) => e.attrs['data-level']), ['light', 'balanced', 'focus']);
+  assert.ok(alone.all.some((e) => alone.has(e, 'effpill') && alone.has(e, 'three')));
+  // during a session, the line says the level is paused
+  const ses = tree([tab({ active: true })], state({ level: 'light', session: { active: true, tabIds: [], startedAt: NOW - MIN } }));
+  assert.equal(ses.all.find((e) => e.attrs.id === 'eff-line').textContent, ses.v.levels.status);
+});
+
+test('the bottom bar: Tools, Saved, Always on, and Settings, with counts read out on Saved and Always on', () => {
+  const t = tree([tab({ active: true }), tab({ audible: true })], state());
+  const tools = t.all.filter((e) => t.has(e, 'tool'));
+  assert.deepEqual(tools.map((e) => e.attrs['data-key']), ['tools', 'windows', 'protected', 'settings']);
+  assert.deepEqual(tools.map((e) => [...e.walk()].find((x) => t.has(x, 'toolname')).textContent), ['Tools', 'Saved', 'Always on', 'Settings']);
+  assert.equal(tools[0].attrs['aria-current'], 'page', 'Tools is home');
+  assert.equal(tools[1].attrs['aria-label'], `${Words.WINDOWS}, 2`);
+  assert.equal(tools[2].attrs['aria-label'], `${Words.PROTECTED}, ${t.v.held.countText}`);
+});
+
+test('the band has no title row; the link to Cool Head is an icon in the corner, said in full in Settings', () => {
+  const linked = { status: 'linked', state: { auto: true }, at: NOW, memory: 'fine' };
+  const t = tree([tab({ active: true })], state({ link: { status: 'notLinked' } }));
+  assert.equal(t.key('link').attrs['aria-label'], Words.LINK_TEXT.notLinked);
+  assert.ok(!t.all.some((e) => t.has(e, 'brand')), 'no title row');
+  const set = tree([tab({ active: true })], state({ link: { status: 'notLinked' } }), { screen: 'settings' });
+  const card = set.all.find((e) => e.attrs.id === 'coolhead-card');
+  assert.ok(card, 'Settings opens with the Cool Head card');
+  assert.ok(card.textContent.includes(Words.LINK_TEXT.notLinked) && card.textContent.includes(Words.NOTICE_HAVE_IT));
+  const alone = tree([tab({ active: true })], state(), {}, { isMac: false });
+  assert.equal(alone.key('link'), undefined, 'no corner icon where there is no Cool Head');
+  void linked;
+});
+
+test('Merge opens its choice of windows under the tools; Cancel and the row close it; none open, it says so', () => {
+  const choice = tree([tab({ active: true })], state(), { merge: true }, { extra: { merge: { others: [{ id: 2, title: 'Team wiki', n: 8 }] } } });
+  assert.equal(choice.key('merge').attrs['aria-expanded'], 'true');
+  assert.equal(choice.key('merge-2').attrs['aria-label'], `${Words.MERGE_HERE}: Team wiki`);
+  assert.ok(choice.key('merge-cancel'));
+  const none = tree([tab({ active: true })], state(), { merge: true });
+  assert.ok(none.all.some((e) => e.tagName === 'P' && e.textContent === Words.MERGE_NONE));
+  assert.equal(tree([tab({ active: true })], state()).key('merge').attrs['aria-expanded'], 'false');
+});
+
+test('what a tool just did shows under the tools, with Undo only where it can be undone', () => {
+  const withUndo = tree([tab({ active: true })], state(), { done: { text: 'Done.', undo: { kind: 'wake', tabIds: [1] } } });
+  assert.ok(withUndo.key('undo'));
+  assert.ok(withUndo.all.some((e) => withUndo.has(e, 'toolsaid') && e.textContent.startsWith('Done.')));
+  const without = tree([tab({ active: true })], state(), { done: { text: 'Nothing to sleep.', undo: null } });
+  assert.equal(without.key('undo'), undefined);
+});
+
+test('the review\'s small points: one tab stop in Effort, Auto waiting says what it needs, Merge names its card, and a result is not "nothing to suggest"', () => {
+  // Auto chosen but waiting for Cool Head: the one tab stop is Auto, the chosen one
+  const t = tree([tab({ active: true })], state({ level: 'auto' }));
+  const radios = t.all.filter((e) => e.attrs.role === 'radio');
+  assert.deepEqual(radios.map((e) => e.attrs.tabindex), ['0', '-1', '-1', '-1']);
+  // a level stored that is not offered here (Auto, off a Mac): the first level is the tab stop
+  const alone = tree([tab({ active: true })], state({ level: 'auto' }), {}, { isMac: false });
+  assert.deepEqual(alone.all.filter((e) => e.attrs.role === 'radio').map((e) => e.attrs.tabindex), ['0', '-1', '-1']);
+  // hovering Auto while it waits says only what it needs, not "Auto: Auto needs"
+  const l = tree([tab({ active: true })], state({ level: 'light' }));
+  const auto = l.all.find((e) => e.attrs['data-level'] === 'auto');
+  auto.listeners.mouseenter();
+  assert.equal(l.all.find((e) => e.attrs.id === 'eff-line').textContent, Words.AUTO_NEEDS);
+  // Merge's row points at the card it opens, only while it is open
+  const m = tree([tab({ active: true })], state(), { merge: true });
+  assert.equal(m.key('merge').attrs['aria-controls'], 'merge-card');
+  assert.ok(m.all.some((e) => e.attrs.id === 'merge-card'));
+  assert.equal(tree([tab({ active: true })], state()).key('merge').attrs['aria-controls'], undefined);
+  // just after Close duplicates, the result card is on the page, and the page does not say there is nothing
+  const done = tree([tab({ active: true })], state({ extRecDismissed: true, closedDups: { at: NOW - 1000, groups: [{ title: 'A', n: 1 }] } }), { screen: 'suggestions' });
+  assert.ok(done.all.some((e) => e.attrs.id === 'dup-h'));
+  assert.ok(!done.all.some((e) => e.textContent === Words.SUGGESTIONS_NONE && e.tagName === 'P'));
+  const none = tree([tab({ active: true })], state({ extRecDismissed: true }), { screen: 'suggestions' });
+  assert.ok(none.all.some((e) => e.tagName === 'P' && e.textContent === Words.SUGGESTIONS_NONE));
 });

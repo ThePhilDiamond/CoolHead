@@ -2,6 +2,14 @@
 const NS = 'http://www.w3.org/2000/svg';
 
 export const PATHS = {
+  // the popup's tools (render.js, toolsList), the Effort bar's Auto, and the bottom bar's Tools (a bolt with speed lines)
+  sparkle: '<path d="M6.5 2.2l1.1 3.1 3.1 1.1-3.1 1.1-1.1 3.1-1.1-3.1-3.1-1.1 3.1-1.1z"/><path d="M12 9.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z"/>',
+  tools: '<path d="M10.2 1.8 5.8 8h3.4l-1.4 6.2L13 7.4H9.6z" fill="currentColor" stroke-width="1.1"/><path d="M1.6 5.6h2.6M1 8.4h2.6M1.6 11.2h2.6"/>',
+  play: '<path d="M5 3.2v9.6l7.6-4.8z"/>',
+  moon: '<path d="M12.6 10.4A5.6 5.6 0 0 1 5.6 3.4a5.6 5.6 0 1 0 7 7z"/>',
+  moonTabs: '<path d="M10.8 7.4A3.6 3.6 0 0 1 6.6 3.2a3.6 3.6 0 1 0 4.2 4.2z"/><path d="M2 11.6h12M3.4 14h9.2"/>',
+  merge: '<rect x="1.4" y="4.6" width="4.4" height="6.8" rx="1"/><path d="M6.6 8h3.2M8.4 6.4L10 8l-1.6 1.6"/><rect x="10.6" y="2.8" width="4" height="10.4" rx="1"/>',
+  chevUp: '<path d="M3.5 10L8 5.5 12.5 10"/>',
   speaker: '<path d="M2.5 6h2.5L8.5 3v10L5 10H2.5z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path d="M12.8 3.8a6 6 0 0 1 0 8.4"/>',
   camera: '<rect x="1.5" y="4.5" width="9" height="7" rx="1.5"/><path d="M10.5 7.2l4-2.2v6l-4-2.2"/>',
   screen: '<rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1.5"/><path d="M5.5 13.8h5M8 11v2.8"/>',
@@ -22,7 +30,6 @@ export const PATHS = {
   warn: '<path d="M8 1.8l6.6 11.6H1.4z"/><path d="M8 6.2v3.3"/><path d="M8 11.6v.1"/>',
   bolt: '<path d="M9 1.5L3.5 9h4L7 14.5 12.5 7h-4z"/>',
   shield: '<path d="M8 1.8l5.2 2v4c0 3.1-2.2 5.4-5.2 6.4-3-1-5.2-3.3-5.2-6.4v-4z"/><path d="M5.7 8.1l1.6 1.6 3-3.1"/>',
-  gauge: '<path d="M2.4 11.8a5.8 5.8 0 1 1 11.2 0"/><path d="M8 10l2.8-3.3"/><path d="M8 10h.01"/>',
   globe: '<circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4"/><path d="M8 1.8c-2.2 2.4-2.2 10 0 12.4M8 1.8c2.2 2.4 2.2 10 0 12.4"/>',
   tray: '<path d="M8 1.8v7"/><path d="M5.2 6.2L8 9l2.8-2.8"/><path d="M1.8 9.5h3.4l1 2h3.6l1-2h3.4"/><path d="M1.8 9.5v4.2h12.4V9.5L12.6 4M3.4 4L1.8 9.5"/>',
   trash: '<path d="M2.6 4.2h10.8"/><path d="M6.2 4.2V2.4h3.6v1.8"/><path d="M3.9 4.2l.8 9.4h6.6l.8-9.4"/><path d="M6.7 6.8v4.4M9.3 6.8v4.4"/>',

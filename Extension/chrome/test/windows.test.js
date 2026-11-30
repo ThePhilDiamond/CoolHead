@@ -2,7 +2,7 @@
 // anything else in its parent folder.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayText, savable, defaultWords, cleanWords, folderTitle, wordsOf, savedAgo, urlsIn, pagesIn, splitParent } from '../src/logic/windows.js';
+import { dayText, savable, defaultWords, cleanWords, folderTitle, wordsOf, savedAgo, urlsIn, pagesIn, splitParent, mergeSteps, mergeChoices } from '../src/logic/windows.js';
 
 const DAY = 86400000;
 const AT = new Date(2026, 10, 24, 15, 30).getTime();
@@ -54,4 +54,34 @@ test('Cool Head\'s folders are told from anything else in its folder, newest fir
   assert.deepEqual(urlsIn(children[2]), ['https://b/1', 'https://b/3']);
   assert.deepEqual(pagesIn(children[2]).map((p) => p.url), urlsIn(children[2]), 'the same pages in the same order');
   assert.ok(pagesIn(children[2]).every((p) => typeof p.title === 'string'));
+});
+
+// ---------- Merge ----------
+
+test('Merge moves pinned tabs first, each group whole, and each run of tabs between groups, in tab-bar order', () => {
+  const t = (id, index, p = {}) => ({ id, index, pinned: false, groupId: -1, ...p });
+  // given out of order, to show the steps follow the tab bar, not the list
+  const tabs = [t(6, 5), t(1, 0, { pinned: true }), t(3, 2, { groupId: 9 }), t(2, 1), t(4, 3, { groupId: 9 }), t(5, 4), t(7, 6, { groupId: 4 })];
+  assert.deepEqual(mergeSteps(tabs), {
+    pinned: [1],
+    units: [{ group: null, ids: [2] }, { group: 9, ids: [3, 4] }, { group: null, ids: [5, 6] }, { group: 4, ids: [7] }],
+    all: [1, 2, 3, 4, 5, 6, 7],
+  });
+  assert.deepEqual(mergeSteps([]), { pinned: [], units: [], all: [] });
+  // a tab with no groupId (Chrome without groups) counts as loose
+  assert.deepEqual(mergeSteps([{ id: 1, index: 0 }, { id: 2, index: 1 }]).units, [{ group: null, ids: [1, 2] }]);
+});
+
+test('Merge offers every other window of the same kind, named by its tab in front, never this one or an empty one', () => {
+  const windows = [{ id: 1 }, { id: 2 }, { id: 3, incognito: true }, { id: 4 }];
+  const tabs = [
+    { id: 10, windowId: 1, active: true, title: 'Here' },
+    { id: 20, windowId: 2, title: 'Behind' }, { id: 21, windowId: 2, active: true, title: 'Team wiki' },
+    { id: 30, windowId: 3, active: true, title: 'Private' },
+  ];
+  assert.deepEqual(mergeChoices(windows, tabs, 1), [{ id: 2, title: 'Team wiki', n: 2 }]);
+  assert.deepEqual(mergeChoices(windows, [...tabs, { id: 31, windowId: 3, title: 'More' }], 3), [], 'Incognito offers no normal window');
+  assert.deepEqual(mergeChoices(windows, tabs, 99), [], 'no window in front, nothing offered');
+  assert.deepEqual(mergeChoices([{ id: 1 }, { id: 2 }], [{ id: 10, windowId: 1, active: true }, { id: 20, windowId: 2, url: 'https://a.example/' }], 1),
+    [{ id: 2, title: 'https://a.example/', n: 1 }], 'a window with no tab in front is named by its first tab');
 });

@@ -3,7 +3,7 @@
 // The rules themselves are pure functions in logic/, tested in Node; this file only gathers, acts, and records.
 import * as store from './store.js';
 import * as W from './logic/words.js';
-import { planSleep, planSleepHidden, nextDueAt, canSleepOnItsOwn, LEVELS, LEAVE_DELAYS_MS } from './logic/plan.js';
+import { planSleep, planSleepHidden, nextDueAt, canSleepOnItsOwn, whyAwake, LEVELS, LEAVE_DELAYS_MS, WOKEN_MS } from './logic/plan.js';
 import { recordActivation, pruneUse, replaceId, lastUsed, tabToShowInstead } from './logic/usage.js';
 import { nextAuto, autoAllowed, AUTO_OFF, currentMemory } from './logic/auto.js';
 import { toolbarLevel, drawToolbarIcon, iconStyleOf } from './logic/toolbar-icon.js';
@@ -14,7 +14,7 @@ import { rematch, keepRecord, windowOrdinals } from './logic/keep.js';
 import { restPlan, shouldWake, columns, move, withOpenTabs } from './logic/extensions.js';
 import { migrationPlan, suspenders, suspendedAt } from './logic/migrate.js';
 import { heldCounts, siteOf, siteRuleFor, heldReasons, risk } from './logic/reasons.js';
-import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn } from './logic/windows.js';
+import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn, mergeSteps, mergeChoices, windowName } from './logic/windows.js';
 import { report, sameReport, reportDue, REPORT_EVERY_MS } from './logic/protocol.js';
 import { buildView, buildStart, contextFrom, asleepCount } from './logic/view.js';
 import { toFold, midnightOf } from './logic/groups.js';
@@ -919,6 +919,190 @@ async function tidyWindows() {
   return W.windowsTidied(others.length);
 }
 
+// ---------- the popup's tools ----------
+
+// The window the popup belongs to: the last one used, never a popup or an app window. Its tabs come through tabsNow,
+// like every tab the worker reads, so none carries the sleep mark.
+async function frontWindow() {
+  const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+  return win ? { ...win, tabs: await tabsNow({ windowId: win.id }) } : null;
+}
+
+async function mergeView(tabs) {
+  const [into, windows] = await Promise.all([frontWindow(), chrome.windows.getAll({ windowTypes: ['normal'] }).catch(() => [])]);
+  return { others: into ? mergeChoices(windows, tabs, into.id) : [] };
+}
+
+// How long Undo is offered after a tool: as long as the popup shows it.
+const UNDO_MS = 60000;
+
+// Keeps a tool's undo record in the worker, where tab IDs are followed as Chrome replaces them, and gives the popup a
+// token for it: the newest tool's record replaces the one before.
+// Written through the store's one queue, like every change, so a replaced tab's change in between cannot put back the
+// record before it.
+async function offerUndo(said, record) {
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  await store.change(() => ({ undo: { token, at: Date.now(), ...record } }));
+  return { said, undo: token };
+}
+
+// Sleep tab: the tab in front sleeps whatever keeps it awake otherwise, since the person asked while looking at it, as
+// the keyboard shortcut does. Chrome can't unload the tab in front, so the next tab comes forward first; if it still
+// won't sleep, it comes back to the front. Undo brings it back, which reloads it.
+async function toolSleepTab() {
+  if (offlineHeld(await store.load())) return { said: W.DONE.offlineHeld };
+  const win = await frontWindow();
+  const tab = win?.tabs?.find((t) => t.active);
+  if (!tab || tab.discarded) return { said: W.DONE.failed };
+  const show = tabToShowInstead(win.tabs, tab.id);
+  if (show == null) return { said: W.SLEEP_TAB_ALONE };
+  if (!(await chrome.tabs.update(show, { active: true }).then(() => true, () => false))) return { said: W.DONE.failed };
+  const [id] = await sleepMany([tab.id], { force: true, why: () => "the popup's Sleep tab" });
+  await refreshBadge();
+  if (id == null) {
+    await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+    return { said: W.DONE.failed };
+  }
+  return offerUndo(W.sleptTab(tab.title), { kind: 'wake', tabIds: [id], front: id });
+}
+
+// Sleep others: every other tab in this window that could sleep on its own, keeping their protections, as the
+// keyboard shortcut does. When none could, the answer says why, counted, rather than only that nothing happened; read
+// again after trying, so a second press while the first was at work says why too.
+async function toolSleepOthers() {
+  const { tabs, s, now, ctx } = await gather();
+  if (offlineHeld(s)) return { said: W.DONE.offlineHeld };
+  const win = await frontWindow();
+  if (!win) return { said: W.DONE.failed };
+  const frontId = win.tabs?.find((t) => t.active)?.id;
+  const inWindow = (all) => all.filter((t) => t.windowId === win.id && t.id !== frontId);
+  const pc = planCtx(s, ctx, now);
+  const ids = planSleepHidden(inWindow(tabs), pc);
+  const slept = ids.length ? await sleepMany(ids, { why: () => "the popup's Sleep others" }) : [];
+  await refreshBadge();
+  if (!slept.length) {
+    // read again: a second press finds them asleep (and says why); tabs that could still sleep mean Chrome refused
+    const fresh = await gather();
+    const fc = planCtx(fresh.s, fresh.ctx, fresh.now);
+    const others = inWindow(fresh.tabs);
+    return { said: planSleepHidden(others, fc).length ? W.DONE.failed : W.noneToSleep(whyAwake(others, fc)) };
+  }
+  return offerUndo(W.sleptOthers(slept.length), { kind: 'wake', tabIds: slept });
+}
+
+// Merge: another window's tabs go after this window's tabs, in their own order, pinned tabs with this window's
+// pinned ones and each group whole; the other window closes by itself once it is empty. Tabs keep their IDs, so
+// tabs asleep stay on the list of tabs asleep. The undo record holds only what moved, and each group's name and color,
+// so Undo can make the group again if it changed meanwhile. Undo moves them back to a window of their own, where that
+// window was.
+async function toolMerge(fromId) {
+  const into = await frontWindow();
+  const from = await chrome.windows.get(fromId).catch(() => null);
+  if (!into || !from || from.id === into.id || from.type !== 'normal' || Boolean(from.incognito) !== Boolean(into.incognito)) return { said: W.MERGE_GONE };
+  const tabs = await tabsNow({ windowId: from.id });
+  if (!tabs.length) return { said: W.MERGE_GONE };
+  const front = tabs.find((t) => t.active) || tabs[0];
+  const name = windowName(front);
+  const steps = mergeSteps(tabs);
+  const moved = { pinned: [], units: [] };
+  if (steps.pinned.length) {
+    const pinnedHere = (into.tabs || []).filter((t) => t.pinned).length;
+    if (await chrome.tabs.move(steps.pinned, { windowId: into.id, index: pinnedHere }).then(() => true, () => false)) moved.pinned = steps.pinned;
+  }
+  for (const u of steps.units) {
+    if (u.group != null) {
+      const g = await chrome.tabGroups.get(u.group).catch(() => null);
+      if (await chrome.tabGroups.move(u.group, { windowId: into.id, index: -1 }).then(() => true, () => false)) {
+        moved.units.push({ ...u, title: g?.title ?? '', color: g?.color ?? null, collapsed: Boolean(g?.collapsed) });
+      }
+      continue;
+    }
+    // a run moved tab by tab if it fails as a whole (a tab in it closed meanwhile), so the record holds what moved
+    if (await chrome.tabs.move(u.ids, { windowId: into.id, index: -1 }).then(() => true, () => false)) moved.units.push(u);
+    else {
+      const ids = [];
+      for (const id of u.ids) if (await chrome.tabs.move(id, { windowId: into.id, index: -1 }).then(() => true, () => false)) ids.push(id);
+      if (ids.length) moved.units.push({ group: null, ids });
+    }
+  }
+  const n = moved.pinned.length + moved.units.reduce((a, u) => a + u.ids.length, 0);
+  log('windows', `Merged ${n} of ${tabs.length} tabs from another window into this one`);
+  if (!n) return { said: W.DONE.failed };
+  const bounds = { left: from.left, top: from.top, width: from.width, height: from.height };
+  return offerUndo(W.merged(n, name), { kind: 'unmerge', moved, bounds });
+}
+
+// Undo: wake tabs a tool put to sleep (bringing back the one that was in front), or move merged tabs back to a window
+// of their own. Offline with the hold on, nothing reloads: they could not load, so the Undo stays offered. Woken tabs
+// are left awake by the level for WOKEN_MS, so Undo is not reversed by the next check.
+async function toolUndo(token) {
+  const s = await store.load();
+  const u = s.undo;
+  if (!u || u.token !== token || Date.now() - u.at > UNDO_MS) return { said: W.UNDO_EXPIRED };
+  const used = () => store.change((st) => (st.undo?.token === token ? { undo: null } : null));
+  if (u.kind === 'wake') {
+    // offline, Undo stays offered for another minute, as the popup shows it again
+    if (offlineHeld(s)) {
+      await store.change((st) => (st.undo?.token === token ? { undo: { ...st.undo, at: Date.now() } } : null));
+      return { said: W.DONE.offlineNoReload, undo: token };
+    }
+    const here = (await Promise.all((u.tabIds || []).map((id) => tabNow(id).catch(() => null)))).filter(Boolean);
+    await used();
+    if (!here.length) return { said: W.UNDO_GONE };
+    const now = Date.now();
+    await store.change((st) => {
+      const use = { ...st.use };
+      const wokenUntil = Object.fromEntries(Object.entries(st.wokenUntil || {}).filter(([, until]) => until > now));
+      for (const t of here) {
+        use[t.id] = { ...(use[t.id] || { left: null, switches: [] }), last: now };
+        wokenUntil[t.id] = now + WOKEN_MS;
+      }
+      return { use, wokenUntil, asleep: st.asleep.filter((id) => !here.some((t) => t.id === id)) };
+    });
+    for (const t of here) if (t.discarded && t.id !== u.front) await chrome.tabs.reload(t.id).catch(() => {});
+    if (u.front != null && here.some((t) => t.id === u.front)) await chrome.tabs.update(u.front, { active: true }).catch(() => {});
+    await refreshBadge();
+    log('you', `Undo: woke ${here.length} tabs`);
+    return { said: W.woke(here.length) };
+  }
+  if (u.kind === 'unmerge') {
+    await used();
+    const moved = u.moved || { pinned: [], units: [] };
+    const all = [...moved.pinned, ...moved.units.flatMap((x) => x.ids)];
+    const tabs = (await Promise.all(all.map((id) => tabNow(id).catch(() => null)))).filter(Boolean);
+    const still = new Set(tabs.map((t) => t.id));
+    if (!still.size) return { said: W.UNDO_GONE };
+    // a new window, where the merged one was, holding a new tab until the merged tabs are in it
+    const b = u.bounds || {};
+    const win = await chrome.windows.create({ focused: false, ...(Number.isFinite(b.width) ? { left: b.left, top: b.top, width: b.width, height: b.height } : {}) }).catch(() => null);
+    if (!win) return { said: W.DONE.failed };
+    const placeholder = win.tabs?.[0]?.id;
+    const pinned = moved.pinned.filter((id) => still.has(id));
+    if (pinned.length) await chrome.tabs.move(pinned, { windowId: win.id, index: 0 }).catch(() => {});
+    const byId = new Map(tabs.map((t) => [t.id, t]));
+    for (const unit of moved.units) {
+      const ids = unit.ids.filter((id) => still.has(id));
+      if (!ids.length) continue;
+      if (unit.group == null) { await chrome.tabs.move(ids, { windowId: win.id, index: -1 }).catch(() => {}); continue; }
+      // the group moves whole only if it holds exactly the tabs merged; otherwise those tabs move, and a group with its
+      // name and color is made again around them, so a tab added to it meanwhile stays, and one taken out comes back
+      const inGroup = (await tabsNow({})).filter((t) => t.groupId === unit.group).map((t) => t.id);
+      const same = inGroup.length === ids.length && ids.every((id) => inGroup.includes(id)) && ids.every((id) => byId.get(id)?.groupId === unit.group);
+      if (same && await chrome.tabGroups.move(unit.group, { windowId: win.id, index: -1 }).then(() => true, () => false)) continue;
+      if (!(await chrome.tabs.move(ids, { windowId: win.id, index: -1 }).then(() => true, () => false))) continue;
+      const g = await chrome.tabs.group({ tabIds: ids, createProperties: { windowId: win.id } }).catch(() => null);
+      if (g != null) await chrome.tabGroups.update(g, { title: unit.title || '', ...(unit.color ? { color: unit.color } : {}), collapsed: Boolean(unit.collapsed) }).catch(() => {});
+    }
+    // what is in the new window now, rather than what was asked for
+    const there = (await tabsNow({ windowId: win.id })).filter((t) => still.has(t.id)).length;
+    if (!there) { await chrome.windows.remove(win.id).catch(() => {}); return { said: W.DONE.failed }; }
+    if (placeholder != null) await chrome.tabs.remove(placeholder).catch(() => {});
+    log('windows', `Undo: moved ${there} merged tabs back to a window of their own`);
+    return { said: W.unmerged(there) };
+  }
+  return { said: W.DONE.failed };
+}
+
 // ---------- popup messages ----------
 
 async function viewFor() {
@@ -933,6 +1117,7 @@ async function viewFor() {
   const view = buildView({ tabs, s, now, focusedWindowId, isMac, memInfo, version: VERSION, sitesGranted, managementGranted, favicon, shortcuts, online: self.navigator.onLine !== false });
   view.migrate = await migrateView(tabs, s, managementGranted);
   view.windows = await windowsView(tabs, s, now);
+  view.merge = await mergeView(tabs);
   view.openScreen = s.popupScreen;
   if (s.popupScreen) await store.save({ popupScreen: null });
   return view;
@@ -1094,6 +1279,10 @@ async function act(m) {
     case 'migrateClose':
       await store.change(() => ({ migrated: null }));
       return '';
+    case 'sleepTab': return toolSleepTab();
+    case 'sleepOthers': return toolSleepOthers();
+    case 'merge': return toolMerge(m.from);
+    case 'undo': return toolUndo(m.token);
     case 'saveWindow': return saveWindow(m);
     case 'reopenWindow': return reopenWindow(m.id);
     case 'removeWindow': return removeWindow(m.id);
@@ -1119,6 +1308,10 @@ function actLine(m, tab) {
     case 'sites': return `Access to all sites: ${m.on ? 'on' : 'off'}`;
     case 'restEnabled': return `Rest extensions: ${m.on ? 'on' : 'off'}`;
     case 'reloadOld': return 'Reload tabs open for days';
+    case 'sleepTab': return "Sleep tab, from the popup";
+    case 'sleepOthers': return 'Sleep others, from the popup';
+    case 'merge': return 'Merge another window into this one';
+    case 'undo': return 'Undo, from the popup';
     case 'chatOpen': return "Open Gmail's Chat settings";
     case 'chatKeep': return 'I use Chat';
     default: return `Pressed ${m.action}`;
@@ -1354,7 +1547,7 @@ chrome.tabs.onRemoved.addListener((tabId, info) => {
     const drop = (map) => { const n = { ...map }; delete n[tabId]; return n; };
     return {
       use: drop(s.use), audibleAt: drop(s.audibleAt), media: drop(s.media), typing: drop(s.typing), frontAsleep: drop(s.frontAsleep),
-      loadedAt: drop(s.loadedAt), chatTabs: drop(s.chatTabs),
+      loadedAt: drop(s.loadedAt), chatTabs: drop(s.chatTabs), wokenUntil: drop(s.wokenUntil),
       session: leave(s.session, tabId),
       asleep: s.asleep.filter((id) => id !== tabId),
       // A kept tab closing with its window may be Chrome quitting: keep the record so it can be found after the
@@ -1366,6 +1559,13 @@ chrome.tabs.onRemoved.addListener((tabId, info) => {
 
 // Chrome can swap a tab for a new one with a new ID (when it unloads or prerenders a page). Everything
 // recorded about the old ID moves to the new one.
+// The undo record's tab IDs, as Chrome replaced one.
+function undoSwap(u, swap) {
+  if (u.kind === 'wake') return { ...u, tabIds: u.tabIds.map(swap), front: u.front != null ? swap(u.front) : u.front };
+  if (u.kind === 'unmerge') return { ...u, moved: { pinned: u.moved.pinned.map(swap), units: u.moved.units.map((x) => ({ ...x, ids: x.ids.map(swap) })) } };
+  return u;
+}
+
 chrome.tabs.onReplaced.addListener((addedId, removedId) => {
   store.change((s) => {
     const swap = (id) => (id === removedId ? addedId : id);
@@ -1379,6 +1579,8 @@ chrome.tabs.onReplaced.addListener((addedId, removedId) => {
       asleep: [...new Set(s.asleep.map(swap))],
       frontAsleep: replaceId(s.frontAsleep, removedId, addedId),
       kept: s.kept.map((r) => ({ ...r, tabId: swap(r.tabId) })),
+      wokenUntil: replaceId(s.wokenUntil, removedId, addedId),
+      undo: s.undo ? undoSwap(s.undo, swap) : null,
     };
   }).catch(oops);
 });

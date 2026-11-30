@@ -41,6 +41,7 @@ export function contextFrom(s, tabs, focusedWindowId, now, minimizedIds = []) {
     frontTabId: front?.id ?? null,
     focusedWindowId: front?.windowId ?? focusedWindowId ?? null,
     minimized: new Set(minimizedIds),         // windows minimized now: their front tabs may sleep (minimized.js)
+    wokenUntil: s.wokenUntil || {},           // tabs Undo woke, left awake by the level until then (plan.js)
   };
 }
 
@@ -213,7 +214,7 @@ export function buildView(i) {
     tone: band.tone,
     options: ['auto', 'light', 'balanced', 'focus']
       .filter((l) => l !== 'auto' || isMac)
-      .map((l) => ({ id: l, label: W.LEVEL_NAME[l], what: W.LEVEL_SHORT[l], disabled: l === 'auto' && !linked })),
+      .map((l) => ({ id: l, label: W.LEVEL_NAME[l], what: W.LEVEL_SHORT[l], bar: W.LEVEL_BAR[l], disabled: l === 'auto' && !linked })),
     line: W.levelLine(s.level, {
       delayMs: s.leaveDelayMs,
       autoMode: s.auto?.mode,
@@ -228,9 +229,14 @@ export function buildView(i) {
   const autoUnusual = s.level === 'auto' && (!(linked && memory !== null) || s.link?.state?.auto === false || (s.auto?.mode && s.auto.mode !== 'off'));
   levels.status = inSession || autoUnusual ? levels.line : null;
 
+  // ---- suggestions: every card, counted once, for the row on home, the band's way back, and the page ----
+  const suggestionCount = questions.length + (duplicates ? 1 : 0) + (reload ? 1 : 0) + (gmailChat ? 1 : 0) + (extRec ? 1 : 0);
+  const recLabel = { dups: duplicates?.button, reload: reload?.button, extrec: W.EXT_REC_ALLOW }[recommended.id] || null;
+
   return {
     version: i.version,
     band,
+    suggestions: { count: suggestionCount, recommended: recLabel },
     notice,
     questions,
     session,
@@ -251,7 +257,6 @@ export function buildView(i) {
     // recommend turning off unneeded extensions until allowed or set aside (see popup render.js extRecCard)
     extRec,
     recommended,
-    start: { label: W.START, note: W.START_NOTE },
     levels,
     settings: {
       leaveDelayMs: s.leaveDelayMs,

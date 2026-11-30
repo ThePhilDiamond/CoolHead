@@ -42,17 +42,20 @@ function fav(row) {
 
 function band(view, ui, on) {
   const b = view.band;
-  const brand = h('div', { class: 'brand' }, h('b', { text: W.NAME }));
-  if (b.link) {
-    brand.append(h('span', { class: `link${b.link.state === 'linked' ? '' : ' off'}` },
-      icon(b.link.state === 'linked' ? 'sync' : 'syncOff'), h('span', { text: b.link.text })));
-  }
-  // With a tool open (Effort, Protected, or Settings), a pill under the title goes back home, saying what waits there, and the
-  // whole band goes back on a click, as in Cool Head.
-  const toolOpen = ['effort', 'protected', 'windows', 'settings'].includes(ui.screen);
-  const pill = toolOpen ? h('button', { class: `pill tone-${b.tone}`, 'data-key': 'home', onclick: on.home },
-    icon('chevLeft'), W.backTo({ suggestions: view.questions.length + (view.duplicates ? 1 : 0), session: Boolean(view.session) })) : null;
-  return h('header', { class: `band tone-${b.tone}${toolOpen ? ' goes-home' : ''}`, onclick: toolOpen ? on.home : null }, brand,
+  // How Cool Head for Chrome works with Cool Head, as an icon in the corner: its words on hover and to screen readers,
+  // and a click opens Settings, whose first card says it in full. No icon where there is no Cool Head to work with.
+  const corner = b.link ? h('button', {
+    class: `iconbtn corner link${b.link.state === 'linked' ? '' : ' off'}`, title: b.link.text, 'aria-label': b.link.text, 'data-key': 'link',
+    onclick: (e) => { e.stopPropagation(); on.showSettings(); },
+  }, icon(b.link.state === 'linked' ? 'sync' : 'syncOff')) : null;
+  // With a tool open (Saved, Always on, Settings, or Suggestions), a pill under the title says what waits elsewhere,
+  // and the whole band goes back home on a click, as in Cool Head. Suggestions waiting: the pill opens them.
+  const toolOpen = ['protected', 'windows', 'settings', 'suggestions'].includes(ui.screen);
+  const waiting = ui.screen === 'suggestions' ? 0 : view.suggestions.count;
+  const pill = toolOpen ? h('button', { class: `pill tone-${b.tone}`, 'data-key': 'home',
+    onclick: (e) => { e.stopPropagation(); if (waiting) on.openSuggestions(); else on.home(); } },
+    icon('chevLeft'), W.backTo({ suggestions: waiting, session: Boolean(view.session) })) : null;
+  return h('header', { class: `band tone-${b.tone}${toolOpen ? ' goes-home' : ''}`, onclick: toolOpen ? on.home : null }, corner,
     // Not a live region itself: it is redrawn often, and a fresh live region is not reliably read. popup.js says a
     // change in memory through the one lasting live region instead.
     h('div', { class: 'status' }, flake(b.melting),
@@ -81,13 +84,6 @@ function questions(view, on) {
       h('button', { class: 'btn tall', 'data-key': `q${q.key}-none`, onclick: () => on.keepAnswer(q.key, null) }, W.KEEP_NEITHER))));
 }
 
-// Blue only when no card on home is recommended (src/logic/view.js, recommend), so one button at a time is blue.
-function startBlock(view, on) {
-  const rec = view.recommended?.id === 'start';
-  return h('div', {},
-    h('button', { class: rec ? 'btn primary wide' : 'btn tonal wide', 'data-key': 'start', onclick: on.openStart }, view.start.label),
-    h('p', { class: 'note', text: view.start.note }));
-}
 
 // ---------- option cues ----------
 
@@ -115,10 +111,11 @@ function sessionCard(view, ui, on) {
   const rows = s.tabs.map((t) => h('li', { class: 'tab slim' }, fav(t), h('div', { class: 'tabmain' }, h('span', { class: 'tabtitle', title: t.title, text: t.title }))));
   const card = h('section', { class: 'card session', 'aria-labelledby': 'ses-h' },
     h('div', { class: 'head' }, h('h2', { id: 'ses-h', text: s.title })),
+    // how a session works, above its tabs, so it is read before the list
+    ui.ending ? null : h('p', { class: 'note', style: 'margin-top:4px', text: s.note }),
     h('ul', { class: 'tabs', style: 'margin-top:6px', 'aria-label': 'Tabs in this session' }, rows));
   if (!ui.ending) {
-    card.append(h('p', { class: 'note', text: s.note }),
-      h('div', { class: 'row' }, h('button', { class: 'btn tall', 'data-key': 'end', onclick: on.endSession }, W.END_SESSION)));
+    card.append(h('div', { class: 'row' }, h('button', { class: 'btn tall', 'data-key': 'end', onclick: on.endSession }, W.END_SESSION)));
   } else {
     const input = h('input', { type: 'text', value: ui.groupName ?? s.defaultName, 'data-key': 'group-name', oninput: (e) => on.groupName(e.target.value) });
     card.append(h('div', { class: 'divider' },
@@ -172,7 +169,7 @@ function heldRow(row, ui, on) {
   return h('li', { class: 'tab' }, fav(row), main);
 }
 
-// Protected, opened from the bottom bar as Trusted is in Cool Head: what stays on, in two parts. Tabs: the tabs that
+// Always on, opened from the bottom bar as Trusted is in Cool Head: what stays on, in two parts. Tabs: the tabs that
 // stay awake and why. Extensions: the ones that stay on when extensions pause (once pausing is on and allowed).
 function protectedScreen(view, ui, on) {
   const tabs = h('section', { class: 'part', 'aria-labelledby': 'p-tabs' },
@@ -331,17 +328,53 @@ function chatCard(view, on) {
       h('button', { class: 'btn tall', 'data-key': 'chat-keep', onclick: on.chatKeep }, W.CHAT_KEEP)));
 }
 
-// Effort, a tool that fills the middle as Cool Head's do: one row a level, its name and what it does. A click sets
-// it at once; the row says so, and a moment later it goes back home (popup.js). Arrow keys move between rows; Enter
-// or Space chooses, so moving along with the keyboard doesn't change the level on the way.
-function effortScreen(view, ui, on) {
+// ---------- the bottom bar ----------
+
+// As in Cool Head's own bottom bar: each tool is an icon over its name, and the open one is white on Cool Head blue.
+// Tools is home. Effort sits above the tools, always in view, since it can change with the task at hand.
+function toolbar(view, ui, on) {
+  const l = view.levels;
+  const tool = (key, ico, label, open, props) => h('button', { class: `tool${open ? ' open' : ''}`, 'data-key': key, 'aria-current': open ? 'page' : null, ...props },
+    h('span', { class: 'toolicon' }, icon(ico)), h('span', { class: 'toolname', text: label }));
+  const badge = (t, n) => { if (n) t.querySelector('.toolicon').append(h('span', { class: 'badge', 'aria-hidden': 'true', text: String(n) })); return t; };
+  const saved = view.windows?.saved.length || 0;
+  return h('footer', { class: `bottom tone-${l.tone}` },
+    effortBar(view, on),
+    h('nav', { class: 'tools', 'aria-label': W.NAME },
+      tool('tools', 'tools', W.TOOLS, ui.screen === 'home', { onclick: on.home }),
+      badge(tool('windows', 'windowSaved', W.WINDOWS_SHORT, ui.screen === 'windows', { 'aria-label': `${W.WINDOWS}, ${saved}`, onclick: on.openWindows }), saved),
+      badge(tool('protected', 'shield', W.PROTECTED, ui.screen === 'protected', { 'aria-label': `${W.PROTECTED}, ${view.held.countText}`, onclick: on.openProtected }), view.held.count),
+      tool('settings', 'gear', W.SETTINGS, ui.screen === 'settings', { onclick: on.openSettings })));
+}
+
+// Effort: Auto apart, with a faint fill of its own and a stronger divider; then Light, Balanced, and Focus, each with
+// one, two, or three thin pills for how many tabs it puts to sleep. A click sets the level at once. The line under the
+// bar says what the chosen level does; a level under the pointer or keyboard focus shows its own line there instead,
+// in italics, until the pointer or focus leaves. Arrow keys move between levels without choosing; Enter or Space
+// chooses, so moving along with the keyboard doesn't change the level on the way.
+function effortBar(view, on) {
   const l = view.levels;
   const enabled = l.options.filter((o) => !o.disabled);
+  const chosen = l.options.find((o) => o.id === l.chosen);
+  const steps = ['light', 'balanced', 'focus'];
+  // the chosen level's line, or what it is doing now when that is more than its line says (view.js: a session
+  // pausing it, or Auto waiting for Cool Head)
+  // a level and what it does; Auto, waiting for Cool Head, says only what it needs
+  const says = (o) => (o.disabled && l.needs ? [l.needs] : [h('b', { text: `${o.label}: ` }), o.bar]);
+  const own = () => (l.status ? [l.status] : chosen ? says(chosen) : []);
+  const line = h('p', { class: 'effline', id: 'eff-line' }, ...own());
+  const show = (o) => {
+    const other = Boolean(o) && o.id !== l.chosen;
+    line.classList.toggle('preview', other);
+    line.replaceChildren(...(other ? says(o) : own()));
+  };
   const keydown = (e) => {
-    const i = enabled.findIndex((o) => o.id === e.currentTarget.dataset.level);
+    // from Auto waiting for Cool Head (not in the list that can be chosen), right goes to the first, left to the last
+    const at = enabled.findIndex((o) => o.id === e.currentTarget.dataset.level);
+    const i = at < 0 ? (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? 0 : -1) : at;
     let next = null;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = enabled[(i + 1) % enabled.length];
-    if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = enabled[(i - 1 + enabled.length) % enabled.length];
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = enabled[(i + 1) % enabled.length];
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = enabled[(i - 1 + enabled.length) % enabled.length];
     if (e.key === 'Home') next = enabled[0];
     if (e.key === 'End') next = enabled[enabled.length - 1];
     if (next) {
@@ -349,70 +382,27 @@ function effortScreen(view, ui, on) {
       e.currentTarget.parentElement.querySelector(`[data-level="${next.id}"]`)?.focus();
     }
   };
-  const chosenEnabled = enabled.some((o) => o.id === l.chosen);
-  const rows = l.options.map((o) => {
+  // one tab stop in the group: the chosen level, even one waiting for Cool Head, or the first that can be chosen
+  const chosenShown = l.options.some((o) => o.id === l.chosen);
+  const buttons = l.options.map((o) => {
     const on_ = o.id === l.chosen;
-    const justSet = on_ && ui.levelSet === o.id;
-    const tabbable = on_ || (!chosenEnabled && o === enabled[0]);
+    const k = steps.indexOf(o.id) + 1;
     return h('button', {
-      class: `levelrow${on_ ? ' chosen' : ''}`,
-      role: 'radio', 'aria-checked': on_ ? 'true' : 'false', tabindex: tabbable ? '0' : '-1',
-      'aria-disabled': o.disabled ? 'true' : null, 'aria-describedby': o.disabled && l.needs ? 'auto-needs' : null,
+      class: `${o.id === 'auto' ? 'auto' : 'step'}${on_ ? ' on' : ''}`,
+      role: 'radio', 'aria-checked': on_ ? 'true' : 'false', tabindex: on_ || (!chosenShown && o === enabled[0]) ? '0' : '-1',
+      'aria-disabled': o.disabled ? 'true' : null, title: o.disabled && l.needs ? l.needs : o.what,
       'data-level': o.id, 'data-key': `level-${o.id}`,
       onclick: () => { if (!o.disabled) on.level(o.id); }, onkeydown: keydown,
+      onmouseenter: () => show(o), onmouseleave: () => show(null), onfocus: () => show(o), onblur: () => show(null),
     },
-    h('span', { class: 'mark', 'aria-hidden': 'true' }, on_ ? icon('check') : null),
-    h('span', { class: 'levelmain' },
-      h('span', { class: 'levelname' }, o.label, justSet ? h('span', { class: 'setnow', text: W.levelSetTo(o.id) }) : null),
-      h('span', { class: 'why', text: o.what })));
+    o.id === 'auto' ? icon('sparkle') : null,
+    h('span', { text: o.label }),
+    k ? h('span', { class: 'pips', 'aria-hidden': 'true' }, ...Array.from({ length: k }, () => h('i'))) : null);
   });
-  // What the chosen level is doing right now, when that's more than its line says (view.js).
-  const status = l.status;
-  const main = h('main', { class: 'middle', 'aria-label': W.LEVEL_LABEL },
-    screenTitle(W.LEVEL_LABEL, on),
-    h('div', { class: 'levelrows', role: 'radiogroup', 'aria-label': W.LEVEL_LABEL }, rows),
-    status ? h('p', { class: 'note', text: status }) : null,
-    l.needs ? h('p', { class: 'note', id: 'auto-needs', text: l.needs }) : null);
-  return [band(view, ui, on), main, toolbar(view, ui, on)];
-}
-
-// ---------- the bottom bar ----------
-
-// As in Cool Head's own bottom bar: each tool is an icon over its name, and the open one is white on Cool Head blue.
-// Effort's tool reads "Effort: Auto", so the level can be read without opening it.
-function toolbar(view, ui, on) {
-  const l = view.levels;
-  const chosen = l.options.find((o) => o.id === l.chosen)?.label || W.LEVEL_LABEL;
-  const tool = (key, ico, label, open, props) => h('button', { class: `tool${open ? ' open' : ''}`, 'data-key': key, ...props },
-    h('span', { class: 'toolicon' }, icon(ico)), h('span', { class: 'toolname', text: label }));
-  // open, just "Effort": the level chosen shows in the middle
-  const effort = ui.screen === 'effort' ? W.LEVEL_LABEL : `${W.LEVEL_LABEL}: ${chosen}`;
-  const count = view.held.count ? h('span', { class: 'badge', 'aria-hidden': 'true', text: String(view.held.count) }) : null;
-  const shield = tool('protected', 'shield', W.PROTECTED, ui.screen === 'protected', {
-    'aria-current': ui.screen === 'protected' ? 'page' : null, 'aria-label': `${W.PROTECTED}, ${view.held.countText}`, onclick: on.openProtected,
-  });
-  if (count) shield.querySelector('.toolicon').append(count);
-  return h('footer', { class: `bottom tone-${l.tone}` },
-    h('nav', { class: 'tools', 'aria-label': W.NAME },
-      tool('effort', 'gauge', effort, ui.screen === 'effort', {
-        'aria-current': ui.screen === 'effort' ? 'page' : null, 'aria-label': `${W.LEVEL_LABEL}: ${chosen}`, onclick: on.openEffort,
-      }),
-      shield,
-      windowsTool(view, ui, on, tool),
-      tool('settings', 'gear', W.SETTINGS, ui.screen === 'settings', {
-        'aria-current': ui.screen === 'settings' ? 'page' : null, onclick: on.openSettings,
-      })));
-}
-
-// Saved windows' tool, with how many are saved beside it.
-function windowsTool(view, ui, on, tool) {
-  const n = view.windows?.saved.length || 0;
-  const open = ui.screen === 'windows';
-  const t = tool('windows', 'windowSaved', W.WINDOWS, open, {
-    'aria-current': open ? 'page' : null, 'aria-label': `${W.WINDOWS}, ${n}`, onclick: on.openWindows,
-  });
-  if (n) t.querySelector('.toolicon').append(h('span', { class: 'badge', 'aria-hidden': 'true', text: String(n) }));
-  return t;
+  return h('div', { class: 'effortbar' },
+    h('span', { class: 'efflabel', id: 'eff-label', text: W.LEVEL_LABEL }),
+    h('div', { class: `effpill${l.options.length === 3 ? ' three' : ''}`, role: 'radiogroup', 'aria-labelledby': 'eff-label', 'aria-describedby': 'eff-line' }, buttons),
+    line);
 }
 
 // ---------- saved windows ----------
@@ -497,12 +487,71 @@ function home(view, ui, on) {
       h('p', { text: view.offline.line }),
       h('div', { class: 'row' }, h('button', { class: 'btn', 'data-key': 'offline-settings', onclick: on.openSettings }, view.offline.button))) : null,
     notice(view, on),
-    questions(view, on),
-    view.session ? sessionCard(view, ui, on) : startBlock(view, on),
-    duplicatesCard(view, on),
-    reloadCard(view, on),
-    chatCard(view, on),
-    extRecCard(view, on));
+    toolsList(view, ui, on),
+    toolSaid(ui, on),
+    ui.merge ? mergeCard(view, on) : null,
+    view.session ? sessionCard(view, ui, on) : null,
+    suggestionsRow(view, on));
+  return [band(view, ui, on), main, toolbar(view, ui, on)];
+}
+
+// The tools, a row each with what it does. Sleep tab and Sleep others act at once; Merge and Session open more
+// first, so each has a chevron: Merge's points down to its choice below, Session's to its own screen. Session's
+// name is blue when nothing else is recommended, as Start a session's button was; during a session it shows as on,
+// and a press brings the session's card into view.
+function toolsList(view, ui, on) {
+  const rec = view.recommended?.id === 'start' && !view.session;
+  const row = (key, [name, why], props, extra = '', chev = null) => h('button', { class: `lrow${extra}`, 'data-key': key, ...props },
+    h('span', { class: 'lico' }, icon({ 'sleep-tab': 'moon', 'sleep-others': 'moonTabs', merge: 'merge', start: 'play' }[key])),
+    h('span', { class: 'lmain' }, h('span', { class: 'lname', text: name }), h('span', { class: 'lwhy', text: why })),
+    chev ? icon(chev, 'ico lchev') : null);
+  return h('div', { class: 'lcard', role: 'group', 'aria-label': W.TOOLS },
+    row('sleep-tab', W.TOOL.sleepTab, { onclick: on.sleepTab }),
+    row('sleep-others', W.TOOL.sleepOthers, { onclick: on.sleepOthers }),
+    row('merge', W.TOOL.merge, { 'aria-expanded': ui.merge ? 'true' : 'false', 'aria-controls': ui.merge ? 'merge-card' : null, onclick: on.mergeOpen }, ui.merge ? ' on' : '', ui.merge ? 'chevUp' : 'chevDown'),
+    view.session
+      ? row('start', [W.TOOL.session[0], W.TOOL_SESSION_ON], { onclick: on.showSession }, ' on', 'chevDown')
+      : row('start', W.TOOL.session, { onclick: on.openStart }, rec ? ' rec' : '', 'chevRight'));
+}
+
+// What a tool just did, with Undo where it can be undone. Not a live region itself: popup.js says it aloud through
+// the one lasting live region, as it does every result.
+function toolSaid(ui, on) {
+  const d = ui.done;
+  if (!d) return null;
+  return h('p', { class: 'toolsaid' }, h('span', { text: d.text }),
+    d.undo ? h('button', { class: 'linkbtn', 'data-key': 'undo', onclick: on.undo }, W.UNDO) : null);
+}
+
+// Merge, opened: the other windows, each by its front tab and how many tabs it has, with Merge here; Cancel closes it.
+function mergeCard(view, on) {
+  const others = view.merge?.others || [];
+  return h('section', { class: 'card', id: 'merge-card', 'aria-labelledby': 'mg-h' },
+    h('div', { class: 'head' }, h('h2', { id: 'mg-h', text: W.MERGE_TITLE })),
+    h('p', { text: others.length ? W.MERGE_LINE : W.MERGE_NONE }),
+    others.length ? h('ul', { class: 'sitelist' }, others.map((o) => h('li', { class: 'ext' },
+      h('span', { class: 'tabmain' }, h('span', { class: 'tabtitle', title: o.title, text: o.title }), h('span', { class: 'why', text: W.mergeRow(o.n) })),
+      h('span', { class: 'acts' }, h('button', { class: 'btn', 'data-key': `merge-${o.id}`, 'aria-label': `${W.MERGE_HERE}: ${o.title}`, onclick: () => on.merge(o.id) }, W.MERGE_HERE))))) : null,
+    h('div', { class: 'row' }, h('button', { class: 'btn tall', 'data-key': 'merge-cancel', onclick: on.mergeOpen }, W.MERGE_CANCEL)));
+}
+
+// The suggestions, counted once, with the recommended one named; it opens the page with their cards. None: no row.
+function suggestionsRow(view, on) {
+  const s = view.suggestions;
+  if (!s.count) return null;
+  return h('button', { class: 'sugrow', 'data-key': 'suggestions', onclick: on.openSuggestions },
+    h('span', { class: 'sugn', 'aria-hidden': 'true', text: String(s.count) }),
+    h('span', { class: 'lmain' }, h('span', { class: 'lname', text: W.suggestions(s.count) }),
+      s.recommended ? h('span', { class: 'lwhy', text: W.recommendedIs(s.recommended) }) : null),
+    icon('chevRight', 'ico lchev'));
+}
+
+// Suggestions: the cards that were on home, the recommended one blue.
+function suggestionsScreen(view, ui, on) {
+  const main = h('main', { class: 'middle', 'aria-label': W.SUGGESTIONS }, screenTitle(W.SUGGESTIONS, on),
+    questions(view, on), duplicatesCard(view, on), reloadCard(view, on), chatCard(view, on), extRecCard(view, on),
+    // while a Close duplicates result shows, its card is there, so the page is not empty
+    view.suggestions.count || view.closedDups ? null : h('p', { class: 'lede', text: W.SUGGESTIONS_NONE }));
   return [band(view, ui, on), main, toolbar(view, ui, on)];
 }
 
@@ -572,8 +621,14 @@ function radio(name, value, checked, title, why, onchange) {
 
 function settingsScreen(view, ui, on) {
   const st = view.settings;
+  const link = view.band.link;
   const main = h('main', { class: 'middle', 'aria-label': W.SETTINGS },
     screenTitle(W.SETTINGS, on),
+    // what the corner icon in the band stands for, in full
+    link ? h('section', { class: 'card', id: 'coolhead-card', 'aria-labelledby': 'ch-h' },
+      h('h2', { id: 'ch-h', text: W.COOL_HEAD_TITLE }),
+      h('p', { class: `linkline${link.state === 'linked' ? '' : ' off'}` }, icon(link.state === 'linked' ? 'sync' : 'syncOff'), h('b', { text: link.text })),
+      h('p', { class: 'why', text: link.state === 'linked' ? W.COOL_HEAD_LINE : link.state === 'notRunning' ? W.NOTICE_NOT_RUNNING : `${W.NOTICE_NOT_LINKED} ${W.NOTICE_HAVE_IT}` })) : null,
     // while tabs are moving, how far along, with no button to start another move
     view.migrate?.running ? h('section', { class: 'card', 'aria-labelledby': 'mig-h' },
       h('h2', { id: 'mig-h', text: W.MIGRATE_SETTINGS }),
@@ -684,7 +739,7 @@ function migrateScreen(view, ui, on) {
 // ---------- the whole popup ----------
 
 export function render(root, view, ui, on) {
-  const screens = { home, start: startScreen, settings: settingsScreen, protected: protectedScreen, effort: effortScreen, migrate: migrateScreen, windows: windowsScreen };
+  const screens = { home, suggestions: suggestionsScreen, start: startScreen, settings: settingsScreen, protected: protectedScreen, migrate: migrateScreen, windows: windowsScreen };
   const parts = (screens[ui.screen] || home)(view, ui, on);
   // Keep the person's place: the focused control and the scroll position survive a redraw.
   const focusKey = document.activeElement?.dataset?.key;
