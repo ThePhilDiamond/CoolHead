@@ -20,8 +20,12 @@ for theme in light dark; do
   shot "home-$theme" home "$theme"
   shot "start-session-$theme" start "$theme"
   shot "protected-$theme" held "$theme"
-  shot "effort-$theme" levels "$theme"
+  shot "suggestions-$theme" suggestions "$theme"
+  shot "merge-$theme" merge "$theme"
 done
+shot "slept-light" slept light
+shot "slept-none-light" slept-none light
+shot "merged-dark" merged dark
 shot "held-asks-once-light" confirm light
 shot "session-ending-light" ending light
 shot "session-running-dark" session dark

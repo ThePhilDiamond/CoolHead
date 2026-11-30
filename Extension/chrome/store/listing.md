@@ -20,7 +20,8 @@ What it does
 • Back to sleep after a quick look: a sleeping tab you open and leave within 10 seconds sleeps again at once, so looking for a tab does not wake them all.
 • Keeps what matters awake: sound, pinned tabs, any tab you keep, every tab from a site you choose, and, with access to sites, calls and unsent typing.
 • Shows which tabs are asleep: with access to sites, "zzZ" goes before a sleeping tab's title, in your theme's own text color.
-• Protected shows each tab it's keeping loaded and why, so you can keep it, sleep it, or close it.
+• Always on shows each tab it's keeping loaded and why, so you can keep it, sleep it, or close it.
+• Tools on the first screen: sleep the tab you're on, or every other tab in the window, or bring another window's tabs into this one, with Undo after.
 • Start a session: tick the tabs a task needs, like a meeting or a project, and the rest sleep until you want them back. When it ends, you can save its tabs as a tab group.
 • Keyboard shortcuts: Command-Shift-S (Ctrl+Shift+S on Windows and Linux) sleeps the tab you're on, and another can sleep the rest of the window.
 • Does not sleep tabs while you're offline, when they could not reload, unless you choose otherwise.
@@ -102,7 +103,7 @@ Then tick the three certifications: no selling or transferring to third parties 
 ```
 No sign-in or Mac app needed.
 1. Open 6 tabs: Balanced keeps 3 loaded; the rest sleep 30 seconds after you leave them.
-2. Sound keeps a tab awake, in Protected.
+2. Sound keeps a tab awake, in Always on.
 3. Start a session, untick tabs, start it: they sleep.
 4. Command-Shift-S (Ctrl+Shift+S) sleeps a tab.
 5. Settings: Keep tabs with unsent typing or a call awake, allow: sleeping tabs show zzZ.
