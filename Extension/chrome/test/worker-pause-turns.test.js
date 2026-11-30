@@ -31,6 +31,7 @@ test('a late turn-off lands before the wake; refused turn-ons are tried again; a
   };
   const ch = await loadWorker(W);
   await ch.store.save({ restEnabled: true });
+  const restLog = async () => ((await chrome.storage.local.get('testLog')).testLog || []).filter((e) => e.kind === 'rest').map((e) => e.text);
 
   // A's turn-off answers after 15 seconds, and the session ends at 12: the wake waits for it, so A ends on
   lateA = true;
@@ -53,6 +54,7 @@ test('a late turn-off lands before the wake; refused turn-ons are tried again; a
   installed = [A, B];
   await ch.act({ action: 'endSession' });
   assert.deepEqual((await ch.store.load()).rest.ids, [B]);
+  assert.deepEqual((await restLog()).slice(-2), ['Turned 1 extension back on', 'Chrome kept 1 extension off, to try again at the next wake']);
   refuseB = false;
   await ch.act({ action: 'restEnabled', on: false });
   assert.deepEqual((await ch.store.load()).rest.ids, []);
@@ -74,7 +76,21 @@ test('a late turn-off lands before the wake; refused turn-ons are tried again; a
   refuseB = true;
   await ch.act({ action: 'safeMove', id: B, toAlwaysOn: true });
   assert.deepEqual((await ch.store.load()).rest.ids.sort(), [A, B]);
+  assert.equal((await restLog()).at(-1), 'Chrome kept 1 extension off after you moved it to Always on, to try again later');
   refuseB = false;
   await ch.act({ action: 'endSession' });
   assert.deepEqual((await ch.store.load()).rest.ids, []);
+
+  // B uninstalled while paused, then moved to Always on: Chrome cannot turn it on, and it leaves the list without a line
+  await ch.act({ action: 'safeMove', id: B, toAlwaysOn: false });
+  await ch.act({ action: 'startSession', tabIds: [] });
+  assert.deepEqual((await ch.store.load()).rest.ids.sort(), [A, B]);
+  installed = [A];
+  refuseB = true;
+  const before = (await restLog()).length;
+  await ch.act({ action: 'safeMove', id: B, toAlwaysOn: true });
+  assert.deepEqual([(await ch.store.load()).rest.ids, (await restLog()).length], [[A], before]);
+  refuseB = false;
+  installed = [A, B];
+  await ch.act({ action: 'endSession' });
 });

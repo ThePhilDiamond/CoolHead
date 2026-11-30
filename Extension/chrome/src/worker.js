@@ -413,8 +413,12 @@ const takingTurns = (fn) => {
 // Every way to pause extensions comes through here, so the checks live here rather than in each caller. They are
 // checked again as the pause is recorded and before each extension is turned off, since the person can change a
 // setting, end the session, or memory can clear, while Chrome answers; a wake asked for meanwhile runs after.
-function restExtensions(reason) {
-  return takingTurns(() => restNow(reason));
+// The report goes after the turn, and is not waited for: its reads of tabs and groups have nothing to do with
+// extensions, so one that is slow never holds a wake.
+async function restExtensions(reason) {
+  const r = await takingTurns(() => restNow(reason));
+  maybeReport().catch(oops);
+  return r;
 }
 
 async function restNow(reason) {
@@ -453,7 +457,6 @@ async function restNow(reason) {
   const names = exts.filter((e) => rested.includes(e.id)).map((e) => e.name);
   const refusedBy = ids.length - rested.length - skipped;
   log('rest', `Turned off ${W.plural(rested.length, 'extension')} (${reason === 'session' ? 'a session' : 'memory'})${names.length ? `: ${names.join(', ')}` : ''}${skipped ? `; ${skipped} stayed on, as the pause ended or a setting changed meanwhile` : ''}${refusedBy ? `; Chrome kept ${refusedBy} on` : ''}`);
-  await maybeReport();
   // the pause ended meanwhile: the ones turned off come back on with the wake that follows, so the answer says so
   const after = await store.load();
   const ended = restRefused(after, reason) || (restLive(after, reason) ? '' : W.DONE.ended);
@@ -463,8 +466,9 @@ async function restNow(reason) {
 
 // Rested extensions come back as soon as no reason to rest is left, so a dropped link or an ended session never
 // leaves the person's extensions off.
-function wakeExtensionsIfDone() {
-  return takingTurns(wakeNow);
+async function wakeExtensionsIfDone() {
+  await takingTurns(wakeNow);
+  maybeReport().catch(oops);
 }
 
 async function wakeNow() {
@@ -490,7 +494,6 @@ async function wakeNow() {
   if (keptOff) log('rest', `Chrome kept ${W.plural(keptOff, 'extension')} off, to try again at the next wake`);
   // Only these leave the list: a rest that started meanwhile keeps its own.
   await store.change((st) => ({ rest: { ...st.rest, ids: st.rest.ids.filter((id) => !done.includes(id)) } }));
-  await maybeReport();
 }
 
 // ---------- the link to Cool Head ----------
@@ -1059,12 +1062,14 @@ async function act(m) {
             await chrome.management.setEnabled(m.id, true);
             log('rest', 'Turned 1 extension back on: you moved it to Always on');
           } catch {
-            // Chrome refused: back on the list, so the next wake tries again
+            // Chrome refused: back on the list, so the next wake tries again, unless it is no longer installed
+            const all = await chrome.management.getAll().catch(() => null);
+            if (all && !all.some((x) => x.id === m.id)) return;
             log('rest', 'Chrome kept 1 extension off after you moved it to Always on, to try again later');
             await store.change((st) => ({ rest: { ...st.rest, ids: [...new Set([...st.rest.ids, m.id])] } }));
           }
-          await maybeReport();
         });
+        maybeReport().catch(oops);
       }
       return '';
     }
