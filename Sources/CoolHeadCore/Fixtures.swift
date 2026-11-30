@@ -55,6 +55,8 @@ public struct Fixture {
         let privacy = [("problem-report-leaks-nothing", problemFound.isEmpty, problemFound.isEmpty ? "no private detail in the problem report" : "leaked: \(problemFound)"),
                        ("case-report-leaks-nothing", found.isEmpty, found.isEmpty ? "no private detail in the report" : "leaked: \(found)"),
                        ("case-report-names-macos", mdsReport.contains("mds_stores (part of macOS)"), "macOS processes keep their name"),
+                       // the report says what the card said, in the card's words
+                       ("case-report-state-words", CardTemplate.Verdict.probablyStuck.sentence.contains(CaseReport.stateWords(.stalled)), CaseReport.stateWords(.stalled)),
                        // the issue's title is the person's few words, tidied and kept short; the kind only when none were typed
                        ("problem-report-title", ProblemReport.title(kind: "Something else", summary: "  Chrome's limit\ndid not lift ") == "Problem: Chrome's limit did not lift"
                             && ProblemReport.title(kind: "Something else", summary: "") == "Problem: Something else"

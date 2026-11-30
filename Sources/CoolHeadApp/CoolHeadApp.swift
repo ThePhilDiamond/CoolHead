@@ -206,8 +206,8 @@ enum Alerts {
             let c = UNMutableNotificationContent()
             c.title = "Cool Head"
             // never the headline: it can hold a project or script name, and macOS keeps notification text
-            c.body = card.card.state == .stalled ? "A job looks stuck. Open Cool Head to see which, and what to do."
-                : "Something has been busy for a while. Open Cool Head to see what, and what to do."
+            c.body = card.card.state == .stalled ? "A job is probably stuck. Open Cool Head to see which, and what to do."
+                : "Something is busy longer than usual. Open Cool Head to see what, and what to do."
             center.add(UNNotificationRequest(identifier: card.id, content: c, trigger: nil))
         }
     }

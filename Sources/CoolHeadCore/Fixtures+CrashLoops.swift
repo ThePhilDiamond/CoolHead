@@ -101,10 +101,21 @@ extension Fixture {
         let lastNight = CrashLoops.cards([CrashLoops.Loop(app: "Backblaze", bundle: nil, count: 5, first: cal.date(bySettingHour: 13, minute: 10, second: 0, of: yesterday)!,
                                                           last: cal.date(bySettingHour: 13, minute: 50, second: 0, of: yesterday)!)], now: now).first
         let s1b: Bool = stoppedRun?.card.headline == "Backblaze crashed 5 times from \(span), then stopped."
-            && lastNight?.card.headline == "Backblaze crashed 5 times from 1:10pm to 1:50pm yesterday, then stopped." && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
+            && lastNight?.card.headline == "Backblaze crashed 5 times from 1:10pm to 1:50pm yesterday, then stopped."
+        // still crashing just after midnight, both crashes yesterday: the day once, after the count, in the card and in
+        // Nerdy stuff; across midnight each time keeps its own day
+        let justAfter = cal.startOfDay(for: now).addingTimeInterval(30 * 60)
+        func going(_ h: Int, _ m: Int) -> LiveCard? {
+            CrashLoops.cards([CrashLoops.Loop(app: "Backblaze", bundle: nil, count: 5, first: cal.date(bySettingHour: 23, minute: 10, second: 0, of: yesterday)!,
+                                              last: cal.date(bySettingHour: h, minute: m, second: 0, of: h == 23 ? yesterday : justAfter)!)], now: justAfter).first
+        }
+        let goingYesterday = going(23, 50), goingAcross = going(0, 20)
+        let s1d: Bool = goingYesterday?.card.headline == "Backblaze crashed 5 times yesterday starting at 11:10pm, the latest at 11:50pm. This is more than usual."
+            && goingYesterday?.details.contains { $0.hasPrefix("Crashes in the last 24 hours: 5, from 11:10pm to 11:50pm yesterday (") } == true
+            && goingAcross?.card.headline == "Backblaze crashed 5 times starting at 11:10pm yesterday, the latest at 12:20am. This is more than usual." && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
         let s1c: Bool = goingRun?.needsLook == true && goingRun?.card.headline.contains(" starting at ") == true
-        let s1 = s1a && s1b && s1c
-        review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))
+        let s1 = s1a && s1b && s1c && s1d
+        review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun, goingYesterday, goingAcross].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))
 
         // test tools: never a loop card; one calm card naming each, helpers with their app; none when none crashed
         let tools = crashes("Google Chrome for Testing", bundle: "com.google.chrome.for.testing", 5, every: 60, now: now)

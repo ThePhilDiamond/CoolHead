@@ -95,7 +95,7 @@ public enum CaseReport {
         switch s {
         case .working: return "working"
         case .waiting: return "waiting"
-        case .stalled: return "looks stuck"
+        case .stalled: return "probably stuck"
         case .unknown: return "cannot tell"
         case .starting: return "just started"
         case .quiet: return "quiet"
