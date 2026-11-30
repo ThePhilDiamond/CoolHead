@@ -771,6 +771,7 @@ final class MenuPanel: NSPanel {
         anchor = button
         for source in CardSources.all { source.panelOpened() }     // each at most once a minute
         PanelFocus.shared.opened += 1
+        PanelFocus.shared.visible = true
         applyLook()
         // laid out before it shows, so the first frame already has the content's size: show runs from a click or a menu
         // item, never inside a layout pass, so the frame can be set here
@@ -803,6 +804,7 @@ final class MenuPanel: NSPanel {
     override func close() {
         if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
         if isVisible { Watcher.shared.panelClosed() }
+        MainActor.assumeIsolated { PanelFocus.shared.visible = false }      // the lake stops
         // every tool closes with the panel, so it always opens with none open; a network test started carries on
         MainActor.assumeIsolated { Tools.closeAll(Watcher.shared) }
         super.close()

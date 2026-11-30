@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage("iconStyle") private var iconStyle = "badge"
     @AppStorage(RunningStrip.gaugesKey) private var gauges = false
     @AppStorage(Verbose.key) private var verbose = false
+    @AppStorage(LakeRule.settingKey) private var lake = true
     @AppStorage(AppearanceChoice.key) private var appearance = AppearanceChoice.system.rawValue
     @AppStorage(ChromeLinkServer.autoKey) private var chromeAuto = true
     @State private var login = LoginItem.on
@@ -106,6 +107,9 @@ struct SettingsView: View {
                             // what they mean
                             SettingSwitch(title: "Show usage and temperature",
                                           detail: "Gauges at the top of the panel.", on: $gauges)
+                            Divider()
+                            // on to start: the calm state, a lake under the top row while nothing needs a look
+                            SettingSwitch(title: "Show the lake", detail: "At the top of the panel while nothing needs a look.", on: $lake)
                             Divider()
                             // off to start: for power users, who want the figures and sources on the card itself
                             SettingSwitch(title: "Verbose mode", detail: "Key figures in place of each card's explanation.", on: $verbose)

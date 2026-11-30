@@ -1,0 +1,1 @@
+- The top row counts the cards that need a look as "1 needs a look" in place of "1 to watch", and the bar back to the cards says "1 card needs a look", since "watch" now means only the calm state. The first look says it is "Checking" a busy program for up to a minute, in place of "Watching".
