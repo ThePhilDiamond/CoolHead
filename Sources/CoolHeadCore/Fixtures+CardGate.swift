@@ -172,12 +172,14 @@ extension Fixture {
         let readOK = read == ["5.1 GB", "600 MB", "80%", "6:25am", "2pm", "3 days", "108°F", "30 W", "macOS 26.4", "1,000 cycles", "15 November", "2 Chrome", "6 of", "-5°C"]
             && figures("llama3.2:3b and v2.1 and com.apple.mds on USB-C port 1 for power, an M2 chip, and x86 apps").isEmpty
             && figureKey("3 days") == figureKey("3 day") && figureKey("80%") != figureKey("80 cycles")
-        // two times say their day once when they share it (Fmt.range), on any day; each its own across midnight
+        // times say their day first (Fmt.range, Fmt.at): once when two share it, on any day; across days each its own
         let cal = Calendar.current, midnight = cal.startOfDay(for: now)
         func at(_ day: Int, _ h: Int, _ m: Int) -> Date { cal.date(bySettingHour: h, minute: m, second: 0, of: cal.date(byAdding: .day, value: day, to: midnight)!)! }
-        let rangeOK = Fmt.range(at(0, 4, 40), at(0, 12, 15)) == "4:40am to 12:15pm" && Fmt.range(at(-1, 13, 10), at(-1, 17, 30)) == "1:10pm to 5:30pm yesterday"
-            && Fmt.range(at(-1, 23, 40), at(0, 7, 15)) == "11:40pm yesterday to 7:15am"
-            && Fmt.range(at(-5, 4, 40), at(-5, 12, 15)) == "4:40am to 12:15pm on \(Fmt.day(at(-5, 0, 0)))"
+        let rangeOK = Fmt.range(at(0, 4, 40), at(0, 12, 15)) == "from 4:40am to 12:15pm" && Fmt.range(at(-1, 13, 10), at(-1, 17, 30)) == "yesterday from 1:10pm to 5:30pm"
+            && Fmt.range(at(-1, 23, 40), at(0, 7, 15)) == "from yesterday at 11:40pm to today at 7:15am"
+            && Fmt.range(at(-5, 4, 40), at(-5, 12, 15)) == "on \(Fmt.day(at(-5, 0, 0))) from 4:40am to 12:15pm"
+            && Fmt.range(at(-5, 23, 40), at(-4, 7, 15)) == "from \(Fmt.day(at(-5, 0, 0))) at 11:40pm to \(Fmt.day(at(-4, 0, 0))) at 7:15am"
+            && Fmt.at(at(0, 14, 10)) == "at 2:10pm" && Fmt.at(at(0, 14, 10), sayToday: true) == "today at 2:10pm" && Fmt.at(at(-1, 23, 50)) == "yesterday at 11:50pm"
         // every place a card shows words: a repeat between the headline and a step, a title and a step shown in Finder,
         // and a consequence and the explanation, each found; a figure in quotes in a step (what the person types or says)
         // left out; a number in a name left out
@@ -208,10 +210,10 @@ extension Fixture {
         let inputs = ["memory-chrome", "stuck-after-restart", "hardware-battery-worn", "catalogue-contacts-sync-long", "hang drive", "memory, every note",
                       "rule line", "cpu limit offered", "warm, busiest program and full memory", "warm, nothing named", "fast charging"].filter { !names.contains($0) }
         let catalogue = cards.filter { $0.0.hasPrefix("catalogue ") && ($0.0.hasSuffix(" calm") || $0.0.hasSuffix(" long")) }.count
-        if !rangeOK { placeMiss.append("a time range on one day gave \(Fmt.range(at(-1, 13, 10), at(-1, 17, 30)))") }
+        if !rangeOK { placeMiss.append("a time range on one day gave \(Fmt.range(at(-1, 13, 10), at(-1, 17, 30))), across days \(Fmt.range(at(-1, 23, 40), at(0, 7, 15)))") }
         let readerOK = readOK && placeMiss.isEmpty && inputs.isEmpty && catalogue == 2 * Pattern.catalogue.count
         let reader = ("figure-reader", readerOK,
-                      readerOK ? "every kind of figure read, every place on a card, quotes in steps and names left out, a time range's day said once; \(cards.count) cards read, \(catalogue) of them catalogue entries"
+                      readerOK ? "every kind of figure read, every place on a card, quotes in steps and names left out, a time's day said first and once; \(cards.count) cards read, \(catalogue) of them catalogue entries"
                       : (["read \(read)"] + placeMiss + inputs.map { "\($0) not read" } + ["\(catalogue) catalogue cards for \(Pattern.catalogue.count) entries"]).joined(separator: "; "))
         // figure-once: every card the gate reads, as it reads normally and in verbose mode (where the readings carry
         // their figures), and the trust line under a trusted job's card, at each of its limits

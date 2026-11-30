@@ -118,20 +118,23 @@ public enum CrashLoops {
     public static func cards(_ loops: [Loop], now: Date) -> [LiveCard] {
         loops.map { l in
             let includes = l.helpers ? "The count includes the programs \(l.app) runs as parts of it. " : ""
-            let first = Fmt.time(l.first), last = Fmt.time(l.last), once = oneTime(l.first, l.last), span = Fmt.range(l.first, l.last)
-            // while it crashes, the day after the count when both times share one ("yesterday starting at 11:10pm, the latest
-            // at 11:50pm"), so it is said once; "starting" and "the latest" say it is still going
-            let day = Fmt.daySaid(l.first), shared = day == Fmt.daySaid(l.last)
-            let going = shared ? "\(day.dropFirst())\(day.isEmpty ? "" : " ")starting at \(Fmt.clock(l.first)), the latest at \(Fmt.clock(l.last))"
-                : "starting at \(first), the latest at \(last)"
+            let once = oneTime(l.first, l.last), span = Fmt.range(l.first, l.last)
+            // when they took place, the day first (Fmt.range): a run within one minute is one time, said as a burst so it
+            // does not read as one crash ("yesterday at 11:50pm, all within a minute")
+            let when = once ? "\(Fmt.at(l.first)), all within a minute" : span
+            // while it crashes, "starting" and "the latest" say it is still going; a shared day is said once, first
+            let lead = Fmt.dayFirst(l.first), shared = Fmt.daySaid(l.first) == Fmt.daySaid(l.last)
+            let going = shared ? (lead.isEmpty ? "" : " \(lead),") + " starting at \(Fmt.clock(l.first)), the latest at \(Fmt.clock(l.last))"
+                : ", starting \(Fmt.at(l.first, sayToday: true)), the latest \(Fmt.at(l.last, sayToday: true))"
+            let stopped = now.timeIntervalSince(l.last) > stoppedAfter
             let reports = Fix.openApp("console", "See the crash reports", bundle: console, steps: "Choose Crash Reports, then \(l.app).")
-            let card = now.timeIntervalSince(l.last) > stoppedAfter
+            let card = stopped
                 ? Card(state: .quiet,
-                       CardTemplate(l.app, .words("crashed \(l.count) times \(once ? "at \(first)" : "from \(span)"), then stopped"), nil,
+                       CardTemplate(l.app, .words("crashed \(l.count) times \(when), then stopped"), nil,
                                     evidence: [includes + "It needs nothing now. If it starts crashing again, this card warns you."]),
                        fixes: [reports])
                 : Card(state: .unknown,
-                       CardTemplate(l.app, .words("crashed \(l.count) times \(once ? "at \(first)" : going)"), .moreThanUsual,
+                       CardTemplate(l.app, .words("crashed \(l.count) times\(once ? " " + when : going)"), .moreThanUsual,
                                     evidence: [includes + "An app that crashes this often cannot stay open, and macOS writes a report each time, which takes about a minute of work."],
                                     effect: ["Update it first, and if it keeps crashing, reinstall it or tell its developer."]),
                        fixes: [Card.lookUp("\(l.app) keeps crashing on Mac", recommended: true), reports])
@@ -139,8 +142,11 @@ public enum CrashLoops {
             c.nerdy = NerdyStuff.facts([], source: .reports,
                                          verdict: ["Shown when an app that is not macOS's own crashes \(minimum) times or more in \(Fmt.duration(window)), its helpers counted with it; calm once \(Fmt.duration(stoppedAfter)) passes with no crash."],
                                          card: c.card, before: [
-                                            .init("Crashes in the last 24 hours", "\(l.count), from \(span)", .reports,
-                                                  check: "ls -lt ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports | head -20")],
+                                            .init("Crashes in the last 24 hours", "\(l.count), \(when)", .reports,
+                                                  check: "ls -lt ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports | head -20")]
+                                            // when Cool Head counted it over: an hour after the latest crash with none after it
+                                            + (stopped ? [.init("Counted as stopped", "\(Fmt.at(l.last.addingTimeInterval(stoppedAfter), sayToday: true)), "
+                                                                + "\(stoppedAfter == 3600 ? "an hour" : Fmt.duration(stoppedAfter)) after the latest crash", .reports)] : []),
                                          identity: ["App: \(l.app)" + (l.bundle.map { ", \($0)" } ?? "")])
             c.causeKey = "crash-loop-\(l.app)"
             c.displaySubject = l.app
