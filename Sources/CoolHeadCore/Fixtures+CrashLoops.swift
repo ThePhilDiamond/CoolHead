@@ -110,9 +110,11 @@ extension Fixture {
                                               last: cal.date(bySettingHour: h, minute: m, second: 0, of: h == 23 ? yesterday : justAfter)!)], now: justAfter).first
         }
         let goingYesterday = going(23, 50), goingAcross = going(0, 20)
+        // on a day the clocks go forward at midnight the day starts at 1am, so the time after midnight is read from the date made
+        let across = Fmt.clock(cal.date(bySettingHour: 0, minute: 20, second: 0, of: justAfter)!)
         let s1d: Bool = goingYesterday?.card.headline == "Backblaze crashed 5 times yesterday starting at 11:10pm, the latest at 11:50pm. This is more than usual."
             && goingYesterday?.details.contains { $0.hasPrefix("Crashes in the last 24 hours: 5, from 11:10pm to 11:50pm yesterday (") } == true
-            && goingAcross?.card.headline == "Backblaze crashed 5 times starting at 11:10pm yesterday, the latest at 12:20am. This is more than usual." && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
+            && goingAcross?.card.headline == "Backblaze crashed 5 times starting at 11:10pm yesterday, the latest at \(across). This is more than usual." && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
         let s1c: Bool = goingRun?.needsLook == true && goingRun?.card.headline.contains(" starting at ") == true
         let s1 = s1a && s1b && s1c && s1d
         review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun, goingYesterday, goingAcross].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))

@@ -1,0 +1,1 @@
+- The top row and the notification say a job "is probably stuck", as its card does, in place of "looks stuck", and the top row counts two as "2 are probably stuck". The other notification says "Something is busy longer than usual." A crash loop card that is still crashing says its day once: "Backblaze crashed 5 times yesterday starting at 11:10pm, the latest at 11:50pm."
