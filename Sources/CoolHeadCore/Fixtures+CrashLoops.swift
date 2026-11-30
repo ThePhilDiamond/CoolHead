@@ -82,6 +82,42 @@ extension Fixture {
             && CrashLoops.loops(tools, now: now).isEmpty && CrashLoops.cards(four, now: now).isEmpty
         review.append(("crash-test-tools", t1, toolCards.map { $0.card.headline + " " + $0.card.explanation }.joined(separator: " | ")))
 
+        // a helper's name ends in " Helper", with or without a part in brackets; other names stay their own app
+        let names = ["Google Chrome Helper", "Code Helper (Plugin)", "Mail Helper Pro", " Helper X", "Foo Helpers", "Helper", "Backblaze"]
+        let parents = names.map(CrashLoops.parent)
+        let n1 = parents == ["Google Chrome", "Code", "Mail Helper Pro", " Helper X", "Foo Helpers", "Helper", "Backblaze"]
+        review.append(("crash-helper-names", n1, zip(names, parents).map { "'\($0)' -> '\($1)'" }.joined(separator: ", ")))
+
+        // the card's ID is the app's name: the same whether its helpers crash before it, after it, or alone, and whether
+        // the app itself crashed; two bundles of one name give the same one in either order; an empty bundle is none
+        let helpersOnly = crashes("Google Chrome Helper (Renderer)", bundle: "com.google.Chrome.helper.renderer", 5, every: 600, now: now)
+        let withApp = helpersOnly + crashes("Google Chrome", bundle: "com.google.Chrome", 1, every: 600, ago: 60, now: now)
+        let ids = [helpersOnly, withApp, withApp.reversed()].compactMap { CrashLoops.cards($0, now: now).first }
+        let dockers = crashes("Docker", bundle: "com.other.docker", 3, every: 600, now: now) + crashes("Docker", bundle: "com.docker.docker", 3, every: 600, now: now)
+        let bundles = [dockers, dockers.reversed()].map { CrashLoops.loops($0, now: now).first?.bundle }
+        let empty = CrashLoops.parseHeader(crashHeader("toolB", bundle: "", t))
+        let i1 = ids.count == 3 && ids.allSatisfy { $0.id == "crash-loop-Google Chrome" && $0.causeKey == "crash-loop-Google Chrome" && $0.displaySubject == "Google Chrome" }
+            && CrashLoops.loops(withApp.reversed(), now: now).first?.bundle == "com.google.Chrome" && CrashLoops.loops(helpersOnly, now: now).first?.bundle == nil
+            && bundles == ["com.docker.docker", "com.docker.docker"] && empty != nil && empty?.bundle == nil
+        review.append(("crash-loop-ids", i1, ids.map(\.id).joined(separator: ", ") + "; Docker bundles \(bundles.map { $0 ?? "none" }); empty bundle \(empty?.bundle ?? "none")"))
+
+        // a run whose latest crash is exactly the line old still needs a look
+        let atLine = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter, now: now), now: now).first
+        review.append(("crash-loop-stopped-line", atLine?.needsLook == true, atLine?.card.headline ?? "none"))
+
+        // test tools: known by bundle under any name and listed as Google Chrome for Testing; three or more take the
+        // Oxford comma; older than a day, or macOS's own, they make no card
+        let byBundle = crashes("Chromium Helper (GPU)", bundle: "com.google.chrome.for.testing.helper", 3, every: 1, now: now)
+            + crashes("coolhead-test-a", bundle: "", 2, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+            + crashes("coolhead-test-b", bundle: "", 1, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+        let three = CrashLoops.cards(byBundle, now: now).first
+        let stale = crashes("coolhead-test-old", bundle: "", 5, every: 1, ago: 30 * 3600, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+            + crashes("coolhead-test-apple", bundle: "com.apple.something", 5, every: 1, now: now)
+        let e1 = three?.id == "crash-test-tools" && CrashLoops.loops(byBundle, now: now).isEmpty
+            && three?.card.explanation.contains("Google Chrome for Testing 3 times, coolhead-test-a 2 times, and coolhead-test-b once") == true
+            && CrashLoops.cards(stale, now: now).isEmpty
+        review.append(("crash-test-tools-edges", e1, three.map { $0.card.explanation } ?? "none"))
+
         // this Mac, quickly; counts only
         let start = Date()
         let (live, system) = CrashLoops.read()

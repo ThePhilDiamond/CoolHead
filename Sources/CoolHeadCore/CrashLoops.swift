@@ -32,17 +32,24 @@ public enum CrashLoops {
     /// A stopped run is shown calm, and needs nothing unless it starts again.
     public static let stoppedAfter: TimeInterval = 3600
 
-    /// The app a helper belongs to, by the name macOS gives its crash report: "Google Chrome Helper (Renderer)" belongs
-    /// to "Google Chrome". A helper crashes as part of its app, so they are one run, not one card each.
+    /// The app a helper belongs to, by the name macOS gives its crash report: "Google Chrome Helper (Renderer)" and
+    /// "Google Chrome Helper" belong to "Google Chrome". A helper crashes as part of its app, so they are one run, not one
+    /// card each. Only a name that ends in " Helper", or " Helper" and a part in brackets, is a helper's: "Mail Helper
+    /// Pro" and "Foo Helpers" are apps of their own, and " Helper" alone names no app.
     public static func parent(_ name: String) -> String {
-        name.range(of: " Helper").map { String(name[..<$0.lowerBound]) } ?? name
+        let all = NSRange(name.startIndex..., in: name)
+        guard let m = helperName.firstMatch(in: name, range: all), let app = Range(m.range(at: 1), in: name) else { return name }
+        return String(name[app])
     }
+    static let helperName = try! NSRegularExpression(pattern: #"^(.*\S) Helper(?: \([^()]*\))?$"#)
 
     /// A tool for testing apps, whose crashes are expected while testing: Google Chrome for Testing (its bundle ID, or
     /// its name for a helper without one) and Cool Head's own test tools, named coolhead-test-.
     public static func isTestTool(_ c: Crash) -> Bool {
-        (c.bundle?.hasPrefix("com.google.chrome.for.testing") ?? false) || c.app.hasPrefix("Google Chrome for Testing") || c.app.hasPrefix("coolhead-test-")
+        (c.bundle?.hasPrefix(chromeForTesting) ?? false) || c.app.hasPrefix("Google Chrome for Testing") || c.app.hasPrefix("coolhead-test-")
     }
+
+    static let chromeForTesting = "com.google.chrome.for.testing"
 
     public static let folders = [NSHomeDirectory() + "/Library/Logs/DiagnosticReports", "/Library/Logs/DiagnosticReports"]
 
@@ -60,7 +67,7 @@ public enum CrashLoops {
               let name = (o["app_name"] as? String) ?? (o["name"] as? String), !name.isEmpty,
               let ts = o["timestamp"] as? String,
               let time = stamp.lazy.compactMap({ $0.date(from: ts) }).first else { return nil }
-        return Crash(app: name, bundle: o["bundleID"] as? String, time: time)
+        return Crash(app: name, bundle: (o["bundleID"] as? String).flatMap { $0.isEmpty ? nil : $0 }, time: time)
     }
 
     /// Apps with `minimum` or more crashes in the `window` before `now`, most crashes first. macOS's own (a `com.apple.`
@@ -69,14 +76,16 @@ public enum CrashLoops {
         let groups = Dictionary(grouping: recent(crashes, now: now).filter { !isTestTool($0) }) { parent($0.app) }
         return groups.compactMap { name, g -> Loop? in
             guard g.count >= minimum, let first = g.map(\.time).min(), let last = g.map(\.time).max() else { return nil }
-            return Loop(app: name, bundle: g.first { $0.app == name }?.bundle, count: g.count, first: first, last: last,
+            return Loop(app: name, bundle: g.filter { $0.app == name }.compactMap(\.bundle).min(), count: g.count, first: first, last: last,
                         helpers: g.contains { $0.app != name })
         }.sorted { ($0.count, $0.app) > ($1.count, $1.app) }
     }
 
     /// Test tools' crashes in the window, by tool (helpers with their app), most first.
     public static func testTools(_ crashes: [Crash], now: Date) -> [(name: String, count: Int)] {
-        Dictionary(grouping: recent(crashes, now: now).filter(isTestTool)) { parent($0.app) }
+        Dictionary(grouping: recent(crashes, now: now).filter(isTestTool)) { c in
+            c.bundle?.hasPrefix(chromeForTesting) == true ? "Google Chrome for Testing" : parent(c.app)
+        }
             .map { (name: $0.key, count: $0.value.count) }
             .sorted { ($0.count, $0.name) > ($1.count, $1.name) }
     }
@@ -109,14 +118,14 @@ public enum CrashLoops {
                                     evidence: ["An app that crashes this often cannot stay open, and macOS writes a report each time, which takes about a minute of work."],
                                     effect: ["Update it first. If it keeps crashing, reinstall it or tell its developer."]),
                        fixes: [Card.lookUp("\(l.app) keeps crashing on Mac", recommended: true), reports])
-            var c = LiveCard(id: "crash-loop-\(l.bundle ?? l.app)", pid: nil, card: card, details: [])
+            var c = LiveCard(id: "crash-loop-\(l.app)", pid: nil, card: card, details: [])
             c.nerdy = NerdyStuff.facts([], source: .reports,
                                          verdict: ["Shown when an app that is not macOS's own crashes \(minimum) times or more in \(Fmt.duration(window)), its helpers counted with it; calm once \(Fmt.duration(stoppedAfter)) passes with no crash."],
                                          card: c.card, before: [
                                             .init("Crashes in the last 24 hours", "\(l.count), the first at \(Fmt.time(l.first)), the latest at \(Fmt.time(l.last))", .reports,
                                                   check: "ls -lt ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports | head -20")],
                                          identity: ["App: \(l.app)" + (l.bundle.map { ", \($0)" } ?? "")])
-            c.causeKey = "crash-loop-\(l.bundle ?? l.app)"
+            c.causeKey = "crash-loop-\(l.app)"
             c.displaySubject = l.app
             c.reportSubject = "an app that keeps crashing"
             return c
