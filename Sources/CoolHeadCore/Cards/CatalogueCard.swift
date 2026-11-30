@@ -78,7 +78,7 @@ enum CatalogueCard: ProcessCard {
                     fixes.append(Fix.openApp("advice", k.whenLong, bundle: b, steps: k.whenLong.hasPrefix("Restart") ? "Quit it, then open it again." + (k.risk.map { " " + $0 } ?? "") : quits ? "" : (k.risk ?? ""), recommended: true))
                 } else {
                     fixes.append(Fix.guide("advice", k.whenLong, "This shows the steps." + (k.risk.map { " " + $0 } ?? ""),
-                                           steps: [k.whenLong + ".", k.risk].compactMap { $0 }, recommended: true))
+                                           steps: [k.whenLong + "."] + (k.steps ?? [k.risk].compactMap { $0 }), recommended: true))
                 }
                 fixes.append(Card.lookUp(e.name, recommended: false))
             }

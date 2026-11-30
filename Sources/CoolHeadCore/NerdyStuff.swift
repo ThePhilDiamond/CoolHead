@@ -429,6 +429,8 @@ public struct NerdyStuff {
         if let p = e.progress {
             n.saw.append(Reading("Progress", shown(p.line), .ownFile, at: p.lineTime,
                                  check: "tail -n 20 \(shellPath(p.file))"))
+            // the forecast's clock time, which the verdict leaves out when it is a day or more away (CardTemplate.Verdict)
+            if let f = p.finish, f > now { n.saw.append(Reading("Finishes", "about \(Fmt.time(f))", .ownFile, at: p.lineTime)) }
         }
         for w in e.writing.prefix(3) { n.saw.append(Reading("Writing", shown(w), .openFiles)) }
         if !alsoBusy.isEmpty {

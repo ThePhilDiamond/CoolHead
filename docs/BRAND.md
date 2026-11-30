@@ -25,7 +25,7 @@ The pale blue keeps the text color, 11.4:1 or more in light and 9.2:1 or more in
 | Status | Color | Used for |
 |---|---|---|
 | All good | macOS green | the top row's wash, gauges, the menu bar badge |
-| Worth watching | yellow `#FFBD00` | the same |
+| Needs a look | yellow `#FFBD00` | the same |
 | Problem | macOS red | the same; "ends without saving" on options |
 | Caution | macOS orange | warnings on cards |
 | The Caution tag on an option | white on red `#C62828`, 5.6:1, the same in light and dark | Caution beside an option's other tags; red words on a gray or pink tag measured 2.0:1 to 2.4:1 |
@@ -64,7 +64,7 @@ Every card fills the same slots, whatever it's about (adopted 26 November 2026).
 - Headline: subject, reading, verdict. "A Google Chrome tab is still working hard after 1 hour. This is more than usual." A memory card leads with its verdict: "Apps and programs are using almost all of your Mac's memory. Google Chrome uses the most, 5.1 GB."
   - Subject: what the card is about, named the same way on every card.
   - Reading: one measurement, whose type sets its words: how hard it works ("is working hard", "is still working hard after 1 hour"; the figure is in Nerdy stuff), the graphics chip, memory, progress ("is 96% done"), its last progress ("made its last progress at 1:39pm"), a start ("started at 3:38pm"), an activity, a temperature, or a count.
-  - Verdict: one sentence from a closed set, each with one meaning (the list is in docs/CARD-TEMPLATE.md): "This is normal." "This is more than usual." "This is longer than usual." "Wait a few minutes." "It is probably stuck." "It is not responding." "Apps and programs are using almost all of your Mac's memory." "It will finish at about 2:30pm." and the rest. A card whose reading is a single event, such as a crash restart, has none.
+  - Verdict: one sentence from a closed set, each with one meaning (the list is in docs/CARD-TEMPLATE.md): "This is normal." "This is more than usual." "This is longer than usual." "Wait a few minutes." "It is probably stuck." "It is not responding." "Apps and programs are using almost all of your Mac's memory." "It finishes at about 2:30pm." and the rest. A card whose reading is a single event, such as a crash restart, has none.
 - Explanation: the evidence (how Cool Head knows, with no figure from the headline), then what it means for you, in at most 3 full sentences; none where Cool Head knows nothing more.
 - Terms footer: a word a reader may not know (memory and storage, so far) is defined once, in one visible line with ⓘ under the cards that use it, never on a card.
 - Option: a title that starts with one specific verb ("Quit Slack instead to free 1.1 GB"); then a consequence that starts with "This" (what it does), then what you lose ("Nothing is lost." "Unsaved work is lost." "You may lose up to 2 hours of its work." "You may lose the work it did." "It asks you to save your work first."), then "You can undo this." where Cool Head can.

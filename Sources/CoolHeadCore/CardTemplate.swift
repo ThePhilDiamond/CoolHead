@@ -191,9 +191,13 @@ public struct CardTemplate: Equatable {
             case .mayFail: return "It may fail."
             case .needsService: return "It needs a repair."
             case .normalWear: return "This is normal wear."
-            case .batteryDrains: return "The battery drains even when it is plugged in."
+            case .batteryDrains: return "The battery drains while plugged in."
             case .letItCool: return "Let it cool."
-            case .finishAt(let t): return "It will finish at about \(Fmt.time(t))."
+            // today or tomorrow with its clock time; later, its day alone, and the clock time is in Nerdy stuff
+            // (NerdyStuff.busy), so the verdict stays 3 to 6 words in every form
+            case .finishAt(let t):
+                let cal = Calendar.current
+                return cal.isDateInToday(t) || cal.isDateInTomorrow(t) ? "It finishes at about \(Fmt.time(t))." : "It finishes on \(Fmt.day(t))."
             case .almostDone: return "It is almost done."
             case .almostFull: return "It is low."
             case .almostFullAt(let t): return "At this rate, it will be low by about \(Fmt.time(t))."

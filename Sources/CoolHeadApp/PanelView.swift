@@ -8,6 +8,8 @@ struct PanelView: View {
     @ObservedObject private var network = NetworkTester.shared
     @ObservedObject private var tools = Tools.shared
     @AppStorage("welcomed") private var welcomed = false
+    @AppStorage(LakeRule.settingKey) private var lakeSetting = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // a screenshot limited to some cards shows neither, so it shows the cards as anyone would see them day to day
     @State private var whatsNew = PanelView.limitedSnapshot ? nil : WhatsNew.pending
     /// A screenshot limited to some cards (COOLHEAD_SNAPSHOT_ONLY) or to example cards (COOLHEAD_SNAPSHOT_SAMPLES):
@@ -66,11 +68,18 @@ struct PanelView: View {
             if let backTo, level != .good {
                 BackBar(words: backTo, level: level) { withAnimation(.easeOut(duration: 0.15)) { Tools.closeAll(watcher) } }
             }
+            // the lake, pinned under the top row while nothing needs a look (LakeRule); it slides up out of the way when a
+            // card needs one, and with nothing under it the middle closes
+            if lakeShown {
+                LakeView(firstLook: watcher.firstLook, detail: watcher.firstLook ? LakeRule.firstLookDetail(judging: watcher.firstLookJudging) : nil)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                if !emptyMiddle { Divider() }
+            }
             // scrolls once it is taller than the limit
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     // screenshots can show the welcome beside made-up cards (COOLHEAD_SNAPSHOT_WELCOME)
-                    if (!welcomed && !PanelView.limitedSnapshot) || ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_WELCOME"] != nil {
+                    if showsWelcome {
                         WelcomeCard { welcomed = true; WhatsNew.markSeen() }
                     }
                     else if let notes = whatsNew { WhatsNewCard(notes: notes) { WhatsNew.markSeen(); whatsNew = nil } }
@@ -102,9 +111,10 @@ struct PanelView: View {
                         // what's already known shows at once (tight memory, say), with the first look under it
                         ForEach(shownCards) { CardView(live: $0, watcher: watcher) }
                         TermsFooter(cards: shownCards.map(\.card))
-                        FirstLookView(judging: watcher.firstLookJudging)
+                        if !lakeShown { FirstLookView(judging: watcher.firstLookJudging) }
                     } else if shownCards.isEmpty && !watcher.syncPauses.contains(where: { $0.until <= Date() }) {
-                        Text("Nothing needs a look.").foregroundStyle(Ink.muted)
+                        // the lake says it; with the lake turned off, these words do
+                        if !lakeShown { Text("Nothing needs a look.").foregroundStyle(Ink.muted) }
                     } else {
                         ForEach(shownCards) { CardView(live: $0, watcher: watcher) }
                         TermsFooter(cards: shownCards.map(\.card))
@@ -118,7 +128,7 @@ struct PanelView: View {
                 .id(watcher.panelSession)          // rebuilt after each close, so everything starts collapsed
                 .background(GeometryReader { g in Color.clear.preference(key: MiddleHeight.self, value: g.size.height) })
             }
-            .frame(height: min(max(middleHeight, 40), PanelView.maxMiddle))
+            .frame(height: emptyMiddle ? 0 : min(max(middleHeight, 40), PanelView.maxMiddle))
             // a scroll bar only while the middle scrolls: as Nerdy stuff or a card closes, what's inside is taller than
             // the middle until the animation ends, and macOS showed a scroll bar for that moment, which with scroll bars
             // that take room narrowed the cards and rewrapped their text, then widened them again
@@ -146,6 +156,8 @@ struct PanelView: View {
         .tint(Ink.accent)
         // the panel's window takes exactly this size, growing and shrinking with it (see PanelSize)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { PanelSize.report?($0) }
+        // the lake slides up out of the way when a card needs a look, and back when none does; with Reduce motion, at once
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: lakeShown)
         // at the window's top left whatever its size: for the turn before the window catches up with a change, and when
         // the content is taller than the screen, where the window stops at the screen's height; centered, the top row
         // went out of view
@@ -167,7 +179,22 @@ struct PanelView: View {
         guard toolOpen, !shownCards.isEmpty else { return nil }
         let fixes = shownCards.filter { $0.card.fixes.contains { $0.recommended } }.count
         if fixes > 0 { return fixes == 1 ? "1 fix recommended" : "\(fixes) fixes recommended" }
-        return shownCards.count == 1 ? "1 card to watch" : "\(shownCards.count) cards to watch"
+        return LakeRule.cardsNeedALook(shownCards.count)
+    }
+
+    /// The lake shows while its setting is on, nothing needs a look (the top row is green, or has no color during the first
+    /// look), and no tool or page fills the middle.
+    var lakeShown: Bool { LakeRule.shows(enabled: lakeSetting, calm: level == .good, toolOpen: toolOpen) }
+    /// With the lake showing and nothing at all under it, the middle closes, so no empty space sits between the lake and the
+    /// tools.
+    var emptyMiddle: Bool {
+        lakeShown && shownCards.isEmpty && FrozenItem.all(watcher).isEmpty && watcher.notices.isEmpty
+            && !watcher.syncPauses.contains(where: { $0.until <= Date() }) && whatsNew == nil
+            && !showsWelcome && !Updater.shared.phase.showsBanner
+    }
+    /// The welcome card, the first time, or in screenshots that ask for it (COOLHEAD_SNAPSHOT_WELCOME).
+    var showsWelcome: Bool {
+        (!welcomed && !PanelView.limitedSnapshot) || ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_WELCOME"] != nil
     }
 
     var toolOpen: Bool {
@@ -216,8 +243,8 @@ struct PanelView: View {
         if watcher.firstLook && n == 0 && stuck == 0 { return heatWord.map { "\($0) · taking a first look" } ?? "Taking a first look" }
         let jobs = shownCards.filter { ($0.card.state == .working || $0.card.state == .starting) && !$0.id.hasPrefix("memory") }.count
         var watch: String?
-        if stuck > 0 { watch = "\(stuck) looks stuck" + (n > stuck ? ", \(n - stuck) to watch" : "") }
-        else if n > 0 { watch = "\(n) to watch" }
+        if stuck > 0 { watch = "\(stuck) looks stuck" + (n > stuck ? ", " + LakeRule.needALook(n - stuck) : "") }
+        else if n > 0 { watch = LakeRule.needALook(n) }
         let heat = heatWord
         switch (heat, watch) {
         case let (h?, w?): return "\(h) · \(w)"
@@ -229,20 +256,15 @@ struct PanelView: View {
 
 }
 
-/// Under the cards while Cool Head takes its first look after launch (see Watcher.firstLook): what it's doing and how
-/// long, over a stone skipping across water. `judging`: programs busy since the first reading, watched for a minute.
+/// Under the cards while Cool Head takes its first look after launch (see Watcher.firstLook), with the lake turned off:
+/// what it's doing and how long; with the lake on, the lake says it. `judging`: programs busy since the first reading,
+/// checked for a minute.
 struct FirstLookView: View {
     var judging = 0
-    @Environment(\.colorScheme) private var scheme
     var body: some View {
         VStack(spacing: 6) {
-            // Cool Head blue for the water, light #1769D1 or dark #4A9EFF, given as fixed colors: Canvas drew the dynamic
-            // one in its light blue on a dark panel
-            SkippingStoneView(water: scheme == .dark ? Color(red: 0.290, green: 0.620, blue: 1.0) : Color(red: 0.090, green: 0.412, blue: 0.820),
-                              stone: scheme == .dark ? Color(white: 0.85) : Color(white: 0.25))
-            Text("Scanning your Mac…").font(.body.weight(.medium))
-            Text(judging == 0 ? "Reading memory, heat, and what's running. This takes about 10 seconds."
-                 : "Watching \(judging == 1 ? "a busy program" : "\(judging) busy programs") for up to a minute, so a short burst of work is not flagged.")
+            Text(LakeRule.caption(firstLook: true)).font(.body.weight(.medium))
+            Text(LakeRule.firstLookDetail(judging: judging))
                 .font(.callout).foregroundStyle(Ink.muted).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -280,6 +302,8 @@ final class PanelFocus: ObservableObject {
     static let onHold = "on-hold"
     /// Counts the panel's openings, so the frost is drawn fresh each time it opens.
     @Published var opened = 0
+    /// Whether the panel is on screen: the lake runs only while it is.
+    @Published var visible = false
     /// Screenshots open the first card (COOLHEAD_SNAPSHOT_OPEN), unless Managed by Cool Head is shown open.
     static let snapshotCard = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_OPEN"] != nil
     /// Screenshots open the option groups too (COOLHEAD_SNAPSHOT_GROUPS=one-click or you).
@@ -1206,6 +1230,13 @@ struct WelcomeCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Ink.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
+    }
+}
+
+extension Updater.Phase {
+    /// Whether the panel shows a line about it (UpdateBanner): an update to install, or one that failed.
+    var showsBanner: Bool {
+        switch self { case .available, .failed: return true; default: return false }
     }
 }
 

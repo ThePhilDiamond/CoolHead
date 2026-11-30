@@ -211,7 +211,7 @@ struct RunningStrip: View {
     let watcher: Watcher
     /// The cards on screen, so the snowflake shows the same level as the menu bar icon.
     let cards: [LiveCard]
-    /// The panel's status ("1 to watch", "All calm"), the row's title, and its level, for VoiceOver.
+    /// The panel's status ("1 needs a look", "All calm"), the row's title, and its level, for VoiceOver.
     let title: String
     let level: Watcher.Level
     /// The scroll bar's room while the panel is wider, so the row's words and dials stay where they were.
@@ -308,9 +308,9 @@ struct RunningStrip: View {
         HStack(spacing: 12) {
             Image(nsImage: Snowflake.image(icon: r.icon, scale: 2.2))
                 .opacity(looking ? 0.4 : 1)
-                .accessibilityLabel(looking ? "Taking a first look" : level == .good ? "All good" : level == .warning ? "Worth watching" : "Problem")
+                .accessibilityLabel(looking ? "Taking a first look" : level == .good ? "All good" : level == .warning ? "Needs a look" : "Problem")
             VStack(alignment: .leading, spacing: 2) {
-                // each part kept whole, so a line breaks only at the "·": "Running hot ·" over "1 to watch", never "1" over "to watch"
+                // each part kept whole, so a line breaks only at the "·": "Running hot ·" over "1 needs a look", never "1" over "needs a look"
                 Text(title.components(separatedBy: " · ").map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: " · "))
                     .font(.headline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Text(meaning(r)).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)

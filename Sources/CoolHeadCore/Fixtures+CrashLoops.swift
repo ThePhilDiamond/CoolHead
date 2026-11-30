@@ -90,10 +90,18 @@ extension Fixture {
         review.append(("crash-loop-one-minute", m2, [said(stoppedHelpers), said(CrashLoops.cards(burst, now: now).first), said(goingBurst)].joined(separator: " | ")))
 
         // a run that stopped over an hour ago is calm, says when it ran, and offers only the reports; under an hour, it still needs a look
-        let stoppedRun = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter + 60, now: now), now: now).first
+        let stoppedCrashes = crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter + 60, now: now)
+        let stoppedRun = CrashLoops.cards(stoppedCrashes, now: now).first
         let goingRun = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter - 60, now: now), now: now).first
         let s1a: Bool = stoppedRun?.needsLook == false && stoppedRun?.card.state == .quiet && stoppedRun?.card.headline.hasSuffix(", then stopped.") == true
-        let s1b: Bool = stoppedRun?.card.headline.hasPrefix("Backblaze crashed 5 times from ") == true && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
+        // its times as one range, the day said once (Fmt.range)
+        let span = Fmt.range(stoppedCrashes.map(\.time).min()!, stoppedCrashes.map(\.time).max()!)
+        // and a run that started and stopped yesterday says "yesterday" once
+        let cal = Calendar.current, yesterday = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now))!
+        let lastNight = CrashLoops.cards([CrashLoops.Loop(app: "Backblaze", bundle: nil, count: 5, first: cal.date(bySettingHour: 13, minute: 10, second: 0, of: yesterday)!,
+                                                          last: cal.date(bySettingHour: 13, minute: 50, second: 0, of: yesterday)!)], now: now).first
+        let s1b: Bool = stoppedRun?.card.headline == "Backblaze crashed 5 times from \(span), then stopped."
+            && lastNight?.card.headline == "Backblaze crashed 5 times from 1:10pm to 1:50pm yesterday, then stopped." && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
         let s1c: Bool = goingRun?.needsLook == true && goingRun?.card.headline.contains(" starting at ") == true
         let s1 = s1a && s1b && s1c
         review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))

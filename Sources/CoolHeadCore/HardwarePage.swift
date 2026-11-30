@@ -133,7 +133,7 @@ public enum HardwarePage {
     /// speed, so it shows the same level as the menu bar icon, worked out here once for both: anything slowing the Mac, or
     /// needing action of moderate impact, melts it; anything severe sets it on fire. `icon`: 0 a whole snowflake, 1
     /// melting, 2 in flames. The meaning names the worst cause.
-    /// No title of its own: the panel's status ("1 to watch", "All calm") is the title, since the icon is a picture, not
+    /// No title of its own: the panel's status ("1 needs a look", "All calm") is the title, since the icon is a picture, not
     /// a word for what's wrong; a title such as "Starting to melt" would take the picture too far.
     public struct Running: Equatable { public let icon: Int; public let meaning: String; public let fans: String? }
 
@@ -181,7 +181,7 @@ public enum HardwarePage {
             if signs.memoryTight { return (1, "Apps and programs are using almost all of your Mac's memory, so it is slower than it could be.") }
             if let p = signs.partHeat, p.level == 1 { return (1, "The \(p.part) is warm.") }
             if signs.addingHeat { return (1, "Your Mac is warm, and something running is adding to the heat.") }
-            // cards to watch melt the snowflake, but the row doesn't point at them: the title already counts them, and with
+            // cards that need a look melt the snowflake, but the row doesn't point at them: the title already counts them, and with
             // a tool open the pill ("2 fixes recommended") goes back to them, so saying it here too would repeat the pill
             if signs.toWatch > 0 { return (1, speed + ".") }
             if signs.resumeSync { return (1, "It's time to resume syncing.") }
