@@ -79,19 +79,19 @@ extension Fixture {
 
         review.append(("storage-fall-steps-and-sleep", r2, "a rising hour: \(fallText(rose)); a purge: \(fallText(p)); a 5 GB copy: \(fallText(c)); asleep 2 hours: \(fallText(s))"))
 
-        // the card shows while the line is within 3 days: 1 GB an hour from 50 GB (30 hours) shows, from 120 GB (100 hours) does not
+        // the card shows while the line is within 3 days: 1 GB an hour from 50 GB (20 hours) shows, from 120 GB (90 hours) does not
         let soon = S.cards(storagePoints(hours: 6, perHour: 1, endFree: 50, now: now), now: now)
         let far = S.cards(storagePoints(hours: 6, perHour: 1, endFree: 120, now: now), now: now)
         let steady = S.cards(storagePoints(hours: 6, perHour: 0, endFree: 50, now: now), now: now)
         let r3 = soon.count == 1 && far.isEmpty && steady.isEmpty && soon.first?.needsLook == true
         review.append(("storage-horizon", r3, "\(soon.first?.card.headline ?? "none") | 100 hours away: \(far.count) cards | steady: \(steady.count) cards"))
 
-        // almost full under 20 GB, falling or not; the line itself is not under it
+        // almost full under 30 GB, falling or not; the line itself is not under it
         let low = S.cards(storagePoints(hours: 6, perHour: 0, endFree: 14, now: now), now: now)
-        let atLine = S.cards(storagePoints(hours: 6, perHour: 0, endFree: 20, now: now), now: now)
+        let atLine = S.cards(storagePoints(hours: 6, perHour: 0, endFree: 30, now: now), now: now)
         let justUnder = S.cards([.init(at: now, free: S.almostFull - 1)], now: now)
-        let r4 = low.first?.card.headline == "Your Mac's storage has 14 GB free. It is almost full." && atLine.isEmpty && justUnder.first?.card.headline == "Your Mac's storage has 19 GB free. It is almost full."
-        review.append(("storage-almost-full", r4, "\(low.first?.card.headline ?? "none") | at 20 GB: \(atLine.count) cards | a byte under: \(justUnder.first?.card.headline ?? "none")"))
+        let r4 = low.first?.card.headline == "Your Mac's storage has 14 GB free. It is almost full." && atLine.isEmpty && justUnder.first?.card.headline == "Your Mac's storage has 29 GB free. It is almost full."
+        review.append(("storage-almost-full", r4, "\(low.first?.card.headline ?? "none") | at 30 GB: \(atLine.count) cards | a byte under: \(justUnder.first?.card.headline ?? "none")"))
 
         // a cause: a folder that grew at least half the fall beats a writer; a writer needs half the fall and 1 GB
         let fall = S.Fall(hours: 6, fallen: 12_000_000_000, perHour: 2_000_000_000)

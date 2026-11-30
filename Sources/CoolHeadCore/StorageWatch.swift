@@ -68,7 +68,7 @@ public enum StorageWatch {
 
     // MARK: The rules (Cool Head's own lines, each with its reason in the design note)
 
-    /// Almost full: the memory card's line, so the two cards never disagree (MemoryAdvice.lowDiskBytes, 20 GB).
+    /// Almost full: the memory card's line, so the two cards never disagree (MemoryAdvice.lowDiskBytes, 30 GB).
     public static let almostFull: UInt64 = MemoryAdvice.lowDiskBytes
     /// A fall counts once it has run at least 3 hours, every hour falling, and fallen at least 2 GB.
     public static let minimumHours = 3
@@ -154,7 +154,7 @@ public enum StorageWatch {
     static func gbText(_ b: UInt64) -> String { MemoryAdvice.diskGB(b).replacingOccurrences(of: ".0 GB", with: " GB") }
     static func rate(_ f: Fall) -> String { gbText(UInt64(f.perHour)) }
     /// Free storage on an almost-full card, rounded down in whole GB from 10 GB, so a figure under the line never
-    /// reads as the line itself ("19 GB", never "20 GB", at 19.6 GB).
+    /// reads as the line itself ("29 GB", never "30 GB", at 29.6 GB).
     static func freeText(_ b: UInt64) -> String { Double(b) >= 10_000_000_000 ? "\(b / 1_000_000_000) GB" : gbText(b) }
     /// "Visual Studio Code's", "Photos'".
     static func possessive(_ name: String) -> String { name.hasSuffix("s") ? name + "'" : name + "'s" }

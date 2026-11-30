@@ -165,7 +165,7 @@ public struct CardTemplate: Equatable {
         case finishAt(Date)
         /// Its own estimate has passed.
         case almostDone
-        /// Storage with less than 20 GB free (StorageWatch.almostFull, the memory card's line).
+        /// Storage with less than 30 GB free (StorageWatch.almostFull, the memory card's line).
         case almostFull
         /// A forecast from storage's own steady fall: when it reaches the almost-full line (see StorageWatch).
         case almostFullAt(Date)
