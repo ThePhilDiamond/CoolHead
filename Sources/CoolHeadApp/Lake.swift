@@ -47,7 +47,7 @@ enum Lake {
     static let height: CGFloat = 48
     /// One throw, and its ripples settling, in seconds.
     static let period = 3.4
-    /// The moment shown with Reduce motion on: the stone between its second and third touches, ripples behind it.
+    /// The moment shown with Reduce motion on: the stone between its first and second touches, ripples behind it.
     static let still = 0.95
     /// For screenshots: one moment of the throw (COOLHEAD_SNAPSHOT_LAKE_T), so a render shows the stone where it is wanted.
     static let snapshotT: Double? = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_LAKE_T"].flatMap(Double.init)
@@ -77,16 +77,6 @@ enum Lake {
                        Hop(from: 0.76, to: 0.90, height: 4, seconds: 0.32, half: false),
                        Hop(from: 0.90, to: 0.98, height: 2, seconds: 0.25, half: false)]
     static let touches: [(at: Double, p: Double)] = { var t = 0.0; return hops.map { t += $0.seconds; return (t, $0.to) } }()
-    struct Tree { let x: Double, h: Double }
-    /// Pines along the far shore, at fractions of the width, with their heights; the same every time.
-    static let trees: [Tree] = {
-        var r = UInt64(5)
-        func n() -> Double { r = r &* 6364136223846793005 &+ 1442695040888963407; return Double(r >> 11) / Double(1 << 53) }
-        var x = -0.02, out: [Tree] = []
-        while x < 1.03 { out.append(Tree(x: x, h: 7 + n() * 8)); x += (5 + n() * 7) / 420 }
-        return out
-    }()
-
     static func draw(_ c: inout GraphicsContext, size: CGSize, t: Double, colors k: Colors) {
         let sky = LakeRule.Sky(width: size.width, height: size.height, night: k.night)
         let W = size.width, H = size.height, shore = sky.shore
@@ -125,10 +115,10 @@ enum Lake {
         for x in stride(from: 0.0, through: W, by: 2) { hills.addLine(to: CGPoint(x: x, y: hillTop(x))) }
         hills.addLine(to: CGPoint(x: W, y: shore)); hills.closeSubpath()
         c.fill(hills, with: .color(k.card)); c.fill(hills, with: .color(k.green.opacity(0.28)))
-        for tr in trees {
-            let x = tr.x * W, h = tr.h * H / 64, w = h * 0.55
-            var p = Path(); p.move(to: CGPoint(x: x, y: shore - h)); p.addLine(to: CGPoint(x: x + w / 2, y: shore)); p.addLine(to: CGPoint(x: x - w / 2, y: shore)); p.closeSubpath()
-            c.fill(p, with: .color(k.green.opacity(0.85)))
+        for p in LakeRule.pines {
+            let t = LakeRule.pine(p, sky)
+            var tri = Path(); tri.move(to: CGPoint(x: t.x, y: t.top)); tri.addLine(to: CGPoint(x: t.x + t.halfWidth, y: t.base)); tri.addLine(to: CGPoint(x: t.x - t.halfWidth, y: t.base)); tri.closeSubpath()
+            c.fill(tri, with: .color(k.green.opacity(0.85)))
         }
         // the water: a narrow band of surface, faintly tinted, its far edge moving gently
         c.fill(Path(CGRect(x: 0, y: shore, width: W, height: H - shore)),
@@ -139,12 +129,12 @@ enum Lake {
         // the reflection: only what shows of the sun or moon, flipped about the waterline (LakeRule.reflection), each
         // line moved a little by the ripples
         let depth = shore - (sy - r)
-        var widest = 0.0
+        var widest = 0.0, left = Double.infinity, right = -Double.infinity
         var rows: [Double] = []
         for sp in LakeRule.reflection(sky) {
             if rows.last != sp.y { rows.append(sp.y) }
             let ripple = 1.3 * sin(phase + Double(rows.count - 1) * 0.9), fade = 1 - (sp.y - shore) / (depth + 2)
-            widest = max(widest, sp.x1 - sp.x0)
+            widest = max(widest, sp.x1 - sp.x0); left = min(left, sp.x0); right = max(right, sp.x1)
             c.stroke(Path { p in p.move(to: CGPoint(x: sp.x0 + ripple, y: sp.y)); p.addLine(to: CGPoint(x: sp.x1 + ripple, y: sp.y)) },
                      with: .color(k.warm.opacity((k.night ? 0.55 : 0.7) * fade)), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
         }
@@ -154,7 +144,8 @@ enum Lake {
             for (i, y) in stride(from: start, through: H - 3, by: 2.6).enumerated() {
                 let flick = 0.5 + 0.5 * sin(phase + Double(i) * 1.7)
                 let len = widest * (0.5 + 0.35 * flick), off = 1.5 * sin(phase + Double(i))
-                c.stroke(Path { p in p.move(to: CGPoint(x: sx - len / 2 + off, y: y)); p.addLine(to: CGPoint(x: sx + len / 2 + off, y: y)) },
+                let mid = (left + right) / 2      // under what is reflected: the crescent's lit part sits left of the moon's center
+                c.stroke(Path { p in p.move(to: CGPoint(x: mid - len / 2 + off, y: y)); p.addLine(to: CGPoint(x: mid + len / 2 + off, y: y)) },
                          with: .color(k.warm.opacity((k.night ? 0.3 : 0.4) * flick)), style: StrokeStyle(lineWidth: 1, lineCap: .round))
             }
         }

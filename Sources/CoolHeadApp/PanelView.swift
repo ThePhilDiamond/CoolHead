@@ -79,7 +79,7 @@ struct PanelView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     // screenshots can show the welcome beside made-up cards (COOLHEAD_SNAPSHOT_WELCOME)
-                    if (!welcomed && !PanelView.limitedSnapshot) || ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_WELCOME"] != nil {
+                    if showsWelcome {
                         WelcomeCard { welcomed = true; WhatsNew.markSeen() }
                     }
                     else if let notes = whatsNew { WhatsNewCard(notes: notes) { WhatsNew.markSeen(); whatsNew = nil } }
@@ -156,9 +156,9 @@ struct PanelView: View {
         .tint(Ink.accent)
         // the panel's window takes exactly this size, growing and shrinking with it (see PanelSize)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { PanelSize.report?($0) }
-        // at the window's top left whatever its size: for the turn before the window catches up with a change, and when
         // the lake slides up out of the way when a card needs a look, and back when none does; with Reduce motion, at once
         .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: lakeShown)
+        // at the window's top left whatever its size: for the turn before the window catches up with a change, and when
         // the content is taller than the screen, where the window stops at the screen's height; centered, the top row
         // went out of view
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
@@ -188,9 +188,13 @@ struct PanelView: View {
     /// With the lake showing and nothing at all under it, the middle closes, so no empty space sits between the lake and the
     /// tools.
     var emptyMiddle: Bool {
-        lakeShown && !watcher.firstLook && shownCards.isEmpty && FrozenItem.all(watcher).isEmpty && watcher.notices.isEmpty
+        lakeShown && shownCards.isEmpty && FrozenItem.all(watcher).isEmpty && watcher.notices.isEmpty
             && !watcher.syncPauses.contains(where: { $0.until <= Date() }) && whatsNew == nil
-            && (welcomed || PanelView.limitedSnapshot) && !Updater.shared.phase.showsBanner
+            && !showsWelcome && !Updater.shared.phase.showsBanner
+    }
+    /// The welcome card, the first time, or in screenshots that ask for it (COOLHEAD_SNAPSHOT_WELCOME).
+    var showsWelcome: Bool {
+        (!welcomed && !PanelView.limitedSnapshot) || ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_WELCOME"] != nil
     }
 
     var toolOpen: Bool {
@@ -1229,7 +1233,6 @@ struct WelcomeCard: View {
     }
 }
 
-/// A line at the top of the panel about updates: shown only when there is something to say.
 extension Updater.Phase {
     /// Whether the panel shows a line about it (UpdateBanner): an update to install, or one that failed.
     var showsBanner: Bool {
@@ -1237,6 +1240,7 @@ extension Updater.Phase {
     }
 }
 
+/// A line at the top of the panel about updates: shown only when there is something to say.
 struct UpdateBanner: View {
     let updater = Updater.shared
 

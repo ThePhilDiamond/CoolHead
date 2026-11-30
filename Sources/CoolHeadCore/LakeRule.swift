@@ -54,12 +54,38 @@ public enum LakeRule {
     /// The moon's shadow: a second disc set off to the upper right, which leaves a crescent.
     public static let crescent = (dx: 3.6, dy: -1.6)
 
-    /// Whether a point of the sky shows the sun or moon: inside its disc (the crescent at night) and above the horizon.
+    /// Pines along the far shore: where each stands, as a fraction of the width, and its height in points at 64 tall; the
+    /// same every time.
+    public static let pines: [(x: Double, height: Double)] = {
+        var r = UInt64(5)
+        func n() -> Double { r = r &* 6364136223846793005 &+ 1442695040888963407; return Double(r >> 11) / Double(1 << 53) }
+        var x = -0.02, out: [(x: Double, height: Double)] = []
+        while x < 1.03 { out.append((x, 7 + n() * 8)); x += (5 + n() * 7) / 420 }
+        return out
+    }()
+
+    /// A pine as drawn: its tip, and its base on the far waterline, half as wide as it is tall and a little more.
+    public static func pine(_ p: (x: Double, height: Double), _ s: Sky) -> (x: Double, top: Double, base: Double, halfWidth: Double) {
+        let h = p.height * s.height / 64
+        return (p.x * s.width, s.shore - h, s.shore, h * 0.275)
+    }
+
+    /// Whether a pine stands in front of a point of the sky.
+    public static func behindPine(_ x: Double, _ y: Double, _ s: Sky) -> Bool {
+        pines.contains { p in
+            let t = pine(p, s)
+            guard y >= t.top, y <= t.base else { return false }
+            return abs(x - t.x) <= t.halfWidth * (y - t.top) / (t.base - t.top)
+        }
+    }
+
+    /// Whether a point of the sky shows the sun or moon: inside its disc (the crescent at night), above the horizon, and
+    /// not behind a pine.
     public static func lit(_ x: Double, _ y: Double, _ s: Sky) -> Bool {
         let inDisc = (x - s.x) * (x - s.x) + (y - s.y) * (y - s.y) <= s.radius * s.radius
         let dx = x - s.x - crescent.dx, dy = y - s.y - crescent.dy
         let inShadow = s.night && dx * dx + dy * dy <= s.radius * s.radius
-        return inDisc && !inShadow && y < horizon(x, shore: s.shore)
+        return inDisc && !inShadow && y < horizon(x, shore: s.shore) && !behindPine(x, y, s)
     }
 
     /// One line of the reflection, before the ripples move it.

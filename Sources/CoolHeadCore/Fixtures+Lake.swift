@@ -54,6 +54,21 @@ extension Fixture {
         let set = LakeRule.Sky(width: 408, height: 48, night: false, y: 40)
         if !LakeRule.reflection(set).isEmpty { rbad.append("a sun below the horizon is reflected") }
         if (lengths[true] ?? 0) >= (lengths[false] ?? 0) { rbad.append("the crescent reflects as much as the sun") }
+        // a pine in front of the sun or moon hides it, and the water reflects nothing it hides
+        var pbad: [String] = [], hidden = 0
+        for width in [200.0, 300, 408, 550] { for night in [false, true] {
+            let s = LakeRule.Sky(width: width, height: 48, night: night)
+            for x in stride(from: s.x - s.radius, through: s.x + s.radius, by: 0.25) {
+                for y in stride(from: s.y - s.radius, through: s.shore, by: 0.25) where LakeRule.behindPine(x, y, s) {
+                    hidden += 1
+                    if LakeRule.lit(x, y, s) { pbad.append("\(Int(width)) lit behind a pine at \(x), \(y)") }
+                }
+            }
+            for sp in LakeRule.reflection(s) where LakeRule.behindPine(sp.x0, 2 * s.shore - sp.y, s) { pbad.append("\(Int(width)) reflects a pine at \(sp.x0), \(sp.y)") }
+        } }
+        if hidden == 0 { pbad.append("no pine stands in front of the sun or moon at any width checked") }
+        review.append(("lake-pines", pbad.isEmpty, pbad.isEmpty ? "pines hide \(hidden) points of the sun or moon across 8 cases; none is lit or reflected" : pbad.prefix(3).joined(separator: "; ")))
+
         review.append(("lake-reflection", rbad.isEmpty, rbad.isEmpty ? String(format: "sun %.0f points of light reflected, moon %.0f; a set sun none", lengths[false] ?? 0, lengths[true] ?? 0) : rbad.prefix(3).joined(separator: "; ")))
         return review
     }
