@@ -73,7 +73,11 @@ extension Fixture {
         let m1 = stoppedHelpers?.card.explanation == "The count includes the programs Google Chrome runs as parts of it. It needs nothing now. If it starts crashing again, this card warns you."
             && CrashLoops.cards(burst, now: now).first?.card.headline == "Backblaze crashed 5 times at \(atTime), then stopped."
             && goingBurst?.card.headline == "Backblaze crashed 5 times at \(goingAt). This is more than usual."
-        review.append(("crash-loop-one-minute", m1, [stoppedHelpers, CrashLoops.cards(burst, now: now).first, goingBurst].map { $0.map { $0.card.headline + " " + $0.card.explanation } ?? "none" }.joined(separator: " | ")))
+        // two times that read the same but are an hour apart (the night the clocks go back) are two times
+        let same: (Date) -> String = { _ in "1:30am" }
+        let m2 = m1 && !CrashLoops.oneTime(now, now.addingTimeInterval(3600), time: same) && CrashLoops.oneTime(now, now.addingTimeInterval(30), time: same)
+            && !CrashLoops.oneTime(now, now.addingTimeInterval(30), time: { $0 == now ? "7:20pm" : "7:21pm" })
+        review.append(("crash-loop-one-minute", m2, [stoppedHelpers, CrashLoops.cards(burst, now: now).first, goingBurst].map { $0.map { $0.card.headline + " " + $0.card.explanation } ?? "none" }.joined(separator: " | ")))
 
         // a run that stopped over an hour ago is calm, says when it ran, and offers only the reports; under an hour, it still needs a look
         let stoppedRun = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter + 60, now: now), now: now).first
@@ -97,9 +101,9 @@ extension Fixture {
         review.append(("crash-test-tools", t1, toolCards.map { $0.card.headline + " " + $0.card.explanation }.joined(separator: " | ")))
 
         // a helper's name ends in " Helper", with or without a part in brackets; other names stay their own app
-        let names = ["Google Chrome Helper", "Code Helper (Plugin)", "Mail Helper Pro", " Helper X", "Foo Helpers", "Helper", "Backblaze"]
+        let names = ["Google Chrome Helper", "Code Helper (Plugin)", "Mail Helper Pro", " Helper X", " Helper", "Foo Helpers", "Helper", "Backblaze"]
         let parents = names.map(CrashLoops.parent)
-        let n1 = parents == ["Google Chrome", "Code", "Mail Helper Pro", " Helper X", "Foo Helpers", "Helper", "Backblaze"]
+        let n1 = parents == ["Google Chrome", "Code", "Mail Helper Pro", " Helper X", " Helper", "Foo Helpers", "Helper", "Backblaze"]
         review.append(("crash-helper-names", n1, zip(names, parents).map { "'\($0)' -> '\($1)'" }.joined(separator: ", ")))
 
         // the card's ID is the app's name: the same whether its helpers crash before it, after it, or alone, and whether

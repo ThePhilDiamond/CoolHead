@@ -107,20 +107,26 @@ public enum CrashLoops {
         cards(loops(crashes, now: now), now: now) + testToolsCard(testTools(crashes, now: now))
     }
 
+    /// A run read as one time: its first and last crash show the same time and are under a minute apart, so the night
+    /// the clocks go back, 1:30am and the 1:30am an hour later are two times.
+    static func oneTime(_ first: Date, _ last: Date, time: (Date) -> String = Fmt.time) -> Bool {
+        time(first) == time(last) && last.timeIntervalSince(first) < 60
+    }
+
     /// One card for each app crashing in a loop. While it keeps crashing, the text gives the count and what it costs,
     /// and the options look it up and show the reports; once it stops, the card is calm and says when it ran.
     public static func cards(_ loops: [Loop], now: Date) -> [LiveCard] {
         loops.map { l in
             let includes = l.helpers ? "The count includes the programs \(l.app) runs as parts of it. " : ""
-            let first = Fmt.time(l.first), last = Fmt.time(l.last)
+            let first = Fmt.time(l.first), last = Fmt.time(l.last), once = oneTime(l.first, l.last)
             let reports = Fix.openApp("console", "See the crash reports", bundle: console, steps: "Choose Crash Reports, then \(l.app).")
             let card = now.timeIntervalSince(l.last) > stoppedAfter
                 ? Card(state: .quiet,
-                       CardTemplate(l.app, .words("crashed \(l.count) times \(first == last ? "at \(first)" : "from \(first) to \(last)"), then stopped"), nil,
+                       CardTemplate(l.app, .words("crashed \(l.count) times \(once ? "at \(first)" : "from \(first) to \(last)"), then stopped"), nil,
                                     evidence: [includes + "It needs nothing now. If it starts crashing again, this card warns you."]),
                        fixes: [reports])
                 : Card(state: .unknown,
-                       CardTemplate(l.app, .words("crashed \(l.count) times \(first == last ? "at \(first)" : "starting at \(first), the latest at \(last)")"), .moreThanUsual,
+                       CardTemplate(l.app, .words("crashed \(l.count) times \(once ? "at \(first)" : "starting at \(first), the latest at \(last)")"), .moreThanUsual,
                                     evidence: [includes + "An app that crashes this often cannot stay open, and macOS writes a report each time, which takes about a minute of work."],
                                     effect: ["Update it first. If it keeps crashing, reinstall it or tell its developer."]),
                        fixes: [Card.lookUp("\(l.app) keeps crashing on Mac", recommended: true), reports])
