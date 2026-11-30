@@ -13,7 +13,7 @@ test('a reading or the tick with Auto off turns back on extensions still paused 
   W.tab({ windowId: 1, active: true });
   const calls = [];
   chrome.permissions.contains = async () => true;
-  chrome.management.getAll = async () => [];
+  chrome.management.getAll = async () => [{ id: ID, name: 'Coupon finder', type: 'extension', enabled: false, mayDisable: true, installType: 'normal', permissions: [] }];
   chrome.management.setEnabled = async (id, on) => { calls.push([id, on]); };
   const listeners = [];
   chrome.runtime.connectNative = () => ({

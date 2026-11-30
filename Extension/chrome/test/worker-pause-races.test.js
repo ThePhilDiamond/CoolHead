@@ -26,6 +26,7 @@ test('a setting changed or a pause ended while Chrome answers leaves every exten
     if (!v && slow && slow[0] === id) await slow[1].p;
     on[id] = v;
   };
+  chrome.management.get = async (id) => ({ ...ext(id, id), enabled: on[id] });
   const ch = await loadWorker(W);
   const fresh = async (patch = {}) => {
     await ch.store.save({ restEnabled: true, session: null, auto: { mode: 'off', fineSince: null }, rest: { ids: [], session: false, memory: false }, safeList: { decided: false, alwaysOn: [], rest: [] }, ...patch });
@@ -122,4 +123,29 @@ test('a setting changed or a pause ended while Chrome answers leaves every exten
   await started; await changed;
   allOn();
   assert.deepEqual((await ch.store.load()).rest.ids, []);
+
+  // 8. B moved to Always on while B's turn-off call is still with Chrome: the move waits its turn, so B ends on
+  await fresh();
+  slow = [B, hold()];
+  started = ch.act({ action: 'startSession', tabIds: [] });
+  await W.settle(100);
+  changed = ch.act({ action: 'safeMove', id: B, toAlwaysOn: true });
+  await W.settle(50);
+  slow[1].release(); slow = null;
+  await started; await changed;
+  assert.deepEqual([on[A], on[B], (await ch.store.load()).rest.ids], [false, true, [A]]);
+  await ch.act({ action: 'endSession' });
+
+  // 9. B moved to Always on before the pause reached it: the pause skips it, and the move asks Chrome nothing
+  await fresh();
+  slow = [A, hold()];
+  started = ch.act({ action: 'startSession', tabIds: [] });
+  await W.settle(100);
+  changed = ch.act({ action: 'safeMove', id: B, toAlwaysOn: true });
+  await W.settle(50);
+  slow[1].release(); slow = null;
+  await started; await changed;
+  assert.deepEqual(calls.filter(([id]) => id === B), []);
+  await ch.act({ action: 'endSession' });
+  allOn();
 });
