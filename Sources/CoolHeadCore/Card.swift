@@ -653,8 +653,7 @@ public enum Fmt {
         return " on \(day(d))"
     }
 
-    /// A day as it leads its time: `today` (nothing, or "today"), "yesterday", "tomorrow", or "on 3 December" ("3
-    /// December" with `on` false, after "from" or "to").
+    /// A day as it leads its time: `today` (nothing, or "today"), "yesterday", "tomorrow", or "on 3 December".
     static func dayFirst(_ d: Date, today: String = "") -> String {
         let cal = Calendar.current
         if cal.isDateInToday(d) { return today }

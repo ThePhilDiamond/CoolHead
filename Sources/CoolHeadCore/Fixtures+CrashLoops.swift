@@ -135,7 +135,7 @@ extension Fixture {
             && stoppedAcross?.details.contains { $0.hasPrefix("Crashes in the last 24 hours: 5, from 11:03pm yesterday to \(Fmt.clock(lastAcross)) today (") } == true
         let s1c: Bool = goingRun?.needsLook == true && goingRun?.card.headline.contains("starting ") == true
         let s1 = s1a && s1b && s1c && s1d && s1e && s1f
-        review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun, goingYesterday, goingAcross].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))
+        review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun, goingYesterday, goingAcross, stoppedAcross].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))
 
         // test tools: never a loop card; one calm card naming each, helpers with their app; none when none crashed
         let tools = crashes("Google Chrome for Testing", bundle: "com.google.chrome.for.testing", 5, every: 60, now: now)

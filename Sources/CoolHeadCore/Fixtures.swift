@@ -246,7 +246,8 @@ public struct Fixture {
         review.append(("terms-footer", termsOK, "\(samples.values.filter { !defined([$0]).isEmpty }.count) sample cards bring up: \(CardTemplate.terms.map(\.definition).joined(separator: " "))"))
         // and on inputs the samples don't cover (an independent review's counterexamples): every catalogue entry, calm and
         // long; hangs with programs waiting on them; the memory card with every note at once and storage nearly full; an
-        // extra, a rule line, and the CPU limit added to a card. The same rules, and each card from the template.
+        // extra, a rule line, and the CPU limit added to a card; a crash loop that stopped across midnight. The same rules,
+        // and each card from the template.
         let (varied, unmatched) = Fixture.variedCards(now, samples: samples)
         for (name, c) in varied {
             guard let t = c.template else { templateProblems.append("\(name): not from the template"); continue }
@@ -513,8 +514,9 @@ extension Fixture {
     /// Cards on inputs the samples do not cover (an independent review's counterexamples), for the checks that read
     /// every card (card-template, figure-once, headline-length): every catalogue entry, calm and long; hangs with
     /// programs waiting on them; the memory card with every note at once and storage nearly full; an extra, a rule
-    /// line, and the CPU limit added to a card; and the two cards about the Mac as a whole, warm with no cause and fast
-    /// charging. Also the catalogue entries no made-up process matched.
+    /// line, and the CPU limit added to a card; the two cards about the Mac as a whole, warm with no cause and fast
+    /// charging; and a crash loop that stopped across midnight, with a two-word name (the longest form of its headline).
+    /// Also the catalogue entries no made-up process matched.
     static func variedCards(_ now: Date, samples: [String: Card]) -> (cards: [(String, Card)], unmatched: [String]) {
         var varied: [(String, Card)] = []
         // every entry in the catalogue, not only the samples' six: a process that matches it, calm and running long

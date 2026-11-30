@@ -210,7 +210,8 @@ extension Fixture {
         // and the cards the gate reads: the samples and every kind of varied card, the two cards about the Mac included
         let names = Set(cards.map(\.0))
         let inputs = ["memory-chrome", "stuck-after-restart", "hardware-battery-worn", "catalogue-contacts-sync-long", "hang drive", "memory, every note",
-                      "rule line", "cpu limit offered", "warm, busiest program and full memory", "warm, nothing named", "fast charging"].filter { !names.contains($0) }
+                      "rule line", "cpu limit offered", "warm, busiest program and full memory", "warm, nothing named", "fast charging",
+                      "crash loop across midnight, two-word name"].filter { !names.contains($0) }
         let catalogue = cards.filter { $0.0.hasPrefix("catalogue ") && ($0.0.hasSuffix(" calm") || $0.0.hasSuffix(" long")) }.count
         if !rangeOK { placeMiss.append("a time range on one day gave \(Fmt.range(at(-1, 13, 10), at(-1, 17, 30))), across days \(Fmt.range(at(-1, 23, 40), at(0, 7, 15)))") }
         let readerOK = readOK && placeMiss.isEmpty && inputs.isEmpty && catalogue == 2 * Pattern.catalogue.count
