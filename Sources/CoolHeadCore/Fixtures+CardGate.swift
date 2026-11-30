@@ -21,8 +21,8 @@ extension Fixture {
         let pattern = [#"\bmacOS \d+(?:\.\d+)*"#,
                        #"(?<![\w.,:/-])\d{1,2}(?::\d{2})?(?:am|pm)\b"#,
                        n + #"(?:%|°[FC])"#,
-                       n + #" (?:GB|MB|KB|TB|W)\b"#,
-                       n + #" (?:January|February|March|April|May|June|July|August|September|October|November|December)\b"#,
+                       // a unit ("GB", "W"), what it counts ("days", "Chrome tabs", "of these errors"), or a month: the
+                       // word after the number, unless it is one that joins words
                        n + #" (?!(?:and|or|to|in|at|on|by|for|from|with|is|are|a|an|the)\b)[A-Za-z]+\b"#].joined(separator: "|")
         let re = try! NSRegularExpression(pattern: pattern)
         return re.matches(in: s, range: NSRange(s.startIndex..., in: s)).compactMap { Range($0.range, in: s).map { String(s[$0]) } }
