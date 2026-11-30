@@ -18,6 +18,12 @@ extension Fixture {
     static func crashLoopsChecks(_ now: Date) -> [(String, Bool, String)] {
         var review: [(String, Bool, String)] = []
         let t = now.addingTimeInterval(-3600)
+        // a card's words for the review line (split out so the compiler type-checks each piece quickly)
+        func said(_ c: LiveCard?) -> String {
+            guard let c else { return "none" }
+            let identity: String = c.nerdy?.identity.joined() ?? ""
+            return [c.card.headline, c.card.explanation, identity].joined(separator: " ")
+        }
 
         // the header: app crashes only, with or without hundredths of a second
         let a = CrashLoops.parseHeader(crashHeader("Backblaze", bundle: "com.backblaze.bzbmenu", t))
@@ -39,9 +45,10 @@ extension Fixture {
         review.append(("crash-loop-threshold", l1, loops.map { "\($0.app) \($0.count)" }.joined(separator: ", ")))
 
         // the card: count and time in the headline, needs a look, Look it up recommended, Console second
-        let cards = CrashLoops.cards(CrashLoops.loops(five, now: now))
+        let cards = CrashLoops.cards(five, now: now)
         let c = cards.first
-        let c1 = cards.count == 1 && c?.card.headline.hasPrefix("Backblaze crashed 5 times, starting at ") == true && c?.needsLook == true
+        let c1 = cards.count == 1 && c?.card.headline.hasPrefix("Backblaze crashed 5 times starting at ") == true && c?.card.headline.contains(", the latest at ") == true
+            && !(c?.card.headline.contains("helpers") ?? true) && c?.needsLook == true
             && c?.card.recommended?.id == "lookup" && c?.card.fixes.map(\.id) == ["lookup", "console"]
             && c?.card.fixes.allSatisfy { !$0.caution } == true && c?.displaySubject == "Backblaze"
         review.append(("crash-loop-card", c1, c.map { $0.card.headline + " " + $0.card.explanation } ?? "none"))
@@ -49,6 +56,103 @@ extension Fixture {
         // the text gives the verdict and the evidence; the options carry the action
         let w1 = cards.allSatisfy { c in c.card.fixes.allSatisfy { !(c.card.headline + " " + c.card.explanation).contains($0.title) } }
         review.append(("crash-loop-wording", w1, "\(cards.count) card: no option title in the text"))
+
+        // helpers count with their app, in one card that says so; another app's crashes stay apart
+        let chrome = crashes("Google Chrome", bundle: "com.google.Chrome", 2, every: 600, now: now)
+            + crashes("Google Chrome Helper (Renderer)", bundle: "com.google.Chrome.helper.renderer", 2, every: 600, now: now)
+            + crashes("Google Chrome Helper", bundle: "com.google.Chrome.helper", 1, every: 600, now: now)
+        let folded = CrashLoops.cards(chrome + four, now: now)
+        let f = folded.first
+        let advice = " Update it first, and if it keeps crashing, reinstall it or tell its developer."
+        let h1a: Bool = folded.count == 1 && f?.displaySubject == "Google Chrome" && f?.card.headline.hasPrefix("Google Chrome crashed 5 times starting at ") == true
+        let h1b: Bool = f?.card.headline.contains(", the latest at ") == true && !(f?.card.headline.contains("program") ?? true)
+        let h1c: Bool = f?.card.explanation.hasPrefix("The count includes the programs Google Chrome runs as parts of it. An app that crashes") == true
+            && f?.card.explanation.hasSuffix(advice) == true && c?.card.explanation.hasSuffix(advice) == true
+        let h1d: Bool = !(c?.card.explanation.contains("program") ?? true) && CrashLoops.parent("Google Chrome Helper (GPU)") == "Google Chrome"
+            && CrashLoops.parent("Backblaze") == "Backblaze"
+        let h1 = h1a && h1b && h1c && h1d
+        review.append(("crash-loop-helpers", h1, folded.map { $0.card.headline + " " + $0.card.explanation }.joined(separator: " | ")))
+
+        // a stopped run with helpers says so too; a run within one minute gives one time, going or stopped
+        let stoppedHelpers = CrashLoops.cards(crashes("Google Chrome Helper (GPU)", bundle: "", 5, every: 600, ago: 5 * 3600, now: now), now: now).first
+        // 5 crashes 6 to 10 seconds into one minute, so all five share it
+        func minuteAgo(_ seconds: TimeInterval) -> TimeInterval { now.timeIntervalSince1970 - ((now.timeIntervalSince1970 - seconds) / 60).rounded(.down) * 60 - 10 }
+        let burst = crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 1, ago: minuteAgo(5 * 3600), now: now)
+        let goingBurst = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 1, ago: minuteAgo(600), now: now), now: now).first
+        let atTime = Fmt.time(burst[0].time), goingAt = Fmt.time(now.addingTimeInterval(-minuteAgo(600)))
+        let m1 = stoppedHelpers?.card.explanation == "The count includes the programs Google Chrome runs as parts of it. It needs nothing now. If it starts crashing again, this card warns you."
+            && CrashLoops.cards(burst, now: now).first?.card.headline == "Backblaze crashed 5 times at \(atTime), then stopped."
+            && goingBurst?.card.headline == "Backblaze crashed 5 times at \(goingAt). This is more than usual."
+        // two times that read the same but are an hour apart (the night the clocks go back) are two times
+        let same: (Date) -> String = { _ in "1:30am" }
+        let m2 = m1 && !CrashLoops.oneTime(now, now.addingTimeInterval(3600), time: same) && CrashLoops.oneTime(now, now.addingTimeInterval(30), time: same)
+            && !CrashLoops.oneTime(now, now.addingTimeInterval(30), time: { $0 == now ? "7:20pm" : "7:21pm" })
+        review.append(("crash-loop-one-minute", m2, [said(stoppedHelpers), said(CrashLoops.cards(burst, now: now).first), said(goingBurst)].joined(separator: " | ")))
+
+        // a run that stopped over an hour ago is calm, says when it ran, and offers only the reports; under an hour, it still needs a look
+        let stoppedRun = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter + 60, now: now), now: now).first
+        let goingRun = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter - 60, now: now), now: now).first
+        let s1a: Bool = stoppedRun?.needsLook == false && stoppedRun?.card.state == .quiet && stoppedRun?.card.headline.hasSuffix(", then stopped.") == true
+        let s1b: Bool = stoppedRun?.card.headline.hasPrefix("Backblaze crashed 5 times from ") == true && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
+        let s1c: Bool = goingRun?.needsLook == true && goingRun?.card.headline.contains(" starting at ") == true
+        let s1 = s1a && s1b && s1c
+        review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))
+
+        // test tools: never a loop card; one calm card naming each, helpers with their app; none when none crashed
+        let tools = crashes("Google Chrome for Testing", bundle: "com.google.chrome.for.testing", 5, every: 60, now: now)
+            + crashes("Google Chrome for Testing Helper (Renderer)", bundle: "com.google.chrome.for.testing.helper.renderer", 70, every: 1, now: now)
+            + crashes("Google Chrome for Testing Helper (Alerts)", bundle: "", 4, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+            + crashes("coolhead-test-pixels", bundle: "", 1, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+        let toolCards = CrashLoops.cards(tools + four, now: now)
+        let tc = toolCards.first
+        let t1 = toolCards.count == 1 && tc?.id == "crash-test-tools" && tc?.needsLook == false
+            && tc?.card.headline == "Test tools crashed 80 times in the last day, which is expected while testing."
+            && tc?.card.explanation.contains("Google Chrome for Testing 79 times and coolhead-test-pixels once") == true
+            && CrashLoops.loops(tools, now: now).isEmpty && CrashLoops.cards(four, now: now).isEmpty
+        review.append(("crash-test-tools", t1, toolCards.map { $0.card.headline + " " + $0.card.explanation }.joined(separator: " | ")))
+
+        // a helper's name ends in " Helper", with or without a part in brackets; other names stay their own app
+        let names = ["Google Chrome Helper", "Code Helper (Plugin)", "Mail Helper Pro", " Helper X", " Helper", "Foo Helpers", "Helper", "Backblaze"]
+        let parents = names.map(CrashLoops.parent)
+        let n1 = parents == ["Google Chrome", "Code", "Mail Helper Pro", " Helper X", " Helper", "Foo Helpers", "Helper", "Backblaze"]
+        review.append(("crash-helper-names", n1, zip(names, parents).map { "'\($0)' -> '\($1)'" }.joined(separator: ", ")))
+
+        // the card's ID is the app's name: the same whether its helpers crash before it, after it, or alone, and whether
+        // the app itself crashed; two bundles of one name give the same one in either order; an empty bundle is none
+        let helpersOnly = crashes("Google Chrome Helper (Renderer)", bundle: "com.google.Chrome.helper.renderer", 5, every: 600, now: now)
+        let withApp = helpersOnly + crashes("Google Chrome", bundle: "com.google.Chrome", 1, every: 600, ago: 60, now: now)
+        let ids = [helpersOnly, withApp, withApp.reversed()].compactMap { CrashLoops.cards($0, now: now).first }
+        let dockers = crashes("Docker", bundle: "com.other.docker", 3, every: 600, now: now) + crashes("Docker", bundle: "com.docker.docker", 3, every: 600, now: now)
+        let bundles = [dockers, dockers.reversed()].map { CrashLoops.loops($0, now: now).first?.bundle }
+        let empty = CrashLoops.parseHeader(crashHeader("toolB", bundle: "", t))
+        let i1a: Bool = ids.count == 3 && ids.allSatisfy { $0.id == "crash-loop-Google Chrome" && $0.causeKey == "crash-loop-Google Chrome" && $0.displaySubject == "Google Chrome" }
+        let i1b: Bool = CrashLoops.loops(withApp.reversed(), now: now).first?.bundle == "com.google.Chrome" && CrashLoops.loops(helpersOnly, now: now).first?.bundle == nil
+        let i1c: Bool = bundles == ["com.docker.docker", "com.docker.docker"] && empty != nil && empty?.bundle == nil
+        let i1 = i1a && i1b && i1c
+        review.append(("crash-loop-ids", i1, ids.map(\.id).joined(separator: ", ") + "; Docker bundles \(bundles.map { $0 ?? "none" }); empty bundle \(empty?.bundle ?? "none")"))
+
+        // a run whose latest crash is exactly the line old still needs a look
+        let atLine = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter, now: now), now: now).first
+        review.append(("crash-loop-stopped-line", atLine?.needsLook == true, atLine?.card.headline ?? "none"))
+
+        // test tools: known by bundle under any name and listed as Google Chrome for Testing; three or more take the
+        // Oxford comma; older than a day, or macOS's own, they make no card
+        let byBundle = crashes("Chromium Helper (GPU)", bundle: "com.google.chrome.for.testing.helper", 3, every: 1, now: now)
+            + crashes("coolhead-test-a", bundle: "", 2, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+            + crashes("coolhead-test-b", bundle: "", 1, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+        let three = CrashLoops.cards(byBundle, now: now).first
+        let stale = crashes("coolhead-test-old", bundle: "", 5, every: 1, ago: 30 * 3600, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+            + crashes("coolhead-test-apple", bundle: "com.apple.something", 5, every: 1, now: now)
+        let e1 = three?.id == "crash-test-tools" && CrashLoops.loops(byBundle, now: now).isEmpty
+            && three?.card.explanation.contains("Google Chrome for Testing 3 times, coolhead-test-a 2 times, and coolhead-test-b once") == true
+            && CrashLoops.cards(stale, now: now).isEmpty
+        let oneTool = CrashLoops.cards(crashes("coolhead-test-pixels", bundle: "", 1, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }, now: now).first
+        let e2a: Bool = three?.nerdy?.identity == ["Tools: Google Chrome for Testing, coolhead-test-a, and coolhead-test-b"]
+        let e2b: Bool = oneTool?.card.headline == "Test tools crashed once in the last day, which is expected while testing."
+            && oneTool?.card.explanation == "The tool is coolhead-test-pixels, used for testing apps. It is no cause for concern."
+            && oneTool?.nerdy?.identity == ["Tool: coolhead-test-pixels"]
+        let e2 = e1 && e2a && e2b
+        review.append(("crash-test-tools-edges", e2, [said(three), said(oneTool)].joined(separator: " | ")))
 
         // this Mac, quickly; counts only
         let start = Date()
@@ -61,7 +165,14 @@ extension Fixture {
 
     /// For `coolhead wording` and screenshots: a made-up app that crashed 40 times since early yesterday evening.
     static func crashLoopsSamples(_ now: Date) -> [(String, Card)] {
-        CrashLoops.cards(CrashLoops.loops(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 40, every: 1800, ago: 900, now: now), now: now))
+        var out = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 40, every: 1800, ago: 900, now: now), now: now)
             .map { ("crash-loop", $0.card) }
+        // a run with helpers, a run that stopped, and test tools
+        out += CrashLoops.cards(crashes("Google Chrome Helper (Renderer)", bundle: "com.google.Chrome.helper.renderer", 24, every: 1200, ago: 900, now: now), now: now).map { ("crash-loop-helpers", $0.card) }
+        out += CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 1800, ago: 5 * 3600, now: now), now: now).map { ("crash-loop-stopped", $0.card) }
+        out += CrashLoops.cards(crashes("Google Chrome for Testing", bundle: "com.google.chrome.for.testing", 79, every: 1, now: now)
+                                + crashes("coolhead-test-pixels", bundle: "", 1, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }, now: now)
+            .map { ("crash-test-tools", $0.card) }
+        return out
     }
 }

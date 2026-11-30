@@ -31,7 +31,7 @@ final class CrashWatch {
         if !force, let last = lastRead, now.timeIntervalSince(last) < 60 { return }
         reading = true
         DispatchQueue.global(qos: .utility).async {
-            let cards = CrashLoops.cards(CrashLoops.loops(CrashLoops.read(now: now).crashes, now: now))
+            let cards = CrashLoops.cards(CrashLoops.read(now: now).crashes, now: now)
             DispatchQueue.main.async {
                 let w = CrashWatch.shared
                 w.cards = cards; w.lastRead = now; w.reading = false
