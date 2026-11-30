@@ -1,1 +1,0 @@
-- Cool Head's buttons in the panel, on its pages (Cleaner, Settings, Network, Power, and This Mac), on cards, and on the welcome, are easier to read, in the same colors as the cards' options, in light and dark; Test my network's Start test was white on a light blue in dark.
