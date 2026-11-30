@@ -81,6 +81,20 @@ test('a late turn-off lands before the wake; refused turn-ons are tried again; a
   await ch.act({ action: 'endSession' });
   assert.deepEqual((await ch.store.load()).rest.ids, []);
 
+  // Chrome refuses to turn B on after the move, and cannot list its extensions either: B stays on the list, and the
+  // session's end turns it on
+  await ch.act({ action: 'safeMove', id: B, toAlwaysOn: false });
+  await ch.act({ action: 'startSession', tabIds: [] });
+  refuseB = true;
+  listFails = true;
+  await ch.act({ action: 'safeMove', id: B, toAlwaysOn: true });
+  listFails = false;
+  refuseB = false;
+  assert.deepEqual((await ch.store.load()).rest.ids.sort(), [A, B]);
+  assert.equal((await restLog()).at(-1), 'Chrome kept 1 extension off after you moved it to Always on, to try again later');
+  await ch.act({ action: 'endSession' });
+  assert.deepEqual([on[A], on[B], (await ch.store.load()).rest.ids], [true, true, []]);
+
   // B uninstalled while paused, then moved to Always on: Chrome cannot turn it on, and it leaves the list without a line
   await ch.act({ action: 'safeMove', id: B, toAlwaysOn: false });
   await ch.act({ action: 'startSession', tabIds: [] });

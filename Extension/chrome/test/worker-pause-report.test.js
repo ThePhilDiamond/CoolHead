@@ -1,6 +1,6 @@
-// The report to Cool Head is sent after a pause or wake, not inside it, through the real worker and link: a read the
-// report needs (here Chrome's tab groups) that never answers cannot hold the wake, so ending the session still turns
-// the paused extensions back on, and the next pause still runs.
+// The report to Cool Head after a pause, a wake, or a move to Always on, through the real worker and link: each sends
+// one with the new count of paused extensions; it goes after the turn and is not waited for, so a read the report needs
+// (here Chrome's tab groups) that never answers holds neither the wake, the next pause, nor the popup's answer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { install, loadWorker } from './fake-chrome.mjs';
@@ -14,18 +14,37 @@ test('a report read that never answers does not hold the wake', { timeout: 20000
   W.win(1, 'normal', true);
   W.tab({ windowId: 1, active: true });
   const on = { [A]: true, [B]: true };
+  const sent = [];
   chrome.permissions.contains = async () => true;
   chrome.management.getAll = async () => [ext(A), ext(B)];
   chrome.management.setEnabled = async (id, v) => { on[id] = v; };
+  chrome.management.get = async (id) => ({ ...ext(id), enabled: on[id] });
   const listeners = [];
   chrome.runtime.connectNative = () => ({
     onMessage: { addListener: (f) => listeners.push(f) }, onDisconnect: { addListener: () => {} },
-    postMessage: () => {}, disconnect: () => {},
+    postMessage: (m) => sent.push(m), disconnect: () => {},
   });
   const ch = await loadWorker(W);
   for (const f of listeners) f({ type: 'link', app: 'running' });
   await W.settle(200);
-  await ch.store.save({ restEnabled: true });
+  const resting = () => sent.filter((m) => m.type === 'report').at(-1)?.extensionsResting;
+
+  // each sends a report with the new count: Cool Head's pause request, a move to Always on, and Pause extensions off
+  await ch.store.save({ restEnabled: true, auto: { mode: 'veryTight', fineSince: null } });
+  await W.advance(11000);
+  await ch.answerLinkRequest({ action: 'restExtensions' });
+  await W.settle(200);
+  assert.equal(resting(), 2);
+  await W.advance(11000);
+  await ch.act({ action: 'safeMove', id: B, toAlwaysOn: true });
+  await W.settle(200);
+  assert.equal(resting(), 1);
+  await W.advance(11000);
+  await ch.act({ action: 'restEnabled', on: false });
+  await W.settle(200);
+  assert.equal(resting(), 0);
+  await ch.act({ action: 'safeMove', id: B, toAlwaysOn: false });
+  await ch.store.save({ restEnabled: true, auto: { mode: 'off', fineSince: null } });
 
   // from here, Chrome never answers a question about tab groups
   chrome.tabGroups.query = () => new Promise(() => {});
@@ -42,4 +61,21 @@ test('a report read that never answers does not hold the wake', { timeout: 20000
   ch.act({ action: 'startSession', tabIds: [] });
   await W.settle(200);
   assert.deepEqual([on[A], on[B]], [false, false]);
+
+  // and the popup's move to Always on answers, without waiting for its report
+  let answered = false;
+  ch.act({ action: 'safeMove', id: A, toAlwaysOn: true }).then(() => { answered = true; });
+  await W.settle(200);
+  assert.deepEqual([answered, on[A]], [true, true]);
+
+  // and Pause extensions off (a wake) and Cool Head's pause request answer, without waiting for their reports
+  let off = false;
+  ch.act({ action: 'restEnabled', on: false }).then(() => { off = true; });
+  await W.settle(200);
+  assert.deepEqual([off, on[B]], [true, true]);
+  await ch.store.save({ restEnabled: true, auto: { mode: 'veryTight', fineSince: null } });
+  let asked = null;
+  ch.answerLinkRequest({ action: 'restExtensions' }).then((r) => { asked = r; });
+  await W.settle(200);
+  assert.equal(asked?.ok, true);
 });
