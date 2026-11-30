@@ -96,11 +96,12 @@ extension Fixture {
     /// holds every place, so one left out of the list fails too.
     static func everyVerdict(_ now: Date) -> [CardTemplate.Verdict] {
         let cal = Calendar.current, midnight = cal.startOfDay(for: now)
-        let soon = cal.isDateInToday(now.addingTimeInterval(60)) ? now.addingTimeInterval(60) : now
+        // by the calendar, so a day the clocks change is still a day; today's time is fixed, as the verdict reads only its day
+        let today = cal.date(bySettingHour: 15, minute: 45, second: 0, of: now)!, day = { cal.date(byAdding: .day, value: $0, to: midnight)! }
         return [.normal, .normalAfterUpdate, .notBusyNow, .waitsForYou, .probablyHarmful, .probablyForgot, .longerThanUsual, .moreThanUsual,
                 .waitAFewMinutes, .probablyStuck, .stuck, .notResponding, .stillAddsHeat, .lowOnMemory, .veryLowOnMemory, .probablyLeaks,
                 .mayFail, .needsService, .normalWear, .batteryDrains, .letItCool,
-                .finishAt(soon), .finishAt(midnight.addingTimeInterval(24 * 3600 + 20 * 60)), .finishAt(midnight.addingTimeInterval(3 * 24 * 3600 + 3 * 3600 + 29 * 60)),
+                .finishAt(today), .finishAt(day(1).addingTimeInterval(20 * 60)), .finishAt(day(3).addingTimeInterval(3 * 3600 + 29 * 60)),
                 .almostDone]
     }
 
@@ -152,9 +153,9 @@ extension Fixture {
     static func headlineProblems(_ c: Card) -> [String] {
         let verdict = c.template?.verdict?.sentence, leading = c.template?.verdictFirst == true
         var out: [String] = []
-        for (i, s) in CardTemplate.split(c.headline).enumerated() {
+        for s in CardTemplate.split(c.headline) {
             let n = wordCount(s)
-            if s == verdict && !(leading && i == 0) {
+            if s == verdict && !leading {
                 if !(3...6).contains(n) { out.append("verdict of \(n) words (\(s))") }
             } else if n > 14 {
                 out.append("first sentence of \(n) words (\(s))")
@@ -192,6 +193,10 @@ extension Fixture {
         let busy = Card(state: .working, CardTemplate("Site", .coresFor(1.5, 3600), .moreThanUsual, evidence: ["It uses about 1.5 cores."]), fixes: [])
         let verbose = repeatedFigures(verboseCard(busy))
         if !repeatedFigures(busy).isEmpty || verbose != ["1.5 core: headline, explanation"] { placeMiss.append("verbose mode gave \(verbose)") }
+        // and its names masked, as normally: a subject with a number in it is a name there too
+        let named = repeatedFigures(verboseCard(Card(state: .working, CardTemplate("Logic Pro 11", .coresFor(1.5, 3600), .moreThanUsual,
+                                                                                    evidence: ["Logic Pro 11 now plays.", "Logic Pro 11 now records."]), fixes: [])))
+        if !named.isEmpty { placeMiss.append("verbose mode's names gave \(named)") }
         // and the cards the gate reads: the samples and every kind of varied card, the two cards about the Mac included
         let names = Set(cards.map(\.0))
         let inputs = ["memory-chrome", "stuck-after-restart", "hardware-battery-worn", "catalogue-contacts-sync-long", "hang drive", "memory, every note",
@@ -213,7 +218,7 @@ extension Fixture {
         let trusted = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "export.py"], cwd: "/Users/x/Photos",
                                       start: now.addingTimeInterval(-40 * 3600), cores: 1.5)
         var underCards: [(String, Card, String)] = [("made-up", made("Site is still busy after 8 hours.", "", []), "You trust Site, but it is busy for 8 hours.")]
-        for (hours, thermal) in [(3.0, "nominal"), (3.0, "serious"), (8.1, "nominal"), (9.5, "nominal"), (30, "nominal")] {
+        for (hours, thermal) in [(3.0, "nominal"), (3.0, "serious"), (28771.0 / 3600, "nominal"), (8.1, "nominal"), (9.5, "nominal"), (30, "nominal")] {
             let busy = hours * 3600
             let c = Card.make(trusted, now: now, busySince: now.addingTimeInterval(-busy))
             let line = Trust.overLimit(state: c.state, thermal: thermal, busyFor: busy).map { Trust.flaggedNote(name: "export.py", why: $0) } ?? Trust.promise
@@ -256,15 +261,16 @@ extension Fixture {
         long.removeAll { madeLong.contains($0) }
         verdicts.removeAll { madeVerdicts.contains($0) }
         if !longFound { verdicts.append("a made-up long headline or verdict not found") }
-        // a forecast 3 days off gives its day, and its clock time is in Nerdy stuff (Evidence.lines)
+        // a forecast 3 days off gives its day, and its clock time is in the Nerdy stuff the panel shows (Watcher.busyCard)
         let finish = now.addingTimeInterval(3 * 24 * 3600)
         let far = Evidence.sample(name: "Python", path: "/opt/homebrew/bin/python3", args: ["python3", "build.py"], cwd: "/Users/x/Photo Export",
                                   start: now.addingTimeInterval(-7200), cores: 6,
                                   progress: Progress(file: "/tmp/build.log", line: "100/26512 passages", done: 100, total: 26512, unit: "passages",
                                                      minutesLeft: 3 * 24 * 60, lineTime: now))
-        let farHead = Card.make(far, now: now, busySince: now.addingTimeInterval(-7200)).headline
-        if !farHead.hasSuffix(" It finishes on \(Fmt.day(finish)).") || !far.lines().contains("Finishes: about \(Fmt.time(finish))") {
-            verdicts.append("a forecast 3 days off: \(farHead) with Nerdy stuff \(far.lines().filter { $0.hasPrefix("Finishes") })")
+        let farCard = Card.make(far, now: now, busySince: now.addingTimeInterval(-7200)), farHead = farCard.headline
+        let farDetails = Watcher.busyCard(far, pid: far.pid, card: farCard, busySince: now.addingTimeInterval(-7200), now: now, alsoBusy: [], log: []).details
+        if !farHead.hasSuffix(" It finishes on \(Fmt.day(finish)).") || !farDetails.contains(where: { $0.hasPrefix("Finishes: about \(Fmt.time(finish)) (") }) {
+            verdicts.append("a forecast 3 days off: \(farHead) with Nerdy stuff \(farDetails.filter { $0.hasPrefix("Finishes") })")
         }
         let headline = ("headline-length", long.isEmpty && verdicts.isEmpty,
                         long.isEmpty && verdicts.isEmpty ? "all \(cards.count) cards: first sentence at most 14 words, verdict 3 to 6 (14 when it leads); every verdict too, and a forecast's clock time in Nerdy stuff when it is days off; the made-up ones found"
@@ -276,12 +282,14 @@ extension Fixture {
                        Trust.overLimit(state: .working, thermal: "nominal", busyFor: Trust.limitHours * 3600)].compactMap { $0 }
         let lines = reasons.map { Trust.flaggedNote(name: "export.py", why: $0) } + [false, true].map { Trust.memoryNote(name: "Chat", critical: $0) } + [Trust.promise]
         var wordProblems: [String] = []
-        for l in lines {
+        for l in lines + ["You trust Site, but it looks stuck."] {
             wordProblems += CardTemplate.problems(Card(state: .unknown, headline: l, explanation: "", fixes: [])).map { "\(l) \($0)" }
         }
-        let trustOK = reasons.count == 3 && wordProblems.isEmpty
+        let madeWord = wordProblems.filter { $0.hasPrefix("You trust Site, but it looks stuck.") }
+        wordProblems.removeAll { madeWord.contains($0) }
+        let trustOK = reasons.count == 3 && wordProblems.isEmpty && !madeWord.isEmpty
         let trust = ("trust-words", trustOK, trustOK ? "all \(lines.count) lines under a trusted card keep the word list"
-                     : "\(reasons.count) reasons; " + wordProblems.joined(separator: "; "))
+                     : "\(reasons.count) reasons; " + (madeWord.isEmpty ? "the made-up line not found; " : "") + wordProblems.joined(separator: "; "))
         return [reader, figureOnce, headReader, headline, trust]
     }
 }

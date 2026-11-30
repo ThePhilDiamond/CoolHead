@@ -190,7 +190,7 @@ public struct CardTemplate: Equatable {
             case .batteryDrains: return "The battery drains while plugged in."
             case .letItCool: return "Let it cool."
             // today or tomorrow with its clock time; later, its day alone, and the clock time is in Nerdy stuff
-            // (Evidence.lines), so the verdict stays 3 to 6 words in every form
+            // (NerdyStuff.busy), so the verdict stays 3 to 6 words in every form
             case .finishAt(let t):
                 let cal = Calendar.current
                 return cal.isDateInToday(t) || cal.isDateInTomorrow(t) ? "It finishes at about \(Fmt.time(t))." : "It finishes on \(Fmt.day(t))."

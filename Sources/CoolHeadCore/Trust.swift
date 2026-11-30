@@ -47,7 +47,8 @@ public enum Trust {
     public static func overLimit(state: JobState, thermal: String, busyFor: TimeInterval) -> String? {
         if state == .stalled { return "it is probably stuck" }
         if thermal == "serious" || thermal == "critical" { return "your Mac is hot" }
-        if busyFor >= limitHours * 3600 { return "it is busy past the limit for trusted programs" }
+        // by the minute, as the headline says how long (Fmt.duration): 7 hours 59 minutes 31 seconds reads "8 hours" there
+        if (busyFor / 60).rounded() >= limitHours * 60 { return "it is busy past the limit for trusted programs" }
         return nil
     }
 
