@@ -18,6 +18,12 @@ extension Fixture {
     static func crashLoopsChecks(_ now: Date) -> [(String, Bool, String)] {
         var review: [(String, Bool, String)] = []
         let t = now.addingTimeInterval(-3600)
+        // a card's words for the review line (split out so the compiler type-checks each piece quickly)
+        func said(_ c: LiveCard?) -> String {
+            guard let c else { return "none" }
+            let identity: String = c.nerdy?.identity.joined() ?? ""
+            return [c.card.headline, c.card.explanation, identity].joined(separator: " ")
+        }
 
         // the header: app crashes only, with or without hundredths of a second
         let a = CrashLoops.parseHeader(crashHeader("Backblaze", bundle: "com.backblaze.bzbmenu", t))
@@ -56,13 +62,15 @@ extension Fixture {
             + crashes("Google Chrome Helper (Renderer)", bundle: "com.google.Chrome.helper.renderer", 2, every: 600, now: now)
             + crashes("Google Chrome Helper", bundle: "com.google.Chrome.helper", 1, every: 600, now: now)
         let folded = CrashLoops.cards(chrome + four, now: now)
-        let h1 = folded.count == 1 && folded.first?.displaySubject == "Google Chrome" && folded.first?.card.headline.hasPrefix("Google Chrome crashed 5 times starting at ") == true
-            && folded.first?.card.headline.contains(", the latest at ") == true && !(folded.first?.card.headline.contains("program") ?? true)
-            && folded.first?.card.explanation.hasPrefix("The count includes the programs Google Chrome runs as parts of it. An app that crashes") == true
-            && folded.first?.card.explanation.hasSuffix(" Update it first, and if it keeps crashing, reinstall it or tell its developer.") == true
-            && c?.card.explanation.hasSuffix(" Update it first, and if it keeps crashing, reinstall it or tell its developer.") == true
-            && !(c?.card.explanation.contains("program") ?? true) && CrashLoops.parent("Google Chrome Helper (GPU)") == "Google Chrome"
+        let f = folded.first
+        let advice = " Update it first, and if it keeps crashing, reinstall it or tell its developer."
+        let h1a: Bool = folded.count == 1 && f?.displaySubject == "Google Chrome" && f?.card.headline.hasPrefix("Google Chrome crashed 5 times starting at ") == true
+        let h1b: Bool = f?.card.headline.contains(", the latest at ") == true && !(f?.card.headline.contains("program") ?? true)
+        let h1c: Bool = f?.card.explanation.hasPrefix("The count includes the programs Google Chrome runs as parts of it. An app that crashes") == true
+            && f?.card.explanation.hasSuffix(advice) == true && c?.card.explanation.hasSuffix(advice) == true
+        let h1d: Bool = !(c?.card.explanation.contains("program") ?? true) && CrashLoops.parent("Google Chrome Helper (GPU)") == "Google Chrome"
             && CrashLoops.parent("Backblaze") == "Backblaze"
+        let h1 = h1a && h1b && h1c && h1d
         review.append(("crash-loop-helpers", h1, folded.map { $0.card.headline + " " + $0.card.explanation }.joined(separator: " | ")))
 
         // a stopped run with helpers says so too; a run within one minute gives one time, going or stopped
@@ -79,14 +87,15 @@ extension Fixture {
         let same: (Date) -> String = { _ in "1:30am" }
         let m2 = m1 && !CrashLoops.oneTime(now, now.addingTimeInterval(3600), time: same) && CrashLoops.oneTime(now, now.addingTimeInterval(30), time: same)
             && !CrashLoops.oneTime(now, now.addingTimeInterval(30), time: { $0 == now ? "7:20pm" : "7:21pm" })
-        review.append(("crash-loop-one-minute", m2, [stoppedHelpers, CrashLoops.cards(burst, now: now).first, goingBurst].map { $0.map { $0.card.headline + " " + $0.card.explanation } ?? "none" }.joined(separator: " | ")))
+        review.append(("crash-loop-one-minute", m2, [said(stoppedHelpers), said(CrashLoops.cards(burst, now: now).first), said(goingBurst)].joined(separator: " | ")))
 
         // a run that stopped over an hour ago is calm, says when it ran, and offers only the reports; under an hour, it still needs a look
         let stoppedRun = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter + 60, now: now), now: now).first
         let goingRun = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter - 60, now: now), now: now).first
-        let s1 = stoppedRun?.needsLook == false && stoppedRun?.card.state == .quiet && stoppedRun?.card.headline.hasSuffix(", then stopped.") == true
-            && stoppedRun?.card.headline.hasPrefix("Backblaze crashed 5 times from ") == true && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
-            && goingRun?.needsLook == true && goingRun?.card.headline.contains(" starting at ") == true
+        let s1a: Bool = stoppedRun?.needsLook == false && stoppedRun?.card.state == .quiet && stoppedRun?.card.headline.hasSuffix(", then stopped.") == true
+        let s1b: Bool = stoppedRun?.card.headline.hasPrefix("Backblaze crashed 5 times from ") == true && stoppedRun?.card.fixes.map(\.id) == ["console"] && stoppedRun?.card.explanation == "It needs nothing now. If it starts crashing again, this card warns you."
+        let s1c: Bool = goingRun?.needsLook == true && goingRun?.card.headline.contains(" starting at ") == true
+        let s1 = s1a && s1b && s1c
         review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))
 
         // test tools: never a loop card; one calm card naming each, helpers with their app; none when none crashed
@@ -116,9 +125,10 @@ extension Fixture {
         let dockers = crashes("Docker", bundle: "com.other.docker", 3, every: 600, now: now) + crashes("Docker", bundle: "com.docker.docker", 3, every: 600, now: now)
         let bundles = [dockers, dockers.reversed()].map { CrashLoops.loops($0, now: now).first?.bundle }
         let empty = CrashLoops.parseHeader(crashHeader("toolB", bundle: "", t))
-        let i1 = ids.count == 3 && ids.allSatisfy { $0.id == "crash-loop-Google Chrome" && $0.causeKey == "crash-loop-Google Chrome" && $0.displaySubject == "Google Chrome" }
-            && CrashLoops.loops(withApp.reversed(), now: now).first?.bundle == "com.google.Chrome" && CrashLoops.loops(helpersOnly, now: now).first?.bundle == nil
-            && bundles == ["com.docker.docker", "com.docker.docker"] && empty != nil && empty?.bundle == nil
+        let i1a: Bool = ids.count == 3 && ids.allSatisfy { $0.id == "crash-loop-Google Chrome" && $0.causeKey == "crash-loop-Google Chrome" && $0.displaySubject == "Google Chrome" }
+        let i1b: Bool = CrashLoops.loops(withApp.reversed(), now: now).first?.bundle == "com.google.Chrome" && CrashLoops.loops(helpersOnly, now: now).first?.bundle == nil
+        let i1c: Bool = bundles == ["com.docker.docker", "com.docker.docker"] && empty != nil && empty?.bundle == nil
+        let i1 = i1a && i1b && i1c
         review.append(("crash-loop-ids", i1, ids.map(\.id).joined(separator: ", ") + "; Docker bundles \(bundles.map { $0 ?? "none" }); empty bundle \(empty?.bundle ?? "none")"))
 
         // a run whose latest crash is exactly the line old still needs a look
@@ -137,11 +147,12 @@ extension Fixture {
             && three?.card.explanation.contains("Google Chrome for Testing 3 times, coolhead-test-a 2 times, and coolhead-test-b once") == true
             && CrashLoops.cards(stale, now: now).isEmpty
         let oneTool = CrashLoops.cards(crashes("coolhead-test-pixels", bundle: "", 1, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }, now: now).first
-        let e2 = e1 && three?.nerdy?.identity == ["Tools: Google Chrome for Testing, coolhead-test-a, and coolhead-test-b"]
-            && oneTool?.card.headline == "Test tools crashed once in the last day, which is expected while testing."
+        let e2a: Bool = three?.nerdy?.identity == ["Tools: Google Chrome for Testing, coolhead-test-a, and coolhead-test-b"]
+        let e2b: Bool = oneTool?.card.headline == "Test tools crashed once in the last day, which is expected while testing."
             && oneTool?.card.explanation == "The tool is coolhead-test-pixels, used for testing apps. It is no cause for concern."
             && oneTool?.nerdy?.identity == ["Tool: coolhead-test-pixels"]
-        review.append(("crash-test-tools-edges", e2, [three, oneTool].map { $0.map { $0.card.headline + " " + $0.card.explanation + " " + ($0.nerdy?.identity.joined() ?? "") } ?? "none" }.joined(separator: " | ")))
+        let e2 = e1 && e2a && e2b
+        review.append(("crash-test-tools-edges", e2, [said(three), said(oneTool)].joined(separator: " | ")))
 
         // this Mac, quickly; counts only
         let start = Date()
