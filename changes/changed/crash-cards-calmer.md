@@ -1,0 +1,3 @@
+- The crash card counts an app's helpers with it, so Google Chrome and its helpers are one card, not one each, and says so ("counting its helpers").
+- A run of crashes that stopped over an hour ago is shown calm, saying when it ran ("from 12:43am to 2:17am, then stopped"); it needs nothing, and the card warns you if the crashes start again.
+- Test tools, Google Chrome for Testing and Cool Head's own coolhead-test- tools, are shown in one calm card, "which is expected while testing", never as an app that keeps crashing.
