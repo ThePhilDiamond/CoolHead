@@ -6,7 +6,7 @@ import * as W from './logic/words.js';
 import { planSleep, planSleepHidden, nextDueAt, canSleepOnItsOwn, whyAwake, LEVELS, LEAVE_DELAYS_MS, WOKEN_MS } from './logic/plan.js';
 import { recordActivation, pruneUse, replaceId, lastUsed, tabToShowInstead } from './logic/usage.js';
 import { nextAuto, autoAllowed, AUTO_OFF, currentMemory } from './logic/auto.js';
-import { toolbarLevel, drawToolbarIcon, ICON_STYLES } from './logic/toolbar-icon.js';
+import { toolbarLevel, drawToolbarIcon, iconStyleOf } from './logic/toolbar-icon.js';
 import { lookOf } from './logic/look.js';
 import { findDuplicates, duplicateCount, awakeCopies } from './logic/duplicates.js';
 import { startPlan, join, leave, groupPlan } from './logic/session.js';
@@ -199,7 +199,7 @@ async function refreshBadge() {
   const n = asleepCount(tabs, s.asleep);
   const memory = currentMemory(s.link, Date.now());
   const level = toolbarLevel(memory);
-  const style = ICON_STYLES.includes(s.iconStyle) ? s.iconStyle : 'badge';
+  const style = iconStyleOf(s.iconStyle);
   const key = `${level}|${s.toolbarDark ? 'dark' : 'light'}|${style}`;
   if (key !== iconKey && typeof OffscreenCanvas === 'function') {
     const imageData = {};
@@ -1193,7 +1193,7 @@ async function act(m) {
       await store.save({ glanceSleep: Boolean(m.on) });
       return '';
     case 'iconStyle':
-      await store.save({ iconStyle: ICON_STYLES.includes(m.style) ? m.style : 'badge' });
+      await store.save({ iconStyle: iconStyleOf(m.style) });
       await refreshBadge();
       return '';
     case 'look':

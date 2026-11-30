@@ -115,7 +115,51 @@ public final class Watcher {
     public var showReport = false
     /// Changes each time the panel closes, so it reopens clean: nothing left expanded, no form left open.
     public private(set) var panelSession = 0
-    public func panelClosed() { showReport = false; panelSession += 1; notices = [] }
+    public func panelClosed() { showReport = false; panelSession += 1; notices = []; panelOpen = false; memoryCleared = nil; memoryNote = nil }
+    /// Whether the panel is open now, so memory clearing is said only to someone who saw its card go.
+    public private(set) var panelOpen = false
+    public func panelOpened() { panelOpen = true }
+
+    /// Memory no longer tight after its card was showing in the open panel: when, and the note of the option last used
+    /// on the card. Without it the card went with its note, and the panel turned calm without a word, which a test user
+    /// could not account for (a recording, 30 November 2026). Set when the memory card leaves
+    /// the open panel because memory is no longer tight; cleared after `memoryClearedFor`, when the panel closes, or when
+    /// memory is tight again (memoryClearedNext). Read by the panel only.
+    public struct MemoryCleared: Equatable {
+        public let at: Date
+        /// The memory card's last note, or nil when no option on it was used.
+        public let before: String?
+        public init(at: Date, before: String?) { self.at = at; self.before = before }
+        /// What the panel says: that memory cleared, and what was done on the card before it did. It never says what
+        /// freed the memory, which Cool Head cannot know.
+        public var lines: [String] {
+            let ok = "Memory is OK again at \(Fmt.time(at))."
+            guard let b = before, !b.isEmpty else { return [ok + " No option on its card was used."] }
+            return [ok, "Before that: " + b]
+        }
+    }
+    public private(set) var memoryCleared: MemoryCleared?
+    public static let memoryClearedFor: TimeInterval = 5 * 60
+    /// The memory card's last note, written by its view whenever its note changes ("Asked Cool Head for Chrome." while an
+    /// answer is on its way, then the answer), or the option's title when a press sets no note, so it can be said once the
+    /// card has gone. Cleared at every reading with no memory card in the panel (it went, was put off, or was set aside),
+    /// and when the panel closes, as the card's own note is.
+    @ObservationIgnored public var memoryNote: String?
+
+    /// The memory card's note kept for the next reading: only while the card is in the panel. A card put off or set aside
+    /// leaves the panel at once, so its note is never said for a later spell.
+    public static func memoryNoteKept(_ note: String?, cardShown: Bool) -> String? { cardShown ? note : nil }
+
+    /// The next `memoryCleared`, from one reading to the next. `cardWasShown`, `cardShown`: the memory card among the
+    /// panel's cards before this reading and now; `tight`: memory tight now (MacState.memoryLevel), so a card the person
+    /// put off while memory is still tight never reads as memory clearing.
+    public static func memoryClearedNext(_ prior: MemoryCleared?, cardWasShown: Bool, cardShown: Bool, tight: Bool, panelOpen: Bool,
+                                         note: String?, now: Date) -> MemoryCleared? {
+        guard !cardShown, !tight, panelOpen else { return nil }
+        if cardWasShown { return MemoryCleared(at: now, before: note) }
+        guard let p = prior, now >= p.at, now.timeIntervalSince(p.at) < memoryClearedFor else { return nil }
+        return p
+    }
     /// Short notes about something Cool Head noticed on its own (an app put a slowed process back to full speed),
     /// shown at the top of the panel until it next closes.
     public private(set) var notices: [String] = []
@@ -1408,7 +1452,14 @@ public final class Watcher {
             for (id, c) in before where after[id] == nil && !live.contains(where: { $0.cause == c.cause }) {
                 log("Cleared: \(c.reportSubject)", about: c.cause); seenIDs.remove(id)
             }
+            let hadMemoryCard = cards.contains { $0.causeKey == "memory" }
             cards = Watcher.shownWithHistory(live, hidden: { dismissed.contains($0.id) || waitingOn($0) }, record: cardRecord, now: now)
+            // memory no longer tight while its card was in the open panel: the panel says so (MemoryCleared)
+            let hasMemoryCard = cards.contains { $0.causeKey == "memory" }
+            let cleared = Watcher.memoryClearedNext(memoryCleared, cardWasShown: hadMemoryCard, cardShown: hasMemoryCard, tight: state.memoryLevel != nil,
+                                                    panelOpen: panelOpen, note: memoryNote, now: now)
+            if cleared != memoryCleared { memoryCleared = cleared }
+            memoryNote = Watcher.memoryNoteKept(memoryNote, cardShown: hasMemoryCard)
             // notify once for a card that has needed a look for 10 minutes; forget cards that went away
             let ids = Set(live.filter(\.needsLook).map(\.id))
             for c in live where c.needsLook {

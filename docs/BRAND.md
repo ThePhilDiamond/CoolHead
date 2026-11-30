@@ -42,6 +42,7 @@ The system font everywhere, so each feels native: SF Pro on the Mac (SwiftUI's d
 
 - The app's icon: the menu bar's melting snowflake, in white on Cool Head blue, its drops and puddle a paler white so the flake leads (docs/images/logo.png, drawn by scripts/make-icon.swift). It replaced a smiling face with snowflakes in 0.17.0, so the app icon and the menu bar are one family.
 - The menu bar, in two styles (docs/images/menu-icons.png): the Status badge, one melting snowflake with ice-blue drops and puddle, the same at every level, with a green circle, yellow triangle, or red octagon; and the Melting Snowflake, whole, melting, or in flames. The menu bar keeps the bolder ice-blue drops, which show better at its size than the app icon's pale ones.
+- Chrome's toolbar, for Cool Head for Chrome, has the menu bar's two styles and a third of its own, the Blue tile, for people who want more contrast: the app icon, a white snowflake on a Cool Head blue tile with its pale drops and puddle, and the Status badge's green circle, yellow triangle, or red octagon, outlined in near-black. On a dark toolbar the tile has a rim of the lighter blue, #4A9EFF, so its edge shows (Extension/chrome/src/logic/toolbar-icon.js).
 - Inside the app: SF Symbols, in the text color or Cool Head blue. Two arrows in a circle mean Cool Head and its Chrome extension are working together, wherever that shows.
 
 ## Voice

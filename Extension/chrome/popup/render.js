@@ -227,8 +227,9 @@ function extensionsPart(view, ui, on) {
   return part;
 }
 
-// The toolbar icon's two styles, each drawn at all three levels to pick one by sight, as Cool Head's Settings do
-// (SettingsView.swift, IconStylePicker): the badge by its shapes and colors, the melting snowflake by its drawing alone.
+// The toolbar icon's styles, each drawn at all three levels to pick one by sight, as Cool Head's Settings do
+// (SettingsView.swift, IconStylePicker): the badge by its shapes and colors, the melting snowflake by its drawing alone,
+// and the blue tile, Chrome's alone, by the badge's shapes and colors with more contrast.
 function iconCard(st, on) {
   // dark when the page's own text is light, so the drawings match the card they sit on
   const rgb = (getComputedStyle(document.body).color.match(/\d+(\.\d+)?/g) || ['0', '0', '0']).map(Number);

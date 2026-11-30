@@ -10,6 +10,7 @@ import { inFront } from './minimized.js';
 import { suggest } from './session.js';
 import { lastUsed } from './usage.js';
 import { reloadable, chatTabs } from './days.js';
+import { iconStyleOf } from './toolbar-icon.js';
 
 const TONE = { fine: 'good', tight: 'warn', slowed: 'warn', veryTight: 'bad' };
 
@@ -260,7 +261,7 @@ export function buildView(i) {
     settings: {
       leaveDelayMs: s.leaveDelayMs,
       glanceSleep: s.glanceSleep !== false,
-      iconStyle: s.iconStyle === 'melting' ? 'melting' : 'badge',
+      iconStyle: iconStyleOf(s.iconStyle),
       look: lookOf(s.look),
       sitesGranted: Boolean(i.sitesGranted),
       restEnabled: Boolean(s.restEnabled),

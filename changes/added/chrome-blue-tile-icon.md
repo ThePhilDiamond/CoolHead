@@ -1,0 +1,1 @@
+- Cool Head for Chrome: a third toolbar icon style, the Blue tile, for people who want more contrast. It's the extension's own icon, a white snowflake on Cool Head blue, with the Status badge's green circle, yellow triangle, or red octagon outlined in near-black. Choose it in the extension's Settings, under Toolbar icon.
