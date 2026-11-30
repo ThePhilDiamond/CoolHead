@@ -127,7 +127,8 @@ export const AUTO_NEEDS = 'Auto needs Cool Head, which knows when memory slows y
 // ---- held in memory ----
 export const PROTECTED = 'Protected';
 export const PROTECTED_TABS = 'Tabs';
-export const PAUSE_OFF = 'Pausing extensions is off, so they all stay on. Turn it on in Settings to choose which pause when memory is very tight.';
+export const PAUSE_OFF = 'Pausing extensions is off in Cool Head for Chrome, so every extension stays on. Turn it on in its Settings to choose which pause when your Mac\'s memory is full.';
+export const PAUSE_NOT_NEEDED = 'Your Mac\'s memory is not full now, so every extension stays on.';
 export const PAUSE_ALLOW = 'Allow';
 export const OPEN_SETTINGS = 'Open Settings';
 // The pill under the band's title that goes back home from a tool, saying what waits there, as Cool Head's does.
