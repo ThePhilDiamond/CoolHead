@@ -73,6 +73,20 @@ export function nextDueAt(tabs, ctx) {
 
 // "Sleep tabs you aren't looking at" (Cool Head's one-click card): every tab that could sleep on its own,
 // whatever the level, keeping the protections and the keep list.
+// Why each of these tabs could not sleep, counted, for the popup's Sleep others when it put none to sleep: already
+// asleep; a page Chrome does not unload (its own pages, or one marked not to be); or kept awake (in front, a call,
+// sound, typing, pinned, kept by you, or in a session). Checked in canSleepOnItsOwn's order, so each tab counts once.
+export function whyAwake(tabs, ctx) {
+  const c = { asleep: 0, chrome: 0, kept: 0 };
+  for (const t of tabs) {
+    if (canSleepOnItsOwn(t, ctx)) continue;
+    if (t.discarded) c.asleep++;
+    else if (!isWebPage(t.url) || t.autoDiscardable === false) c.chrome++;
+    else c.kept++;
+  }
+  return c;
+}
+
 export function planSleepHidden(tabs, ctx) {
   return oldestFirst(tabs.filter((t) => canSleepOnItsOwn(t, ctx)), ctx.use).map((t) => t.id);
 }

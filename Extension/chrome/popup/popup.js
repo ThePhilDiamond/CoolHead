@@ -11,8 +11,11 @@ const ALL_SITES = { origins: ['<all_urls>'] };
 
 const ui = {
   screen: 'home',
-  levelSet: null, // the level just chosen, said on its row until Effort goes back home
   confirm: null,
+  merge: false,     // Merge's choice of window, open under the tools
+  // What a tool just did, and how to undo it: { text, undo }. Set by a tool's result; cleared by the next tool, by Undo,
+  // by leaving home for a tool, after DONE_MS, or when the popup closes (it lives only here).
+  done: null,
   ending: false,
   groupName: null,
   start: null,
@@ -34,7 +37,8 @@ const ui = {
 };
 const BOOKMARKS = { permissions: ['bookmarks'] };
 let view = null;
-let closeLevels = null;
+let doneTimer = null;
+const DONE_MS = 60000;
 
 function ask(msg) {
   return chrome.runtime.sendMessage(msg).then((r) => {
@@ -128,9 +132,27 @@ function dropDialog() {
   ui.windowSaid = null;
 }
 
+function clearDone() {
+  clearTimeout(doneTimer);
+  ui.done = null;
+}
+
+// A tool's result: said aloud, and shown under the tools with Undo where it can be undone.
+async function runTool(m) {
+  clearDone();
+  ui.merge = false;
+  const r = await act(m);
+  ui.done = { text: r.said, undo: r.undo || null };
+  doneTimer = setTimeout(() => { ui.done = null; draw(); }, DONE_MS);
+  draw();
+  return r;
+}
+
 async function openTool(screen) {
   if (ui.screen === screen) { on.home(); return; }
   if (screen === 'protected') await loadSafe();
+  clearDone();
+  ui.merge = false;
   ui.screen = screen;
   ui.confirm = null;
   ui.confirmWindow = null;
@@ -142,6 +164,32 @@ const on = {
   openSettings() { openTool('settings').catch(console.error); },
   openProtected() { openTool('protected').catch(console.error); },
   openWindows() { openTool('windows').catch(console.error); },
+  openSuggestions() { openTool('suggestions').catch(console.error); },
+  // The tools on home (render.js, toolsList). Sleep tab may close the popup: Chrome moves to the next tab first.
+  sleepTab() { runTool({ action: 'sleepTab' }).catch(console.error); },
+  sleepOthers() { runTool({ action: 'sleepOthers' }).catch(console.error); },
+  mergeOpen() {
+    ui.merge = !ui.merge;
+    draw();
+    root.querySelector(`[data-key="${ui.merge ? 'merge-cancel' : 'merge'}"]`)?.focus({ preventScroll: true });
+  },
+  merge(from) { runTool({ action: 'merge', from }).catch(console.error); },
+  async undo() {
+    const undo = ui.done?.undo;
+    if (!undo) return;
+    clearDone();
+    const r = await act({ action: 'undo', undo });
+    ui.done = { text: r.said, undo: null };
+    doneTimer = setTimeout(() => { ui.done = null; draw(); }, DONE_MS);
+    draw();
+    root.querySelector('[data-key="sleep-tab"]')?.focus({ preventScroll: true });
+  },
+  // During a session, the Session row brings its card into view, at End session.
+  showSession() {
+    const end = root.querySelector('[data-key="end"]');
+    end?.scrollIntoView({ block: 'nearest' });
+    end?.focus({ preventScroll: true });
+  },
   // The dialog opens with the words typed before, if any, and focus in its field; closing it goes back to the tool,
   // focus on the button that opens it again.
   saveDialog() {
@@ -200,8 +248,6 @@ const on = {
   reopenWindow(id) { ui.confirmWindow = null; act({ action: 'reopenWindow', id }); },
   removeWindow(id) { ui.confirmWindow = null; act({ action: 'removeWindow', id }); },
   tidyWindows() { act({ action: 'tidyWindows' }); },
-  // The effort choices slide down as they open; later redraws draw them still.
-  openEffort() { clearTimeout(closeLevels); ui.levelSet = null; openTool('effort').catch(console.error); },
   // Back home from a tool, by the band's pill, the band, or the open tool again; focus goes to the tool that was open.
   home() {
     const from = ui.screen;
@@ -210,22 +256,14 @@ const on = {
     ui.confirm = null;
     dropDialog();
     draw();
-    root.querySelector(`[data-key="${from}"]`)?.focus({ preventScroll: true });
+    root.querySelector(`[data-key="${from === 'suggestions' ? 'suggestions' : from}"]`)?.focus({ preventScroll: true });
   },
-  // A click sets the level at once; its row says so, and a moment later Effort goes back home, focus going to the
-  // Effort tool. Choosing the level already set goes back the same way.
+  // A click on the Effort bar sets the level at once; the line under the bar says what it does, and so does the
+  // live region, with what the level does now.
   async level(id) {
-    clearTimeout(closeLevels);
-    if (id !== view.levels.chosen) {
-      const r = await act({ action: 'level', level: id });
-      announce(`${r.said} ${r.view.levels.line}`);
-    }
-    ui.levelSet = id;
-    draw();
-    closeLevels = setTimeout(() => {
-      ui.levelSet = null;
-      if (ui.screen === 'effort') on.home(); else draw();
-    }, 1500);
+    if (id === view.levels.chosen) return;
+    const r = await act({ action: 'level', level: id });
+    announce(`${r.said} ${r.view.levels.line}`);
   },
   keep(tabId, keep) { ui.confirm = null; act({ action: 'keep', tabId, on: keep }); },
   sleep(row) { tryRisky(row, 'sleep'); },
@@ -364,7 +402,7 @@ function soon() {
     // Asking for the view uses up a screen the shortcut left for the popup, so it isn't left for the next opening;
     // while the words are typed, the dialog is already open and nothing is redrawn.
     if (typingWords) ask({ type: 'view' }).catch(() => {});
-    if ((ui.screen === 'home' && !ui.ending) || ['settings', 'protected', 'effort', 'migrate'].includes(ui.screen) || (ui.screen === 'windows' && !typingWords)) refresh().catch(console.error);
+    if ((ui.screen === 'home' && !ui.ending) || ['settings', 'protected', 'suggestions', 'migrate'].includes(ui.screen) || (ui.screen === 'windows' && !typingWords)) refresh().catch(console.error);
   }, 200);
 }
 chrome.storage.onChanged.addListener(soon);

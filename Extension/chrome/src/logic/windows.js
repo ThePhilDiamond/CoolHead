@@ -91,3 +91,34 @@ export function splitParent(children, records, now) {
   saved.sort((a, b) => b.savedAt - a.savedAt);
   return { saved, others };
 }
+
+// ---------- Merge: another window's tabs into this one ----------
+
+// How to move a window's tabs, in its own order: its pinned tabs first, as one move to the end of this window's pinned
+// tabs (Chrome keeps pinned tabs pinned); then each group whole, by Chrome's group move, so it stays a group with its
+// name and color; and the tabs between groups, each run as one move. `tabs` is the window's tabs in tab-bar order.
+export function mergeSteps(tabs) {
+  const sorted = [...tabs].sort((a, b) => a.index - b.index);
+  const pinned = sorted.filter((t) => t.pinned).map((t) => t.id);
+  const units = [];
+  for (const t of sorted.filter((x) => !x.pinned)) {
+    const g = typeof t.groupId === 'number' && t.groupId >= 0 ? t.groupId : null;
+    const last = units[units.length - 1];
+    if (last && last.group === g) last.ids.push(t.id);
+    else units.push({ group: g, ids: [t.id] });
+  }
+  return { pinned, units, all: sorted.map((t) => t.id) };
+}
+
+// The windows this one can take tabs from: every other normal window of the same kind (never an Incognito window
+// into a normal one, or the other way), each named by the tab in front and how many tabs it has, in Chrome's order.
+// windows: [{ id, incognito }] from chrome.windows.getAll({ windowTypes: ['normal'] }); tabs: every tab.
+export function mergeChoices(windows, tabs, intoId) {
+  const into = windows.find((w) => w.id === intoId);
+  if (!into) return [];
+  return windows.filter((w) => w.id !== intoId && Boolean(w.incognito) === Boolean(into.incognito)).map((w) => {
+    const here = tabs.filter((t) => t.windowId === w.id);
+    const front = here.find((t) => t.active) || here[0];
+    return here.length ? { id: w.id, title: front.title || front.url || 'Untitled tab', n: here.length } : null;
+  }).filter(Boolean);
+}

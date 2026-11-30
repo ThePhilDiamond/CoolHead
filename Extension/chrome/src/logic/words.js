@@ -96,7 +96,14 @@ export const LEVEL_SHORT = {
   balanced: 'Your 3 most used tabs stay loaded; others sleep after you leave them.',
   focus: "Only the tab you're on stays loaded; others sleep after you leave them.",
 };
-export function levelSetTo(level) { return `Set to ${LEVEL_NAME[level]}`; }
+// One line each, under the Effort bar, for the level chosen or the one under the pointer; the full line above is the
+// level's tooltip.
+export const LEVEL_BAR = {
+  auto: 'Tabs sleep only when your Mac is short of memory.',
+  light: 'Your 5 most used tabs stay loaded; others sleep.',
+  balanced: 'Your 3 most used tabs stay loaded; others sleep.',
+  focus: "Only the tab you're on stays loaded; others sleep.",
+};
 
 function leaving(delayMs) {
   return delayMs > 0
@@ -125,7 +132,7 @@ export function levelLine(level, o = {}) {
 export const AUTO_NEEDS = 'Auto needs Cool Head, which knows when memory slows your Mac.';
 
 // ---- held in memory ----
-export const PROTECTED = 'Protected';
+export const PROTECTED = 'Always on';
 export const PROTECTED_TABS = 'Tabs';
 export const PAUSE_OFF = 'Pausing extensions is off in Cool Head for Chrome, so every extension stays on. Turn it on in its Settings to choose which pause when your Mac\'s memory is full.';
 export const PAUSE_NOT_NEEDED = 'Your Mac\'s memory is not full now, so every extension stays on.';
@@ -134,7 +141,7 @@ export const OPEN_SETTINGS = 'Open Settings';
 // The pill under the band's title that goes back home from a tool, saying what waits there, as Cool Head's does.
 export function backTo({ suggestions = 0, session = false } = {}) {
   if (suggestions > 0) return plural(suggestions, 'suggestion');
-  return session ? 'Your session' : 'Start a session';
+  return session ? 'Your session' : 'Tools';
 }
 export const PROTECTED_LEDE = 'Each stays awake while the reason shown lasts. Keep awake keeps one awake after that too.';
 export const PROTECTED_EMPTY = 'None right now. Tabs on a call, playing sound, pinned, with unsent typing, or kept by you show here.';
@@ -294,6 +301,52 @@ const STAY_WHY = {
 };
 export const CLOSE_START = 'Close Start a session';
 
+// ---- the tools, on home ----
+// Sleep tab and Sleep others act at once and say what they did, with Undo; Merge and Session open more first.
+export const TOOLS = 'Tools';
+export const TOOL = {
+  sleepTab: ['Sleep tab', 'The tab you are on sleeps, and the next one comes forward.'],
+  sleepOthers: ['Sleep others', 'Every other tab in this window that can sleep.'],
+  merge: ['Merge', "Bring another window's tabs into this one."],
+  session: ['Session', 'Keep only the tabs a task needs; the rest sleep.'],
+};
+export const TOOL_SESSION_ON = 'A session is on. Its tabs are below.';
+export const UNDO = 'Undo';
+export function sleptTab(title) { return `${quoted(title)} is asleep. It reloads when you click it.`; }
+export function sleptOthers(n) { return `${plural(n, 'tab')} in this window ${n === 1 ? 'is' : 'are'} asleep.`; }
+// Why Sleep others put nothing to sleep, by what kept each tab awake, so the line never just says nothing happened.
+// c: { asleep, kept, chrome }: already asleep; kept awake by a reason (a call, sound, typing, pinned, kept by you);
+// Chrome's own pages and others Chrome does not unload.
+export function noneToSleep(c) {
+  const parts = [];
+  if (c.asleep) parts.push(`${c.asleep} ${c.asleep === 1 ? 'is' : 'are'} already asleep`);
+  if (c.kept) parts.push(`${c.kept} ${c.kept === 1 ? 'is' : 'are'} kept awake`);
+  if (c.chrome) parts.push(`${c.chrome} ${c.chrome === 1 ? 'is a page' : 'are pages'} Chrome does not put to sleep`);
+  return parts.length ? `No other tab could sleep: ${list(parts, 3)}.` : 'No other tabs are open in this window.';
+}
+export const SLEEP_TAB_ALONE = 'This is the only tab in its window, so it stays awake: Chrome keeps the tab in front loaded.';
+export const MERGE_TITLE = 'Merge another window into this one';
+export const MERGE_LINE = "Its tabs go after this window's tabs, and that window closes. Pinned tabs stay pinned, and groups stay together.";
+export const MERGE_HERE = 'Merge here';
+export const MERGE_CANCEL = 'Cancel';
+export const MERGE_NONE = 'No other window is open, so there is nothing to merge.';
+export function mergeRow(n) { return plural(n, 'tab'); }
+export function merged(n, title) { return `${plural(n, 'tab')} from the ${quoted(title)} window moved here.`; }
+export const MERGE_GONE = 'That window closed meanwhile, so nothing moved.';
+export function woke(n) { return `${plural(n, 'tab')} ${n === 1 ? 'is' : 'are'} awake again.`; }
+export function unmerged(n) { return `${plural(n, 'tab')} moved back to a window of their own.`; }
+export const UNDO_GONE = 'Those tabs closed meanwhile, so there was nothing to undo.';
+
+// ---- suggestions: the cards, on a page of their own ----
+export const SUGGESTIONS = 'Suggestions';
+export const SUGGESTIONS_NONE = 'Nothing to suggest right now.';
+export function suggestions(n) { return plural(n, 'suggestion'); }
+export function recommendedIs(label) { return `Recommended: ${label}`; }
+
+// ---- Settings: working with Cool Head ----
+export const COOL_HEAD_TITLE = 'Cool Head';
+export const COOL_HEAD_LINE = "Auto follows what Cool Head says about your Mac's memory, and Cool Head shows how many tabs are asleep.";
+
 export function sessionTitle(inSession, asleep) {
   return `In session: ${plural(inSession, 'tab')}. ${asleep} ${asleep === 1 ? 'other' : 'others'} asleep.`;
 }
@@ -413,7 +466,7 @@ export const EXT_REC_LINE = "Extensions use memory all the time, and one that ru
 export const EXT_REC_ALLOW = 'Allow and choose';
 export const EXT_REC_NOTE = "Chrome asks once, in words that sound broader than this: it only lets Cool Head for Chrome see your extensions and turn them off and on.";
 export const EXT_REC_LATER = 'Not now';
-export const SETUP_EXT_DONE = "Done. Choose which stay on: click Cool Head for Chrome's icon, then Protected.";
+export const SETUP_EXT_DONE = "Done. Choose which stay on: click Cool Head for Chrome's icon, then Always on.";
 export function restingNow(n) { return n === 0 ? '' : `${plural(n, 'extension is', 'extensions are')} paused now.`; }
 
 export const ABOUT_TITLE = 'About';
@@ -480,7 +533,7 @@ export const SETUP_EXT_LINE = 'Extensions use memory in every tab. While memory 
 export const SETUP_EXT_NOTE = "Chrome's question sounds broader: this only lets it see your extensions and turn them off and on.";
 export const SETUP_ASKING = 'Answer Chrome…';
 export const SETUP_ASKING_NOTE = 'Chrome is asking whether to allow it, in a box near the top of the window.';
-export const SETUP_DONE_YES_TITLE = 'Protected';
+export const SETUP_DONE_YES_TITLE = 'Always on';
 export const SETUP_DONE_YES = 'Tabs with unsent typing or on a call stay loaded.';
 export const SETUP_DONE_NO_TITLE = 'Not protected for now';
 export const SETUP_DONE_NO = 'You can turn this on later in Settings.';
@@ -513,6 +566,7 @@ export const SHORTCUT_OTHERS = 'Other tabs in this window';
 // named from a few words the person gives, how many tabs it holds, and the day; reopening it removes it, so saved
 // windows never pile up (decided 24 November 2026).
 export const WINDOWS = 'Saved windows';
+export const WINDOWS_SHORT = 'Saved'; // its name in the bottom bar
 export const WINDOWS_FOLDER = 'Cool Head windows';
 // the tool's button and the dialog it opens; the dialog's X cancels, back to the tool
 export const SAVE_DIALOG_OPEN = 'Save this window';

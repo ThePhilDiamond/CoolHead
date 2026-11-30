@@ -2,6 +2,14 @@
 const NS = 'http://www.w3.org/2000/svg';
 
 export const PATHS = {
+  // the popup's tools (render.js, toolsList), the Effort bar's Auto, and the bottom bar's Tools (a bolt with speed lines)
+  sparkle: '<path d="M6.5 2.2l1.1 3.1 3.1 1.1-3.1 1.1-1.1 3.1-1.1-3.1-3.1-1.1 3.1-1.1z"/><path d="M12 9.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z"/>',
+  tools: '<path d="M10.2 1.8 5.8 8h3.4l-1.4 6.2L13 7.4H9.6z" fill="currentColor" stroke-width="1.1"/><path d="M1.6 5.6h2.6M1 8.4h2.6M1.6 11.2h2.6"/>',
+  play: '<path d="M5 3.2v9.6l7.6-4.8z"/>',
+  moon: '<path d="M12.6 10.4A5.6 5.6 0 0 1 5.6 3.4a5.6 5.6 0 1 0 7 7z"/>',
+  moonTabs: '<path d="M10.8 7.4A3.6 3.6 0 0 1 6.6 3.2a3.6 3.6 0 1 0 4.2 4.2z"/><path d="M2 11.6h12M3.4 14h9.2"/>',
+  merge: '<rect x="1.4" y="4.6" width="4.4" height="6.8" rx="1"/><path d="M6.6 8h3.2M8.4 6.4L10 8l-1.6 1.6"/><rect x="10.6" y="2.8" width="4" height="10.4" rx="1"/>',
+  chevUp: '<path d="M3.5 10L8 5.5 12.5 10"/>',
   speaker: '<path d="M2.5 6h2.5L8.5 3v10L5 10H2.5z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path d="M12.8 3.8a6 6 0 0 1 0 8.4"/>',
   camera: '<rect x="1.5" y="4.5" width="9" height="7" rx="1.5"/><path d="M10.5 7.2l4-2.2v6l-4-2.2"/>',
   screen: '<rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1.5"/><path d="M5.5 13.8h5M8 11v2.8"/>',

@@ -3,7 +3,7 @@
 // The rules themselves are pure functions in logic/, tested in Node; this file only gathers, acts, and records.
 import * as store from './store.js';
 import * as W from './logic/words.js';
-import { planSleep, planSleepHidden, nextDueAt, canSleepOnItsOwn, LEVELS, LEAVE_DELAYS_MS } from './logic/plan.js';
+import { planSleep, planSleepHidden, nextDueAt, canSleepOnItsOwn, whyAwake, LEVELS, LEAVE_DELAYS_MS } from './logic/plan.js';
 import { recordActivation, pruneUse, replaceId, lastUsed, tabToShowInstead } from './logic/usage.js';
 import { nextAuto, autoAllowed, AUTO_OFF, currentMemory } from './logic/auto.js';
 import { toolbarLevel, drawToolbarIcon, ICON_STYLES } from './logic/toolbar-icon.js';
@@ -14,7 +14,7 @@ import { rematch, keepRecord, windowOrdinals } from './logic/keep.js';
 import { restPlan, shouldWake, columns, move, withOpenTabs } from './logic/extensions.js';
 import { migrationPlan, suspenders, suspendedAt } from './logic/migrate.js';
 import { heldCounts, siteOf, siteRuleFor, heldReasons, risk } from './logic/reasons.js';
-import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn } from './logic/windows.js';
+import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn, mergeSteps, mergeChoices } from './logic/windows.js';
 import { report, sameReport, reportDue, REPORT_EVERY_MS } from './logic/protocol.js';
 import { buildView, buildStart, contextFrom, asleepCount } from './logic/view.js';
 import { toFold, midnightOf } from './logic/groups.js';
@@ -919,6 +919,134 @@ async function tidyWindows() {
   return W.windowsTidied(others.length);
 }
 
+// ---------- the popup's tools ----------
+
+// The window the popup belongs to: the last one used, never a popup or an app window. Its tabs come through tabsNow,
+// like every tab the worker reads, so none carries the sleep mark.
+async function frontWindow() {
+  const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+  return win ? { ...win, tabs: await tabsNow({ windowId: win.id }) } : null;
+}
+
+async function mergeView(tabs) {
+  const [into, windows] = await Promise.all([frontWindow(), chrome.windows.getAll({ windowTypes: ['normal'] }).catch(() => [])]);
+  return { others: into ? mergeChoices(windows, tabs, into.id) : [] };
+}
+
+// Sleep tab: the tab in front sleeps whatever keeps it awake otherwise, since the person asked while looking at it, as
+// the keyboard shortcut does. Chrome can't unload the tab in front, so the next tab comes forward first; if it still
+// won't sleep, it comes back to the front. Undo brings it back, which reloads it.
+async function toolSleepTab() {
+  if (offlineHeld(await store.load())) return { said: W.DONE.offlineHeld };
+  const win = await frontWindow();
+  const tab = win?.tabs?.find((t) => t.active);
+  if (!tab || tab.discarded) return { said: W.DONE.failed };
+  const show = tabToShowInstead(win.tabs, tab.id);
+  if (show == null) return { said: W.SLEEP_TAB_ALONE };
+  await chrome.tabs.update(show, { active: true });
+  const [id] = await sleepMany([tab.id], { force: true, why: () => "the popup's Sleep tab" });
+  await refreshBadge();
+  if (id == null) {
+    await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+    return { said: W.DONE.failed };
+  }
+  return { said: W.sleptTab(tab.title), undo: { kind: 'wake', tabIds: [id], front: id } };
+}
+
+// Sleep others: every other tab in this window that could sleep on its own, keeping their protections, as the
+// keyboard shortcut does. When none could, the answer says why, counted, rather than only that nothing happened.
+async function toolSleepOthers() {
+  const { tabs, s, now, ctx } = await gather();
+  if (offlineHeld(s)) return { said: W.DONE.offlineHeld };
+  const win = await frontWindow();
+  if (!win) return { said: W.DONE.failed };
+  const frontId = win.tabs?.find((t) => t.active)?.id;
+  const others = tabs.filter((t) => t.windowId === win.id && t.id !== frontId);
+  const pc = planCtx(s, ctx, now);
+  const ids = planSleepHidden(others, pc);
+  if (!ids.length) return { said: W.noneToSleep(whyAwake(others, pc)) };
+  const slept = await sleepMany(ids, { why: () => "the popup's Sleep others" });
+  await refreshBadge();
+  if (!slept.length) return { said: W.DONE.failed };
+  return { said: W.sleptOthers(slept.length), undo: { kind: 'wake', tabIds: slept } };
+}
+
+// Merge: another window's tabs go after this window's tabs, in their own order, pinned tabs with this window's
+// pinned ones and each group whole; the other window closes by itself once it is empty. Tabs keep their IDs, so
+// tabs asleep stay on the list of tabs asleep. Undo moves them back to a window of their own, where that window was.
+async function toolMerge(fromId) {
+  const into = await frontWindow();
+  const from = await chrome.windows.get(fromId).catch(() => null);
+  if (!into || !from || from.id === into.id || from.type !== 'normal' || Boolean(from.incognito) !== Boolean(into.incognito)) return { said: W.MERGE_GONE };
+  const tabs = await tabsNow({ windowId: from.id });
+  if (!tabs.length) return { said: W.MERGE_GONE };
+  const title = (tabs.find((t) => t.active) || tabs[0]).title;
+  const steps = mergeSteps(tabs);
+  let moved = 0;
+  if (steps.pinned.length) {
+    const pinnedHere = (into.tabs || []).filter((t) => t.pinned).length;
+    if (await chrome.tabs.move(steps.pinned, { windowId: into.id, index: pinnedHere }).then(() => true, () => false)) moved += steps.pinned.length;
+  }
+  for (const u of steps.units) {
+    const ok = u.group != null
+      ? await chrome.tabGroups.move(u.group, { windowId: into.id, index: -1 }).then(() => true, () => false)
+      : await chrome.tabs.move(u.ids, { windowId: into.id, index: -1 }).then(() => true, () => false);
+    if (ok) moved += u.ids.length;
+  }
+  log('windows', `Merged ${moved} of ${tabs.length} tabs from another window into this one`);
+  if (!moved) return { said: W.DONE.failed };
+  const bounds = { left: from.left, top: from.top, width: from.width, height: from.height };
+  return { said: W.merged(moved, title), undo: { kind: 'unmerge', steps, bounds } };
+}
+
+// Undo: wake tabs a tool put to sleep (bringing back the one that was in front), or move merged tabs back to a window
+// of their own. Woken tabs count as just used, so the level does not put them straight back to sleep.
+async function toolUndo(u) {
+  if (!u || typeof u !== 'object') return { said: W.DONE.failed };
+  if (u.kind === 'wake') {
+    const here = (await Promise.all((u.tabIds || []).map((id) => tabNow(id).catch(() => null)))).filter(Boolean);
+    if (!here.length) return { said: W.UNDO_GONE };
+    const now = Date.now();
+    await store.change((s) => {
+      const use = { ...s.use };
+      for (const t of here) use[t.id] = { ...(use[t.id] || { left: null, switches: [] }), last: now };
+      return { use, asleep: s.asleep.filter((id) => !here.some((t) => t.id === id)) };
+    });
+    for (const t of here) if (t.discarded && t.id !== u.front) await chrome.tabs.reload(t.id).catch(() => {});
+    if (u.front != null && here.some((t) => t.id === u.front)) await chrome.tabs.update(u.front, { active: true }).catch(() => {});
+    await refreshBadge();
+    log('you', `Undo: woke ${here.length} tabs`);
+    return { said: W.woke(here.length) };
+  }
+  if (u.kind === 'unmerge') {
+    const steps = u.steps || { pinned: [], units: [], all: [] };
+    const still = new Set((await Promise.all((steps.all || []).map((id) => tabNow(id).catch(() => null)))).filter(Boolean).map((t) => t.id));
+    if (!still.size) return { said: W.UNDO_GONE };
+    // a new window, where the merged one was, holding a new tab until the merged tabs are in it
+    const b = u.bounds || {};
+    const win = await chrome.windows.create({ focused: false, ...(Number.isFinite(b.width) ? { left: b.left, top: b.top, width: b.width, height: b.height } : {}) }).catch(() => null);
+    if (!win) return { said: W.DONE.failed };
+    const placeholder = win.tabs?.[0]?.id;
+    const pinned = (steps.pinned || []).filter((id) => still.has(id));
+    let moved = 0;
+    if (pinned.length && await chrome.tabs.move(pinned, { windowId: win.id, index: 0 }).then(() => true, () => false)) moved += pinned.length;
+    for (const unit of steps.units || []) {
+      const ids = unit.ids.filter((id) => still.has(id));
+      if (!ids.length) continue;
+      const group = unit.group != null ? await chrome.tabGroups.get(unit.group).catch(() => null) : null;
+      const ok = group
+        ? await chrome.tabGroups.move(unit.group, { windowId: win.id, index: -1 }).then(() => true, () => false)
+        : await chrome.tabs.move(ids, { windowId: win.id, index: -1 }).then(() => true, () => false);
+      if (ok) moved += ids.length;
+    }
+    if (placeholder != null && moved) await chrome.tabs.remove(placeholder).catch(() => {});
+    if (!moved) { await chrome.windows.remove(win.id).catch(() => {}); return { said: W.DONE.failed }; }
+    log('windows', `Undo: moved ${moved} merged tabs back to a window of their own`);
+    return { said: W.unmerged(moved) };
+  }
+  return { said: W.DONE.failed };
+}
+
 // ---------- popup messages ----------
 
 async function viewFor() {
@@ -933,6 +1061,7 @@ async function viewFor() {
   const view = buildView({ tabs, s, now, focusedWindowId, isMac, memInfo, version: VERSION, sitesGranted, managementGranted, favicon, shortcuts, online: self.navigator.onLine !== false });
   view.migrate = await migrateView(tabs, s, managementGranted);
   view.windows = await windowsView(tabs, s, now);
+  view.merge = await mergeView(tabs);
   view.openScreen = s.popupScreen;
   if (s.popupScreen) await store.save({ popupScreen: null });
   return view;
@@ -1094,6 +1223,10 @@ async function act(m) {
     case 'migrateClose':
       await store.change(() => ({ migrated: null }));
       return '';
+    case 'sleepTab': return toolSleepTab();
+    case 'sleepOthers': return toolSleepOthers();
+    case 'merge': return toolMerge(m.from);
+    case 'undo': return toolUndo(m.undo);
     case 'saveWindow': return saveWindow(m);
     case 'reopenWindow': return reopenWindow(m.id);
     case 'removeWindow': return removeWindow(m.id);
@@ -1119,6 +1252,10 @@ function actLine(m, tab) {
     case 'sites': return `Access to all sites: ${m.on ? 'on' : 'off'}`;
     case 'restEnabled': return `Rest extensions: ${m.on ? 'on' : 'off'}`;
     case 'reloadOld': return 'Reload tabs open for days';
+    case 'sleepTab': return "Sleep tab, from the popup";
+    case 'sleepOthers': return 'Sleep others, from the popup';
+    case 'merge': return 'Merge another window into this one';
+    case 'undo': return 'Undo, from the popup';
     case 'chatOpen': return "Open Gmail's Chat settings";
     case 'chatKeep': return 'I use Chat';
     default: return `Pressed ${m.action}`;
