@@ -97,7 +97,11 @@ extension Fixture {
                 ("sleep-no-amount-when-linked", noAmount.linked && noAmount.unlinked, "linked says none \(noAmount.linked), unlinked says it \(noAmount.unlinked)"),
                 ("sleep-count-every-profile", sleepCountTaken.allSatisfy { $0 } && profiles.map { $0.count == 20 && $0.waited && $0.both?.count == 20
                     && $0.both?.done == "Slept 12 tabs." && $0.gone?.count == 12 && $0.quick } ?? true,
-                 "\(sleepCountTaken); live \(profiles.map { "\($0)" } ?? "no helper built")")]
+                 "\(sleepCountTaken); live \(profiles.map { "\($0)" } ?? "no helper built")"),
+                // a Sleep that slept none: what the counts say, as information (a test user's recording, 30 November 2026)
+                ("sleep-none-said", sleepNoneWords.allSatisfy { $0 }, "\(sleepNoneWords)"),
+                // memory clearing while its card was open: said, and for how long (Watcher.MemoryCleared)
+                ("memory-cleared-said", memoryClearedWords(now).allSatisfy { $0 }, "\(memoryClearedWords(now))")]
     }
 
     /// The sleep option's words before and after (see MemoryAdvice.sleepChromeTabs, ChromeParts.gaveBack).
@@ -145,6 +149,82 @@ extension Fixture {
                                         context: ctx(0), tabMemoryOn: false)
               return c.fixes.contains { $0.id == "sleep" } && c.fixes.first { $0.id == "sleep" }?.recommended == false }(),
         ]
+    }
+
+    /// What the card says when Sleep slept none (ChromeLinkServer.nothingSlept), and which answers are information
+    /// (ChromeLinkServer.didNothing). Each count varied: asleep and held, one and many, none, reasons tied, a reason the
+    /// card has no words for, a profile not reported, and no profile at all.
+    static var sleepNoneWords: [Bool] {
+        func r(_ asleep: Int, _ held: [String: Int]) -> ChromeLink.Report {
+            ChromeLink.Report(asleep: asleep, held: held, session: .init(active: false, tabs: 0), duplicates: 0, extensionsResting: 0, level: .auto, toSleep: 0)
+        }
+        func said(_ reports: [ChromeLink.Report?]) -> String {
+            ChromeLinkServer.nothingSlept(ChromeLinkServer.Summary(connected: !reports.isEmpty, report: reports.compactMap { $0 }.first, reports: reports))
+        }
+        let plain = "No tab to sleep now. The tabs out of sight are already asleep or kept awake."
+        func answer(_ ok: Bool, _ n: Int?) -> ChromeLink.ActionResult { ChromeLink.ActionResult(id: "1", ok: ok, done: "", count: n) }
+        return [
+            said([r(42, ["sound": 2, "pinned": 1])]) == "Slept no tabs. 42 tabs out of sight are already asleep, and 3 are kept awake, like tabs playing sound.",
+            said([r(1, [:])]) == "Slept no tabs. 1 tab out of sight is already asleep.",
+            said([r(5, ["call": 1])]) == "Slept no tabs. 5 tabs out of sight are already asleep, and 1 is kept awake: a tab on a call.",
+            // a tie goes to the reason first in the extension's order: typing before pinned
+            said([r(5, ["pinned": 2, "typing": 2])]) == "Slept no tabs. 5 tabs out of sight are already asleep, and 4 are kept awake, like tabs with unsent typing.",
+            // a reason from a newer extension: counted, with no example
+            said([r(5, ["newReason": 2])]) == "Slept no tabs. 5 tabs out of sight are already asleep, and 2 are kept awake.",
+            // the example in the singular when its reason holds one tab, as many as the others or not
+            said([r(5, ["sound": 1, "pinned": 1])]) == "Slept no tabs. 5 tabs out of sight are already asleep, and 2 are kept awake, like a tab playing sound.",
+            said([r(5, ["newReason": 3, "sound": 1])]) == "Slept no tabs. 5 tabs out of sight are already asleep, and 4 are kept awake, like a tab playing sound.",
+            // two profiles: added up; one not reported yet, or none of its own asleep: no figure
+            said([r(30, ["sound": 1]), r(12, ["kept": 3])]) == "Slept no tabs. 42 tabs out of sight are already asleep, and 4 are kept awake, like tabs you keep.",
+            said([r(30, ["sound": 1]), nil]) == plain,
+            said([r(0, ["sound": 4])]) == plain,
+            said([]) == plain,
+            // which answers are information: a counting press that worked and did nothing
+            // Fold's count is the tabs it slept, so a fold of groups whose tabs were asleep (0) did something
+            ChromeLinkServer.didNothing(.sleepHidden, answer(true, 0)), !ChromeLinkServer.didNothing(.hideUnusedGroups, answer(true, 0)),
+            ChromeLinkServer.didNothing(.closeDuplicates, answer(true, 0)), ChromeLinkServer.didNothing(.reloadOld, answer(true, 0)),
+            !ChromeLinkServer.didNothing(.sleepHidden, answer(true, 3)), !ChromeLinkServer.didNothing(.sleepHidden, answer(false, 0)),
+            !ChromeLinkServer.didNothing(.sleepHidden, answer(true, nil)), !ChromeLinkServer.didNothing(.sleepHidden, nil),
+            !ChromeLinkServer.didNothing(.openExtensionsList, answer(true, 0)), !ChromeLinkServer.didNothing(.openPopup, answer(true, 0)),
+        ]
+    }
+
+    /// Memory clearing while its card was open (Watcher.memoryClearedNext), reading by reading: said when the card goes
+    /// and memory is no longer tight with the panel open; kept between readings; gone after 5 minutes, when memory is
+    /// tight again, or the card shows again; never when the card was put off while memory is still tight, or the panel
+    /// is closed. Two separate clearings with the card back between them each get their own.
+    static func memoryClearedWords(_ now: Date) -> [Bool] {
+        typealias M = Watcher.MemoryCleared
+        func next(_ p: M?, was: Bool, shown: Bool = false, tight: Bool = false, open: Bool = true, note: String? = nil, at s: Double) -> M? {
+            Watcher.memoryClearedNext(p, cardWasShown: was, cardShown: shown, tight: tight, panelOpen: open, note: note, now: now.addingTimeInterval(s))
+        }
+        let first = next(nil, was: true, at: 0)
+        let kept = next(first, was: false, at: 10)
+        let late = next(first, was: false, at: 300)
+        let backTight = next(first, was: false, tight: true, at: 20)
+        let cardBack = next(first, was: false, shown: true, tight: true, at: 30)
+        let second = next(cardBack, was: true, note: "Slept 12 tabs.", at: 40)
+        let putOff = next(nil, was: true, tight: true, at: 0)
+        // the card showing says nothing, whatever memory reads (a screenshot switch can show it with memory fine)
+        let stillShown = next(first, was: true, shown: true, at: 50)
+        // the clock set back an hour: the line goes, rather than staying an hour more
+        let clockBack = next(first, was: false, at: -3600)
+        // a note from a press, then the card put off (it leaves the panel at once), then memory tight and clear again with
+        // a new card where nothing was pressed: the old note is not said for the new spell
+        var note: String? = "Slept 12 tabs."
+        note = Watcher.memoryNoteKept(note, cardShown: true)
+        let keptWhileShown = note
+        note = Watcher.memoryNoteKept(note, cardShown: false)          // put off
+        note = Watcher.memoryNoteKept(note, cardShown: true)           // a new spell's card
+        let later = next(nil, was: true, note: note, at: 60)
+        let closed = next(nil, was: true, open: false, at: 0)
+        let at = Fmt.time(now)
+        return [first?.before == nil, first?.lines == ["Memory is OK again at \(at). No option on its card was used."],
+                kept == first, late == nil, backTight == nil, cardBack == nil,
+                second?.lines == ["Memory is OK again at \(Fmt.time(now.addingTimeInterval(40))).", "Before that: Slept 12 tabs."],
+                putOff == nil, closed == nil, stillShown == nil, clockBack == nil,
+                keptWhileShown == "Slept 12 tabs.", later?.before == nil,
+                M(at: now, before: "").lines.count == 1]
     }
 
     /// Linked, the card says no amount in tabs out of sight (sleeping may not give it back; the option carries the

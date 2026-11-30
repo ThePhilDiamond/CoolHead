@@ -77,14 +77,14 @@ extension Fixture {
         let cases2: [(String, S, Int, String)] = [
             ("nominal", S(), 0, "A normal temperature, at full speed."),
             ("fair", S(), 0, "Warm, but at full speed."),
-            ("nominal", S(memoryTight: true), 1, "Apps and programs are using almost all of your Mac's memory, so it is slower than it could be."),
+            ("nominal", S(memoryTight: true), 1, "Your Mac is slower than it could be."),
             ("nominal", S(toWatch: 1), 1, "A normal temperature, at full speed."),
             ("fair", S(toWatch: 3), 1, "Warm, but at full speed."),
             ("fair", S(addingHeat: true), 1, "Your Mac is warm, and something running is adding to the heat."),
             ("serious", S(toWatch: 2), 1, "macOS is slowing your Mac a little to cool it."),
             ("nominal", S(resumeSync: true), 1, "It's time to resume syncing."),
             ("nominal", S(stuck: 1, memoryTight: true), 2, "A program is not making progress."),
-            ("serious", S(memoryCritical: true), 2, "Apps and programs are using all of your Mac's memory, so everything is slower."),
+            ("serious", S(memoryCritical: true), 2, "Everything on your Mac is slower."),
             ("critical", S(), 2, "macOS is slowing your Mac a lot to cool it. Give it a break on a hard surface, out of the sun."),
         ]
         let states = cases2.map { HardwarePage.running(thermal: $0.0, signs: $0.1, fans: .rpm([1_200, 1_250])) }
@@ -94,6 +94,11 @@ extension Fixture {
             && HardwarePage.running(thermal: "nominal", fans: .rpm([4_800])).fans == "Fan at 4,800 rpm, working hard."
             && HardwarePage.running(thermal: "nominal", fans: HardwarePage.Fans.none).fans == "No fans: your Mac slows itself down to stay cool, silently."
             && HardwarePage.running(thermal: "nominal", fans: nil).fans == nil
+        // with a tool open over the cards, the memory card is out of sight, so the top row says the cause too
+        var tightHidden = S(memoryTight: true); tightHidden.cardsInView = false
+        var fullHidden = S(memoryCritical: true); fullHidden.cardsInView = false
+        r1 = r1 && HardwarePage.running(thermal: "nominal", signs: tightHidden, fans: nil).meaning == "Apps and programs are using almost all of your Mac's memory, so it is slower than it could be."
+            && HardwarePage.running(thermal: "serious", signs: fullHidden, fans: nil).meaning == "Apps and programs are using all of your Mac's memory, so everything is slower."
         review.append(("hardware-page-running", r1, zip(cases2, states).map { "\($0.0.0) \($0.1.icon): \($0.1.meaning)" }.joined(separator: " | ")))
 
         // the dials: a step each, never an amount. Chip load by its share over about 30 seconds (Light, Medium from half,
@@ -148,7 +153,7 @@ extension Fixture {
         let driveLevel = hw.level([], thermal: "nominal")
         let heatIcons: [Int] = runs.map { $0.icon }
         let ph2 = heatIcons == [2, 1, 2, 1, 0] && runs[0].meaning == "The battery is hot." && runs[1].meaning == "The battery is warm."
-            && runs[2].meaning.hasPrefix("macOS is slowing your Mac a lot") && runs[3].meaning.hasPrefix("Apps and programs are using almost all")
+            && runs[2].meaning.hasPrefix("macOS is slowing your Mac a lot") && runs[3].meaning == "Your Mac is slower than it could be."
             && calmLevel == .good && hotLevel == .issue && driveLevel == .warning
         review.append(("part-heat-counts", ph1 && ph2, ph.map { $0?.title ?? "none" }.joined(separator: ", ") + "; icons \(heatIcons); levels \(calmLevel) \(hotLevel) \(driveLevel)"))
 

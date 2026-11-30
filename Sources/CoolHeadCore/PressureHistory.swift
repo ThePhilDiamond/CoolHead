@@ -3,7 +3,7 @@ import Foundation
 /// Spells of tight memory on this Mac, kept 30 days in Cool Head's preferences for one purpose: to tell whether memory is
 /// what slows this Mac, and how often, so its memory advice shows when it helps and says how often it has happened. It's
 /// Cool Head's one record of the past, so it's disclosed. Each spell keeps when it began and ended, how tight it got, how
-/// much was moved to disk, whether the Mac was slowed (see MemoryGate), and the kind of program using the most. No names,
+/// much was moved to disk, whether the Mac was slowed (see MemoryGate) and for how long, and the kind of program using the most. No names,
 /// and nothing leaves the Mac. Listed in SECURITY.md under what Cool Head stores.
 public enum PressureHistory {
     public struct Episode: Codable, Equatable {
@@ -15,6 +15,12 @@ public enum PressureHistory {
         public var top: Top?                 // the kind of program using the most when it was tightest
         public var startPages: UInt64?       // macOS's count of pages moved to disk when it began
         public var movedMB: Double = 0       // moved to disk during it
+        /// How long in it memory slowed the Mac (MemoryGate.slowed), reading by reading; nil in a spell saved before
+        /// this was kept, which counts whole (see slowedTime). Optional, so spells saved before it still read back.
+        public var slowedSeconds: TimeInterval? = nil
+        /// The last reading in it that was slowed, while every reading since was too (nil after a reading that was not
+        /// slowed, a reading with memory fine, or the spell ending), so only the time between two slowed readings counts.
+        public var slowedThrough: Date? = nil
 
         /// How tight: heavy swapping while macOS still said normal, then macOS's own warning and critical.
         public enum Level: Int, Codable, Comparable {
@@ -43,6 +49,9 @@ public enum PressureHistory {
         }
 
         public var seconds: TimeInterval { (end ?? last).timeIntervalSince(start) }
+        /// The time memory slowed the Mac in it, for the week's total: the readings that were slowed, or, for a spell
+        /// saved before those were counted, the whole spell, as before.
+        public var slowedTime: TimeInterval { slowedSeconds ?? seconds }
     }
 
     public static let key = "pressureEpisodes"
@@ -55,6 +64,10 @@ public enum PressureHistory {
     public static let mergeGap: TimeInterval = 5 * 60
     /// While a spell lasts it's saved this often, so quitting or a crash loses at most this much of it.
     public static let saveEvery: TimeInterval = 5 * 60
+    /// The longest time between two slowed readings that counts toward slowedSeconds. Readings come every 10 seconds,
+    /// later when macOS delays Cool Head's timer (App Nap) or the Mac is busy moving memory; a gap longer than this (the
+    /// Mac asleep) is not counted. Time with memory fine, or tight but not slowed, never counts (slowedThrough).
+    public static let slowedStep: TimeInterval = 120
 
     /// Folds one reading into the list: `tight` is nil when memory is fine. Returns whether the list changed enough to save.
     @discardableResult
@@ -62,7 +75,10 @@ public enum PressureHistory {
                             pageSize: Int = Int(getpagesize()), now: Date) -> Bool {
         let open = list.indices.last.flatMap { list[$0].end == nil ? $0 : nil }
         guard let level = tight else {
-            guard let i = open, now.timeIntervalSince(list[i].last) >= endAfter else { return false }
+            guard let i = open else { return false }
+            // memory fine: the slowed time stops here, even if the spell goes on
+            list[i].slowedThrough = nil
+            guard now.timeIntervalSince(list[i].last) >= endAfter else { return false }
             list[i].end = list[i].last
             let kept = list[i].seconds >= minimum
             if !kept { list.remove(at: i) }
@@ -76,6 +92,13 @@ public enum PressureHistory {
             if level > e.peak { e.peak = level; if let t = top { e.top = t } }
             if e.top == nil, let t = top { e.top = t }
             if slowed, !e.slowed { e.slowed = true; if let t = top { e.top = t } }
+            // the time between this reading and the last, when both were slowed with nothing between; a spell from before
+            // the count, already slowed, keeps counting whole (nil), rather than counting only from now
+            if slowed, e.slowedSeconds != nil || !before.slowed {
+                let step = e.slowedThrough.map { now.timeIntervalSince($0) } ?? 0
+                e.slowedSeconds = (e.slowedSeconds ?? 0) + (step > 0 && step <= slowedStep ? step : 0)
+            }
+            e.slowedThrough = slowed ? now : nil
             if let p = swapOutPages, let s = e.startPages, p >= s { e.movedMB = Double(p - s) * Double(pageSize) / 1_048_576 }
             list[i] = e
             let reachedMinimum = before.last.timeIntervalSince(e.start) < minimum && e.seconds >= minimum
@@ -88,7 +111,8 @@ public enum PressureHistory {
             note(&list, tight: tight, slowed: slowed, top: top, swapOutPages: swapOutPages, pageSize: pageSize, now: now)
             return true
         }
-        list.append(Episode(start: now, last: now, end: nil, peak: level, slowed: slowed, top: top, startPages: swapOutPages))
+        list.append(Episode(start: now, last: now, end: nil, peak: level, slowed: slowed, top: top, startPages: swapOutPages, slowedSeconds: 0,
+                            slowedThrough: slowed ? now : nil))
         return false
     }
 
@@ -96,6 +120,7 @@ public enum PressureHistory {
     public static func closeOpen(_ list: inout [Episode], now: Date = Date()) {
         guard let i = list.indices.last, list[i].end == nil else { return }
         list[i].end = list[i].last
+        list[i].slowedThrough = nil      // the time Cool Head was not running is never counted as slowed
         if list[i].seconds < minimum { list.remove(at: i) }
         prune(&list, now: now)
     }
@@ -115,7 +140,7 @@ public enum PressureHistory {
         if l.isEmpty { d.removeObject(forKey: key) } else { d.set(try? JSONEncoder().encode(l), forKey: key) }
     }
 
-    /// The last 7 days: spells in which memory slowed the Mac, their minutes in all, and how many Chrome used the most in;
+    /// The last 7 days: spells in which memory slowed the Mac, the minutes it slowed the Mac in them, and how many Chrome used the most in;
     /// and every spell of tight memory, slowed or not, with its minutes in all.
     public struct Week: Equatable {
         public let count: Int
@@ -131,8 +156,12 @@ public enum PressureHistory {
     public static func week(_ list: [Episode], now: Date) -> Week {
         let tight = list.filter { now.timeIntervalSince($0.start) <= 7 * 24 * 3600 && $0.seconds >= minimum }
         let w = tight.filter(\.slowed)
-        func total(_ l: [Episode]) -> Int { l.isEmpty ? 0 : max(1, Int((l.reduce(0) { $0 + $1.seconds } / 60).rounded())) }
-        return Week(count: w.count, minutes: total(w), chromeCount: w.filter { $0.top == .chrome }.count, tightCount: tight.count, tightMinutes: total(tight))
+        // tight spells last a minute at least; slowed time can be seconds, which says "less than a minute" (0), never 1
+        func total(_ l: [Episode], _ time: (Episode) -> TimeInterval, floor: Int) -> Int { l.isEmpty ? 0 : max(floor, Int((l.reduce(0) { $0 + time($1) } / 60).rounded())) }
+        // slowed: only the minutes memory slowed the Mac, not the whole spell around them (a Mac at warning for hours
+        // with a few minutes of moving to disk read as "79 hours" slowed on 30 November 2026); tight: the whole spell
+        return Week(count: w.count, minutes: total(w, \.slowedTime, floor: 0), chromeCount: w.filter { $0.top == .chrome }.count, tightCount: tight.count,
+                    tightMinutes: total(tight, \.seconds, floor: 1))
     }
 
     /// For the This Mac page: how often memory slowed the Mac this week, and for how long in all.
@@ -144,8 +173,8 @@ public enum PressureHistory {
         case 0 where w.tightCount == 0: return "Memory was not tight this week."
         case 0 where w.tightCount == 1: return "Memory was tight once this week, for about \(Fmt.duration(Double(w.tightMinutes) * 60))."
         case 0: return "Memory was tight \(w.tightCount) times this week, about \(Fmt.duration(Double(w.tightMinutes) * 60)) in all."
-        case 1: return "Memory slowed your Mac once this week, for about \(time)."
-        default: return "Memory slowed your Mac \(w.count) times this week, about \(time) in all."
+        case 1: return "Memory slowed your Mac once this week, for " + (w.minutes >= 1 ? "about \(time)." : "less than a minute.")
+        default: return "Memory slowed your Mac \(w.count) times this week, " + (w.minutes >= 1 ? "about \(time) in all." : "less than a minute in all.")
         }
     }
 
@@ -162,7 +191,7 @@ public enum PressureHistory {
         func e(_ daysAgo: Double, _ minutes: Double, _ top: Episode.Top, _ peak: Episode.Level = .warning) -> Episode {
             let s = now.addingTimeInterval(-daysAgo * 24 * 3600)
             let end = s.addingTimeInterval(minutes * 60)
-            return Episode(start: s, last: end, end: end, peak: peak, slowed: true, top: top, startPages: nil, movedMB: minutes * 60)
+            return Episode(start: s, last: end, end: end, peak: peak, slowed: true, top: top, startPages: nil, movedMB: minutes * 60, slowedSeconds: minutes * 60)
         }
         return [e(5, 18, .chrome), e(3, 9, .app), e(1, 13, .chrome, .critical)]
     }
