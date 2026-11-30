@@ -230,6 +230,13 @@ extension StorageWatch {
         return (name, nil)
     }
 
+    /// Whether an app at this path is one the person can quit from a card: an app in Applications (or a folder in it),
+    /// and not an app inside another app's bundle, such as Chrome's helper apps, which quit with their app.
+    public static func quittable(_ path: String, home: String = NSHomeDirectory()) -> Bool {
+        guard path.hasSuffix(".app"), path.hasPrefix("/Applications/") || path.hasPrefix(home + "/Applications/") else { return false }
+        return !(path as NSString).deletingLastPathComponent.contains(".app")
+    }
+
     /// Every child of each root, and Chrome's folder whole, with its size (`totalFileAllocatedSize`; a file by its own
     /// size). Sizes only: no file is opened. Takes a while for big folders, so it runs off the main thread. A child that
     /// cannot be read, or is a link, is left out.
@@ -251,10 +258,11 @@ extension StorageWatch {
         return out
     }
 
-    /// Space a file or folder takes on disk; nil when it is not there or is a link.
+    /// Space a file or folder takes on disk; nil when it is not there or is a link (a link's own values say it is neither
+    /// a folder nor a file, so it is never followed).
     public static func size(_ path: String) -> UInt64? {
-        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]
-        guard let v = try? URL(fileURLWithPath: path).resourceValues(forKeys: keys), v.isSymbolicLink != true else { return nil }
+        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey, .isDirectoryKey]
+        guard let v = try? URL(fileURLWithPath: path).resourceValues(forKeys: keys) else { return nil }
         if v.isDirectory == true { return Leftovers.size(of: path) }
         return v.isRegularFile == true ? UInt64(v.totalFileAllocatedSize ?? 0) : nil
     }

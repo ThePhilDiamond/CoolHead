@@ -128,6 +128,17 @@ extension Fixture {
         let rO = owners.map(\.0) == ["Visual Studio Code", "Siri", "com.apple.iconservices", "Xcode", "com..x", "foo.bar"]
             && owners.map(\.1) == ["/Applications/Visual Studio Code.app", nil, nil, nil, nil, nil]
             && asked == ["com.microsoft.VSCode", "com.apple.Siri", "com.apple.iconservices"]
+        // an app the person can quit: in Applications or a folder in it, never a helper app inside another app's bundle
+        // (found on a real Mac: Chrome's helper's cache folder was offered Quit)
+        let q = ["/Applications/Visual Studio Code.app", "/Applications/Utilities/Thing.app", "/h/Applications/Mine.app",
+                 "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper.app",
+                 "/System/Applications/Notes.app", "/Applications/NotAnApp", "/Library/Apps/Other.app"].map { S.quittable($0, home: "/h") }
+        let rQ = q == [true, true, true, false, false, false, false]
+        // a program inside an app is quit by quitting its app, so the option names the app
+        let helper = S.Writer(name: "com.docker.backend", pid: 3, path: "/Applications/Docker.app/Contents/MacOS/com.docker.backend",
+                              app: "/Applications/Docker.app", bytes: 9_000_000_000)
+        let quitTitle = S.cards(storagePoints(hours: 5, perHour: 2, endFree: 12, now: now), writers: [helper], now: now).first?.card.fixes.first { $0.id == "quit" }?.title
+        review.append(("storage-app-quittable", rQ && quitTitle == "Quit Docker to stop it", "\(q); a helper's option: \(quitTitle ?? "none")"))
         review.append(("storage-folder-owner", rO, owners.map { "\($0.0)\($0.1 == nil ? "" : " (can quit)")" }.joined(separator: "; ") + "; looked up \(asked.count) of 6"))
 
         // the roots, and a scan of a made-up tree: each child by its size, files too, links and unreadable roots left out,

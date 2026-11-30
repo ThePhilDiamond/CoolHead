@@ -265,10 +265,16 @@ public enum StorageWatch {
     static func iconCause(_ cause: Cause) -> Bool { if case .writer(let w) = cause { return w.name == "iconservicesagent" }; return false }
 
     /// The names a card shows, so the word checks leave them out.
+    /// An app's name from its bundle path: "/Applications/Docker.app" is "Docker".
+    static func appName(_ bundle: String) -> String { ((bundle as NSString).lastPathComponent as NSString).deletingPathExtension }
+
     static func names(_ cause: Cause) -> [String] {
         switch cause {
         case .folder(let g): return [g.owner]
-        case .writer(let w): return parts[w.name] == nil ? [w.name] : []
+        case .writer(let w):
+            var n = parts[w.name] == nil ? [w.name] : []
+            if let a = w.app.map(appName), !n.contains(a) { n.append(a) }
+            return n
         case .unknown: return []
         }
     }
@@ -297,7 +303,7 @@ public enum StorageWatch {
             }
             var fixes: [Fix] = []
             if let app = w.app, part == nil {
-                fixes.append(Fix(id: "quit", title: "Quit \(w.name) to stop it", consequence: "This stops what it writes. " + CardTemplate.Loss.asksToSave.sentence,
+                fixes.append(Fix(id: "quit", title: "Quit \(appName(app)) to stop it", consequence: "This stops what it writes. " + CardTemplate.Loss.asksToSave.sentence,
                                  kind: .quitApp(app), recommended: true))
             }
             fixes.append(Card.lookUp("\(w.name) fills storage on Mac", recommended: fixes.isEmpty))

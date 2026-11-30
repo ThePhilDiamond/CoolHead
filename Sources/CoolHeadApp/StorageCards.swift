@@ -102,13 +102,12 @@ final class StorageReader {
         (StorageWatch.chromeFolder(), app("com.google.Chrome")?.bundle)
     }
 
-    /// The installed app with this bundle ID: its name, and its bundle path when it is in Applications, where the
-    /// person can quit it.
+    /// The installed app with this bundle ID: its name, and its bundle path when the person can quit it (in
+    /// Applications, and not inside another app).
     nonisolated static func app(_ id: String) -> (name: String, bundle: String?)? {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
         let path = url.path
-        let quittable = path.hasPrefix("/Applications/") || path.hasPrefix(NSHomeDirectory() + "/Applications/")
-        return ((url.lastPathComponent as NSString).deletingPathExtension, quittable ? path : nil)
+        return ((url.lastPathComponent as NSString).deletingPathExtension, StorageWatch.quittable(path) ? path : nil)
     }
 
     /// The cards to show: those the person hasn't chosen to wait on (the clock in a card's corner).
