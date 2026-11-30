@@ -42,9 +42,11 @@ Screenshots for the project must never show your own processes. These settings s
 - `COOLHEAD_SNAPSHOT_OPEN=1`: show cards open.
 - `COOLHEAD_SNAPSHOT_SETTINGS=1`: show the Settings page open, on its General tab; `=look` shows its Look tab.
 - `COOLHEAD_SNAPSHOT_WELCOME=1`: show the first-launch welcome, even beside made-up example cards.
+- `-showGauges YES` or `-showGauges NO`, after the command: show or hide the gauges for this screenshot only (they start off), without changing your own setting.
 - `-toolLabels YES` or `-toolLabels NO`, after the command: show or hide the tools' names for this screenshot only, without changing your own setting.
 - `COOLHEAD_SNAPSHOT_STEPS=1`: show each option's mini-guide open.
 - `COOLHEAD_SNAPSHOT_WARM=1`: treat the Mac as warm.
+- `COOLHEAD_SNAPSHOT_LAKE_T=<seconds>`, such as `COOLHEAD_SNAPSHOT_LAKE_T=0.3`: hold the lake still at that many seconds into the stone's throw, from 0 to 3.4; the stone is in the air or on the water up to about 2.2, and after that only its ripples show.
 - `COOLHEAD_SNAPSHOT_FIRSTLOOK=1`: show the first look after launch (screenshots skip it otherwise). It ends at the first full reading, about 10 seconds in, or up to about 70 seconds if programs were already busy, so use it with `COOLHEAD_SNAPSHOT_AFTER=4`.
 - `COOLHEAD_SNAPSHOT_ENERGY=1`, with `COOLHEAD_SNAPSHOT_BATTERY=1` and `COOLHEAD_SNAPSHOT_SAMPLES`: the Battery page with "What used the most energy this week" open, on made-up history.
 - `COOLHEAD_TEST_MEMORY=1`: treat memory as tight, so the memory card shows.
@@ -54,7 +56,7 @@ Screenshots for the project must never show your own processes. These settings s
 - `COOLHEAD_SNAPSHOT_NETWORK=reading`, `ready`, `testing`, or `done`: show Test my network in that state, with made-up figures, never this Mac's network.
 - `COOLHEAD_SNAPSHOT_NETWORK_VPN=all`, `some`, or `off`, with `COOLHEAD_SNAPSHOT_NETWORK`: a made-up VPN that carries everything (the default), only a few addresses, or none; in `done`, a made-up country websites see you in.
 
-The README's screenshots use a made-up job (a script in a folder named Photo Export that prints progress lines), started with `launchctl submit` so it runs at full priority, and the app run in the background with `ONLY`, `WARM`, and `AFTER=100`.
+The README's screenshots use made-up example cards. The top one, `docs/images/panel-*.png`, is `COOLHEAD_SNAPSHOT_SAMPLES="chrome-tab" COOLHEAD_SNAPSHOT_RUNNING=hot COOLHEAD_SNAPSHOT_OPEN=1 COOLHEAD_SNAPSHOT_AFTER=6`, with `-showGauges YES` after the command. The calm one, `docs/images/pinned-*.png`, is `COOLHEAD_SNAPSHOT_SAMPLES="held-back|job-with-progress" COOLHEAD_SNAPSHOT_RUNNING=cool COOLHEAD_SNAPSHOT_LAKE_T=0.3 COOLHEAD_SNAPSHOT_AFTER=6`; `held-back` adds the two made-up lines under Managed by Cool Head.
 
 ## The icon
 
