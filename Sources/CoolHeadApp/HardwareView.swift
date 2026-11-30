@@ -216,6 +216,8 @@ struct RunningStrip: View {
     let level: Watcher.Level
     /// The scroll bar's room while the panel is wider, so the row's words and dials stay where they were.
     var extra: CGFloat = 0
+    /// The cards are on screen, with no tool open over them (HardwarePage.Signs.cardsInView).
+    var cardsInView = true
     @ObservedObject private var load = ChipLoad.shared
     /// The dials are a setting, off to start: the snowflake and its words say how the Mac is without them, and someone
     /// who doesn't know or care what the figures mean gets less clutter.
@@ -239,7 +241,9 @@ struct RunningStrip: View {
         case .some: .rpm([1_200, 1_250])
         case nil: nil
         }
-        return HardwarePage.running(thermal: RunningStrip.snapshotThermal ?? watcher.mac.thermal, signs: watcher.signs(cards), fans: fans)
+        var signs = watcher.signs(cards)
+        signs.cardsInView = cardsInView
+        return HardwarePage.running(thermal: RunningStrip.snapshotThermal ?? watcher.mac.thermal, signs: signs, fans: fans)
     }
     /// The three dials: chip load, memory, and the heat of the part nearest its own limit.
     var gauges: [HardwarePage.Gauge] {

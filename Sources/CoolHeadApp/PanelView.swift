@@ -53,7 +53,7 @@ struct PanelView: View {
             // fixed at the top: the snowflake, what's happening and how busy the chip and memory are, in one row; the
             // status is its title. There's no separate title bar above it, so the top is just the large icon, what's
             // happening, and the chip and memory figures. The version is in the toolbar along the bottom.
-            RunningStrip(watcher: watcher, cards: shownCards, title: status, level: level, extra: extra)
+            RunningStrip(watcher: watcher, cards: shownCards, title: status, level: level, extra: extra, cardsInView: !toolOpen)
                 // with a tool open, clicking the top goes back to the cards: the top names any problem, so a click on
                 // it leads to the cards about it
                 .contentShape(Rectangle())
@@ -113,9 +113,13 @@ struct PanelView: View {
                         TermsFooter(cards: shownCards.map(\.card))
                         if !lakeShown { FirstLookView(judging: watcher.firstLookJudging) }
                     } else if shownCards.isEmpty && !watcher.syncPauses.contains(where: { $0.until <= Date() }) {
+                        // memory cleared while its card was open here: said in place of "Nothing needs a look."
+                        if let m = memoryCleared { MemoryClearedLine(cleared: m) }
                         // the lake says it; with the lake turned off, these words do
-                        if !lakeShown { Text("Nothing needs a look.").foregroundStyle(Ink.muted) }
+                        else if !lakeShown { Text("Nothing needs a look.").foregroundStyle(Ink.muted) }
                     } else {
+                        // with other cards still showing, the line sits above them
+                        if let m = memoryCleared { MemoryClearedLine(cleared: m) }
                         ForEach(shownCards) { CardView(live: $0, watcher: watcher) }
                         TermsFooter(cards: shownCards.map(\.card))
                     }
@@ -188,9 +192,18 @@ struct PanelView: View {
     /// With the lake showing and nothing at all under it, the middle closes, so no empty space sits between the lake and the
     /// tools.
     var emptyMiddle: Bool {
-        lakeShown && shownCards.isEmpty && FrozenItem.all(watcher).isEmpty && watcher.notices.isEmpty
+        lakeShown && shownCards.isEmpty && FrozenItem.all(watcher).isEmpty && watcher.notices.isEmpty && memoryCleared == nil
             && !watcher.syncPauses.contains(where: { $0.until <= Date() }) && whatsNew == nil
             && !showsWelcome && !Updater.shared.phase.showsBanner
+    }
+    /// Memory cleared while its card was open (Watcher.MemoryCleared); screenshots can show it with made-up words
+    /// (COOLHEAD_SNAPSHOT_MEMORY_CLEARED=none, or used for an option used before it cleared).
+    var memoryCleared: Watcher.MemoryCleared? {
+        switch ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_MEMORY_CLEARED"] {
+        case "none": Watcher.MemoryCleared(at: Date(), before: nil)
+        case "used": Watcher.MemoryCleared(at: Date(), before: "Folded 2 tab groups you have not used today and put 14 tabs in them to sleep.")
+        default: watcher.memoryCleared
+        }
     }
     /// The welcome card, the first time, or in screenshots that ask for it (COOLHEAD_SNAPSHOT_WELCOME).
     var showsWelcome: Bool {
@@ -406,6 +419,12 @@ struct CardView: View {
     @State private var noteFor: String?       // the option it's about, so it shows right under that button
     @State private var copiedFacts = false
     @State private var noteFailed = false      // the note reports a failure (orange, with a way to report it)
+    /// The note says a press worked and did nothing (ChromeLinkServer.didNothing): information in the text color, not a
+    /// success in green. Cleared with the note at the next press.
+    @State private var noteInfo = false
+    /// The note is a reading still to be made again ("measuring again in 45 seconds…"): only its first line is kept for
+    /// the panel's line after memory clears.
+    @State private var noteInterim = false
     // Once an option has done something, its note says what was done, and after `doneWait` the option goes, since it
     // can't be done again, and the next option is recommended (see `Card.after`). `acted` is set by the press that
     // worked and cleared when its option goes, and while it's set the options can't be pressed, so one press is
@@ -452,16 +471,36 @@ struct CardView: View {
         }
     }
 
-    var body: some View { content.onAppear { presetEveryTime(); presetSleep() } }
+    var body: some View {
+        content.onAppear { presetEveryTime(); presetSleep() }
+            .onChange(of: note) { recordMemoryNote() }
+            .onChange(of: noteInterim) { recordMemoryNote() }
+    }
 
-    /// For screenshots (COOLHEAD_SNAPSHOT_SLEEP=measuring, after, small, flat, up, or quit): the card just after "Sleep
-    /// tabs you aren't looking at", with made-up figures, never this Mac's.
+    /// The memory card's note, kept by the watcher, so the panel can say what was done once memory clears and the card
+    /// has gone (Watcher.memoryNote). A reading still to be made again keeps only its first line.
+    func recordMemoryNote() {
+        guard live.causeKey == "memory", let n = note else { return }
+        watcher.memoryNote = noteInterim ? n.components(separatedBy: "\n").first : n
+    }
+
+    /// For screenshots (COOLHEAD_SNAPSHOT_SLEEP=measuring, after, small, flat, up, quit, or none): the card just after "Sleep
+    /// tabs you aren't looking at", with made-up figures, never this Mac's; none: it slept no tabs, with 42 asleep and 3
+    /// kept awake for sound.
     func presetSleep() {
         let before: UInt64 = 5_480_000_000
         let afters: [String: UInt64?] = ["after": 3_330_000_000, "small": before - 55_000_000, "flat": before - 20_000_000,
                                          "up": before + 210_000_000, "quit": nil]
         guard let shot = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SLEEP"], shot == "measuring" || afters[shot] != nil,
-              live.card.fixes.contains(where: { $0.id == "sleep" }) else { return }
+              live.card.fixes.contains(where: { $0.id == "sleep" }) else {
+            if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SLEEP"] == "none", live.card.fixes.contains(where: { $0.id == "sleep" }) {
+                let report = ChromeLink.Report(asleep: 42, held: ["sound": 2, "pinned": 1], session: .init(active: false, tabs: 0), duplicates: 0,
+                                               extensionsResting: 0, level: .balanced, toSleep: 0)
+                note = ChromeLinkServer.nothingSlept(ChromeLinkServer.Summary(connected: true, report: report, toSleep: 0, reports: [report]))
+                noteFor = "sleep"; noteFailed = false; noteInfo = true; acted = true; presetGone()
+            }
+            return
+        }
         note = ChromeParts.gaveBack(count: 12, done: "", before: before, after: afters[shot] ?? nil, measuring: shot == "measuring")
         noteFor = "sleep"; noteFailed = false; acted = true; presetGone()
     }
@@ -628,11 +667,11 @@ struct CardView: View {
     @ViewBuilder var noteView: some View {
         if let n = note {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: noteFailed ? "exclamationmark.circle" : "checkmark.circle")
+                Image(systemName: noteFailed ? "exclamationmark.circle" : noteInfo ? "info.circle" : "checkmark.circle")
                 Text(ui: n).fixedSize(horizontal: false, vertical: true)
             }
             .font(.callout.weight(.medium))
-            .foregroundStyle(noteFailed ? Color.orange : Color.green)
+            .foregroundStyle(noteFailed ? Color.orange : noteInfo ? Ink.text : Color.green)
             // after Run it cooler worked: the offer to do it every time, for something that can have a rule
             // after Run it cooler, or after a limit: Every time, which then carries the limit's level too
             if !noteFailed, noteFor == "cooler" || noteFor == "cpucap", (watcher.isCooled(live) && live.trustKey != nil) || EveryTimeOffer.snapshot {
@@ -663,8 +702,11 @@ struct CardView: View {
 
     func act(_ fix: Fix, until: Date? = nil, level: CPUCap.Level? = nil) {
         // a new press: the last one's note goes, so it never shows under an option that says nothing of its own
-        note = nil; noteFailed = false
+        note = nil; noteFailed = false; noteInfo = false; noteInterim = false
         noteFor = fix.id; pressedKey = fix.doneKey
+        // on the memory card, a press is kept by its title until its note says more, so an option that sets no note (its
+        // steps open under it) is still said once memory clears (Watcher.memoryNote)
+        if live.causeKey == "memory" { watcher.memoryNote = "You chose \(fix.title)." }
         let id = fix.id
         switch fix.kind {
         case .pauseJob:
@@ -710,11 +752,16 @@ struct CardView: View {
                     // its own sentence, or Cool Head's when it gave none (ChromeLinkServer.note)
                     note = ChromeLinkServer.note(a, r)
                     noteFailed = r?.ok != true; acted = r?.ok == true
+                    // worked and did nothing: said as information; for Sleep, in Cool Head's words from the extension's counts
+                    noteInfo = ChromeLinkServer.didNothing(a, r)
+                    if a == .sleepHidden, noteInfo { note = ChromeLinkServer.nothingSlept(ChromeLinkServer.shared.summary) }
                     guard a == .sleepHidden, let r, r.ok, let n = r.count, n > 0 else { return }
+                    noteInterim = true
                     note = ChromeParts.gaveBack(count: n, done: r.done, before: before, after: nil, measuring: true)
                     try? await Task.sleep(for: .seconds(ChromeParts.measureAfter))
                     guard noteFor == id else { return }
                     note = ChromeParts.gaveBack(count: n, done: r.done, before: before, after: ChromeParts.footprintNow(), measuring: false)
+                    noteInterim = false
                 }
             }
         case .unloadModels(let names):
@@ -1261,6 +1308,23 @@ struct UpdateBanner: View {
         case .idle:
             EmptyView()
         }
+    }
+}
+
+/// Memory cleared while its card was open in the panel (Watcher.MemoryCleared): when, then what was done on the card
+/// before it did, in a lighter line.
+struct MemoryClearedLine: View {
+    let cleared: Watcher.MemoryCleared
+    var body: some View {
+        let lines = cleared.lines
+        VStack(alignment: .leading, spacing: 4) {
+            Text(lines[0]).foregroundStyle(Ink.text)
+            ForEach(lines.dropFirst(), id: \.self) { Text(ui: $0).foregroundStyle(Ink.muted) }
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -110,6 +110,47 @@ public final class ChromeLinkServer: @unchecked Sendable {
         }
     }
 
+    /// The presses that count what they did: an answer that worked with a count of 0 did nothing, and the card shows it
+    /// as information in the text color, not as a success (a test user's recording, 30 November 2026: "No tabs needed to
+    /// sleep" showed green with a check, and read as a press that did something). The presses that open something in
+    /// Chrome count nothing, so they're left out, and so is Fold tab groups, whose count is the tabs it put to sleep, not
+    /// the groups it folded: a fold of groups whose tabs were already asleep answers 0 and did something.
+    public static let counting: Set<ChromeLink.Action> = [.sleepHidden, .closeDuplicates, .reloadOld, .restExtensions]
+    public static func didNothing(_ action: ChromeLink.Action, _ answer: ChromeLink.ActionResult?) -> Bool {
+        guard let answer, answer.ok, counting.contains(action) else { return false }
+        return answer.count == 0
+    }
+
+    /// What the card says when "Sleep tabs you aren't looking at" slept none, in Cool Head's words from the extension's
+    /// own counts, in place of its sentence ("No tabs needed to sleep: the rest are in use or held for a reason."), which
+    /// left out the tabs already asleep and said "in use" of tabs the person was not using. The counts are used only when
+    /// every linked profile has reported, so they are never only some profiles'. `asleep` counts only the tabs the
+    /// extension put to sleep (Chrome's own Memory Saver unloads others it does not count), so with none of its own asleep
+    /// the card says what Cool Head knows without a figure. `held` counts awake tabs kept awake for a reason, the
+    /// one in front of a window among them.
+    public static func nothingSlept(_ s: Summary) -> String {
+        let plain = "No tab to sleep now. The tabs out of sight are already asleep or kept awake."
+        guard !s.linked.isEmpty, s.linked.allSatisfy({ $0 != nil }) else { return plain }
+        let t = together(s.reports)
+        guard t.asleep > 0 else { return plain }
+        let asleep = "Slept no tabs. \(t.asleep) \(t.asleep == 1 ? "tab" : "tabs") out of sight \(t.asleep == 1 ? "is" : "are") already asleep"
+        let held = t.held.values.reduce(0) { $0 + max(0, $1) }
+        guard held > 0 else { return asleep + "." }
+        // the reason most tabs are held for, as an example; the first in the extension's order when two hold as many
+        var top: (reason: String, many: String, one: String)? = nil
+        for e in heldExamples where (t.held[e.reason] ?? 0) > (top.map { t.held[$0.reason] ?? 0 } ?? 0) { top = e }
+        guard let top else { return asleep + ", and \(held) \(held == 1 ? "is" : "are") kept awake." }
+        // the example in the plural only when that reason holds more than one tab
+        let example = (t.held[top.reason] ?? 0) > 1 ? top.many : top.one
+        return asleep + (held == 1 ? ", and 1 is kept awake: \(top.one)." : ", and \(held) are kept awake, like \(example).")
+    }
+    /// The extension's reasons a tab stays awake (PROTOCOL.md, `held`), in the order its Protected list shows them, as an
+    /// example of the tabs kept awake.
+    static let heldExamples: [(reason: String, many: String, one: String)] = [
+        ("call", "tabs on a call", "a tab on a call"), ("screen", "tabs sharing the screen", "a tab sharing the screen"),
+        ("typing", "tabs with unsent typing", "a tab with unsent typing"), ("sound", "tabs playing sound", "a tab playing sound"),
+        ("kept", "tabs you keep", "a tab you keep"), ("pinned", "pinned tabs", "a pinned tab"), ("session", "tabs in a session", "a tab in a session")]
+
     /// The extension's report for the memory card's Nerdy stuff: only while Cool Head counts the extension as linked
     /// (ChromeCompanion.Status), so a report left from a link that dropped is never shown as now.
     public static func forNerdy(_ s: Summary, companion: ChromeCompanion.Status?) -> Summary? {

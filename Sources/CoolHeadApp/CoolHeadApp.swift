@@ -770,6 +770,7 @@ final class MenuPanel: NSPanel {
     func show(under button: NSStatusBarButton) {
         anchor = button
         for source in CardSources.all { source.panelOpened() }     // each at most once a minute
+        Watcher.shared.panelOpened()                                // so memory clearing is said only to the open panel
         PanelFocus.shared.opened += 1
         PanelFocus.shared.visible = true
         applyLook()
