@@ -200,7 +200,12 @@ public struct CardTemplate: Equatable {
                 return cal.isDateInToday(t) || cal.isDateInTomorrow(t) ? "It finishes at about \(Fmt.time(t))." : "It finishes on \(Fmt.day(t))."
             case .almostDone: return "It is almost done."
             case .almostFull: return "It is low."
-            case .almostFullAt(let t): return "At this rate, it will be low by about \(Fmt.time(t))."
+            // like finishAt: today with its clock time; tomorrow or later, its day alone, with the time in Nerdy stuff,
+            // so the verdict stays 3 to 6 words
+            case .almostFullAt(let t):
+                let cal = Calendar.current
+                if cal.isDateInToday(t) { return "It gets low at about \(Fmt.time(t))." }
+                return cal.isDateInTomorrow(t) ? "It gets low tomorrow." : "It gets low on \(Fmt.day(t))."
             }
         }
 

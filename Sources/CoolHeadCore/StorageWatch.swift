@@ -245,7 +245,7 @@ public enum StorageWatch {
             guard let f, let at = almostFullAt(free: last.free, fall: f, now: now), at.timeIntervalSince(now) <= horizon else { return [] }
             let (evidence, effect, fixes) = words(cause, f)
             card = Card(state: .unknown,
-                        CardTemplate("Your Mac's storage", .words("is still filling after \(Fmt.duration(Double(f.hours) * 3600)), by about \(rate(f)) an hour"),
+                        CardTemplate("Your Mac's storage", .words("is still filling, by about \(rate(f)) an hour"),
                                      .almostFullAt(at), evidence: evidence, effect: effect),
                         fixes: fixes)
             falling = true
@@ -256,7 +256,7 @@ public enum StorageWatch {
             if let f {
                 evidence.append("It fell by about \(rate(f)) an hour in the last \(Fmt.duration(Double(f.hours) * 3600)).")
                 if cause != .unknown {
-                    let (e, _, causeFixes) = words(cause, f)
+                    let (e, _, causeFixes) = words(cause, f, timeSaid: true)
                     evidence += e
                     fixes += causeFixes.filter { $0.id != "disk" }
                 }
@@ -299,7 +299,8 @@ public enum StorageWatch {
     }
 
     /// The evidence, effect, and options for a cause, on a falling card.
-    static func words(_ cause: Cause, _ f: Fall) -> (evidence: [String], effect: [String], fixes: [Fix]) {
+    /// `timeSaid`: the card has already said how long storage fell, so a writer's time is "that time", not the figure again.
+    static func words(_ cause: Cause, _ f: Fall, timeSaid: Bool = false) -> (evidence: [String], effect: [String], fixes: [Fix]) {
         let hours = Fmt.duration(Double(f.hours) * 3600)
         var disk = MemoryAdvice.freeDisk; disk.recommended = false
         switch cause {
@@ -317,7 +318,7 @@ public enum StorageWatch {
             let part = parts[w.name]
             let who = part?.plain ?? w.name
             if w.name == "iconservicesagent" {
-                return (["\(who) probably causes it: it wrote \(gbText(w.bytes)) in the same \(hours)."], [full] + [part?.note].compactMap { $0 },
+                return (["\(who) probably causes it: it wrote \(gbText(w.bytes)) \(timeSaid ? "in that time" : "in the same \(hours)")."], [full] + [part?.note].compactMap { $0 },
                         [clearIcons, restartForIcons, disk])
             }
             var fixes: [Fix] = []
@@ -327,7 +328,7 @@ public enum StorageWatch {
             }
             fixes.append(Card.lookUp("\(w.name) fills storage on Mac", recommended: fixes.isEmpty))
             fixes.append(disk)
-            return (["\(who) probably causes it: it wrote \(gbText(w.bytes)) in the same \(hours)."], [full] + [part?.note].compactMap { $0 }, fixes)
+            return (["\(who) probably causes it: it wrote \(gbText(w.bytes)) \(timeSaid ? "in that time" : "in the same \(hours)")."], [full] + [part?.note].compactMap { $0 }, fixes)
         case .unknown:
             disk.recommended = true
             return (["Cool Head cannot see what fills it: no folder it can read grew this much, and no app or program wrote this much.",

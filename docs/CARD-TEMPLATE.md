@@ -55,7 +55,7 @@ One sentence each, from a closed list; no card writes its own. A card whose read
 | It probably leaks memory. | it grew with the same windows open |
 | It probably forgot to stop. | it keeps the Mac awake while it does almost nothing |
 | It may fail. | a drive that reports errors or a fault |
-| At this rate, it will be low by about 8:30am. | storage is falling, and at its rate reaches 30 GB free within 3 days |
+| It gets low at about 8:30am. | storage is falling, and at its rate reaches 30 GB free within 3 days ("It gets low tomorrow." or "on 3 December." when later, with the time in Nerdy stuff) |
 | It is low. | storage has less than 30 GB free |
 | It needs a repair. | a battery that macOS or its controller says needs one |
 | The battery drains while plugged in. | the charger gives less than the Mac uses |
