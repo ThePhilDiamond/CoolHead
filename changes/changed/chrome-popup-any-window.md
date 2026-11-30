@@ -1,1 +1,0 @@
-- Cool Head for Chrome's popup opens from Cool Head, or from the Save this window shortcut, even when the Chrome window in front can't show it (an app's own window, or Chrome behind another app): it brings the last Chrome window you used forward and opens there, where it used to report "Could not find an active browser window" as an error.

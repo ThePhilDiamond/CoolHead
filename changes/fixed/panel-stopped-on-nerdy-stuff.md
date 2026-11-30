@@ -1,1 +1,0 @@
-- Cool Head no longer stops when a card's Nerdy stuff is opened or closed; the panel's window now takes its size only from what it shows.

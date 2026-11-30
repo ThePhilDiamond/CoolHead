@@ -1,1 +1,0 @@
-- Settings is in two tabs, General and Look, so it fits in the panel without scrolling; it opens on the tab you last used.

@@ -1013,6 +1013,12 @@ struct WhatsNewCard: View {
 /// versions of CHANGELOG.md.
 enum WhatsNew {
     static let notes: [String: [String]] = [
+        "0.22.0": [
+            "Every card is written to one template in simple English, and each option has a tag for what it does: Fixes the cause, Helps, Helps later, or Tells you more.",
+            "Nerdy stuff has the same five parts on every card, each figure with where it came from in macOS. Verbose mode, in Settings, shows a card's key figures in place of its explanation.",
+            "Settings is in two tabs, General and Look, with Appearance: System, Light, or Dark. The gauges at the top are now three dials.",
+            "Cool Head for Chrome's next update lists tabs open for days to reload, says when Gmail's Chat is loaded, and saves a window to reopen later.",
+        ],
         "0.21.0": [
             "Limit it: when an app is still busy a few minutes after Run it cooler, a slider holds it to Barely running, Slow and steady, or Half speed, and it runs at full speed while you're using it.",
             "Managed by Cool Head has one slider for anything slowed and a This once | Every time switch; Full speed on an Every time line lasts until the app quits.",

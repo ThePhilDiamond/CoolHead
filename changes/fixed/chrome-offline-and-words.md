@@ -1,1 +1,0 @@
-- Cool Head for Chrome no longer puts tabs to sleep or reloads them while Chrome is offline with Do not sleep tabs while you're offline on, whether Cool Head, the popup, or a keyboard shortcut asks, and says when tabs sleep in the same words as Cool Head.
