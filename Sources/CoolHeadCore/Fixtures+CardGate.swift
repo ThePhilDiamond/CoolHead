@@ -2,7 +2,8 @@ import Foundation
 
 /// The card gate (docs/CARD-TEMPLATE.md, What the selftest checks): on every sample card and every varied card the
 /// card-template check reads, each figure is said once, and the headline keeps its length (the first sentence at
-/// most 14 words, the verdict 3 to 6).
+/// most 14 words, the verdict 3 to 6, and a verdict that leads the headline at most 14, as the first sentence); the
+/// lines under a trusted card keep the word list.
 extension Fixture {
     static func cardGateSamples(_ now: Date) -> [(String, Card)] { [] }
 
@@ -90,7 +91,7 @@ extension Fixture {
     static func wordCount(_ s: String) -> Int { s.split(whereSeparator: \.isWhitespace).count }
 
     /// Every verdict, for the length check on verdicts no card in the samples uses, and a forecast in each of its
-    /// forms: today, tomorrow, and another day ("It will finish at about 3:29am on 3 December."). `verdictPosition` has
+    /// forms: today, tomorrow, and another day ("It finishes on 3 December."). `verdictPosition` has
     /// no default, so a new verdict stops the build until it has a place, and headline-reader checks that the list
     /// holds every place, so one left out of the list fails too.
     static func everyVerdict(_ now: Date) -> [CardTemplate.Verdict] {
@@ -131,19 +132,29 @@ extension Fixture {
         }
     }
 
-    /// Verdicts outside 3 to 6 words, each with its count.
-    static func verdictProblems(_ sentences: [String]) -> [String] {
-        sentences.filter { !(3...6).contains(wordCount($0)) }.map { "verdict \($0) (\(wordCount($0)) words)" }
+    /// The verdicts that lead the headline (`CardTemplate.verdictFirst`, the memory card's): held to the first
+    /// sentence's 14 words, where the verdict is the first sentence, not to a verdict's 3 to 6.
+    static func leads(_ v: CardTemplate.Verdict) -> Bool {
+        switch v {
+        case .lowOnMemory, .veryLowOnMemory: return true
+        default: return false
+        }
+    }
+
+    /// Verdicts outside 3 to 6 words, or over 14 for verdicts that lead the headline, each with its count.
+    static func verdictProblems(_ sentences: [String], leading: Bool = false) -> [String] {
+        sentences.filter { leading ? wordCount($0) > 14 : !(3...6).contains(wordCount($0)) }.map { "verdict \($0) (\(wordCount($0)) words)" }
     }
 
     /// The headline's length (notes/card-template-grammar.md, Each slot's grammar): each sentence that is not the
-    /// verdict at most 14 words, and the verdict 3 to 6. Each problem with the sentence and its count.
+    /// verdict at most 14 words, and the verdict 3 to 6; a verdict that leads the headline is its first sentence, and
+    /// held to 14. Each problem with the sentence and its count.
     static func headlineProblems(_ c: Card) -> [String] {
-        let verdict = c.template?.verdict?.sentence
+        let verdict = c.template?.verdict?.sentence, leading = c.template?.verdictFirst == true
         var out: [String] = []
-        for s in CardTemplate.split(c.headline) {
+        for (i, s) in CardTemplate.split(c.headline).enumerated() {
             let n = wordCount(s)
-            if s == verdict {
+            if s == verdict && !(leading && i == 0) {
                 if !(3...6).contains(n) { out.append("verdict of \(n) words (\(s))") }
             } else if n > 14 {
                 out.append("first sentence of \(n) words (\(s))")
@@ -175,7 +186,7 @@ extension Fixture {
             (made("Logic Pro 11 Beta uses 5 GB.", "", [Fix(id: "q", title: "Quit Logic Pro 11 Beta", consequence: "This closes it.", kind: .quitApp("/Applications/Logic Pro.app"))], names: ["Logic Pro 11 Beta"]), []),
         ]
         var placeMiss = places.filter { repeatedFigures($0.0) != $0.1 }.map { "\($0.0.headline) gave \(repeatedFigures($0.0)), not \($0.1)" }
-        let under = repeatedFigures(made("Site is still busy after 8 hours.", "", []), also: [("trust", "You trust Site, but it is still busy after more than 8 hours.")])
+        let under = repeatedFigures(made("Site is still busy after 8 hours.", "", []), also: [("trust", "You trust Site, but it is busy for 8 hours.")])
         if under != ["8 hour: headline, trust"] { placeMiss.append("a line under the headline gave \(under)") }
         // verbose mode: the reading's figure is in the headline there, so a figure the explanation says too is a repeat
         let busy = Card(state: .working, CardTemplate("Site", .coresFor(1.5, 3600), .moreThanUsual, evidence: ["It uses about 1.5 cores."]), fixes: [])
@@ -192,23 +203,33 @@ extension Fixture {
                       : (["read \(read)"] + placeMiss + inputs.map { "\($0) not read" } + ["\(catalogue) catalogue cards for \(Pattern.catalogue.count) entries"]).joined(separator: "; "))
         // figure-once: every card the gate reads, as it reads normally and in verbose mode (where the readings carry
         // their figures), and the trust line under a trusted job's card, at each of its limits
+        // a made-up card with a repeat, and a made-up trust line that repeats its headline's figure, go through the same
+        // sweeps and must be found, so a sweep that reads nothing fails, as it would not if only a pass were expected
         var repeats: [String] = []
-        for (id, c) in cards {
+        for (id, c) in cards + [("made-up", made("Site is still busy after 3 hours.", "It waits 3 hours.", []))] {
             repeats += repeatedFigures(c).map { "\(id) \($0)" }
             repeats += repeatedFigures(verboseCard(c)).filter { !repeatedFigures(c).contains($0) }.map { "\(id) verbose \($0)" }
         }
         let trusted = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "export.py"], cwd: "/Users/x/Photos",
                                       start: now.addingTimeInterval(-40 * 3600), cores: 1.5)
+        var underCards: [(String, Card, String)] = [("made-up", made("Site is still busy after 8 hours.", "", []), "You trust Site, but it is busy for 8 hours.")]
         for (hours, thermal) in [(3.0, "nominal"), (3.0, "serious"), (8.1, "nominal"), (9.5, "nominal"), (30, "nominal")] {
             let busy = hours * 3600
             let c = Card.make(trusted, now: now, busySince: now.addingTimeInterval(-busy))
             let line = Trust.overLimit(state: c.state, thermal: thermal, busyFor: busy).map { Trust.flaggedNote(name: "export.py", why: $0) } ?? Trust.promise
-            repeats += repeatedFigures(c, also: [("trust", line)]).filter { !repeatedFigures(c).contains($0) }.map { "trusted job after \(hours) hours \($0)" }
+            underCards.append(("trusted job after \(hours) hours", c, line))
         }
-        let figureOnce = ("figure-once", repeats.isEmpty,
-                          repeats.isEmpty ? "all \(cards.count) cards say each figure once" : "\(repeats.count) repeats: " + repeats.joined(separator: "; "))
+        for (label, c, line) in underCards {
+            repeats += repeatedFigures(c, also: [("trust", line)]).filter { !repeatedFigures(c).contains($0) }.map { "\(label) \($0)" }
+        }
+        let madeRepeats = ["made-up 3 hour: headline, explanation", "made-up 8 hour: headline, trust"]
+        let repeatsFound = madeRepeats.allSatisfy(repeats.contains)
+        repeats.removeAll { madeRepeats.contains($0) }
+        let figureOnce = ("figure-once", repeatsFound && repeats.isEmpty,
+                          repeatsFound && repeats.isEmpty ? "all \(cards.count) cards say each figure once, and the made-up repeats are found"
+                          : (repeatsFound ? "" : "a made-up repeat not found; ") + "\(repeats.count) repeats: " + repeats.joined(separator: "; "))
         // headline-reader: the count on made-up headlines, a reading of 14 words and one of 15, a verdict of 4 words and
-        // one of 11, and a verdict that leads the headline
+        // one of 11, the same 11 leading the headline (held to 14), and a leading verdict of 15
         func head(_ reading: String, _ v: CardTemplate.Verdict?, first: Bool = false) -> [String] {
             headlineProblems(Card(state: .working, CardTemplate("Photo Export", .words(reading), v, verdictFirst: first), fixes: []))
         }
@@ -216,19 +237,51 @@ extension Fixture {
         let measureOK = head(thirteen, .moreThanUsual).isEmpty
             && head(thirteen + " twelve", .moreThanUsual) == ["first sentence of 15 words (Photo Export \(thirteen) twelve.)"]
             && head("is done", .lowOnMemory) == ["verdict of 11 words (\(CardTemplate.Verdict.lowOnMemory.sentence))"]
-            && head("uses the most, 5.1 GB", .lowOnMemory, first: true) == ["verdict of 11 words (\(CardTemplate.Verdict.lowOnMemory.sentence))"]
-            && head("is done", nil).isEmpty && wordCount("It will finish at about 3:45pm.") == 6
+            && head("uses the most, 5.1 GB", .lowOnMemory, first: true).isEmpty
+            && head("is done", nil).isEmpty && wordCount("It finishes at about 3:45pm.") == 5
             && verdictProblems(["It is stuck.", "Stuck.", "One two three four five six seven."]) == ["verdict Stuck. (1 words)", "verdict One two three four five six seven. (7 words)"]
+            && verdictProblems(["Seven words lead the headline on this card.", "\(thirteen) twelve thirteen fourteen."], leading: true) == ["verdict \(thirteen) twelve thirteen fourteen. (15 words)"]
+            && everyVerdict(now).filter(leads).count == 2
             // 23 verdicts: a new one adds its place in verdictPosition, in everyVerdict, and here
             && Array(Set(everyVerdict(now).map(verdictPosition))).sorted() == Array(0...22) && Set(everyVerdict(now).map(\.sentence)).count == 25
-        let headReader = ("headline-reader", measureOK, measureOK ? "14 words pass and 15 fail; a verdict of 4 passes and 11 fails, leading or not" : "the count is wrong on made-up headlines")
+        let headReader = ("headline-reader", measureOK, measureOK ? "14 words pass and 15 fail; a verdict of 4 passes and 11 fails, and passes when it leads; a leading verdict of 15 fails" : "the count is wrong on made-up headlines")
         // headline-length: every card's headline, and every verdict, used by a sample or not
+        // each sweep with a made-up headline of 15 words, a verdict of 1, and a leading verdict of 15, which must be found
         var long: [String] = []
-        for (id, c) in cards { long += headlineProblems(c).map { "\(id): \($0)" } }
-        let verdicts = verdictProblems(everyVerdict(now).map(\.sentence))
+        for (id, c) in cards + [("made-up", made("Photo Export \(thirteen) twelve.", "", []))] { long += headlineProblems(c).map { "\(id): \($0)" } }
+        var verdicts = verdictProblems(everyVerdict(now).filter { !leads($0) }.map(\.sentence) + ["Stuck."])
+            + verdictProblems(everyVerdict(now).filter(leads).map(\.sentence) + ["\(thirteen) twelve thirteen fourteen."], leading: true)
+        let madeLong = ["made-up: first sentence of 15 words (Photo Export \(thirteen) twelve.)"], madeVerdicts = ["verdict Stuck. (1 words)", "verdict \(thirteen) twelve thirteen fourteen. (15 words)"]
+        let longFound = madeLong.allSatisfy(long.contains) && madeVerdicts.allSatisfy(verdicts.contains)
+        long.removeAll { madeLong.contains($0) }
+        verdicts.removeAll { madeVerdicts.contains($0) }
+        if !longFound { verdicts.append("a made-up long headline or verdict not found") }
+        // a forecast 3 days off gives its day, and its clock time is in Nerdy stuff (Evidence.lines)
+        let finish = now.addingTimeInterval(3 * 24 * 3600)
+        let far = Evidence.sample(name: "Python", path: "/opt/homebrew/bin/python3", args: ["python3", "build.py"], cwd: "/Users/x/Photo Export",
+                                  start: now.addingTimeInterval(-7200), cores: 6,
+                                  progress: Progress(file: "/tmp/build.log", line: "100/26512 passages", done: 100, total: 26512, unit: "passages",
+                                                     minutesLeft: 3 * 24 * 60, lineTime: now))
+        let farHead = Card.make(far, now: now, busySince: now.addingTimeInterval(-7200)).headline
+        if !farHead.hasSuffix(" It finishes on \(Fmt.day(finish)).") || !far.lines().contains("Finishes: about \(Fmt.time(finish))") {
+            verdicts.append("a forecast 3 days off: \(farHead) with Nerdy stuff \(far.lines().filter { $0.hasPrefix("Finishes") })")
+        }
         let headline = ("headline-length", long.isEmpty && verdicts.isEmpty,
-                        long.isEmpty && verdicts.isEmpty ? "all \(cards.count) cards: first sentence at most 14 words, verdict 3 to 6; every verdict 3 to 6"
+                        long.isEmpty && verdicts.isEmpty ? "all \(cards.count) cards: first sentence at most 14 words, verdict 3 to 6 (14 when it leads); every verdict too, and a forecast's clock time in Nerdy stuff when it is days off; the made-up ones found"
                         : (long + verdicts).joined(separator: "; "))
-        return [reader, figureOnce, headReader, headline]
+        // trust-words: every line under a trusted card, with card-template's word check (the lines are not written from
+        // the template, so card-template does not read them): each reason a trusted card is shown anyway, the memory
+        // card's line at both levels, and the promise
+        let reasons = [Trust.overLimit(state: .stalled, thermal: "nominal", busyFor: 60), Trust.overLimit(state: .working, thermal: "serious", busyFor: 60),
+                       Trust.overLimit(state: .working, thermal: "nominal", busyFor: Trust.limitHours * 3600)].compactMap { $0 }
+        let lines = reasons.map { Trust.flaggedNote(name: "export.py", why: $0) } + [false, true].map { Trust.memoryNote(name: "Chat", critical: $0) } + [Trust.promise]
+        var wordProblems: [String] = []
+        for l in lines {
+            wordProblems += CardTemplate.problems(Card(state: .unknown, headline: l, explanation: "", fixes: [])).map { "\(l) \($0)" }
+        }
+        let trustOK = reasons.count == 3 && wordProblems.isEmpty
+        let trust = ("trust-words", trustOK, trustOK ? "all \(lines.count) lines under a trusted card keep the word list"
+                     : "\(reasons.count) reasons; " + wordProblems.joined(separator: "; "))
+        return [reader, figureOnce, headReader, headline, trust]
     }
 }

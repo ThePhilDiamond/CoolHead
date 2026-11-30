@@ -43,7 +43,7 @@ One sentence each, from a closed list; no card writes its own. A card whose read
 | This is more than usual. | more than this kind of thing normally uses or does |
 | It is not busy now. | it was busy, and isn't now |
 | Wait a few minutes. | it just started; Cool Head checks again |
-| It will finish at about 2:30pm. | a forecast from its own progress |
+| It finishes at about 2:30pm. | a forecast from its own progress; a day or more away, "It finishes on 3 December." with the clock time in Nerdy stuff |
 | It is almost done. | its own estimate has passed |
 | It is probably stuck. | no progress for a while, from what Cool Head sees |
 | It is stuck. | shown directly |
@@ -56,7 +56,7 @@ One sentence each, from a closed list; no card writes its own. A card whose read
 | It probably forgot to stop. | it keeps the Mac awake while it does almost nothing |
 | It may fail. | a drive that reports errors or a fault |
 | It needs a repair. | a battery that macOS or its controller says needs one |
-| The battery drains even when it is plugged in. | the charger gives less than the Mac uses |
+| The battery drains while plugged in. | the charger gives less than the Mac uses |
 | It is probably harmful. | a program pretending to be macOS's or Apple's |
 
 The memory verdict says what apps and programs are doing, not what the Mac lacks: the fix is to close something, and a Mac's memory can't be added to.

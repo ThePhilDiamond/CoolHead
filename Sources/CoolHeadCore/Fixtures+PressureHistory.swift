@@ -120,8 +120,8 @@ extension Fixture {
         Trust.defaults = savedTrust
         UserDefaults.standard.removePersistentDomain(forName: trustSuite)
         let w = Watcher()
-        review.append(("memory-trust-never-calms", !tight.trusted && tight.trustNote == "You trust Chat, but memory is tight." && w.signs([tight]).memoryTight
-                       && !veryTight.trusted && veryTight.trustNote == "You trust Chat, but memory is very tight." && w.signs([veryTight]).memoryCritical,
+        review.append(("memory-trust-never-calms", !tight.trusted && tight.trustNote == "You trust Chat, but your Mac's memory is almost full." && w.signs([tight]).memoryTight
+                       && !veryTight.trusted && veryTight.trustNote == "You trust Chat, but your Mac's memory is full." && w.signs([veryTight]).memoryCritical,
                        (tight.trustNote ?? "no note") + " | " + (veryTight.trustNote ?? "no note")))
 
         // the first look: no "All calm" before the first full reading (an update relaunch opened the panel 1.5 seconds in,

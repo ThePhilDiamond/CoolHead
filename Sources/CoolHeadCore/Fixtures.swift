@@ -399,9 +399,9 @@ public struct Fixture {
         let keys = Trust.key(scriptJob) == "script:/Users/x/Photos/export.py" && Trust.key(fooHelper) == "app:/Applications/Foo.app" && Trust.key(system) == nil
         let limits = Trust.overLimit(state: .working, thermal: "fair", busyFor: 3600) == nil
             && Trust.overLimit(state: .unknown, thermal: "nominal", busyFor: 7 * 3600) == nil
-            && Trust.overLimit(state: .stalled, thermal: "nominal", busyFor: 60) == "it looks stuck"
+            && Trust.overLimit(state: .stalled, thermal: "nominal", busyFor: 60) == "it is probably stuck"
             && Trust.overLimit(state: .working, thermal: "serious", busyFor: 60) == "your Mac is hot"
-            && Trust.overLimit(state: .working, thermal: "nominal", busyFor: 9 * 3600)?.contains("8 hours") == true
+            && Trust.overLimit(state: .working, thermal: "nominal", busyFor: 9 * 3600) == "it is busy past the limit for trusted programs"
         var calm = LiveCard(id: "3-unknown", pid: 3, card: Card(state: .unknown, headline: "", explanation: "", fixes: []), details: [])
         calm.trusted = true
         review.append(("trust-has-limits", keys && limits && !calm.needsLook && calm.severity == 0,

@@ -220,7 +220,7 @@ public enum BackgroundWork {
                                                   evidence: ["It is a part of macOS, so this is a fault in macOS that only Apple can fix."],
                                                   effect: ["Cool Head does not know the cause."]),
                     fixes: [Fix.openApp("update", "Check for a macOS update", bundle: systemSettings, steps: "Choose \(Fmt.path("General", "Software Update")).", recommended: true),
-                            Fix.openApp("feedback", "Tell Apple", bundle: feedbackAssistant, steps: "Choose New Feedback, then macOS, and say that \(e.name) was busy for \(long)."),
+                            Fix.openApp("feedback", "Tell Apple", bundle: feedbackAssistant, steps: "Choose New Feedback, then macOS, and say how long \(e.name) was busy, and that a restart did not help."),
                             Card.share])
     }
 

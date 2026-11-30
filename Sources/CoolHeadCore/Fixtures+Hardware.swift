@@ -65,7 +65,7 @@ extension Fixture {
         let chargeOK = why == [.onHold(80), .tooWarm(42), .chargerTooWeak(30), .unknown]
             && charging.notCharging == nil && unplugged.notCharging == nil && full.notCharging == nil
             && headlines(HardwareReport(battery: plugged(80))) == ["Charging is on hold at 80%. This is normal."]
-            && headlines(HardwareReport(battery: plugged(60, watts: -8))) == ["The charger does not give enough power. The battery drains even when it is plugged in."]
+            && headlines(HardwareReport(battery: plugged(60, watts: -8))) == ["The charger does not give enough power. The battery drains while plugged in."]
             && HardwareReport(battery: plugged(60)).cards(now: now).first?.card.explanation.contains("charger, then restart the Mac.") == true
             && HardwareReport(battery: plugged(60), appleSilicon: false).cards(now: now).first?.card.explanation.contains("SMC") == false
         review.append(("hardware-not-charging", chargeOK, why.map { "\($0.map { "\($0)" } ?? "none")" }.joined(separator: ", ")))

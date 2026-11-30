@@ -25,6 +25,10 @@ public struct Pattern {
     public var whenLong: String = "Search the web"
     /// What acting would risk, shown under the action.
     public var risk: String? = nil
+    /// The steps after `whenLong`, where they are not `risk` itself: the risk says what acting costs, once, and the steps
+    /// say what to do (figure-once: a step that copies the risk says its figures twice). Read where the card shows steps
+    /// (CatalogueCard's guide), so an entry with steps is one whose advice opens no app.
+    public var steps: [String]? = nil
     /// Where the claim comes from: an Apple support article, a man page, or a test anyone can repeat.
     public let source: String
     /// True once someone has checked the source says what the entry says (link it in the pull request).
@@ -83,7 +87,7 @@ extension Pattern {
                 doing: "Time Machine is backing up", usually: "A backup can take a while after many files change, and it stops on its own.", usualHours: 3, endsOnItsOwn: false,
                 source: "Apple: Back up your Mac with Time Machine"),
         Pattern(id: "background-downloads", names: ["nsurlsessiond"], symptoms: [.battery],
-                doing: "macOS is downloading or uploading something for an app (App Store, iCloud, or another app)",
+                doing: "macOS is downloading or uploading something for the App Store, iCloud, or another app",
                 usually: "It happens while updates, backups, or syncs transfer.", usualHours: 3,
                 source: "Apple developer documentation: URLSession background transfers"),
         Pattern(id: "icloud-sync", names: ["bird", "cloudd"], symptoms: [.heat, .battery],
@@ -142,7 +146,8 @@ extension Pattern {
                 doing: "macOS is syncing your contacts",
                 usually: "It takes a few minutes after contacts change or you add an account.", usualHours: 0.25,
                 whenLong: "Remove Contacts widgets",
-                risk: "On macOS 26.4 and later, the cause is probably a Contacts widget. If it continues, turn off Contacts for one account at a time in Internet Accounts. Its contacts return when you turn it on again.",
+                risk: "On macOS 26.4 and later, the cause is probably a Contacts widget. An account's contacts return when you turn its Contacts on again.",
+                steps: ["If it continues, turn off Contacts for one account at a time in Internet Accounts."],
                 source: "Forum reports: peopled at 70 to 80% CPU with CallHistorySyncHelper on macOS 26.4 and 26.5, eased by removing the Contacts widget (Apple Community 256271160, 256300560); contactsd looping while syncing Exchange or Google contacts on 26.1 and 26.3 (Apple Developer Forums 809986; Apple Community 256251080)."),
         Pattern(id: "messages-sync", names: ["IMDPersistenceAgent", "imagent"], symptoms: [.heat, .battery],
                 doing: "Messages is syncing with iCloud",

@@ -651,8 +651,13 @@ public enum Fmt {
         if cal.isDateInToday(d) { return s }
         if cal.isDateInTomorrow(d) { return "\(s) tomorrow" }
         if cal.isDateInYesterday(d) { return "\(s) yesterday" }
-        let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.dateFormat = "d MMMM"
-        return "\(s) on \(day.string(from: d))"
+        return "\(s) on \(day(d))"
+    }
+
+    /// A day alone: 3 December.
+    public static func day(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "d MMMM"
+        return f.string(from: d)
     }
 
     public static func duration(_ s: TimeInterval) -> String {

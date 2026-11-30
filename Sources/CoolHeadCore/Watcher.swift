@@ -1478,6 +1478,7 @@ extension Evidence {
         if let g = gpuShare { out.append("Graphics chip: \(Fmt.share(g)) of it now") }
         for w in writing.prefix(3) { out.append("Writing: \(w)") }
         if let p = progress { out.append("Progress: \(p.line) (written \(Fmt.time(p.lineTime)))") }
+        if let f = progress?.finish, f > Date() { out.append("Finishes: about \(Fmt.time(f))") }
         for l in locks.prefix(2) { out.append("Lock: \((l.path as NSString).lastPathComponent)" + (l.note.map { ", \($0)" } ?? "")) }
         return out
     }

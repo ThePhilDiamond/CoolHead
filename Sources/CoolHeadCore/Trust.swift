@@ -33,20 +33,21 @@ public enum Trust {
     }
 
     /// What it means to trust something, in one line, for the card.
-    public static let promise = "Trusted. We still flag it if it looks stuck, your Mac gets hot, or it runs nonstop for \(Int(limitHours)) hours."
+    public static let promise = "Trusted. Cool Head still shows it if it is probably stuck, your Mac gets hot, or it is busy for \(Int(limitHours)) hours."
 
-    /// The line under a trusted card that is flagged anyway: "You trust export.py, but it is still busy after more
-    /// than 8 hours." Its own function, so the selftest reads the line the panel shows (figure-once).
+    /// The line under a trusted card that is flagged anyway: "You trust export.py, but it is busy past the limit for
+    /// trusted programs." The limit's figure is in the promise, not here, where the headline gives how long it is busy
+    /// (figure-once). Its own function, so the selftest reads the line the panel shows.
     public static func flaggedNote(name: String, why: String) -> String { "You trust \(name), but \(why)." }
 
     /// The line under the memory card when its biggest user is trusted.
-    public static func memoryNote(name: String, critical: Bool) -> String { "You trust \(name), but memory is \(critical ? "very tight" : "tight")." }
+    public static func memoryNote(name: String, critical: Bool) -> String { "You trust \(name), but your Mac's memory is \(critical ? "full" : "almost full")." }
 
     /// Why a trusted item is flagged anyway, in a few words, or nil while it is within its limits.
     public static func overLimit(state: JobState, thermal: String, busyFor: TimeInterval) -> String? {
-        if state == .stalled { return "it looks stuck" }
+        if state == .stalled { return "it is probably stuck" }
         if thermal == "serious" || thermal == "critical" { return "your Mac is hot" }
-        if busyFor >= limitHours * 3600 { return "it is still busy after more than \(Int(limitHours)) hours" }
+        if busyFor >= limitHours * 3600 { return "it is busy past the limit for trusted programs" }
         return nil
     }
 
