@@ -24,6 +24,9 @@ extension Fixture {
         if let c = BrowserTampering.cards(policies: [], managed: false, scripted: [
             BrowserTampering.Scripted(pid: 4100, browser: "Google Chrome", bundle: chrome, parent: "node", folder: NSHomeDirectory() + "/Downloads/helper-ext")]).first { out.append(("browser-scripted", c)) }
         if let c = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 40, every: 1800, ago: 900, now: now), now: now).first { out.append(("crash-loop", c)) }
+        if let c = CrashLoops.cards(crashes("Google Chrome Helper (Renderer)", bundle: "com.google.Chrome.helper.renderer", 5, every: 600, ago: 5 * 3600, now: now), now: now).first { out.append(("crash-loop-stopped", c)) }
+        if let c = CrashLoops.cards(crashes("coolhead-test-a", bundle: "", 3, every: 1, now: now) + crashes("coolhead-test-b", bundle: "", 1, every: 1, now: now)
+                                    + crashes("Google Chrome for Testing", bundle: "com.google.chrome.for.testing", 2, every: 1, now: now), now: now).first { out.append(("crash-test-tools", c)) }
         for (id, r) in hardwareReports(now) { for (i, c) in r.cards(now: now).enumerated() { out.append(("hardware-\(id)-\(i)", c)) } }
         // a hang, fast charging, and warm with no cause, made up
         if let f = Fixture.all(now).first {

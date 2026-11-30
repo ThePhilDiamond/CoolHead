@@ -50,6 +50,7 @@ enum GoldenRanking {
     cap-offered · job · unknown · → cpucap · cpucap, lookup, share
     cap-half · - · unknown · → cpucap · cpucap
     crash-loop · - · unknown · → lookup · lookup, console
+    crash-loop-helpers · - · unknown · → lookup · lookup, console
     crash-loop-stopped · - · quiet · → none · console
     crash-test-tools · - · quiet · → none · console
     disguise-macos-name · disguise · unknown · → remove · remove, share

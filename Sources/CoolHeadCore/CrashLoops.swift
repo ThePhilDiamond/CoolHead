@@ -90,6 +90,11 @@ public enum CrashLoops {
             .sorted { ($0.count, $0.name) > ($1.count, $1.name) }
     }
 
+    /// "a", "a and b", "a, b, and c".
+    static func series(_ items: [String]) -> String {
+        items.count < 3 ? items.joined(separator: " and ") : items.dropLast().joined(separator: ", ") + ", and " + items[items.count - 1]
+    }
+
     /// Crashes in the window, not macOS's own.
     static func recent(_ crashes: [Crash], now: Date) -> [Crash] {
         crashes.filter { $0.time <= now && now.timeIntervalSince($0.time) <= window && !($0.bundle?.hasPrefix("com.apple.") ?? false) }
@@ -106,16 +111,17 @@ public enum CrashLoops {
     /// and the options look it up and show the reports; once it stops, the card is calm and says when it ran.
     public static func cards(_ loops: [Loop], now: Date) -> [LiveCard] {
         loops.map { l in
-            let with = l.helpers ? ", counting its helpers" : ""
+            let includes = l.helpers ? "The count includes the programs \(l.app) runs as parts of it. " : ""
+            let first = Fmt.time(l.first), last = Fmt.time(l.last)
             let reports = Fix.openApp("console", "See the crash reports", bundle: console, steps: "Choose Crash Reports, then \(l.app).")
             let card = now.timeIntervalSince(l.last) > stoppedAfter
                 ? Card(state: .quiet,
-                       CardTemplate(l.app, .words("crashed \(l.count) times from \(Fmt.time(l.first)) to \(Fmt.time(l.last))\(with), then stopped"), nil,
-                                    evidence: ["It needs nothing now. If it starts crashing again, this card warns you."]),
+                       CardTemplate(l.app, .words("crashed \(l.count) times \(first == last ? "at \(first)" : "from \(first) to \(last)"), then stopped"), nil,
+                                    evidence: [includes + "It needs nothing now. If it starts crashing again, this card warns you."]),
                        fixes: [reports])
                 : Card(state: .unknown,
-                       CardTemplate(l.app, .words("crashed \(l.count) times starting at \(Fmt.time(l.first))\(with), the latest at \(Fmt.time(l.last))"), .moreThanUsual,
-                                    evidence: ["An app that crashes this often cannot stay open, and macOS writes a report each time, which takes about a minute of work."],
+                       CardTemplate(l.app, .words("crashed \(l.count) times \(first == last ? "at \(first)" : "starting at \(first), the latest at \(last)")"), .moreThanUsual,
+                                    evidence: [includes + "An app that crashes this often cannot stay open, and macOS writes a report each time, which takes about a minute of work."],
                                     effect: ["Update it first. If it keeps crashing, reinstall it or tell its developer."]),
                        fixes: [Card.lookUp("\(l.app) keeps crashing on Mac", recommended: true), reports])
             var c = LiveCard(id: "crash-loop-\(l.app)", pid: nil, card: card, details: [])
@@ -137,11 +143,13 @@ public enum CrashLoops {
         guard !tools.isEmpty else { return [] }
         let total = tools.reduce(0) { $0 + $1.count }
         let list = tools.map { "\($0.name) \($0.count == 1 ? "once" : "\($0.count) times")" }
+        let names = series(tools.map(\.name))
         let listed = list.count == 1 ? list[0] : list.dropLast().joined(separator: ", ") + (list.count > 2 ? "," : "") + " and " + list[list.count - 1]
         var c = LiveCard(id: "crash-test-tools", pid: nil, card: Card(
             state: .quiet,
-            CardTemplate("Test tools", .words("crashed \(total) \(total == 1 ? "time" : "times") in the last day, which is expected while testing"), nil,
-                         evidence: ["These are tools for testing apps: \(listed). They are no cause for concern."]),
+            CardTemplate("Test tools", .words("crashed \(total == 1 ? "once" : "\(total) times") in the last day, which is expected while testing"), nil,
+                         evidence: [tools.count == 1 ? "The tool is \(tools[0].name), used for testing apps. It is no cause for concern."
+                                                     : "These are tools for testing apps: \(listed). They are no cause for concern."]),
             fixes: [Fix.openApp("console", "See the crash reports", bundle: console, steps: "Choose Crash Reports.")]),
             details: [])
         c.nerdy = NerdyStuff.facts([], source: .reports,
@@ -149,7 +157,7 @@ public enum CrashLoops {
                                      card: c.card, before: [
                                         .init("Test tool crashes in the last 24 hours", listed, .reports,
                                               check: "ls -lt ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports | head -20")],
-                                     identity: tools.map { "Tool: \($0.name)" })
+                                     identity: [(tools.count == 1 ? "Tool: " : "Tools: ") + names])
         c.causeKey = "crash-test-tools"
         c.displaySubject = "Test tools"
         c.reportSubject = "test tools that crashed"
