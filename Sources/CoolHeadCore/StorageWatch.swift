@@ -75,8 +75,14 @@ public enum StorageWatch {
     public static let minimumFall: UInt64 = 2_000_000_000
     /// It shows while the rate reaches the line within 3 days.
     public static let horizon: TimeInterval = 3 * 86400
+    /// A fall this fast shows sooner: 1 hour and 20 GB, since a runaway can fill a disk in less than 3 hours (one case
+    /// on macOS 26.0 fell from 270 GB to 1.2 GB in about 2 hours; research N-025 F4).
+    public static let fastHours = 1
+    public static let fastFall: UInt64 = 20_000_000_000
     /// A change this large between two readings is a step, not a fall: macOS clearing space, a snapshot, an update, or
-    /// a large copy. Steps are left out of the rate, so one never makes or breaks a fall.
+    /// a large copy. Steps are left out of the rate, so one never makes or breaks a fall. A run of large falls is not a
+    /// step but a runaway (more than 36 GB an hour at a reading every 5 minutes), so a large fall counts when the change
+    /// before or after it is also a large fall.
     public static let step: UInt64 = 3_000_000_000
     /// Readings further apart than this (the Mac slept) add no time and no change.
     public static let gap: TimeInterval = 15 * 60
@@ -90,12 +96,17 @@ public enum StorageWatch {
         let p = points.sorted { $0.at < $1.at }
         guard let end = p.last?.at else { return nil }
         // each pair's change and time, steps and gaps left out, put in the hour (counted back from the end) it ends in
+        let pairs = zip(p, p.dropFirst()).map { a, b in (at: b.at, dt: b.at.timeIntervalSince(a.at), d: Double(b.free) - Double(a.free)) }
+        func largeFall(_ i: Int) -> Bool {
+            pairs.indices.contains(i) && pairs[i].dt > 0 && pairs[i].dt <= gap && pairs[i].d <= -Double(step)
+        }
         var change: [Int: Double] = [:], time: [Int: TimeInterval] = [:]
-        for (a, b) in zip(p, p.dropFirst()) {
-            let dt = b.at.timeIntervalSince(a.at), d = Double(b.free) - Double(a.free)
-            guard dt > 0, dt <= gap, abs(d) < Double(step) else { continue }
-            let hour = Int(end.timeIntervalSince(b.at) / 3600)
-            change[hour, default: 0] += d; time[hour, default: 0] += dt
+        for (i, x) in pairs.enumerated() {
+            guard x.dt > 0, x.dt <= gap else { continue }
+            // a step on its own is left out; a large fall next to another large fall is a runaway, and counts
+            if abs(x.d) >= Double(step), !(largeFall(i) && (largeFall(i - 1) || largeFall(i + 1))) { continue }
+            let hour = Int(end.timeIntervalSince(x.at) / 3600)
+            change[hour, default: 0] += x.d; time[hour, default: 0] += x.dt
         }
         var hours = 0, fallen = 0.0, awake: TimeInterval = 0
         for h in 0...(change.keys.max() ?? 0) {
@@ -103,7 +114,9 @@ public enum StorageWatch {
             guard c < 0 else { break }
             hours += 1; fallen -= c; awake += time[h] ?? 0
         }
-        guard hours >= minimumHours, fallen >= Double(minimumFall), awake > 0 else { return nil }
+        let steady = hours >= minimumHours && fallen >= Double(minimumFall)
+        let fast = hours >= fastHours && fallen >= Double(fastFall)
+        guard steady || fast, awake > 0 else { return nil }
         return Fall(hours: hours, fallen: UInt64(fallen), perHour: fallen / awake * 3600)
     }
 
@@ -150,6 +163,21 @@ public enum StorageWatch {
     /// macOS cannot add swap).
     static let full = "When storage is full, apps cannot save your work."
 
+    /// The icon store's options (research: Howard Oakley's two commands, then a restart; the store comes back in 2 days
+    /// to 2 weeks; no report shows a restart alone shrinking it, and none shows it failing). The person types the
+    /// commands and their own password: Cool Head runs nothing as an administrator.
+    static let clearIcons = Fix.guide("icons", "Clear the icon store yourself",
+        "This shows the steps. You type your administrator's password in Terminal, and macOS builds the store again. It can grow again within two weeks.",
+        steps: ["Save your work, and back up your Mac.",
+                "Open Terminal, in Applications, then Utilities.",
+                "Type \u{201C}sudo rm -rfv /Library/Caches/com.apple.iconservices.store\u{201D} and press Return. Type your password when asked; Terminal does not show it.",
+                "Type \u{201C}sudo find /private/var/folders/ \\( -name com.apple.dock.iconcache -or -name com.apple.iconservices \\) -exec rm -rfv {} \\;\u{201D} and press Return.",
+                "Restart your Mac. App icons may look blank for a moment while macOS builds the store again."],
+        recommended: true)
+    static let restartForIcons = Fix.guide("restart", "Restart your Mac",
+        "This shows how. A restart alone is not known to shrink this store, so it may not free the space.",
+        steps: ["Save your work.", "Choose \(Fmt.path("Apple menu", "Restart"))."])
+
     static let diskUtility = "/System/Applications/Utilities/Disk Utility.app"
     static let snapshots = Fix.openApp("snapshots", "See Time Machine's snapshots", bundle: diskUtility,
                                        steps: "Choose View, then Show APFS Snapshots, then the Data volume. Delete the oldest first, and keep the newest.")
@@ -192,7 +220,8 @@ public enum StorageWatch {
             if let b = Leftovers.buildDataFix(bytes: buildData) { fixes.append(b) }
             fixes.append(MemoryAdvice.freeDisk)
             // one recommendation: the cause's own, else Xcode's build data (one click), else making room
-            let first = fixes.firstIndex { $0.id == "quit" } ?? fixes.firstIndex { $0.id == "builddata" } ?? fixes.firstIndex { $0.id == "disk" }
+            let first = fixes.firstIndex { $0.id == "quit" } ?? fixes.firstIndex { $0.id == "icons" } ?? fixes.firstIndex { $0.id == "builddata" }
+                ?? fixes.firstIndex { $0.id == "disk" }
             fixes = fixes.enumerated().map { i, x in var y = x; y.recommended = i == first; return y }
             card = Card(state: .unknown,
                         CardTemplate("Your Mac's storage", .words("has \(freeText(last.free)) free"), .almostFull, evidence: evidence, effect: [full]),
@@ -207,6 +236,8 @@ public enum StorageWatch {
         c.reportSubject = falling ? "storage that keeps filling" : "storage that is almost full"
         return [c]
     }
+
+    static func iconCause(_ cause: Cause) -> Bool { if case .writer(let w) = cause { return w.name == "iconservicesagent" }; return false }
 
     /// The names a card shows, so the word checks leave them out.
     static func names(_ cause: Cause) -> [String] {
@@ -235,6 +266,10 @@ public enum StorageWatch {
         case .writer(let w):
             let part = parts[w.name]
             let who = part?.plain ?? w.name
+            if w.name == "iconservicesagent" {
+                return (["\(who) probably causes it: it wrote \(gbText(w.bytes)) in the same \(hours)."], [full] + [part?.note].compactMap { $0 },
+                        [clearIcons, restartForIcons, disk])
+            }
             var fixes: [Fix] = []
             if let app = w.app, part == nil {
                 fixes.append(Fix(id: "quit", title: "Quit \(w.name) to stop it", consequence: "This stops what it writes. " + CardTemplate.Loss.asksToSave.sentence,
@@ -273,9 +308,10 @@ public enum StorageWatch {
         }
         if let u = update { saw.append(.init("Installed", "\(u.name), \(Fmt.time(u.at))", .installHistory)) }
         return NerdyStuff.facts([], source: .storageReadings, verdict: [
-            "Shown when free storage falls by \(gbText(minimumFall)) or more in at least \(minimumHours) hours, falling in every hour, and the rate reaches \(gbText(almostFull)) free within \(Int(horizon / 86400)) days; or when less than \(gbText(almostFull)) is free.",
-            "Changes of \(gbText(step)) or more between two readings are left out of the rate, as macOS clearing space, a snapshot, an update, or a large copy.",
+            "Shown when free storage falls by \(gbText(minimumFall)) or more in at least \(minimumHours) hours, or by \(gbText(fastFall)) or more in \(fastHours) hour, falling in every hour, and the rate reaches \(gbText(almostFull)) free within \(Int(horizon / 86400)) days; or when less than \(gbText(almostFull)) is free.",
+            "A change of \(gbText(step)) or more between two readings is left out of the rate, as macOS clearing space, a snapshot, an update, or a large copy, unless the change before or after it is also a fall that large.",
             "A folder is named when it grew by at least half the fall in the same time and \(gbText(namedAtLeast)); a program, when it wrote that much in the same hours. Writing is not growth, so a program is the probable cause.",
-        ], card: card, now: now, before: saw, identity: identity)
+        ] + (iconCause(cause) ? ["The steps to clear the icon store are Howard Oakley's (Eclectic Light, 2019); the same paths are reported on macOS 26."] : []),
+        card: card, now: now, before: saw, identity: identity)
     }
 }

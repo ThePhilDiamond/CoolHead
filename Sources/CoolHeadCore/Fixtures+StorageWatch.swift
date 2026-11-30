@@ -61,6 +61,22 @@ extension Fixture {
         let p = S.fall(purge), c = S.fall(copy), s = S.fall(slept)
         let r2 = rose?.hours == 4 && p?.hours == 6 && abs((p?.perHour ?? 0) / gb - 1) < 0.05 && c?.hours == 6 && abs((c?.perHour ?? 0) / gb - 1) < 0.05
             && (s?.hours ?? 0) >= 4 && abs((s?.perHour ?? 0) / gb - 1) < 0.05
+        // a runaway: large falls in a run count (more than 36 GB an hour, every reading a step), and 20 GB in 1 hour is
+        // enough; 18 GB in 1.5 hours is not; two large falls an hour apart are still steps, each on its own
+        let runaway = S.fall(storagePoints(hours: 2, perHour: 132, endFree: 30, now: now))
+        let quick = S.fall(storagePoints(hours: 1.5, perHour: 16, endFree: 60, now: now))
+        let slowQuick = S.fall(storagePoints(hours: 1.5, perHour: 12, endFree: 60, now: now))
+        var twoSteps = storagePoints(hours: 6, perHour: 1, endFree: 31, now: now)
+        for i in twoSteps.indices {
+            if twoSteps[i].at > now.addingTimeInterval(-4 * 3600) { twoSteps[i].free -= 5_000_000_000 }
+            if twoSteps[i].at > now.addingTimeInterval(-2 * 3600) { twoSteps[i].free -= 5_000_000_000 }
+        }
+        let t2 = S.fall(twoSteps)
+        let runawayCard = S.cards(storagePoints(hours: 2, perHour: 132, endFree: 30, now: now), now: now)
+        let rFast = runaway?.hours == 2 && abs((runaway?.perHour ?? 0) / gb - 132) < 2 && quick?.hours == 2 && slowQuick == nil
+            && t2?.hours == 6 && abs((t2?.perHour ?? 0) / gb - 1) < 0.05 && runawayCard.count == 1
+        review.append(("storage-fall-fast", rFast, "132 GB an hour for 2 hours: \(fallText(runaway)), \(runawayCard.first?.card.headline ?? "no card"); 24 GB in 1.5 hours: \(fallText(quick)); 18 GB in 1.5 hours: \(fallText(slowQuick)); two 5 GB steps 2 hours apart: \(fallText(t2))"))
+
         review.append(("storage-fall-steps-and-sleep", r2, "a rising hour: \(fallText(rose)); a purge: \(fallText(p)); a 5 GB copy: \(fallText(c)); asleep 2 hours: \(fallText(s))"))
 
         // the card shows while the line is within 3 days: 1 GB an hour from 50 GB (30 hours) shows, from 120 GB (100 hours) does not
@@ -90,7 +106,8 @@ extension Fixture {
         // snapshots, and sending the case; almost full recommends Xcode's build data where there is enough
         let ids = storageWatchSamples(now).map { ($0.0, $0.1.fixes.map(\.id), $0.1.recommended?.id ?? "none") }
         let want: [String: ([String], String)] = [
-            "storage-filling-icons": (["lookup", "disk"], "lookup"),
+            "storage-filling-icons": (["icons", "restart", "disk"], "icons"),
+            "storage-filling-fast": (["disk", "snapshots", "share"], "disk"),
             "storage-filling-folder": (["quit", "folder"], "quit"),
             "storage-filling-unknown": (["disk", "snapshots", "share"], "disk"),
             "storage-almost-full": (["builddata", "disk"], "builddata"),
@@ -122,6 +139,8 @@ extension Fixture {
         func add(_ id: String, _ cards: [LiveCard]) { if let c = cards.first { out.append((id, c)) } }
         // a part of macOS writing as storage falls: the icon store's runaway (research 2.3)
         add("storage-filling-icons", S.cards(storagePoints(hours: 9, perHour: 1.9, endFree: 31, clearable: 4, now: now), writers: [icons(17)], now: now))
+        // a runaway nothing Cool Head can read accounts for, too fast for the 3-hour rule (research N-025 F4)
+        add("storage-filling-fast", S.cards(storagePoints(hours: 1.5, perHour: 60, endFree: 120, now: now), now: now))
         // an app's cache folder growing
         add("storage-filling-folder", S.cards(storagePoints(hours: 5, perHour: 2.8, endFree: 44, now: now),
                                               folders: [codeCache(11, during: 4 * 3600)], now: now))
