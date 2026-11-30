@@ -1,5 +1,5 @@
 // A request over the link to pause extensions, through the real worker: with Pause extensions off (the person's own
-// setting), nothing is turned off, even with Chrome's permission given; with it on, nothing is turned off while Auto
+// setting), nothing is turned off by it or by a session, even with Chrome's permission given and memory short; with it on, nothing is turned off while Auto
 // says memory is not short, since nothing would turn them back on; once it is short, extensions not kept on pause.
 // One then moved to Always on comes back at once.
 import { test } from 'node:test';
@@ -8,7 +8,7 @@ import { install, loadWorker } from './fake-chrome.mjs';
 
 const ID = 'abcdefghijklmnopabcdefghijklmnop';
 
-test('a pause request over the link turns nothing off unless Pause extensions is on and memory is short', async () => {
+test('a pause request or a session turns nothing off unless Pause extensions is on, and a request only while memory is short', async () => {
   const W = install({ inPlace: true });
   W.win(1, 'normal', true);
   W.tab({ windowId: 1, active: true });
@@ -18,9 +18,15 @@ test('a pause request over the link turns nothing off unless Pause extensions is
   chrome.management.setEnabled = async (id, on) => { calls.push([id, on]); };
   const ch = await loadWorker(W);
 
+  // Pause extensions off, with memory short: neither Cool Head's request nor a session turns anything off
+  await ch.store.save({ auto: { mode: 'veryTight', fineSince: null } });
   const off = await ch.answerLinkRequest({ action: 'restExtensions' });
   assert.deepEqual([off.ok, off.count, calls.length], [false, 0, 0]);
   assert.match(off.done, /^Pausing extensions is off in Cool Head for Chrome/);
+  await ch.act({ action: 'startSession', tabIds: [] });
+  await ch.act({ action: 'endSession' });
+  assert.deepEqual(calls, []);
+  await ch.store.save({ auto: { mode: 'off', fineSince: null } });
 
   // on, but memory is not short (Auto is off): nothing would end the pause, so none starts
   await ch.store.save({ restEnabled: true });
