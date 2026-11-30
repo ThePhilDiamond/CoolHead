@@ -19,12 +19,30 @@ public enum CrashLoops {
         public var count: Int
         public var first: Date
         public var last: Date
+        /// Some of its crashes were its helpers' ("Google Chrome Helper (Renderer)"), counted with it.
+        public var helpers = false
     }
 
     /// Cool Head's own threshold, not Apple's: 5 or more crashes of one app in the last 24 hours. One crash is
     /// ordinary; a handful in a day means it can't stay running.
     public static let minimum = 5
     public static let window: TimeInterval = 24 * 3600
+
+    /// Cool Head's own line, not from a source: a run of crashes counts as stopped when the latest is over an hour old.
+    /// A stopped run is shown calm, and needs nothing unless it starts again.
+    public static let stoppedAfter: TimeInterval = 3600
+
+    /// The app a helper belongs to, by the name macOS gives its crash report: "Google Chrome Helper (Renderer)" belongs
+    /// to "Google Chrome". A helper crashes as part of its app, so they are one run, not one card each.
+    public static func parent(_ name: String) -> String {
+        name.range(of: " Helper").map { String(name[..<$0.lowerBound]) } ?? name
+    }
+
+    /// A tool for testing apps, whose crashes are expected while testing: Google Chrome for Testing (its bundle ID, or
+    /// its name for a helper without one) and Cool Head's own test tools, named coolhead-test-.
+    public static func isTestTool(_ c: Crash) -> Bool {
+        (c.bundle?.hasPrefix("com.google.chrome.for.testing") ?? false) || c.app.hasPrefix("Google Chrome for Testing") || c.app.hasPrefix("coolhead-test-")
+    }
 
     public static let folders = [NSHomeDirectory() + "/Library/Logs/DiagnosticReports", "/Library/Logs/DiagnosticReports"]
 
@@ -48,30 +66,52 @@ public enum CrashLoops {
     /// Apps with `minimum` or more crashes in the `window` before `now`, most crashes first. macOS's own (a `com.apple.`
     /// bundle ID) aren't counted: the card's advice, updating the app, is for apps you installed.
     public static func loops(_ crashes: [Crash], now: Date) -> [Loop] {
-        let recent = crashes.filter { $0.time <= now && now.timeIntervalSince($0.time) <= window && !($0.bundle?.hasPrefix("com.apple.") ?? false) }
-        let groups = Dictionary(grouping: recent) { $0.bundle ?? $0.app }
-        return groups.values.compactMap { g -> Loop? in
+        let groups = Dictionary(grouping: recent(crashes, now: now).filter { !isTestTool($0) }) { parent($0.app) }
+        return groups.compactMap { name, g -> Loop? in
             guard g.count >= minimum, let first = g.map(\.time).min(), let last = g.map(\.time).max() else { return nil }
-            return Loop(app: g[0].app, bundle: g[0].bundle, count: g.count, first: first, last: last)
+            return Loop(app: name, bundle: g.first { $0.app == name }?.bundle, count: g.count, first: first, last: last,
+                        helpers: g.contains { $0.app != name })
         }.sorted { ($0.count, $0.app) > ($1.count, $1.app) }
+    }
+
+    /// Test tools' crashes in the window, by tool (helpers with their app), most first.
+    public static func testTools(_ crashes: [Crash], now: Date) -> [(name: String, count: Int)] {
+        Dictionary(grouping: recent(crashes, now: now).filter(isTestTool)) { parent($0.app) }
+            .map { (name: $0.key, count: $0.value.count) }
+            .sorted { ($0.count, $0.name) > ($1.count, $1.name) }
+    }
+
+    /// Crashes in the window, not macOS's own.
+    static func recent(_ crashes: [Crash], now: Date) -> [Crash] {
+        crashes.filter { $0.time <= now && now.timeIntervalSince($0.time) <= window && !($0.bundle?.hasPrefix("com.apple.") ?? false) }
     }
 
     static let console = "/System/Applications/Utilities/Console.app"
 
-    /// One card for each app crashing in a loop. The text gives the count and what it costs; the options look it up
-    /// and show the reports.
-    public static func cards(_ loops: [Loop]) -> [LiveCard] {
+    /// This Mac's crash cards: one for each app crashing in a loop, and one, calm, for test tools.
+    public static func cards(_ crashes: [Crash], now: Date) -> [LiveCard] {
+        cards(loops(crashes, now: now), now: now) + testToolsCard(testTools(crashes, now: now))
+    }
+
+    /// One card for each app crashing in a loop. While it keeps crashing, the text gives the count and what it costs,
+    /// and the options look it up and show the reports; once it stops, the card is calm and says when it ran.
+    public static func cards(_ loops: [Loop], now: Date) -> [LiveCard] {
         loops.map { l in
-            var c = LiveCard(id: "crash-loop-\(l.bundle ?? l.app)", pid: nil, card: Card(
-                state: .unknown,
-                CardTemplate(l.app, .words("crashed \(l.count) times, starting at \(Fmt.time(l.first))"), .moreThanUsual,
-                             evidence: ["An app that crashes this often cannot stay open, and macOS writes a report each time, which takes about a minute of work."],
-                             effect: ["Update it first. If it keeps crashing, reinstall it or tell its developer."]),
-                fixes: [Card.lookUp("\(l.app) keeps crashing on Mac", recommended: true),
-                        Fix.openApp("console", "See the crash reports", bundle: console, steps: "Choose Crash Reports, then \(l.app).")]),
-                details: [])
+            let with = l.helpers ? ", counting its helpers" : ""
+            let reports = Fix.openApp("console", "See the crash reports", bundle: console, steps: "Choose Crash Reports, then \(l.app).")
+            let card = now.timeIntervalSince(l.last) > stoppedAfter
+                ? Card(state: .quiet,
+                       CardTemplate(l.app, .words("crashed \(l.count) times from \(Fmt.time(l.first)) to \(Fmt.time(l.last))\(with), then stopped"), nil,
+                                    evidence: ["It needs nothing now. If it starts crashing again, this card says so."]),
+                       fixes: [reports])
+                : Card(state: .unknown,
+                       CardTemplate(l.app, .words("crashed \(l.count) times starting at \(Fmt.time(l.first))\(with), the latest at \(Fmt.time(l.last))"), .moreThanUsual,
+                                    evidence: ["An app that crashes this often cannot stay open, and macOS writes a report each time, which takes about a minute of work."],
+                                    effect: ["Update it first. If it keeps crashing, reinstall it or tell its developer."]),
+                       fixes: [Card.lookUp("\(l.app) keeps crashing on Mac", recommended: true), reports])
+            var c = LiveCard(id: "crash-loop-\(l.bundle ?? l.app)", pid: nil, card: card, details: [])
             c.nerdy = NerdyStuff.facts([], source: .reports,
-                                         verdict: ["Shown when an app that is not macOS's own crashes \(minimum) times or more in \(Fmt.duration(window))."],
+                                         verdict: ["Shown when an app that is not macOS's own crashes \(minimum) times or more in \(Fmt.duration(window)), its helpers counted with it; calm once \(Fmt.duration(stoppedAfter)) passes with no crash."],
                                          card: c.card, before: [
                                             .init("Crashes in the last 24 hours", "\(l.count), the first at \(Fmt.time(l.first)), the latest at \(Fmt.time(l.last))", .reports,
                                                   check: "ls -lt ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports | head -20")],
@@ -81,6 +121,30 @@ public enum CrashLoops {
             c.reportSubject = "an app that keeps crashing"
             return c
         }
+    }
+
+    /// One calm card for test tools that crashed in the window, naming each with its count; none when none crashed.
+    public static func testToolsCard(_ tools: [(name: String, count: Int)]) -> [LiveCard] {
+        guard !tools.isEmpty else { return [] }
+        let total = tools.reduce(0) { $0 + $1.count }
+        let list = tools.map { "\($0.name) \($0.count == 1 ? "once" : "\($0.count) times")" }
+        let listed = list.count == 1 ? list[0] : list.dropLast().joined(separator: ", ") + (list.count > 2 ? "," : "") + " and " + list[list.count - 1]
+        var c = LiveCard(id: "crash-test-tools", pid: nil, card: Card(
+            state: .quiet,
+            CardTemplate("Test tools", .words("crashed \(total) \(total == 1 ? "time" : "times") in the last day, which is expected while testing"), nil,
+                         evidence: ["These are tools for testing apps: \(listed). They are no cause for concern."]),
+            fixes: [Fix.openApp("console", "See the crash reports", bundle: console, steps: "Choose Crash Reports.")]),
+            details: [])
+        c.nerdy = NerdyStuff.facts([], source: .reports,
+                                     verdict: ["Shown calm for Google Chrome for Testing and Cool Head's own coolhead-test- tools, whose crashes are expected while testing."],
+                                     card: c.card, before: [
+                                        .init("Test tool crashes in the last 24 hours", listed, .reports,
+                                              check: "ls -lt ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports | head -20")],
+                                     identity: tools.map { "Tool: \($0.name)" })
+        c.causeKey = "crash-test-tools"
+        c.displaySubject = "Test tools"
+        c.reportSubject = "test tools that crashed"
+        return [c]
     }
 
     /// This Mac's crashes in the last 24 hours, from both folders, and whether the system folder could be read. Only

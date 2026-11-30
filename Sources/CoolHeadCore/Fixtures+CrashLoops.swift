@@ -39,9 +39,10 @@ extension Fixture {
         review.append(("crash-loop-threshold", l1, loops.map { "\($0.app) \($0.count)" }.joined(separator: ", ")))
 
         // the card: count and time in the headline, needs a look, Look it up recommended, Console second
-        let cards = CrashLoops.cards(CrashLoops.loops(five, now: now))
+        let cards = CrashLoops.cards(five, now: now)
         let c = cards.first
-        let c1 = cards.count == 1 && c?.card.headline.hasPrefix("Backblaze crashed 5 times, starting at ") == true && c?.needsLook == true
+        let c1 = cards.count == 1 && c?.card.headline.hasPrefix("Backblaze crashed 5 times starting at ") == true && c?.card.headline.contains(", the latest at ") == true
+            && !(c?.card.headline.contains("helpers") ?? true) && c?.needsLook == true
             && c?.card.recommended?.id == "lookup" && c?.card.fixes.map(\.id) == ["lookup", "console"]
             && c?.card.fixes.allSatisfy { !$0.caution } == true && c?.displaySubject == "Backblaze"
         review.append(("crash-loop-card", c1, c.map { $0.card.headline + " " + $0.card.explanation } ?? "none"))
@@ -49,6 +50,37 @@ extension Fixture {
         // the text gives the verdict and the evidence; the options carry the action
         let w1 = cards.allSatisfy { c in c.card.fixes.allSatisfy { !(c.card.headline + " " + c.card.explanation).contains($0.title) } }
         review.append(("crash-loop-wording", w1, "\(cards.count) card: no option title in the text"))
+
+        // helpers count with their app, in one card that says so; another app's crashes stay apart
+        let chrome = crashes("Google Chrome", bundle: "com.google.Chrome", 2, every: 600, now: now)
+            + crashes("Google Chrome Helper (Renderer)", bundle: "com.google.Chrome.helper.renderer", 2, every: 600, now: now)
+            + crashes("Google Chrome Helper", bundle: "com.google.Chrome.helper", 1, every: 600, now: now)
+        let folded = CrashLoops.cards(chrome + four, now: now)
+        let h1 = folded.count == 1 && folded.first?.displaySubject == "Google Chrome" && folded.first?.card.headline.hasPrefix("Google Chrome crashed 5 times starting at ") == true
+            && folded.first?.card.headline.contains(", counting its helpers, the latest at ") == true && CrashLoops.parent("Google Chrome Helper (GPU)") == "Google Chrome"
+            && CrashLoops.parent("Backblaze") == "Backblaze"
+        review.append(("crash-loop-helpers", h1, folded.map { $0.card.headline }.joined(separator: " | ")))
+
+        // a run that stopped over an hour ago is calm, says when it ran, and offers only the reports; under an hour, it still needs a look
+        let stoppedRun = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter + 60, now: now), now: now).first
+        let goingRun = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter - 60, now: now), now: now).first
+        let s1 = stoppedRun?.needsLook == false && stoppedRun?.card.state == .quiet && stoppedRun?.card.headline.hasSuffix(", then stopped.") == true
+            && stoppedRun?.card.headline.hasPrefix("Backblaze crashed 5 times from ") == true && stoppedRun?.card.fixes.map(\.id) == ["console"]
+            && goingRun?.needsLook == true && goingRun?.card.headline.contains(" starting at ") == true
+        review.append(("crash-loop-stopped", s1, [stoppedRun, goingRun].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))
+
+        // test tools: never a loop card; one calm card naming each, helpers with their app; none when none crashed
+        let tools = crashes("Google Chrome for Testing", bundle: "com.google.chrome.for.testing", 5, every: 60, now: now)
+            + crashes("Google Chrome for Testing Helper (Renderer)", bundle: "com.google.chrome.for.testing.helper.renderer", 70, every: 1, now: now)
+            + crashes("Google Chrome for Testing Helper (Alerts)", bundle: "", 4, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+            + crashes("coolhead-test-pixels", bundle: "", 1, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+        let toolCards = CrashLoops.cards(tools + four, now: now)
+        let tc = toolCards.first
+        let t1 = toolCards.count == 1 && tc?.id == "crash-test-tools" && tc?.needsLook == false
+            && tc?.card.headline == "Test tools crashed 80 times in the last day, which is expected while testing."
+            && tc?.card.explanation.contains("Google Chrome for Testing 79 times and coolhead-test-pixels once") == true
+            && CrashLoops.loops(tools, now: now).isEmpty && CrashLoops.cards(four, now: now).isEmpty
+        review.append(("crash-test-tools", t1, toolCards.map { $0.card.headline + " " + $0.card.explanation }.joined(separator: " | ")))
 
         // this Mac, quickly; counts only
         let start = Date()
@@ -61,7 +93,13 @@ extension Fixture {
 
     /// For `coolhead wording` and screenshots: a made-up app that crashed 40 times since early yesterday evening.
     static func crashLoopsSamples(_ now: Date) -> [(String, Card)] {
-        CrashLoops.cards(CrashLoops.loops(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 40, every: 1800, ago: 900, now: now), now: now))
+        var out = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 40, every: 1800, ago: 900, now: now), now: now)
             .map { ("crash-loop", $0.card) }
+        // a run that stopped, and test tools
+        out += CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 1800, ago: 5 * 3600, now: now), now: now).map { ("crash-loop-stopped", $0.card) }
+        out += CrashLoops.cards(crashes("Google Chrome for Testing", bundle: "com.google.chrome.for.testing", 79, every: 1, now: now)
+                                + crashes("coolhead-test-pixels", bundle: "", 1, every: 1, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }, now: now)
+            .map { ("crash-test-tools", $0.card) }
+        return out
     }
 }

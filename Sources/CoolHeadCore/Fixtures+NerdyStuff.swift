@@ -23,7 +23,7 @@ extension Fixture {
         if let c = BrowserTampering.cards(policies: [("Google Chrome", chrome, ["force an extension", "set the search engine"])], managed: false, scripted: []).first { out.append(("browser-policy", c)) }
         if let c = BrowserTampering.cards(policies: [], managed: false, scripted: [
             BrowserTampering.Scripted(pid: 4100, browser: "Google Chrome", bundle: chrome, parent: "node", folder: NSHomeDirectory() + "/Downloads/helper-ext")]).first { out.append(("browser-scripted", c)) }
-        if let c = CrashLoops.cards(CrashLoops.loops(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 40, every: 1800, ago: 900, now: now), now: now)).first { out.append(("crash-loop", c)) }
+        if let c = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 40, every: 1800, ago: 900, now: now), now: now).first { out.append(("crash-loop", c)) }
         for (id, r) in hardwareReports(now) { for (i, c) in r.cards(now: now).enumerated() { out.append(("hardware-\(id)-\(i)", c)) } }
         // a hang, fast charging, and warm with no cause, made up
         if let f = Fixture.all(now).first {
