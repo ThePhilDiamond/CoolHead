@@ -24,17 +24,20 @@ function oldestFirst(tabs, use) {
   return [...tabs].sort((a, b) => (lastUsed(a, use) ?? 0) - (lastUsed(b, use) ?? 0));
 }
 
-// ctx: { now, level, leaveDelayMs, use, kept, sessionIds, audibleAt, media, typing, frontTabId,
-//        autoMode ('off' | 'slowed' | 'veryTight'), autoAllowed (bool) }
 // How long the level leaves awake a tab that Undo woke, so Undo is not reversed by the next check.
 export const WOKEN_MS = 10 * 60 * 1000;
 
+// ctx: { now, level, leaveDelayMs, use, kept, sessionIds, audibleAt, media, typing, frontTabId,
+//        autoMode ('off' | 'slowed' | 'veryTight'), autoAllowed (bool), wokenUntil ({ tabId: until }) }
 export function planSleep(tabs, ctx) {
-  const woken = ctx.wokenUntil || {};
-  const eligible = tabs.filter((t) => canSleepOnItsOwn(t, ctx) && !(woken[t.id] > ctx.now));
+  const all = tabs.filter((t) => canSleepOnItsOwn(t, ctx));
 
-  // During a session everything outside it sleeps at once; the level waits until the session ends.
-  if (ctx.sessionIds) return oldestFirst(eligible, ctx.use).map((t) => t.id);
+  // During a session everything outside it sleeps at once; the level waits until the session ends, and so does the
+  // time a tab Undo woke is left awake.
+  if (ctx.sessionIds) return oldestFirst(all, ctx.use).map((t) => t.id);
+
+  const woken = ctx.wokenUntil || {};
+  const eligible = all.filter((t) => !(woken[t.id] > ctx.now));
 
   if (ctx.level === 'auto') {
     if (!ctx.autoAllowed || !IDLE_MS[ctx.autoMode]) return [];

@@ -150,7 +150,7 @@ function showDone(done) {
 // A tool's result: said aloud, and shown under the tools with Undo where it can be undone, focus on Undo, or back on
 // the tool. A result that arrives after the person left home, or after a newer tool, is said but not shown.
 async function runTool(m, from) {
-  if (ui.busy) return;
+  if (ui.busy) { announce(W.TOOL_BUSY); return; }
   clearDone();
   ui.merge = false;
   ui.busy = true;
@@ -196,7 +196,8 @@ const on = {
   // the tool that was undone.
   async undo() {
     const d = ui.done;
-    if (!d?.undo || ui.busy) return;
+    if (!d?.undo) return;
+    if (ui.busy) { announce(W.TOOL_BUSY); return; }
     clearDone();
     ui.busy = true;
     const mine = toolRun;

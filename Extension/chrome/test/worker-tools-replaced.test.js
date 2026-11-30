@@ -23,4 +23,13 @@ test('Undo follows a tab whose ID Chrome replaced meanwhile', async () => {
   const u = await CH.act({ action: 'undo', token: r.undo });
   assert.equal(u.said, '1 tab is awake again. Effort leaves it awake for 10 minutes.');
   assert.deepEqual(W.calls.reload.map((x) => x.id), [newer]);
+  // the woken tab's hold follows the next replacement, and goes when the tab closes
+  const newest = 5001;
+  W.byId(newer).id = newest;
+  W.fire('tabs.onReplaced', newest, newer);
+  await W.settle(50);
+  assert.deepEqual(Object.keys((await CH.store.load()).wokenUntil), [String(newest)]);
+  W.fire('tabs.onRemoved', newest, { windowId: 1, isWindowClosing: false });
+  await W.settle(50);
+  assert.deepEqual((await CH.store.load()).wokenUntil, {});
 });

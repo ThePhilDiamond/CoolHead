@@ -3,7 +3,7 @@
 // focus goes where the person can carry on. The worker's side is in worker-tools.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { H, root, key, click, flush, timers } from './popup-harness.mjs';
+import { H, root, say, key, click, flush, timers } from './popup-harness.mjs';
 
 const { buildView } = await import('../src/logic/view.js');
 const { LOCAL_DEFAULTS, SESSION_DEFAULTS } = await import('../src/store.js');
@@ -45,7 +45,7 @@ test('a result that arrives after the person left home is said, not shown on the
   assert.equal(key('undo'), null);
 });
 
-test('only the newest result shows when two arrive out of order, with one timer for it', async () => {
+test('a press while a tool is at work waits for it and is said, and a newer result replaces the older, with one timer', async () => {
   await home();
   H.hold = [];
   await click('sleep-others');
@@ -53,6 +53,8 @@ test('only the newest result shows when two arrive out of order, with one timer 
   await click('merge'); await click('merge-2');
   // the second press waited for the first: nothing new was sent while Sleep others was at work
   assert.equal(H.sent.length, before, 'Merge here waits for the tool at work');
+  await flush();
+  assert.equal(say.textContent, 'Still working on the last one.', 'and says so');
   H.hold.shift()(); H.hold = null; await flush();
   assert.equal(said(), `did sleepOthers${'Undo'}`);
   assert.ok(key('merge-2'), 'Merge, opened meanwhile, stays open');
@@ -93,4 +95,18 @@ test('the corner icon opens Settings, and pressed in Settings stays there', asyn
   await click('link');
   assert.ok(byId('coolhead-card'), 'still in Settings');
   await click('tools');
+});
+
+test('during a session, the Session row brings its card into view, at the group\'s name while the save form shows', async () => {
+  await home();
+  const { buildView: bv } = await import('../src/logic/view.js');
+  const s = { ...structuredClone(LOCAL_DEFAULTS), ...structuredClone(SESSION_DEFAULTS), level: 'light', levelChosen: true, session: { active: true, tabIds: [], startedAt: NOW - 60000 } };
+  H.view = Object.assign(bv({ tabs: [tab({ active: true })], s, now: NOW, focusedWindowId: 1, isMac: true, memInfo: null, version: '1.0.0' }),
+    { windows: { saved: [], others: [], granted: true, risky: [] }, migrate: { count: 0 }, merge: { others: [] } });
+  await click('level-focus'); // any action brings the popup the worker's new view, here with the session on
+  await click('start');
+  assert.equal(document.activeElement?.attrs?.['data-key'], 'end');
+  await click('end');
+  await click('start');
+  assert.equal(document.activeElement?.attrs?.['data-key'], 'group-name');
 });

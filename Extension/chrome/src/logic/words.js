@@ -336,6 +336,7 @@ export function woke(n) { return `${plural(n, 'tab')} ${n === 1 ? 'is' : 'are'} 
 export function unmerged(n) { return `${plural(n, 'tab')} moved back to a window of their own.`; }
 export const UNDO_GONE = 'Those tabs closed meanwhile, so there was nothing to undo.';
 export const UNDO_EXPIRED = 'That can no longer be undone.';
+export const TOOL_BUSY = 'Still working on the last one.';
 
 // ---- suggestions: the cards, on a page of their own ----
 export const SUGGESTIONS = 'Suggestions';

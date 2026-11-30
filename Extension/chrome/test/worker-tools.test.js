@@ -86,6 +86,23 @@ test('two presses of Sleep others at once: one puts the tabs to sleep with Undo,
   assert.ok(!said.includes(Words.DONE.failed), 'never that Chrome refused');
 });
 
+test('Sleep others when Chrome refuses every discard says Chrome refused, not that no tabs are open', async () => {
+  let ids;
+  const { W, CH } = await start((W) => { W.win(1, 'normal', true); W.tab({ windowId: 1, active: true }); ids = [W.tab({ windowId: 1 }).id, W.tab({ windowId: 1 }).id]; });
+  for (const id of ids) W.refuse.discard.add(id);
+  assert.equal((await CH.act({ action: 'sleepOthers' })).said, Words.DONE.failed);
+});
+
+test('offline Undo stays offered for another minute: pressed again online past the first minute, it works', async () => {
+  const { W, CH } = await start((W) => { W.win(1, 'normal', true); W.tab({ windowId: 1, active: true }); W.tab({ windowId: 1 }); });
+  const r = await CH.act({ action: 'sleepOthers' });
+  await W.advance(50000);
+  globalThis.navigator.onLine = false;
+  try { assert.equal((await undo(CH, r)).said, Words.DONE.offlineNoReload); } finally { globalThis.navigator.onLine = true; }
+  await W.advance(20000);
+  assert.equal((await undo(CH, r)).said, '1 tab is awake again. Effort leaves it awake for 10 minutes.', '70 seconds after the tool, 20 after it was offered again');
+});
+
 test('offline with the hold on: neither sleep runs, and Undo keeps its offer rather than reloading', async () => {
   const { W, CH } = await start((W) => { W.win(1, 'normal', true); W.tab({ windowId: 1, active: true }); W.tab({ windowId: 1 }); });
   const r = await CH.act({ action: 'sleepOthers' });
@@ -214,6 +231,32 @@ test('Undo of a merge after its tabs closed says so, and opens no window', async
   await chrome.tabs.remove([ids.pin, ids.g1, ids.g2, ids.loose]);
   assert.equal((await undo(CH, r)).said, Words.UNDO_GONE);
   assert.equal(W.calls.windowsCreated.length, 0);
+});
+
+test('Merge moves a run tab by tab when one tab in it will not move, and records the ones that did', async () => {
+  let ids;
+  const { W, CH } = await start((W) => {
+    W.win(1, 'normal', true); W.win(2, 'normal');
+    W.tab({ windowId: 1, active: true });
+    ids = [W.tab({ windowId: 2, active: true }).id, W.tab({ windowId: 2 }).id, W.tab({ windowId: 2 }).id];
+  });
+  W.refuse.move.add(ids[1]);
+  const r = await CH.act({ action: 'merge', from: 2 });
+  assert.equal(W.byId(ids[0]).windowId, 1);
+  assert.equal(W.byId(ids[2]).windowId, 1);
+  assert.equal(W.byId(ids[1]).windowId, 2);
+  assert.deepEqual((await CH.store.load()).undo.moved.units, [{ group: null, ids: [ids[0], ids[2]] }]);
+  assert.match(r.said, /^2 tabs from/);
+});
+
+test('Merge names a window whose tab in front has no title by its address, in its row and in its result', async () => {
+  const { CH } = await start((W) => {
+    W.win(1, 'normal', true); W.win(2, 'normal');
+    W.tab({ windowId: 1, active: true });
+    W.tab({ windowId: 2, active: true, title: '', url: 'https://docs.example/x' });
+  });
+  assert.equal((await CH.viewFor()).merge.others[0].title, 'https://docs.example/x');
+  assert.equal((await CH.act({ action: 'merge', from: 2 })).said, Words.merged(1, 'https://docs.example/x'));
 });
 
 test('Merge never takes from the same window, an Incognito window into a normal one, or a window that closed', async () => {

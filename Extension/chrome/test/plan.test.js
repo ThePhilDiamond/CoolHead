@@ -114,6 +114,17 @@ test('Sleep tabs you aren\'t looking at keeps the protections and the keep list'
   assert.deepEqual(planSleepHidden([front, kept, plain, typing], c), [plain.id]);
 });
 
+// Undo's woken tabs: the level leaves them awake for WOKEN_MS; a session sleeps everything outside it, them included.
+test('a tab Undo woke is left awake by the level until its time, but not during a session', async () => {
+  const { WOKEN_MS } = await import('../src/logic/plan.js');
+  const t = tab({ id: 77, lastAccessed: NOW - 60 * MIN });
+  const front = tab({ id: 1, active: true });
+  const c = { ...ctx({ level: 'focus', leaveDelayMs: 0, frontTabId: 1 }), wokenUntil: { 77: NOW + WOKEN_MS } };
+  assert.deepEqual(planSleep([front, t], c), [], 'held');
+  assert.deepEqual(planSleep([front, t], { ...c, wokenUntil: { 77: NOW - 1 } }), [77], 'its time over');
+  assert.deepEqual(planSleep([front, t], { ...c, sessionIds: new Set() }), [77], 'a session sleeps it');
+});
+
 // Sleep others, when it puts nothing to sleep, says why: each tab counted once, by the first rule that keeps it awake.
 test('why tabs stayed awake: asleep already, a page Chrome does not unload, or kept awake, each counted once', () => {
   const c = ctx();

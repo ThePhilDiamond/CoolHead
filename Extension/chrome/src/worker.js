@@ -938,9 +938,11 @@ const UNDO_MS = 60000;
 
 // Keeps a tool's undo record in the worker, where tab IDs are followed as Chrome replaces them, and gives the popup a
 // token for it: the newest tool's record replaces the one before.
+// Written through the store's one queue, like every change, so a replaced tab's change in between cannot put back the
+// record before it.
 async function offerUndo(said, record) {
   const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  await store.save({ undo: { token, at: Date.now(), ...record } });
+  await store.change(() => ({ undo: { token, at: Date.now(), ...record } }));
   return { said, undo: token };
 }
 
@@ -979,8 +981,11 @@ async function toolSleepOthers() {
   const slept = ids.length ? await sleepMany(ids, { why: () => "the popup's Sleep others" }) : [];
   await refreshBadge();
   if (!slept.length) {
+    // read again: a second press finds them asleep (and says why); tabs that could still sleep mean Chrome refused
     const fresh = await gather();
-    return { said: W.noneToSleep(whyAwake(inWindow(fresh.tabs), planCtx(fresh.s, fresh.ctx, fresh.now))) };
+    const fc = planCtx(fresh.s, fresh.ctx, fresh.now);
+    const others = inWindow(fresh.tabs);
+    return { said: planSleepHidden(others, fc).length ? W.DONE.failed : W.noneToSleep(whyAwake(others, fc)) };
   }
   return offerUndo(W.sleptOthers(slept.length), { kind: 'wake', tabIds: slept });
 }
@@ -1034,10 +1039,15 @@ async function toolUndo(token) {
   const s = await store.load();
   const u = s.undo;
   if (!u || u.token !== token || Date.now() - u.at > UNDO_MS) return { said: W.UNDO_EXPIRED };
+  const used = () => store.change((st) => (st.undo?.token === token ? { undo: null } : null));
   if (u.kind === 'wake') {
-    if (offlineHeld(s)) return { said: W.DONE.offlineNoReload, undo: token };
+    // offline, Undo stays offered for another minute, as the popup shows it again
+    if (offlineHeld(s)) {
+      await store.change((st) => (st.undo?.token === token ? { undo: { ...st.undo, at: Date.now() } } : null));
+      return { said: W.DONE.offlineNoReload, undo: token };
+    }
     const here = (await Promise.all((u.tabIds || []).map((id) => tabNow(id).catch(() => null)))).filter(Boolean);
-    await store.save({ undo: null });
+    await used();
     if (!here.length) return { said: W.UNDO_GONE };
     const now = Date.now();
     await store.change((st) => {
@@ -1056,7 +1066,7 @@ async function toolUndo(token) {
     return { said: W.woke(here.length) };
   }
   if (u.kind === 'unmerge') {
-    await store.save({ undo: null });
+    await used();
     const moved = u.moved || { pinned: [], units: [] };
     const all = [...moved.pinned, ...moved.units.flatMap((x) => x.ids)];
     const tabs = (await Promise.all(all.map((id) => tabNow(id).catch(() => null)))).filter(Boolean);
@@ -1537,7 +1547,7 @@ chrome.tabs.onRemoved.addListener((tabId, info) => {
     const drop = (map) => { const n = { ...map }; delete n[tabId]; return n; };
     return {
       use: drop(s.use), audibleAt: drop(s.audibleAt), media: drop(s.media), typing: drop(s.typing), frontAsleep: drop(s.frontAsleep),
-      loadedAt: drop(s.loadedAt), chatTabs: drop(s.chatTabs),
+      loadedAt: drop(s.loadedAt), chatTabs: drop(s.chatTabs), wokenUntil: drop(s.wokenUntil),
       session: leave(s.session, tabId),
       asleep: s.asleep.filter((id) => id !== tabId),
       // A kept tab closing with its window may be Chrome quitting: keep the record so it can be found after the
