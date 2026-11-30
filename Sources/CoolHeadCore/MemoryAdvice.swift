@@ -422,9 +422,11 @@ public enum MemoryAdvice {
     /// Memory moved to the disk in 2 minutes that counts as tight memory even when macOS says normal. Not from a
     /// source: a high bar so it shows only for heavy swapping.
     public static let heavySwapMB = 1024.0
-    /// Free space on the startup disk below which tight memory also mentions the disk. Not from a source: Howard
-    /// Oakley advises keeping 50 GB free; macOS warns near 1 GB and purges toward about 10 to 15 GB.
-    public static let lowDiskBytes: UInt64 = 20_000_000_000
+    /// Free space on the startup disk below which it is almost full: tight memory also mentions the disk, the storage
+    /// card shows, and This Mac marks it. 30 GB, since below about that a macOS update fails for lack of room (Howard
+    /// Oakley, November 2026; research N-025, N-029); he advises keeping 50 GB free, and macOS itself warns only near
+    /// 1 GB and purges toward about 15 GB. Chosen by Phil, 30 November 2026.
+    public static let lowDiskBytes: UInt64 = 30_000_000_000
     public static func lowDisk(_ s: MacState) -> Bool { s.diskFreeBytes.map { $0 < lowDiskBytes } ?? false }
 
     /// Ollama or its model runner, as the memory card groups it.

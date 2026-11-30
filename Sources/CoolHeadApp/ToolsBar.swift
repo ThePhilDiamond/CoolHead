@@ -106,7 +106,12 @@ final class Tools: ObservableObject {
     @Published var trusted = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_TRUSTED"] != nil
     @Published var battery = false
     @Published var hardware = false
-    @Published var settings = false
+    /// Settings, and its open tab: every opening starts on General (SettingsPage, in CoolHeadCore, where the selftest checks it).
+    @Published var settingsPage = SettingsPage()
+    var settings: Bool {
+        get { settingsPage.isOpen }
+        set { settingsPage.isOpen = newValue }
+    }
     @Published var cleaner = false
     /// Report a problem is open in the Managed by Cool Head section, under what Cool Head is holding back.
     @Published var reportAboutHeld = false

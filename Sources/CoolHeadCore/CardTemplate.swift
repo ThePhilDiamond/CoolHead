@@ -165,6 +165,10 @@ public struct CardTemplate: Equatable {
         case finishAt(Date)
         /// Its own estimate has passed.
         case almostDone
+        /// Storage with less than 30 GB free (StorageWatch.almostFull, the memory card's line).
+        case almostFull
+        /// A forecast from storage's own steady fall: when it reaches the almost-full line (see StorageWatch).
+        case almostFullAt(Date)
 
         public var sentence: String {
             switch self {
@@ -190,11 +194,21 @@ public struct CardTemplate: Equatable {
             case .batteryDrains: return "The battery drains while plugged in."
             case .letItCool: return "Let it cool."
             // today or tomorrow with its clock time; later, its day alone, and the clock time is in Nerdy stuff
-            // (NerdyStuff.busy), so the verdict stays 3 to 6 words in every form
+            // (NerdyStuff.busy), so the verdict stays within 9 words in every form
             case .finishAt(let t):
                 let cal = Calendar.current
                 return cal.isDateInToday(t) || cal.isDateInTomorrow(t) ? "It finishes at about \(Fmt.time(t))." : "It finishes on \(Fmt.day(t))."
             case .almostDone: return "It is almost done."
+            case .almostFull: return "It is low."
+            // like finishAt: today with its clock time; tomorrow or later, its day alone, with the time in Nerdy stuff,
+            // so the verdict stays within 9 words
+            case .almostFullAt(let t):
+                let cal = Calendar.current
+                if cal.isDateInToday(t) { return "At this rate, it will be low by \(Fmt.clock(t))." }
+                // the forecast reaches at most 3 days ahead (StorageWatch.horizon), so a day's name is never unclear, and
+                // "by Wednesday" keeps 9 words where "by 3 December" takes 10
+                let weekday = DateFormatter(); weekday.locale = Locale(identifier: "en_US_POSIX"); weekday.dateFormat = "EEEE"
+                return cal.isDateInTomorrow(t) ? "At this rate, it will be low tomorrow." : "At this rate, it will be low by \(weekday.string(from: t))."
             }
         }
 
