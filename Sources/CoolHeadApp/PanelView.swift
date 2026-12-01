@@ -2840,6 +2840,14 @@ enum Ink {
     /// The Caution tag: white words on one red, the same in light and dark, 5.6:1. Red words on a gray or pink tag
     /// measured 2.0:1 to 2.4:1.
     static let cautionFill = Color(nsColor: rgb(0xC62828))
+    /// Red words on the panel, for an error said in text: light #C62828 and dark #FF8A80, 4.5:1 or more on the card
+    /// and on a tile in each, where the system red measured 3.4:1 and 3.7:1. Icons can keep the system red (3:1 is
+    /// enough for a shape).
+    static let alertText = dynamic(0xC62828, 0xFF8A80)
+    /// Orange words on the panel, for a warning said in text ("Too slow", a metered connection): light #A15C00 and dark
+    /// #FFB04D, 4.5:1 or more on the card, where the system orange is about 2:1 in light. On a tile's gray, light measures
+    /// about 4.3:1: darken it before using it there.
+    static let warnText = dynamic(0xA15C00, 0xFFB04D)
     static let tint = dynamic(0xD1E1F6, 0x1A3759)
     static let tintHover = dynamic(0xC2D7F3, 0x20416A)
     static let tintPressed = dynamic(0xB0CBEF, 0x274C7A)

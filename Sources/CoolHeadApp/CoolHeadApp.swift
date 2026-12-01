@@ -555,8 +555,8 @@ enum Snapshot {
             if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SETTINGS"] != nil { Tools.shared.settings = true }
             // Test my network's result, with made-up figures (never this Mac's network)
             // (COOLHEAD_SNAPSHOT_NETWORK=reading, ready, testing or done: the page in that state; fair: a result that is
-            // slow to respond, with the fixes it brings; uploads: a fine result but for slow uploads, which brings no
-            // fixes and isn't good news)
+            // slow to respond, with the fixes it brings; uploads: a fine result but for slow uploads, with the advice for
+            // that; failed: a test that could not finish)
             // (COOLHEAD_SNAPSHOT_NETWORK_VPN=all, some or off: a made-up VPN carrying everything, only a few addresses, or
             // none; "done" also shows where websites see you, made up too; nodns: no VPN and no server to look up
             // website names)
@@ -571,6 +571,7 @@ enum Snapshot {
                         : state == "testing" ? .testing(started: Date().addingTimeInterval(-9))
                         : state == "fair" ? .done(.done(.init(download: 80_000_000, upload: 20_000_000, rpm: 450)))
                         : state == "uploads" ? .done(.done(.init(download: 300_000_000, upload: 2_000_000, rpm: 1_500)))
+                        : state == "failed" ? .done(.failed("The test could not reach Apple's test servers, so the connection may be down."))
                         : .done(.done(.init(download: 240_000_000, upload: 38_000_000, rpm: 1_100)))
                 }
                 let here = NetworkCheck.Seen(address: "198.51.100.4", country: "US")
