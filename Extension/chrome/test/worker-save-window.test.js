@@ -193,3 +193,14 @@ test('a list of windows Chrome fails to give is not taken for a window closed: i
   assert.ok(!left.some((w) => w.id === win), 'closed');
   assert.equal(left.length, 1, 'a new window opened first, since none could be counted');
 });
+
+test('a second tab opened at a page the folder already holds is added too: each saved page matches one tab', async () => {
+  const win = nextWin++;
+  W.win(win, 'normal', true);
+  W.tab({ windowId: win, active: true, url: 'https://once.example/' });
+  await CH.act({ action: 'saveWindow', words: 'Once' });
+  W.tab({ windowId: win, url: 'https://once.example/' });
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  assert.deepEqual((await urlsIn()).urls, ['https://once.example/', 'https://once.example/']);
+  assert.ok(!(await open(win)));
+});
