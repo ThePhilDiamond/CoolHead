@@ -1,0 +1,65 @@
+# Scans the code for security problems with CodeQL, the same languages, queries, and schedule as GitHub's default setup,
+# which this replaces. As a workflow in the repository, a scan that GitHub drops can be run again from the Actions tab;
+# the default setup's runs cannot. The Swift scan needs a Mac, and GitHub's Mac runners are sometimes too busy to take
+# the job: it waits, then is cancelled without running ("not acquired by Runner"), so it is re-run rather than lost.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "27 4 * * 1"
+  workflow_dispatch:
+
+# A newer push to the same pull request replaces that pull request's earlier scan, so old scans do not hold Macs.
+# Every other run (a push to main, the weekly run, a manual run) has a group of its own, so none replaces another.
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            runner: ubuntu-latest
+            build-mode: none
+          - language: javascript-typescript
+            runner: ubuntu-latest
+            build-mode: none
+          - language: python
+            runner: ubuntu-latest
+            build-mode: none
+          - language: swift
+            runner: macos-15
+            build-mode: autobuild
+    steps:
+      # The build runs the package's own code (its build plugin), so the token is not left in the checkout for it.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - name: Build
+        if: matrix.build-mode == 'autobuild'
+        uses: github/codeql-action/autobuild@v4
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
