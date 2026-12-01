@@ -46,7 +46,8 @@ public enum HardwarePage {
         public var backup: String? = nil
     }
     public typealias Tile = BatteryPage.Tile
-    public static func parts(_ r: HardwareReport, now: Date = Date()) -> [Part] {
+    /// `thermal`: macOS's heat state, so the chip's tile takes the heat dial's step (see `chipHeatLevel`).
+    public static func parts(_ r: HardwareReport, thermal: String = "nominal", now: Date = Date()) -> [Part] {
         var out: [Part] = []
         if let d = r.drive {
             // the drive's wear and what wears it (writing, and time on), its temperature, and any errors, in one place
@@ -107,11 +108,13 @@ public enum HardwarePage {
         // macOS slows it for; a warm battery pauses charging (see BatteryHealth.notCharging); a drive only matters when
         // very hot. Battery levels as on the Battery page; the drive's 70°C is Cool Head's own, not from a source.
         var temps: [Tile] = []
-        if let c = r.chipC { temps.append(Tile(symbol: "cpu", value: Fmt.temperature(c), unit: "chip", level: 0)) }
+        // each tile on the heat dial's own scale, so the page and the dial never give one part two colors
+        if let c = r.chipC { temps.append(Tile(symbol: "cpu", value: Fmt.temperature(c), unit: "chip", level: chipHeatLevel(thermal: thermal))) }
         if let b = r.battery?.temperatureC {
-            temps.append(Tile(symbol: "battery.75percent", value: Fmt.temperature(b), unit: "battery", level: b >= 45 ? 2 : b >= 40 ? 1 : 0))
+            temps.append(Tile(symbol: "battery.75percent", value: Fmt.temperature(b), unit: "battery",
+                              level: batteryHeatLevel(b, charging: r.battery?.charging ?? false)))
         }
-        if let t = r.drive?.temperatureC { temps.append(Tile(symbol: "internaldrive", value: Fmt.temperature(Double(t)), unit: "drive", level: t >= 70 ? 1 : 0)) }
+        if let t = r.drive?.temperatureC { temps.append(Tile(symbol: "internaldrive", value: Fmt.temperature(Double(t)), unit: "drive", level: driveHeatLevel(Double(t)))) }
         if !temps.isEmpty {
             let worst = temps.map(\.level).max() ?? 0
             out.insert(Part(kind: .temps, symbol: "thermometer.medium", name: "Temperatures", value: ["Normal", "Warm", "Hot"][worst],
@@ -223,7 +226,9 @@ public enum HardwarePage {
         public var needle: Double? { (0...2).contains(level) ? (Double(level) + 0.5) / 3 : nil }
     }
     /// The heat dial: the part nearest its own limit, with its temperature under the needle; the chip's level by macOS's
-    /// own four steps, since those, not the number, decide when it's slowed. Nil when the chip's temperature isn't known.
+    /// own four steps, since those, not the number, decide when it's slowed: nominal green, fair yellow, serious and
+    /// critical red, the same steps as the panel's title ("Running warm" for fair, "Running hot" above it), so a warm title
+    /// never sits over a green dial. Nil when the chip's temperature isn't known.
     ///
     /// The part furthest toward its own limit, the most worrying, named with its icon, the chip on a tie. Not the highest
     /// number: a chip runs at 40 to 100°C, so it would nearly always win, while a battery is warm at 40°C and hot at 45°C.
@@ -232,8 +237,7 @@ public enum HardwarePage {
     /// it.
     /// Memory is inside the chip on Apple silicon, so the chip's reading covers it.
     public static func heat(chipC: Double?, thermal: String, batteryC: Double? = nil, charging: Bool = false, driveC: Double? = nil) -> Gauge? {
-        let step = ["nominal": 0, "fair": 1, "serious": 2, "critical": 3][thermal] ?? 0
-        let chipLevel = chipC == nil ? -1 : [0, 0, 1, 2][step]
+        let chipLevel = chipC == nil ? -1 : chipHeatLevel(thermal: thermal)
         let batteryLevel = batteryC.map { batteryHeatLevel($0, charging: charging) } ?? -1
         let driveLevel = driveC.map(driveHeatLevel) ?? -1
         if let b = batteryC, batteryLevel > chipLevel, batteryLevel >= driveLevel, batteryLevel > 0 || chipC == nil {
@@ -245,6 +249,9 @@ public enum HardwarePage {
         guard let c = chipC else { return nil }
         return Gauge(name: "Chip temperature", level: chipLevel, text: Fmt.temperature(c), symbol: "cpu")
     }
+    /// The chip's heat by macOS's own steps: nominal 0, fair 1 (warm), serious and critical 2 (hot), the same steps as the
+    /// panel's title (`heatTitle`). The heat dial and the Hardware page's chip tile both use it.
+    public static func chipHeatLevel(thermal: String) -> Int { ["fair": 1, "serious": 2, "critical": 2][thermal] ?? 0 }
     /// The battery's or drive's own heat, warm (1) or hot (2), for the snowflake, the panel's title, and the menu bar
     /// icon: heat is a safety matter (a laptop warming on a bed), so it counts even when the chip is calm and even when its
     /// card was set aside. The battery on a tie. Nil when both are normal.
@@ -267,7 +274,7 @@ public enum HardwarePage {
     /// serious or critical) or the battery's or drive's own ("Battery hot"), whichever is worse, the chip on a tie, so a
     /// hot battery never sits under a calmer word than its red row. Nil when neither is above normal.
     public static func heatTitle(thermal: String, partHeat: PartHeat?) -> String? {
-        let chip = ["fair": 1, "serious": 2, "critical": 2][thermal] ?? 0
+        let chip = chipHeatLevel(thermal: thermal)
         if let p = partHeat, p.level > chip { return p.title }
         return chip == 0 ? nil : chip == 1 ? "Running warm" : "Running hot"
     }
@@ -293,12 +300,12 @@ public enum HardwarePage {
         default: return ""
         }
     }
-    /// Chip load from the share of all its cores in use in about the last 30 seconds (see `LoadAverage`): Light under
+    /// Chip load from the share of all its cores in use in about the last 30 seconds (see `ChipLoad`): Light under
     /// half, Medium from half, Heavy from 80%. Nil busy (no reading yet) has no needle and "…" under it. A word for a
     /// load, never a verdict: Heavy on a cool Mac is just work, so it doesn't count toward the snowflake.
     public static func chip(busy: Double?) -> Gauge {
         guard let busy else { return Gauge(name: "Chip", level: -1, text: "…", symbol: "cpu") }
-        let b = min(max(busy, 0), 1), level = b >= 0.8 ? 2 : b >= 0.5 ? 1 : 0
+        let b = min(max(busy, 0), 1), level = b >= ChipLoad.heavy ? 2 : b >= ChipLoad.medium ? 1 : 0
         return Gauge(name: "Chip", level: level, text: ["Light", "Medium", "Heavy"][level], symbol: "cpu")
     }
     /// Memory by macOS's own pressure: OK (normal), Tight (warning), Full (critical); "…" with no needle when it
@@ -317,21 +324,6 @@ public enum HardwarePage {
         case "Memory": return "How tight memory is, as macOS itself judges it: OK, Tight, or Full. When it's tight, your Mac uses its disk as extra memory, which is slower."
         default: return heatHelp(g.name)
         }
-    }
-
-    /// Chip load in about the last 30 seconds: the last ten readings, taken 3 seconds apart while the panel is open, so
-    /// a moment's spike doesn't move the dial. Emptied when the panel closes, so an old reading never stands for now.
-    public struct LoadAverage: Equatable {
-        public static let span = 10
-        public private(set) var readings: [Double] = []
-        public init() {}
-        public mutating func add(_ busy: Double) {
-            readings.append(min(max(busy, 0), 1))
-            if readings.count > Self.span { readings.removeFirst(readings.count - Self.span) }
-        }
-        public mutating func clear() { readings = [] }
-        /// Nil before the first reading.
-        public var value: Double? { readings.isEmpty ? nil : readings.reduce(0, +) / Double(readings.count) }
     }
 
     /// For screenshots: made-up hardware, never this Mac's. "issue" shows a worn drive and one crash restart.

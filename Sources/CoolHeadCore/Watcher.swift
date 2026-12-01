@@ -56,6 +56,9 @@ public struct LiveCard: Identifiable {
     /// when nothing explains it. Heat with a cause turns the badge yellow, so the cause is flagged rather than
     /// left green under "Running warm". It doesn't notify on its own.
     public var heatCause = false
+    /// About the Mac as a whole (warm with no single cause, fast charging), not a program: never counted as a job
+    /// running in the panel's title.
+    public var aboutTheMac = false
     /// What a card offering Pause until you plug in is about, with the programs it started, and whether that was
     /// coming in at the download rate in the latest reading: checked again at the click (see BusyWith.atClick).
     public var pauseGroup: Set<pid_t> = []
@@ -1003,6 +1006,7 @@ public final class Watcher {
         let ticked = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         let dt = lastTick.map { Double(ticked &- $0) / 1_000_000_000 } ?? 0
         lastTick = ticked
+        ChipLoad.shared.sample(now: now)            // the chip's load: read here only, and shown by the dial from MacState
         let me = getpid()
         var seen = Set<pid_t>()
         var own = 0.0
@@ -1055,6 +1059,7 @@ public final class Watcher {
             tracks[pid] = tr
         }
         var state = MacState.read()
+        state.chipLoad = ChipLoad.shared.value(now: now)
         // for screenshots: COOLHEAD_SNAPSHOT_WARM shows the Mac as warm, so a card shows what it recommends then
         if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_WARM"] != nil { state.thermal = "fair" }
         // for screenshots and tests: COOLHEAD_TEST_MEMORY shows memory as tight, so the memory card and its options show
@@ -1275,18 +1280,112 @@ public final class Watcher {
                                steps: ["Unplug the charger.", "Connect it again when your Mac feels cooler."], recommended: true)])
     }
 
-    /// The Mac is warm with no busy process or charging to point to: the busiest program, if one uses 0.25 cores or
-    /// more, and whether memory is full. Its own function, so the selftest checks the same card the panel shows.
-    static func warmCard(busiest: (String, Double)?, memoryFull: Bool, now: Date) -> Card {
-        Card(state: .working,
+    /// Programs busy together, each with every program it started, up to the first app you use (see `busyGroups`).
+    public struct BusyGroup: Equatable {
+        public let name: String
+        public let cores: Double
+        /// An app you use, counted with the programs it started ("Claude and the programs it started").
+        public let started: Bool
+        /// One of macOS's own programs, with no app above it ("nehelper, a part of macOS").
+        public let macOS: Bool
+        public init(name: String, cores: Double, started: Bool = false, macOS: Bool = false) {
+            self.name = name; self.cores = cores; self.started = started; self.macOS = macOS
+        }
+        /// Who it is: "Claude, with the programs it started," or "nehelper, a part of macOS,".
+        var who: String { started ? "\(name), with the programs it started," : macOS ? "\(name), a part of macOS," : name }
+        /// The card's evidence, the busiest two in one sentence, since a card's explanation keeps three sentences:
+        /// "Claude, with the programs it started, uses about 3 cores, and nehelper, a part of macOS, uses about 60% of one core."
+        public static func sentence(_ groups: [BusyGroup]) -> String? {
+            guard let a = groups.first else { return nil }
+            let first = "\(a.who) uses about \(Fmt.cores(a.cores))"
+            guard groups.count > 1 else { return first + "." }
+            let b = groups[1]
+            return first + ", and \(b.who) uses about \(Fmt.cores(b.cores))."
+        }
+    }
+
+    /// The Mac is warm with no busy process or charging to point to. Which card depends on the chip's load, the same
+    /// number the Chip load dial shows (`MacState.chipLoad`), so the card and the dial never disagree:
+    /// - Light (under half): nothing works hard, and the heat is the room, the surface, the charger, or work just done.
+    ///   Calm: nothing to act on, so it's not counted as a cause of heat.
+    /// - Medium or Heavy: many programs together keep the chip busy, each too briefly or too lightly for a card of its
+    ///   own. `together` names the busiest groups. A cause of heat, so the title counts it and the snowflake melts.
+    /// Its own function, so the selftest checks the same card the panel shows.
+    static func warmCard(busiest: (String, Double)?, memoryFull: Bool, together: [BusyGroup]? = nil, now: Date) -> Card {
+        let memory = memoryFull ? "Apps and programs also use almost all of its memory, so your Mac moves data between memory and storage, which adds work and some heat." : nil
+        if let together {
+            return Card(state: .working,
+                        CardTemplate("Your Mac", .words("is warm, and many programs together keep its chip busy"), .normal,
+                                     evidence: [BusyGroup.sentence(together), memory].compactMap { $0 },
+                                     effect: ["None works hard for long enough to have a card of its own, and the heat eases as they finish."]),
+                        fixes: [Card.wait(until: nil, now: now, recommended: true),
+                                Fix.openApp("busy", "See what's busy", bundle: Fix.activityMonitor,
+                                            steps: "Click % CPU to put the busiest first. Quit what you do not need.")])
+        }
+        return Card(state: .working,
              CardTemplate("Your Mac", .words("is warm, but nothing works hard right now"), .letItCool,
-                          evidence: [busiest.map { "The busiest program is \($0.0), at about \(Fmt.cores($0.1))." },
-                                     memoryFull ? "Apps and programs also use almost all of its memory, so your Mac moves data between memory and storage, which adds work and some heat." : nil].compactMap { $0 },
+                          evidence: [busiest.map { "The busiest program is \($0.0), at about \(Fmt.cores($0.1))." }, memory].compactMap { $0 },
                           // rule 8: with little load, heat is the room, the surface or the charger (Apple 102336: 10 to 35°C)
                           effect: ["Heat can stay after heavy work, or come from a warm room, a soft surface, or charging. Apple says Macs work best between \(Fmt.temperature(10)) and \(Fmt.temperature(35))."]),
              fixes: [Card.wait(until: nil, now: now, recommended: true),
                      Fix.guide("air", "Give it air", "This shows how. A hard surface, out of the sun, helps it cool.",
                                steps: ["Move it onto a hard, flat surface. A bed, sofa, or lap traps heat.", "Keep it out of the sun, with nothing over its vents.", "If you have a stand that lifts it, use it."], recommended: true)])
+    }
+
+    /// The warm card as the panel shows it, from the chip's load (`MacState.chipLoad`). A cause of heat only in its busy
+    /// form. With no load reading there is no warm card (see `macCards`), so it never guesses the load is light.
+    static func warmLive(load: Double, together: [BusyGroup], busiest: (String, Double)?, memoryFull: Bool, now: Date) -> LiveCard {
+        let busy = load >= ChipLoad.medium
+        var lc = LiveCard(id: "heat", pid: nil, card: warmCard(busiest: busiest, memoryFull: memoryFull, together: busy ? together : nil, now: now),
+                          details: [], reportSubject: busy ? "warm from many programs together" : "warm with no single cause")
+        lc.heatCause = busy
+        lc.aboutTheMac = true
+        return lc
+    }
+
+    /// One busy program and who it belongs to, for `busyGroups`: the first app you use above it (itself, or one that
+    /// started it), or none.
+    struct BusyProgram {
+        var pid: pid_t
+        var name: String
+        var cores: Double
+        var app: (pid: pid_t, name: String)?
+        var macOS = false
+    }
+
+    /// What's busy, grouped by the app you use that started it: each program with every program it started, up to the
+    /// first regular app above it (a build in Terminal counts as Terminal's, a session's tools as the app that ran them);
+    /// with none above it, the program on its own. Cool Head itself left out. Busiest first, from a quarter of a core.
+    static func busyGroups(_ tracks: [pid_t: Track], me: pid_t) -> [BusyGroup] {
+        busyGroups(tracks.compactMap { pid, t -> BusyProgram? in
+            guard pid != me, t.cores >= 0.05 else { return nil }
+            var p = pid, hops = 0, app: (pid_t, String)? = nil
+            while p > 1, hops < 32 {
+                if let a = NSRunningApplication(processIdentifier: p), a.activationPolicy == .regular {
+                    if let name = a.localizedName ?? Proc.bsd(p)?.name { app = (p, name) }
+                    break
+                }
+                guard let b = Proc.bsd(p) else { break }
+                p = b.ppid; hops += 1
+            }
+            // a program with no path or name has exited since it was measured: left out, never "A program"
+            let path = Proc.path(pid)
+            guard let name = path.map({ ($0 as NSString).lastPathComponent }) ?? Proc.bsd(pid)?.name else { return nil }
+            return BusyProgram(pid: pid, name: name, cores: t.cores, app: app, macOS: path.map(CaseReport.isMacOS) ?? false)
+        })
+    }
+    /// The grouping itself, from programs already traced to their apps (for the selftest: no live processes).
+    static func busyGroups(_ programs: [BusyProgram]) -> [BusyGroup] {
+        var sums: [pid_t: BusyGroup] = [:]
+        for p in programs {
+            if let a = p.app {
+                let was = sums[a.pid]
+                sums[a.pid] = BusyGroup(name: a.name, cores: (was?.cores ?? 0) + p.cores, started: (was?.started ?? false) || p.pid != a.pid)
+            } else {
+                sums[p.pid] = BusyGroup(name: p.name, cores: p.cores, macOS: p.macOS)
+            }
+        }
+        return sums.values.filter { $0.cores >= 0.25 }.sorted { $0.cores != $1.cores ? $0.cores > $1.cores : $0.name < $1.name }
     }
 
     /// Cards about the Mac as a whole, which no single process explains.
@@ -1299,19 +1398,21 @@ public final class Watcher {
                               details: [], reportSubject: "fast charging adding heat")
             lc.nerdy = NerdyStuff.charging(s, card: lc.card, now: now, log: activity, key: lc.cause)
             lc.heatCause = true
+            lc.aboutTheMac = true
             out.append(lc)
         }
-        // warm, and no busy process or charging to point to: say so, and what usually explains it
-        if warm && !explained && !fastCharging {
+        // warm, and no busy process or charging to point to: say so, and what explains it, by the chip's load (the dial's
+        // own number, from this same state): nothing works hard, or many programs together keep it busy. Not before the
+        // load is read (the first 10 seconds, or the first tick after sleep), rather than guess it
+        if warm && !explained && !fastCharging, let load = s.chipLoad {
             let me = getpid()
             let top = tracks.filter { $0.key != me && $0.value.cores >= 0.25 }.max { $0.value.cores < $1.value.cores }
             let busiest = top.flatMap { t in Proc.path(t.key).map { (($0 as NSString).lastPathComponent, t.value.cores) } }
-            var lc = LiveCard(id: "heat", pid: nil, card: Watcher.warmCard(busiest: busiest, memoryFull: s.memoryLevel != nil, now: now),
-                              details: [], reportSubject: "warm with no single cause")
+            var lc = Watcher.warmLive(load: load, together: Watcher.busyGroups(tracks, me: me), busiest: busiest,
+                                      memoryFull: s.memoryLevel != nil, now: now)
             let busyList = tracks.filter { $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
                 .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
-            lc.nerdy = NerdyStuff.warm(s, card: lc.card, busiest: busyList, now: now, log: activity, key: lc.cause)
-            lc.heatCause = true
+            lc.nerdy = NerdyStuff.warm(s, card: lc.card, busiest: busyList, load: load, now: now, log: activity, key: lc.cause)
             out.append(lc)
         }
         // every 5 minutes, each open app's memory (with its helpers) and windows, so a leak can be told from work

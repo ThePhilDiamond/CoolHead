@@ -238,7 +238,7 @@ struct PanelView: View {
                 // Nerdy stuff as the app writes it, from the samples' made-up readings
                 if let n = Wording.nerdySamples()[s.0] { var c = LiveCard.sample(s.0, s.1); c.nerdy = n; return c }
                 if let live = Fixture.nerdyLiveSamples(Date()).first(where: { $0.0 == s.0 })?.1 {
-                    var c = LiveCard.sample(s.0, s.1, details: live.details); c.nerdy = live.nerdy; return c
+                    var c = LiveCard.sample(s.0, s.1, details: live.details); c.nerdy = live.nerdy; c.heatCause = live.heatCause; c.aboutTheMac = live.aboutTheMac; return c
                 }
                 return LiveCard.sample(s.0, s.1)
             } }
@@ -259,7 +259,7 @@ struct PanelView: View {
         // not measured enough to say all is calm (see Watcher.firstLook), unless something already needs a look; heat is
         // read at once, so it still says so
         if watcher.firstLook && n == 0 && stuck == 0 { return heatWord.map { "\($0) · taking a first look" } ?? "Taking a first look" }
-        let jobs = shownCards.filter { ($0.card.state == .working || $0.card.state == .starting) && !$0.id.hasPrefix("memory") }.count
+        let jobs = shownCards.filter { ($0.card.state == .working || $0.card.state == .starting) && !$0.id.hasPrefix("memory") && !$0.aboutTheMac }.count
         let watch = LakeRule.count(stuck: stuck, cards: n)
         let heat = heatWord
         switch (heat, watch) {
