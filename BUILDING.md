@@ -48,7 +48,8 @@ Screenshots for the project must never show your own processes. These settings s
 - `COOLHEAD_SNAPSHOT_WARM=1`: treat the Mac as warm.
 - `COOLHEAD_SNAPSHOT_LAKE_T=<seconds>`, such as `COOLHEAD_SNAPSHOT_LAKE_T=0.3`: hold the lake still at that many seconds into the stone's throw, from 0 to 3.4; the stone is in the air or on the water up to about 2.2, and after that only its ripples show.
 - `COOLHEAD_SNAPSHOT_FIRSTLOOK=1`: show the first look after launch (screenshots skip it otherwise). It ends at the first full reading, about 10 seconds in, or up to about 70 seconds if programs were already busy, so use it with `COOLHEAD_SNAPSHOT_AFTER=4`.
-- `COOLHEAD_SNAPSHOT_ENERGY=1`, with `COOLHEAD_SNAPSHOT_BATTERY=1` and `COOLHEAD_SNAPSHOT_SAMPLES`: the Battery page with "What used the most energy this week" open, on made-up history.
+- `COOLHEAD_SNAPSHOT_BATTERY=1`, with `COOLHEAD_SNAPSHOT_SAMPLES`: the Power page, with a made-up battery and a made-up week of energy use; add `COOLHEAD_SNAPSHOT_ENERGY_MORE=1` to show everything at 5% or more, or `COOLHEAD_SNAPSHOT_ENERGY_ALL=1` to open Nerdy stuff.
+- `COOLHEAD_SNAPSHOT_ENERGY_STATE=loading`, `few`, or `none`, with the two above: the Power page's week while macOS's power log is read (the pulsing box), with only three that used the most (no line opening the rest), or with nothing to show. A screenshot with `COOLHEAD_SNAPSHOT_SAMPLES` never reads this Mac's power log.
 - `COOLHEAD_TEST_MEMORY=1`: treat memory as tight, so the memory card shows.
 - `COOLHEAD_HANG_SECONDS=<seconds>`, such as `COOLHEAD_HANG_SECONDS=10`: show a card for a paused, drive-waiting, or Not Responding process after this long, instead of minutes.
 - `COOLHEAD_SNAPSHOT_COOL=<phrase>` or `COOLHEAD_SNAPSHOT_PAUSE=<phrase>`, with a phrase from a card's headline as for `COOLHEAD_SNAPSHOT_ONLY`: run that card's process cooler, or pause it, first.

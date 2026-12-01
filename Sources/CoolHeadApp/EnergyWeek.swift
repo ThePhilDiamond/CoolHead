@@ -10,6 +10,8 @@ import SwiftUI
 struct EnergyWeek: View {
     /// Made-up history for screenshots; nil reads this Mac's power log.
     var sample: PowerHistory? = nil
+    /// A screenshot, which never reads this Mac's power log, even while it shows the page loading.
+    var screenshot = false
     @State private var more = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_ENERGY_MORE"] != nil
     @State private var facts = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_ENERGY_ALL"] != nil
     @State private var copied = false
@@ -23,41 +25,19 @@ struct EnergyWeek: View {
                 Image(systemName: "chart.bar.xaxis").foregroundStyle(Ink.muted)
                 Text("What used the most energy this week").foregroundStyle(Ink.text)
             }
-            if let h = sample ?? history, !h.energySplit().all.isEmpty {
-                let split = h.energySplit()
-                VStack(alignment: .leading, spacing: 9) {
-                    ForEach(Array((split.top + (more ? split.more : [])).enumerated()), id: \.offset) { _, row in
-                        Row(row: row, sample: sample != nil)
+            let shown = sample ?? history
+            switch EnergyWeekRule.shows(history: shown, read: loaded || sample != nil) {
+            case .week:
+                let split = shown?.energySplit() ?? (top: [], more: [], all: [])
+                box(split, sample: sample != nil)
+                    // its height, closed, for the next wait (see EnergyWeekRule.keeps)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        if EnergyWeekRule.keeps(height: Double(height), open: more, own: !screenshot && sample == nil && !EnergyWeek.snapshotRun) {
+                            UserDefaults.standard.set(Double(height), forKey: EnergyWeekRule.heightKey)
+                        }
                     }
-                    // the line says what it opens; none when nothing else reached 5%
-                    if !split.more.isEmpty {
-                        Divider()
-                        Disclosure(title: more ? "Show only the top three"
-                                               : "Show everything that used 5% or more this week (\(split.more.count) more)",
-                                   open: more) { withAnimation(.easeOut(duration: 0.15)) { more.toggle() } }
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Ink.card, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
-                Text(PowerHistory.energyNote + " " + PowerHistory.source)
-                    .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-                // every one, with its share, as the cards' Nerdy stuff shows details: closed until clicked
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(facts ? 90 : 0))
-                    Text("Nerdy stuff (detailed info)").font(.caption)
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(Ink.text)
-                // the same taller place to click as on the cards (CardView), with the spacing unchanged
-                .padding(.vertical, 8)
-                .contentShape(Rectangle())
-                .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { facts.toggle() } }
-                .padding(.vertical, -8)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityLabel(facts ? "Hide the nerdy stuff" : "Show the nerdy stuff")
+                note
+                nerdyLine
                 if facts {
                     // five shown, the rest totalled; copying copies every one (see NerdyStuff.energy)
                     let rows = EnergyWeek.lines(split.all)
@@ -68,15 +48,111 @@ struct EnergyWeek: View {
                         copied = true
                     }
                 }
-            } else {
-                Text(loaded || sample != nil ? "No energy history to show: this Mac's power log could not be read." : "Reading macOS's power log…")
-                    .font(.caption).foregroundStyle(Ink.muted)
+            case .reading:
+                // while the power log is read (slow the first time in a while): a pulsing box in the box's place and at
+                // its size, with the note and Nerdy stuff's room, so the page doesn't grow when the week arrives
+                waitBox(symbol: "hourglass", words: EnergyWeekRule.readingWords, pulsing: true)
+                note
+                nerdyLine.hidden().accessibilityHidden(true)
+            case .nothing:
+                // the same box, still, saying there's nothing, so the page doesn't shrink after the wait either; the note
+                // and Nerdy stuff, which describe a week, keep their room unseen
+                waitBox(symbol: "tray", words: EnergyWeekRule.nothingWords, pulsing: false)
+                note.hidden().accessibilityHidden(true)
+                nerdyLine.hidden().accessibilityHidden(true)
             }
         }
         .task {
-            guard sample == nil, !loaded else { return }
+            guard sample == nil, !screenshot, !loaded else { return }
             history = await Task.detached(priority: .utility) { PowerHistory.read() }.value
             loaded = true
+        }
+    }
+
+    /// The three that used the most, and the line that opens the rest at 5% or more.
+    func box(_ split: (top: [PowerHistory.EnergyRow], more: [PowerHistory.EnergyRow], all: [PowerHistory.EnergyRow]), sample: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(Array((split.top + (more ? split.more : [])).enumerated()), id: \.offset) { _, row in
+                Row(row: row, sample: sample)
+            }
+            // the line says what it opens; none when nothing else reached 5%
+            if !split.more.isEmpty {
+                Divider()
+                Disclosure(title: more ? "Show only the top three"
+                                       : "Show everything that used 5% or more this week (\(split.more.count) more)",
+                           open: more) { withAnimation(.easeOut(duration: 0.15)) { more.toggle() } }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Ink.card, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
+    }
+
+    var note: some View {
+        Text(PowerHistory.energyNote + " " + PowerHistory.source)
+            .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Every one, with its share, as the cards' Nerdy stuff shows details: closed until clicked.
+    var nerdyLine: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(facts ? 90 : 0))
+            Text("Nerdy stuff (detailed info)").font(.caption)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Ink.text)
+        // the same taller place to click as on the cards (CardView), with the spacing unchanged
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { facts.toggle() } }
+        .padding(.vertical, -8)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(facts ? "Hide the nerdy stuff" : "Show the nerdy stuff")
+    }
+
+    /// The box in the week's place while the power log is read (faded, dashed, and pulsing, as Test my network's box waits
+    /// for its advice), or, still, when there's nothing to show: at the height the box had the last time it loaded on this
+    /// Mac, or before the first time, the height of the made-up week's box as it would show (closed: three, and the line
+    /// that opens the rest).
+    func waitBox(symbol: String, words: String, pulsing: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10)
+        return ZStack(alignment: .topLeading) {
+            let kept = UserDefaults.standard.object(forKey: EnergyWeekRule.heightKey) as? Double
+            if let h = EnergyWeekRule.waitHeight(kept: kept, screenshot: screenshot || EnergyWeek.snapshotRun) {
+                Color.clear.frame(height: CGFloat(h))
+            } else {
+                box(PowerHistory.sample().energySplit(), sample: true).hidden().accessibilityHidden(true)
+            }
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: symbol).font(.callout).foregroundStyle(Ink.muted).accessibilityHidden(true)
+                Text(words).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color.primary.opacity(0.03), in: shape)
+        .overlay(shape.strokeBorder(Ink.edge, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .modifier(Pulse(on: pulsing))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Any screenshot run (COOLHEAD_SNAPSHOT), with made-up history or this Mac's own: it never keeps a height, and its wait
+    /// takes the made-up week's, so it neither changes nor depends on the person's own settings.
+    static let snapshotRun = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT"] != nil
+
+    /// Screenshots only (COOLHEAD_SNAPSHOT_ENERGY_STATE): `loading` holds the page as it is while the power log is read;
+    /// `few` shows three that used the most and nothing else at 5% or more; `none` shows a week with nothing to show.
+    static var snapshotSample: PowerHistory? {
+        let full = PowerHistory.sample()
+        switch ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_ENERGY_STATE"] {
+        case "loading": return nil
+        case "few":
+            let three = ["com.google.Chrome", "com.apple.WindowServer", "com.docker.docker", "com.apple.kernel_task"]
+            return PowerHistory(from: full.from, to: full.to, users: full.users.filter { three.contains($0.id) }, wakes: [])
+        case "none": return PowerHistory(from: full.from, to: full.to, users: [], wakes: [])
+        default: return full
         }
     }
 
