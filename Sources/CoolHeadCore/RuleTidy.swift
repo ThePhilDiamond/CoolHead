@@ -329,7 +329,7 @@ public enum RuleTidy {
     /// After Lift the limit or Keep it, when the rule or its limit changed after the card showed it.
     public static func limitChangedSince(_ name: String) -> String { "Nothing was changed: \(name)'s rule or its limit has changed since." }
     public static func lifted(_ name: String) -> String { "\(name) has no limit now. It still runs cooler every time." }
-    public static func limitKept(_ name: String) -> String { "Kept. Cool Head won't ask about \(name)'s limit again unless you change it." }
+    public static func limitKept(_ name: String) -> String { "Kept. Cool Head will not ask about \(name)'s limit again unless you change it." }
 
     /// "28 October", with the year when it isn't this year's.
     static func date(_ d: Date, now: Date, calendar: Calendar = .current) -> String {

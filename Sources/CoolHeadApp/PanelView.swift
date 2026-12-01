@@ -213,7 +213,7 @@ struct PanelView: View {
     /// nothing to offer or say. Not during the first look, nor in a screenshot limited to some cards, which never shows
     /// this Mac's rules: COOLHEAD_SNAPSHOT_TIDY=1 shows a made-up one (=open with See all rules open, =tidied as after
     /// Tidy was pressed).
-    var tidy: (plan: RuleTidy.Plan, notes: [String: String], madeUp: Bool)? {
+    var tidy: (plan: RuleTidy.Plan, notes: [String: TidyNotes.Note], madeUp: Bool)? {
         guard !watcher.firstLook else { return nil }
         let notes = tidyNotes.notes(in: watcher.panelSession)
         if let made = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_TIDY"] {
@@ -221,7 +221,7 @@ struct PanelView: View {
             guard made == "tidied" else { return (p, notes, true) }
             let names = p.unused.map(\.name)
             p.unused = []
-            return (p, ["unused": RuleTidy.tidied(names)], true)
+            return (p, ["unused": .init(text: RuleTidy.tidied(names))], true)
         }
         guard !PanelView.limitedSnapshot else { return nil }
         let p = watcher.tidy

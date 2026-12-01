@@ -3,15 +3,24 @@ import SwiftUI
 
 /// What a press on the tidy-up card did, kept for the panel session it was pressed in (Watcher.panelSession), so the
 /// card stays to say so after its rules have gone, and is gone the next time the panel opens. Keyed "unused" for Tidy
-/// and Keep them, and "limit|<rule>" for a limit's two buttons.
+/// and Keep them, and "limit|<rule>" for a limit's two buttons. Each is also said by VoiceOver as it appears, since the
+/// button pressed goes with what it replaced.
 final class TidyNotes: ObservableObject {
+    struct Note: Equatable {
+        let text: String
+        /// Whether the press did what it says; false when nothing changed (the rules or the limit had changed since).
+        var done = true
+    }
     static let shared = TidyNotes()
-    @Published private var notes: [String: String] = [:]
+    @Published private var notes: [String: Note] = [:]
     private var session = -1
-    func notes(in s: Int) -> [String: String] { session == s ? notes : [:] }
-    func say(_ key: String, _ text: String, in s: Int) {
+    func notes(in s: Int) -> [String: Note] { session == s ? notes : [:] }
+    func say(_ key: String, _ text: String, done: Bool = true, in s: Int) {
         if session != s { session = s; notes = [:] }
-        notes[key] = text
+        notes[key] = Note(text: text, done: done)
+        var said = AttributedString(text)
+        said.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(said).post()
     }
 }
 
@@ -22,7 +31,7 @@ final class TidyNotes: ObservableObject {
 struct RuleTidyCard: View {
     let watcher: Watcher
     let plan: RuleTidy.Plan
-    let notes: [String: String]
+    let notes: [String: TidyNotes.Note]
     /// A made-up plan for a screenshot (COOLHEAD_SNAPSHOT_TIDY): its buttons change nothing.
     var madeUp = false
     @State private var allOpen = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_TIDY"] == "open"
@@ -31,13 +40,11 @@ struct RuleTidyCard: View {
     var body: some View {
         let now = Date()
         VStack(alignment: .leading, spacing: 10) {
-            if !plan.unused.isEmpty {
-                unused(now)
-            } else if let n = notes["unused"] {
-                note(n)
-            }
+            // what a press did, above anything still offered (a rule needed again since the card was drawn stays)
+            if let n = notes["unused"] { note(n) }
+            if !plan.unused.isEmpty { unused(now) }
             ForEach(plan.limits) { limit($0, now) }
-            ForEach(answeredLimits, id: \.self) { note(notes[$0] ?? "") }
+            ForEach(answeredLimits, id: \.self) { k in if let n = notes[k] { note(n) } }
             Disclosure(title: "See all rules", open: allOpen, about: "every Trusted and Always cooler rule, with its dates") {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { allOpen.toggle() }
             }
@@ -68,7 +75,8 @@ struct RuleTidyCard: View {
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
         Button {
             let names = madeUp ? rules.map(\.name) : watcher.tidy(rules)
-            TidyNotes.shared.say("unused", names.isEmpty ? RuleTidy.nothingTidied : RuleTidy.tidied(names), in: watcher.panelSession)
+            TidyNotes.shared.say("unused", names.isEmpty ? RuleTidy.nothingTidied : RuleTidy.tidied(names), done: !names.isEmpty,
+                                 in: watcher.panelSession)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles").accessibilityHidden(true)
@@ -86,6 +94,7 @@ struct RuleTidyCard: View {
                 TidyNotes.shared.say("unused", RuleTidy.kept, in: watcher.panelSession)
             }
             .panelButton().controlSize(.small)
+            .accessibilityLabel("Keep them: " + Fmt.list(rules.map(\.name)))
             .accessibilityHint("Keeps every rule. Cool Head asks again in a month.")
         }
     }
@@ -98,30 +107,36 @@ struct RuleTidyCard: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.warnText).accessibilityHidden(true)
             }
             .font(.callout)
+            // the triangle says it's a warning on screen; VoiceOver hears it in words
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Warning: " + RuleTidy.limitLine(l, now: now))
             HStack(spacing: 8) {
                 Button("Lift the limit") {
                     let done = madeUp || watcher.liftLimit(rule: l.rule.key, level: l.level)
                     TidyNotes.shared.say("limit|" + l.rule.key, done ? RuleTidy.lifted(l.rule.name) : RuleTidy.limitChangedSince(l.rule.name),
-                                         in: watcher.panelSession)
+                                         done: done, in: watcher.panelSession)
                 }
-                .accessibilityLabel("Lift \(l.rule.name)'s limit")
+                // the words on the button first, so Voice Control's "Click Lift the limit" finds it
+                .accessibilityLabel("Lift the limit on \(l.rule.name)")
                 Button("Keep it") {
                     let done = madeUp || watcher.keepLimit(rule: l.rule.key, level: l.level)
                     TidyNotes.shared.say("limit|" + l.rule.key, done ? RuleTidy.limitKept(l.rule.name) : RuleTidy.limitChangedSince(l.rule.name),
-                                         in: watcher.panelSession)
+                                         done: done, in: watcher.panelSession)
                 }
-                .accessibilityLabel("Keep \(l.rule.name)'s limit")
+                .accessibilityLabel("Keep it: \(l.rule.name)'s limit")
             }
             .panelButton().controlSize(.small)
             .padding(.leading, 26)
         }
     }
 
-    func note(_ text: String) -> some View {
+    /// What a press did: a check when it was done, an i when nothing changed.
+    func note(_ n: TidyNotes.Note) -> some View {
         Label {
-            Text(text).fixedSize(horizontal: false, vertical: true)
+            Text(n.text).fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: "checkmark.circle").foregroundStyle(Ink.goodText).accessibilityHidden(true)
+            Image(systemName: n.done ? "checkmark.circle" : "info.circle").foregroundStyle(n.done ? Ink.goodText : Ink.muted)
+                .accessibilityHidden(true)
         }
         .font(.callout)
     }
@@ -146,11 +161,11 @@ struct RuleTidyCard: View {
                 .frame(width: 22).accessibilityHidden(true)
             if below {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(r.name).font(.callout.weight(.medium)).lineLimit(1)
+                    Text(r.name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                     Text(about).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                Text(r.name).font(.callout.weight(.medium)).lineLimit(1)
+                Text(r.name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                 Text(about).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
