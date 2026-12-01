@@ -1643,6 +1643,7 @@ enum FrozenItem: Identifiable {
         switch self {
         case .cooled(let c):
             if c.toolsOf != nil {
+                if c.toolsReleasing { return "Going back to full speed: macOS kept \(c.toolsRunning == 1 ? "one" : "\(c.toolsRunning)") slow for now, and Cool Head keeps trying." }
                 return c.toolsRunning == 0 ? "None of them is working hard now. Any that starts working hard runs cooler too, until you speed them up."
                     : "They're still working, just more slowly, since \(Fmt.time(c.since)), and so is what they start."
             }

@@ -187,8 +187,10 @@ public final class Watcher {
         /// later (see ToolsCooler). Nil for one process. Only the panel's own lines carry it: an app's tools are kept in
         /// ToolsCooler, never in `cooled`.
         public var toolsOf: String? = nil
-        /// For an app's tools: how many of those Cool Head slowed are still running.
+        /// For an app's tools: how many of those Cool Head slowed are still running, and whether they're being set back
+        /// (macOS kept some slow, and Cool Head keeps trying).
         public var toolsRunning = 0
+        public var toolsReleasing = false
         /// What identifies it for trusting and for rules (Trust.key), so a rule added later can take it over.
         public var trustKey: String? = nil
         /// The CPU limit on it (see CPUCap), or nil when it's only running cooler.
@@ -471,11 +473,17 @@ public final class Watcher {
         resumeAllPaused(why: "Cool Head started")
         // tools left running cooler by a Cool Head that crashed or was force quit: back to full speed, since nothing
         // else would ever undo it (and what they start inherits it)
-        if let problem = ToolsCooler.shared.problem { log("Tools running cooler: \(problem)") }
+        if let problem = ToolsCooler.shared.problem {
+            log("Tools running cooler: \(problem)")
+            notices.append("Cool Head could not read its list of the tools it slowed, so any still slowed stay that way until they finish.")
+        }
         if !ToolsCooler.shared.all.isEmpty {
-            let n = ToolsCooler.shared.releaseAll(set: { setBackground($0, $1) })
-            log("Tools left running cooler from before: \(n) set back to full speed")
-            if n > 0 { notices.append("Cool Head stopped before it could set the tools it slowed back to full speed, so it has now.") }
+            let r = ToolsCooler.shared.releaseAll(set: { setBackground($0, $1) })
+            log("Tools left running cooler from before: \(r.back) set back to full speed, \(r.failed) kept slow by macOS")
+            if r.back > 0 || r.failed > 0 {
+                notices.append("Cool Head stopped before it could set the tools it slowed back to full speed. It has set back \(r.back) now"
+                               + (r.failed > 0 ? ", and macOS kept \(r.failed) slow for now; Cool Head keeps trying." : "."))
+            }
         }
         CPULimiter.recover()
         // which app is in front, for every-time rules: an app with one is back to full speed the moment you switch to it
@@ -679,7 +687,7 @@ public final class Watcher {
             toolsVersion += 1
             log("\(item.reportSubject) back to full speed: " + (r.map { "\($0.back) set back, \($0.failed) kept slow by macOS" } ?? "no record"))
             guard let r else { return .done("\(item.name) were already back to full speed.") }
-            if r.failed > 0 { return .failed("macOS kept \(r.failed) of them slow; press Speed up again to try once more") }
+            if r.failed > 0 { return .failed("macOS kept \(r.failed) of them slow for now; Cool Head keeps trying every few seconds") }
             return .done("\(item.name) are back to full speed.")
         }
         var c = LiveCard(id: "pinned", pid: item.pid, start: item.start,
@@ -847,6 +855,7 @@ public final class Watcher {
         let name = a.localizedName ?? ((bundle as NSString).lastPathComponent as NSString).deletingPathExtension
         let r = ToolsCooler.shared.slow(app: app, name: name, bundle: bundle, members: members) { setBackground($0, $1) }
         log("Run \(name)'s tools cooler pressed: \(r.slowed) of \(r.of) slowed")
+        if let problem = ToolsCooler.shared.problem { log("Tools running cooler: \(problem)") }
         toolsVersion += 1
         guard r.slowed > 0 else {
             return .failed(r.of == 0 ? "Cool Head found none of \(name)'s busy programs to slow; they may have just finished"
@@ -870,6 +879,7 @@ public final class Watcher {
                                reportSubject: "\(g.name)'s tools", since: g.since, before: nil, after: nil)
             c.toolsOf = g.bundle
             c.toolsRunning = ToolsCooler.shared.running(g)
+            c.toolsReleasing = g.releasing
             return c
         }
     }

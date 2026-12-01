@@ -485,9 +485,31 @@ extension Fixture {
             _ = s3.slow(app: a, name: "Race", bundle: "/nonexistent.app", members: [grandchild].compactMap { $0 }, set: set)
             w2.protects = { Protected.reason(pid: $0) }
             _ = w2.setBackground(other ?? 0, false)
-            _ = s3.keepUp(busy: [other].compactMap { $0 }, set: set, beforeRelock: { _ = s3.release(app: a, set: set) })
+            _ = s3.keepUp(busy: [other].compactMap { $0 }, set: set, heldElsewhere: [], beforeRelock: { _ = s3.release(app: a, set: set) })
             usleep(200_000)
             let raceOK = pri(other) > 4 && s3.all.isEmpty
+            // a release macOS partly refuses: what it set back stays back (the next sample adds nothing, though that tool is
+            // busy), the record says it's going back, and the next sample sets back the rest
+            // (its own stand-in app, with two tools)
+            var partlyOK = false
+            let app4 = Process(); app4.executableURL = URL(fileURLWithPath: "/bin/sh")
+            app4.arguments = ["-c", "/usr/bin/tail -f /dev/null & /usr/bin/tail -f /dev/null & wait"]
+            if (try? app4.run()) != nil {
+                usleep(400_000)
+                let a4 = app4.processIdentifier, pair = Proc.children(of: a4).sorted()
+                let s4 = ToolsCooler(defaults: nil)
+                let slowed4 = s4.slow(app: a4, name: "Partly", bundle: "/nonexistent.app", members: pair, set: set)
+                let refuseFirst: (pid_t, Bool) -> Bool = { p, on in p == pair.first && !on ? false : set(p, on) }
+                let partly = s4.release(app: a4, set: refuseFirst)
+                let releasingNow = s4.all.first?.releasing == true
+                let notes4 = s4.keepUp(busy: pair, set: refuseFirst)          // the second tool is busy, yet isn't slowed again
+                let secondStaysBack = pri(pair.last) > 4, firstStillSlow = pri(pair.first) <= 4
+                let notes4b = s4.keepUp(busy: pair, set: set)                  // now allowed: the rest goes back, the record goes
+                partlyOK = pair.count == 2 && slowed4.slowed == 2 && partly?.back == 1 && partly?.failed == 1 && releasingNow
+                    && secondStaysBack && firstStillSlow && pri(pair.first) > 4 && s4.all.isEmpty && notes4.isEmpty && notes4b.isEmpty
+                for p in pair { kill(p, SIGTERM) }
+                app4.terminate(); app4.waitUntilExit()
+            }
             // a saved record that can't be read: dropped, and said why
             let suite2 = "com.coolhead.selftest.tools2.\(getpid())"
             let d2 = UserDefaults(suiteName: suite2)
@@ -497,9 +519,13 @@ extension Fixture {
             for p in [grandchild, other].compactMap({ $0 }) { kill(p, SIGTERM) }
             kill(a, SIGTERM); app2.waitUntilExit()
             try? FileManager.default.removeItem(atPath: dir2)
-            edgeOK = refusedTries == 1 && recorded && keptAfterParentEnded && refusedRelease?.failed ?? 0 >= 1 && stillListed
+            // a record saved before `refused` and `releasing` existed still reads
+            // (a dictionary keyed by number saves as a flat list of key, value, key, value)
+            let old = #"[1,{"app":1,"appStart":5,"name":"Old","bundle":"/A.app","since":0,"slowed":[2,6]}]"#
+            let oldReads = (try? JSONDecoder().decode([Int32: ToolsCooler.Group].self, from: Data(old.utf8)))?[1]?.slowed == [2: 6]
+            edgeOK = partlyOK && oldReads && refusedTries == 1 && recorded && keptAfterParentEnded && refusedRelease?.failed ?? 0 >= 1 && stillListed
                 && allowed?.failed == 0 && grandchildAfter > 4 && s2.all.isEmpty && raceOK && unreadable
-            edgeNote = "refused tool tried \(refusedTries) time(s); inherited grandchild recorded \(recorded), kept after its parent ended \(keptAfterParentEnded), then \(grandchildAfter) after release; a refused release kept the record \(stillListed) (\(refusedRelease.map { "\($0.failed) kept" } ?? "nil")); release mid-sample left nothing slowed \(raceOK); unreadable record said so \(unreadable)"
+            edgeNote = "refused tool tried \(refusedTries) time(s); inherited grandchild recorded \(recorded), kept after its parent ended \(keptAfterParentEnded), then \(grandchildAfter) after release; a refused release kept the record \(stillListed) (\(refusedRelease.map { "\($0.failed) kept" } ?? "nil")); release mid-sample left nothing slowed \(raceOK); unreadable record said so \(unreadable); a partly refused release not undone by the next sample \(partlyOK); an older record reads \(oldReads)"
         }
         review.append(("tools-run-cooler-edges", edgeOK, edgeNote))
         // what counts as part of the app: its bundle, or another copy of a bundle of the same name (Chrome's update copy)

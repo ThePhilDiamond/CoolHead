@@ -30,6 +30,22 @@ public final class ToolsCooler: @unchecked Sendable {
         public var slowed: [Int32: Double]
         /// Tools macOS or the protected list wouldn't let Cool Head slow: not tried again.
         public var refused: [Int32: Double] = [:]
+        /// Being set back to full speed (Speed up, or the app quitting): no tool joins, and each sample tries again to set
+        /// back what macOS kept slow, so a release is never undone by the next sample.
+        public var releasing = false
+
+        public init(app: Int32, appStart: Double, name: String, bundle: String, since: Date, slowed: [Int32: Double]) {
+            self.app = app; self.appStart = appStart; self.name = name; self.bundle = bundle; self.since = since; self.slowed = slowed
+        }
+        /// A record saved before `refused` and `releasing` existed still reads.
+        public init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            app = try c.decode(Int32.self, forKey: .app); appStart = try c.decode(Double.self, forKey: .appStart)
+            name = try c.decode(String.self, forKey: .name); bundle = try c.decode(String.self, forKey: .bundle)
+            since = try c.decode(Date.self, forKey: .since); slowed = try c.decode([Int32: Double].self, forKey: .slowed)
+            refused = try c.decodeIfPresent([Int32: Double].self, forKey: .refused) ?? [:]
+            releasing = try c.decodeIfPresent(Bool.self, forKey: .releasing) ?? false
+        }
     }
 
     public static let shared = ToolsCooler(defaults: .standard)
@@ -127,17 +143,23 @@ public final class ToolsCooler: @unchecked Sendable {
     /// it isn't lost when its parent ends; a program under the app that became busy (`busy`) is slowed and recorded, or,
     /// if refused, remembered and not tried again; one that ended is forgotten; an app that quit has its tools released.
     /// What to tell you. `beforeRelock`: for the selftest, to release in the middle of a sample.
-    public func keepUp(busy: [pid_t], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t> = [],
-                       beforeRelock: (() -> Void)? = nil) -> [String] {
+    public func keepUp(busy: [pid_t], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t> = []) -> [String] {
+        keepUp(busy: busy, set: set, heldElsewhere: heldElsewhere, beforeRelock: nil)
+    }
+    /// The same, with `beforeRelock` for the selftest: to release in the middle of a sample.
+    func keepUp(busy: [pid_t], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, beforeRelock: (() -> Void)?) -> [String] {
         let current = all
         guard !current.isEmpty else { return [] }
         let parent = Self.parents()
         var notes: [String] = []
         for g in current {
-            if Self.gone(g) {
-                // said once: when the record goes, or when something was set back (a retry of what macOS kept slow says nothing)
-                if let r = release(app: g.app, set: set, heldElsewhere: heldElsewhere, parent: parent), r.back > 0 || r.failed == 0 {
-                    notes.append("\(g.name) quit, so the tools it started are back to full speed." + (r.failed > 0 ? " macOS kept \(r.failed) slow." : ""))
+            let quit = Self.gone(g)
+            // the app quit, or a release macOS partly refused: set back again, and add nothing; the quit is said once, the
+            // first time
+            if quit || g.releasing {
+                let r = release(app: g.app, set: set, heldElsewhere: heldElsewhere, parent: parent)
+                if quit, !g.releasing, let r {
+                    notes.append("\(g.name) quit, so the tools it started are back to full speed." + (r.failed > 0 ? " macOS kept \(r.failed) slow for now." : ""))
                 }
                 continue
             }
@@ -153,7 +175,7 @@ public final class ToolsCooler: @unchecked Sendable {
             }
             beforeRelock?()
             lock.lock()
-            guard var now = groups[g.app] else {
+            guard var now = groups[g.app], !now.releasing else {
                 // released while this sample ran: what it just slowed goes back too, so nothing is left slowed unlisted
                 lock.unlock()
                 for p in add.keys { _ = set(p, false) }
@@ -177,8 +199,11 @@ public final class ToolsCooler: @unchecked Sendable {
     /// nothing. How many were set back, and how many macOS kept slow; nil when there was no record.
     @discardableResult
     public func release(app: pid_t, set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t> = [], parent given: [pid_t: pid_t]? = nil) -> (back: Int, failed: Int)? {
+        // marked first, under the lock, so a sample running now adds nothing it would then miss
         lock.lock()
+        groups[app]?.releasing = true
         let found = groups[app]
+        if found != nil { save() }
         lock.unlock()
         guard let g = found else { return nil }
         let parent = given ?? Self.parents()
@@ -199,9 +224,12 @@ public final class ToolsCooler: @unchecked Sendable {
     /// Every app's tools back to full speed: when Cool Head quits, and when it starts after a crash left a record. How
     /// many programs were set back.
     @discardableResult
-    public func releaseAll(set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t> = []) -> Int {
+    public func releaseAll(set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t> = []) -> (back: Int, failed: Int) {
         let parent = Self.parents()
-        return all.reduce(0) { $0 + (release(app: $1.app, set: set, heldElsewhere: heldElsewhere, parent: parent)?.back ?? 0) }
+        return all.reduce((0, 0)) { t, g in
+            let r = release(app: g.app, set: set, heldElsewhere: heldElsewhere, parent: parent)
+            return (t.0 + (r?.back ?? 0), t.1 + (r?.failed ?? 0))
+        }
     }
 
     /// How many of the app's recorded tools are still running, for the line at the top of the panel.

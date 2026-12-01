@@ -155,7 +155,10 @@ public enum BusyWith: Equatable {
         DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if p.isRunning { p.terminate() } }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        return Sample(at: now, bytesIn: bytesIn(nettop: String(decoding: data, as: UTF8.self)))
+        // read only when nettop ran to the end and printed its table (a quiet network still prints the header): one that
+        // failed, was stopped, or printed nothing gives no reading, not a quiet one
+        let read = p.terminationReason == .exit && p.terminationStatus == 0 && !data.isEmpty
+        return Sample(at: now, bytesIn: bytesIn(nettop: String(decoding: data, as: UTF8.self)), read: read)
     }
 
     /// The second block of nettop's CSV ("name.pid,bytes_in,bytes_out,"): what came in during that second, by process.
