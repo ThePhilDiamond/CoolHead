@@ -868,7 +868,7 @@ public final class Watcher {
     }
 
     /// Each sample: the tools of each app run cooler together, started since, are slowed too (most inherit it already).
-    private func keepToolsCool(_ item: CooledItem) {
+    func keepToolsCool(_ item: CooledItem) {
         guard let bundle = item.toolsOf else { return }
         for p in Watcher.tools(under: item.pid, bundle: bundle) where (Proc.schedulingPriority(p) ?? 0) > 4 { _ = setBackground(p, true) }
     }

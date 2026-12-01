@@ -374,10 +374,12 @@ extension Fixture {
         // speed, and back to full speed sets every one still running, the inherited ones too
         let dir = NSTemporaryDirectory() + "coolhead-test-tools-\(getpid())"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let go = dir + "/go"
+        let go = dir + "/go", go2 = dir + "/go2"
         let outer = Process()
         outer.executableURL = URL(fileURLWithPath: "/bin/sh")
-        outer.arguments = ["-c", "/bin/sh -c 'while [ ! -f \(go) ]; do /bin/sleep 0.1; done; /usr/bin/tail -f /dev/null & wait' & wait"]
+        // the outer shell, standing in for the app, later starts a tool of its own, which inherits nothing: each sample
+        // slows it (keepToolsCool)
+        outer.arguments = ["-c", "/bin/sh -c 'while [ ! -f \(go) ]; do /bin/sleep 0.1; done; /usr/bin/tail -f /dev/null & wait' & while [ ! -f \(go2) ]; do /bin/sleep 0.1; done; /usr/bin/tail -f /dev/null & wait"]
         var t1 = "not run"
         if (try? outer.run()) != nil {
             let o = outer.processIdentifier
@@ -391,7 +393,16 @@ extension Fixture {
             let innerPri = innerSh.flatMap(Proc.schedulingPriority)
             FileManager.default.createFile(atPath: go, contents: nil)
             usleep(600_000)
-            let tail = Watcher.tools(under: o, bundle: nil).first { Proc.path($0) == "/usr/bin/tail" }
+            let tail = Watcher.tools(under: o, bundle: nil).first { Proc.path($0) == "/usr/bin/tail" && Proc.bsd($0)?.ppid != o }
+            FileManager.default.createFile(atPath: go2, contents: nil)
+            usleep(600_000)
+            let late = Watcher.tools(under: o, bundle: nil).first { Proc.path($0) == "/usr/bin/tail" && Proc.bsd($0)?.ppid == o }
+            let lateBefore = late.flatMap(Proc.schedulingPriority)
+            var item = Watcher.CooledItem(key: "tools-test", pid: o, start: nil, name: "test", reportSubject: "test", since: Date(), before: nil, after: nil)
+            item.toolsOf = "/nonexistent-bundle"
+            watcherT.keepToolsCool(item)
+            usleep(300_000)
+            let lateAfter = late.flatMap(Proc.schedulingPriority)
             let tailPri = tail.flatMap(Proc.schedulingPriority)
             // with the inner shell's folder as the "bundle": the shell is skipped, and the tail it started is still a tool
             let skippedLive = innerDir.map { Watcher.tools(under: o, bundle: $0) } ?? []
@@ -403,9 +414,9 @@ extension Fixture {
             outer.terminate(); outer.waitUntilExit()
             try? FileManager.default.removeItem(atPath: dir)
             let ok = innerSh != nil && !skippedLive.contains(innerSh ?? 0) && first.set >= 1 && (innerPri ?? 99) <= 4 && (tailPri ?? 99) <= 4
-                && tailOutsideBin && back.set >= 1 && (tailAfter ?? 0) > 4 && (outerPri ?? 0) > 4
+                && tailOutsideBin && (lateBefore ?? 0) > 4 && (lateAfter ?? 99) <= 4 && back.set >= 1 && (tailAfter ?? 0) > 4 && (outerPri ?? 0) > 4
             t1 = ok ? "pass" : "fail"
-            review.append(("tools-run-cooler-live", ok, "set \(first.set) of \(first.of); inner sh \(innerPri.map(String.init) ?? "nil"); tail started later \(tailPri.map(String.init) ?? "nil"), outside /bin \(tailOutsideBin); back \(back.set) of \(back.of), tail then \(tailAfter.map(String.init) ?? "nil"); the stand-in app \(outerPri.map(String.init) ?? "nil")"))
+            review.append(("tools-run-cooler-live", ok, "set \(first.set) of \(first.of); inner sh \(innerPri.map(String.init) ?? "nil"); tail started later \(tailPri.map(String.init) ?? "nil"), outside /bin \(tailOutsideBin); a later tool the stand-in started \(lateBefore.map(String.init) ?? "nil") then \(lateAfter.map(String.init) ?? "nil") after a sample; back \(back.set) of \(back.of), tail then \(tailAfter.map(String.init) ?? "nil"); the stand-in app \(outerPri.map(String.init) ?? "nil")"))
         }
         if t1 == "not run" { review.append(("tools-run-cooler-live", false, "could not start the test shell")) }
 
