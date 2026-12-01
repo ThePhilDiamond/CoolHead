@@ -551,23 +551,54 @@ enum Snapshot {
             // the Settings page
             if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SETTINGS"] != nil { Tools.shared.settings = true }
             // Test my network's result, with made-up figures (never this Mac's network)
-            // (COOLHEAD_SNAPSHOT_NETWORK=reading, ready, testing or done: the page in that state)
+            // (COOLHEAD_SNAPSHOT_NETWORK=reading, ready, testing or done: the page in that state; fair: a result that is
+            // slow to respond, with the fixes it brings; uploads: a fine result but for slow uploads, which brings no
+            // fixes and isn't good news)
             // (COOLHEAD_SNAPSHOT_NETWORK_VPN=all, some or off: a made-up VPN carrying everything, only a few addresses, or
-            // none; "done" also shows where websites see you, made up too)
+            // none; "done" also shows where websites see you, made up too; nodns: no VPN and no server to look up
+            // website names)
             if let state = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_NETWORK"] {
                 let kind = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_NETWORK_VPN"] ?? "all"
-                let vpn: NetworkCheck.VPN? = kind == "off" ? nil : .init(name: "WireGuard", carries: kind == "some" ? .someAddresses : .everything, lookups: kind != "some")
+                let vpn: NetworkCheck.VPN? = kind == "off" || kind == "nodns" ? nil : .init(name: "WireGuard", carries: kind == "some" ? .someAddresses : .everything, lookups: kind != "some")
                 let setup = NetworkCheck.Setup(link: .wifi(.init(rssi: -58, noise: -92, rate: 864, channel: 44, band: "5 GHz")), vpn: vpn,
-                                               dns: vpn?.lookups == true ? .internet : .router, dnsName: vpn?.lookups == true ? "Quad9" : nil,
+                                               dns: kind == "nodns" ? .none : vpn?.lookups == true ? .internet : .router, dnsName: vpn?.lookups == true ? "Quad9" : nil,
                                                dnsSetBy: vpn?.lookups == true ? .vpn : .network, router: "192.168.1.1", physical: "en0")
-                let phase: NetworkTester.Phase = state == "reading" ? .reading : state == "ready" ? .ready
-                    : state == "testing" ? .testing(started: Date().addingTimeInterval(-9))
-                    : .done(.done(.init(download: 240_000_000, upload: 38_000_000, rpm: 1_100)))
+                func phase(_ state: String) -> NetworkTester.Phase {
+                    state == "reading" ? .reading : state == "ready" ? .ready
+                        : state == "testing" ? .testing(started: Date().addingTimeInterval(-9))
+                        : state == "fair" ? .done(.done(.init(download: 80_000_000, upload: 20_000_000, rpm: 450)))
+                        : state == "uploads" ? .done(.done(.init(download: 300_000_000, upload: 2_000_000, rpm: 1_500)))
+                        : .done(.done(.init(download: 240_000_000, upload: 38_000_000, rpm: 1_100)))
+                }
                 let here = NetworkCheck.Seen(address: "198.51.100.4", country: "US")
-                let seen: NetworkCheck.Where? = state != "done" ? nil
-                    : vpn?.carriesWebsites == true ? .seen(.init(address: "203.0.113.7", country: "NL"), around: .other(here))
-                    : .seen(here, around: .notAsked)
-                NetworkTester.shared.show(phase, setup: setup, seen: seen)
+                func seen(_ state: String) -> NetworkCheck.Where? {
+                    !["done", "fair", "uploads"].contains(state) ? nil
+                        : vpn?.carriesWebsites == true ? .seen(.init(address: "203.0.113.7", country: "NL"), around: .other(here))
+                        : .seen(here, around: .notAsked)
+                }
+                // (COOLHEAD_SNAPSHOT_NETWORK_FROM=<a state>: the page in that state first, then in COOLHEAD_SNAPSHOT_NETWORK's
+                // as if Start test or Test again had been pressed on it, or with ready, as if Stop had then been pressed;
+                // the panel's height before and at moments after, in points, goes to <prefix>-heights.txt)
+                if let from = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_NETWORK_FROM"], !from.isEmpty {
+                    NetworkTester.shared.show(phase(from), setup: setup, seen: seen(from))
+                    let host = NSHostingView(rootView: PanelView(watcher: Watcher.shared).background(.background))
+                    let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless,
+                                          backing: .buffered, defer: false)
+                    window.contentView = host
+                    func settle(_ seconds: Double) -> String {
+                        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+                        window.setContentSize(host.fittingSize)
+                        host.layoutSubtreeIfNeeded()
+                        return String(format: "%.1f (page %.1f)", host.fittingSize.height, MainActor.assumeIsolated { NetworkTester.shared.height })
+                    }
+                    var lines = ["\(from): " + settle(0.6) + " " + settle(0.2)]
+                    NetworkTester.shared.show(phase(state), setup: setup, seen: seen(state), started: true)
+                    lines.append("\(state), started from \(from): " + [0.05, 0.3, 1.2].map(settle).joined(separator: " "))
+                    try? (lines.joined(separator: "\n") + "\n").write(toFile: "\(prefix)-heights.txt", atomically: true, encoding: .utf8)
+                    window.contentView = nil
+                } else {
+                    NetworkTester.shared.show(phase(state), setup: setup, seen: seen(state))
+                }
                 // (COOLHEAD_SNAPSHOT_NETWORK_AWAY=1: the view closed, to show the Network tool's running or ready cue)
                 if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_NETWORK_AWAY"] != nil { NetworkTester.shared.showAway() }
             }
