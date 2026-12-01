@@ -33,6 +33,10 @@ public struct MacState {
     /// the chip's load: above the number of cores, some wait their turn for the chip, so everything runs slower. Nil
     /// before the second tick, after a gap, or where it can't be read.
     public var readyNow: Double?
+    /// While programs have queued for the chip for a minute, and until 30 seconds without a queue (see QueueHold): the
+    /// tasks ready at the last tick they queued, so the card never gives a figure that no longer queues. Set by the
+    /// watcher each tick; nil otherwise. The queued card and its flames follow this, not one tick's test.
+    public var heldQueue: Double?
     public var performanceCores = 0
     public var efficiencyCores = 0
 

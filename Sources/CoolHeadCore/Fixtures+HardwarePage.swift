@@ -275,7 +275,10 @@ extension Fixture {
         // of heat, so the title doesn't count it and the header doesn't say something adds heat. From Medium: many
         // programs together, a cause of heat. Never counted as a job.
         func state(_ load: Double?, ready: Double? = nil, cores: Int = 8, memory: String? = nil) -> MacState {
-            var m = MacState(); m.thermal = "fair"; m.chipLoad = load; m.readyNow = ready; m.cores = cores; m.memoryPressure = memory ?? "normal"; return m
+            var m = MacState(); m.thermal = "fair"; m.chipLoad = load; m.readyNow = ready; m.cores = cores; m.memoryPressure = memory ?? "normal"
+            // a queue that has lasted a minute (QueueHold, checked on its own below), as the watcher sets it
+            if let load, Watcher.queued(load: load, ready: ready, cores: cores) { m.heldQueue = ready }
+            return m
         }
         let groups = [Watcher.BusyGroup(name: "Terminal", cores: 2.9, started: true), Watcher.BusyGroup(name: "nehelper", cores: 0.6, macOS: true)]
         let noReading = Watcher.warmLive(state(nil), together: groups, busiest: nil, now: now) == nil
@@ -305,6 +308,89 @@ extension Fixture {
             && full?.fixes.first { $0.recommended }?.id == "busy" && (fullCard?.heatCause ?? false)
             && (withMemory?.card.explanation.contains("almost all of its memory") ?? false)
         review.append(("warm-card-queue", w2, "queued \(queues); \(full?.headline ?? "none") \(full?.explanation ?? "")"))
+
+        // a sluggish Mac gets the card for its causes even when it isn't warm: a cool Mac whose programs queue gets the
+        // queued card, worded for a cool Mac and not a cause of heat; a cool Mac that is busy without a queue, or not yet
+        // read, gets none, since nothing is slower. A queue, warm or cool, is the snowflake's flames, as full memory is:
+        // the title counts it, the top row says everything is slower (the cause too with a tool open), and a warm card
+        // waited on while busy comes back once programs queue. The card is built whenever programs queue, warm or cool,
+        // charging or not, but never while a program's own card explains the load
+        func coolState(_ load: Double?, ready: Double? = nil, memory: String? = nil) -> MacState { var m = state(load, ready: ready, memory: memory); m.thermal = "nominal"; return m }
+        let coolQueued = Watcher.warmLive(coolState(0.97, ready: 65.7), together: filling, busiest: nil, now: now)
+        let coolNone = [coolState(0.97, ready: 12), coolState(0.66, ready: 65.7), coolState(nil, ready: 65.7)]
+            .map { Watcher.warmLive($0, together: filling, busiest: nil, now: now) == nil }
+        let warmBusy = Watcher.warmLive(state(0.66), together: groups, busiest: nil, now: now)
+        let coolHeader = coolQueued.map { HardwarePage.running(thermal: "nominal", signs: watcher.signs([$0]), fans: nil) }
+        let warmHeader = fullCard.map { HardwarePage.running(thermal: "fair", signs: watcher.signs([$0]), fans: nil) }
+        var hiddenSigns = coolQueued.map { watcher.signs([$0]) } ?? HardwarePage.Signs(); hiddenSigns.cardsInView = false
+        let hiddenHeader = HardwarePage.running(thermal: "nominal", signs: hiddenSigns, fans: nil)
+        let back = Watcher()
+        if let warmBusy { back.snooze(warmBusy, until: now.addingTimeInterval(3600)) }
+        let comesBack = warmBusy.map { back.isWaitedOn($0, now: now) } == true && fullCard.map { !back.isWaitedOn($0, now: now) } == true
+        // from the state, as the panel's gate reads it: warm, fast charging, queued, explained by a program's card
+        func gateState(warm: Bool, charging: Bool, queued: Bool) -> MacState {
+            var m = queued ? state(0.97, ready: 65.7) : state(0.5, ready: 4)
+            if !warm { m.thermal = "nominal" }
+            if charging { m.charging = true; m.batteryWatts = 30 }
+            return m
+        }
+        let gates = [(true, false, false, false), (true, true, false, false), (false, false, false, false), (false, false, true, false),
+                     (true, true, true, false), (false, true, true, false), (true, false, true, true), (false, false, true, true)]
+            .map { Watcher.wantsWarmCard(gateState(warm: $0.0, charging: $0.1, queued: $0.2), explained: $0.3) }
+        // what the Nerdy stuff says the card is about: slow, not warm; warm and slow beside charging; or warm alone
+        let warmVerdicts = [coolState(0.97, ready: 65.7), gateState(warm: true, charging: true, queued: true), state(0.66)]
+            .map { NerdyStuff.warm($0, card: Card(state: .working, headline: "", explanation: "", fixes: []), busiest: [], now: now).verdict.first ?? "" }
+        let verdictsRight = warmVerdicts[0].hasPrefix("Slow, not warm: macOS says a normal temperature") && warmVerdicts[1].hasPrefix("Warm and slow: fast charging, on its own card")
+            && warmVerdicts[2].hasPrefix("Warm with no single cause") && !warmVerdicts[0].contains("warm or hotter") && !warmVerdicts[1].contains("no fast charging")
+        // a cool Mac with memory nearly full: the work it adds, never heat; warm, the heat too
+        let coolMemory = Watcher.warmLive(coolState(0.97, ready: 65.7, memory: "warning"), together: filling, busiest: nil, now: now)?.card.explanation ?? ""
+        let memoryRight = coolMemory.contains("moves data between memory and storage, which adds work.") && !coolMemory.contains("heat")
+            && (withMemory?.card.explanation.contains("which adds work and some heat.") ?? false)
+        // a queue never hides a stuck program or a hot part, whose cards ask for something the queue's doesn't
+        var stuckQueued = S(stuck: 1); stuckQueued.chipQueued = true
+        var hotQueued = S(); hotQueued.chipQueued = true; hotQueued.partHeat = HardwarePage.PartHeat(part: "battery", level: 2)
+        let order = [stuckQueued, hotQueued].map { HardwarePage.running(thermal: "fair", signs: $0, fans: nil) }
+        let orderRight = order.map(\.icon) == [2, 2] && order.map(\.meaning) == ["A program is not making progress.", "The battery is hot."]
+        // to act on (Triage), so the title counts it and it shows above what's working as expected: a queue, warm or cool,
+        // by its verdict that everything is slower; a calm card isn't
+        let calmCard = Watcher.warmLive(state(0.2), together: groups, busiest: nil, now: now)
+        let titled = [coolQueued, fullCard, warmBusy, calmCard].map { $0.map { Triage.toActOn($0, cooled: false) } ?? false }
+        // the hold, as the watcher's tick applies it: a queue not yet a minute old gets no queued card (none on a cool Mac,
+        // the busy form on a warm one); held, the queued card stays while the load eases, with the last queued figure;
+        // each tick's state goes through Watcher.holdQueue, from the tick's own queue test
+        var young = coolState(0.97, ready: 65.7); young.heldQueue = nil
+        var youngWarm = state(0.97, ready: 65.7); youngWarm.heldQueue = nil
+        var eased = coolState(0.3, ready: 5); eased.heldQueue = 65.7
+        let notYet = Watcher.warmLive(young, together: filling, busiest: nil, now: now) == nil && !Watcher.wantsWarmCard(young, explained: false)
+            && Watcher.warmLive(youngWarm, together: filling, busiest: nil, now: now).map { !$0.slowsMac && $0.card.headline.hasSuffix("This is normal.") } == true
+        let easedCard = Watcher.warmLive(eased, together: filling, busiest: nil, now: now)
+        // and the Nerdy stuff gives the held figure beside this moment's reading, so the two never seem to disagree
+        let easedNerdy = easedCard.map { NerdyStuff.warm(eased, card: $0.card, busiest: [], now: now).verdict } ?? []
+        var noLoad = eased; noLoad.chipLoad = nil
+        let stillHeld = Watcher.wantsWarmCard(eased, explained: false) && easedCard?.slowsMac == true
+            && (easedCard?.card.explanation.contains("About 66 tasks are ready to run") ?? false)
+            && easedNerdy.contains("Programs queued for at least a minute; at the last moment they did, 65.7 tasks were ready to run.")
+            && easedNerdy.contains { $0.hasPrefix("Tasks ready to run in about the last 10 seconds: 5.0") }
+            && !Watcher.wantsWarmCard(noLoad, explained: false)
+        var tickHold = QueueHold(), ticked: [Double?] = []
+        for (run, s) in [coolState(0.97, ready: 65.7), coolState(0.66, ready: 65.7)].enumerated() {
+            var held: Double? = nil
+            for i in 0...6 { held = Watcher.holdQueue(s, &tickHold, now: now.addingTimeInterval(Double(1000 * run + 10 * i))) }
+            ticked.append(held)
+        }
+        let holdRight = notYet && stillHeld && ticked == [65.7, nil]
+        let c1 = coolQueued?.card.headline == "Your Mac is cool, but many programs together keep its chip fully busy. Everything on your Mac is slower."
+            && coolQueued?.heatCause == false && coolQueued?.slowsMac == true && coolQueued?.severity == 2 && coolQueued?.aboutTheMac == true
+            && (coolQueued?.card.explanation.contains("About 66 tasks are ready to run, more than twice what the chip can run at once") ?? false)
+            && coolQueued?.card.fixes.first { $0.recommended }?.id == "busy"
+            && coolNone == [true, true, true]
+            && fullCard?.slowsMac == true && fullCard?.severity == 2 && warmBusy?.slowsMac == false && warmBusy?.severity == 1
+            && coolHeader?.icon == 2 && coolHeader?.meaning == "Everything on your Mac is slower."
+            && warmHeader?.icon == 2 && warmHeader?.meaning == "Everything on your Mac is slower."
+            && hiddenHeader.icon == 2 && hiddenHeader.meaning == "Many programs together keep your Mac's chip fully busy, so everything is slower."
+            && comesBack && gates == [true, false, false, true, true, true, false, false]
+            && verdictsRight && memoryRight && orderRight && titled == [true, true, true, false] && holdRight
+        review.append(("sluggish-cool-mac-card", c1, "cool queued: \(coolQueued?.card.headline ?? "none") heat \(coolQueued?.heatCause ?? false) slows \(coolQueued?.slowsMac ?? false) severity \(coolQueued?.severity ?? -1); none \(coolNone); headers \(coolHeader?.icon ?? -1) \(coolHeader?.meaning ?? ""), \(warmHeader?.icon ?? -1) \(warmHeader?.meaning ?? ""), hidden \(hiddenHeader.icon) \(hiddenHeader.meaning); back \(comesBack); gates \(gates); verdicts \(warmVerdicts); cool memory \(coolMemory); order \(order.map(\.meaning)); titled \(titled); not yet \(notYet), eased but held \(stillHeld), ticked \(ticked)"))
 
         // one option per busy group, by its kind: an app's tools run cooler; the browser in use sleeps or saves tabs
         // (Chrome through the link, else its own setting; Safari has none); an app not in front, not playing sound or
@@ -563,6 +649,30 @@ extension Fixture {
         let first = rq2.add(average: 10, now: t0) == nil, gap = rq2.add(average: 10, now: t0.addingTimeInterval(3600)) == nil
         let thisMac = ReadyQueue(); _ = thisMac.sample(now: t0); let mine = thisMac.sample(now: t0.addingTimeInterval(10))
         let rq1 = abs(steady - 8) < 0.01 && abs(burst - 66) < 0.01 && abs(after - 8) < 0.01 && averageAfter >= 16 && first && gap && (mine.map { $0 >= 0 } ?? false)
+        // the queue counts once it has lasted a minute, so a short burst doesn't set the snowflake on fire: ticks every 10
+        // seconds, each queued (a number of tasks ready) or not (nil). Held from the 60th second, with the last queued
+        // figure while it clears; cleared 30 seconds after the last queue; a quiet tick inside a run doesn't start it
+        // over; a gap of 30 seconds or more (sleep) does; a failed reading counts as no queue
+        func holdRun(_ ticks: [(Int, Double?)]) -> [Double?] {
+            var h = QueueHold()
+            return ticks.map { h.update(ready: $0.1, now: t0.addingTimeInterval(TimeInterval($0.0))) }
+        }
+        let minute = holdRun((0...6).map { ($0 * 10, 66.0) } + [(70, nil), (80, nil), (90, nil), (100, 70.0)])
+        let burst40 = holdRun((0...4).map { ($0 * 10, 66.0) } + [(50, nil), (60, nil), (70, nil), (80, 66.0)])
+        let quietInside = holdRun([(0, 66.0), (10, 66.0), (20, nil), (30, 66.0), (40, 66.0), (50, 66.0), (60, 66.0)])
+        let longQuiet = holdRun([(0, 66.0), (10, 66.0), (20, nil), (30, nil)] + (4...10).map { ($0 * 10, 66.0) })
+        let slept = holdRun((0...6).map { ($0 * 10, 66.0) } + [(3600, 66.0), (3610, 66.0)])
+        // the clock set back while held: its times can't be measured, so the run starts over
+        let setBack = holdRun((0...6).map { ($0 * 10, 66.0) } + [(-100, 66.0), (-90, 66.0)])
+        // on and off at the line with no quiet stretch of 30 seconds: the Mac is that slow on and off, so it counts
+        let onAndOff = holdRun([(0, 66.0), (10, nil), (20, 66.0), (30, nil), (40, 66.0), (50, nil), (60, 66.0)])
+        let hold1 = minute == [nil, nil, nil, nil, nil, nil, 66, 66, 66, nil, nil]
+            && burst40.allSatisfy { $0 == nil }
+            && quietInside.last == 66 && quietInside.dropLast().allSatisfy { $0 == nil }
+            && longQuiet == Array(repeating: nil, count: 10) + [66]
+            && slept == [nil, nil, nil, nil, nil, nil, 66, nil, nil]
+            && setBack == [nil, nil, nil, nil, nil, nil, 66, nil, nil] && onAndOff.last == 66 && onAndOff.dropLast().allSatisfy { $0 == nil }
+        review.append(("queue-held-a-minute", hold1, "a minute \(minute), a 40-second burst \(burst40), a quiet tick inside \(quietInside), 30 seconds quiet \(longQuiet), after sleep \(slept), clock set back \(setBack), on and off \(onAndOff)"))
         review.append(("ready-now", rq1, "steady \(String(format: "%.2f", steady)), burst \(String(format: "%.2f", burst)), 20 s after it \(String(format: "%.2f", after)) while the average reads \(String(format: "%.1f", averageAfter)), first \(first), gap \(gap), this Mac \(mine.map { String(format: "%.1f", $0) } ?? "nil")"))
 
         // what's busy, by the app that started it: an app with its children summed and said to have started them, an app
@@ -618,8 +728,14 @@ extension Fixture {
         let busiest = [("Terminal", 0.4), ("bash", 0.38), ("nehelper", 0.3), ("mds_stores", 0.2)]
         let forms: [(String, Double, [Watcher.BusyGroup], Double?, Bool)] = [("warm-calm", 0.18, together, nil, false), ("warm-together", 0.66, together, 6.0, false),
                                                                              ("warm-saturated", 0.97, filling, 65.7, false), ("warm-saturated-chrome", 0.95, chrome, 41.2, true)]
-        return forms.compactMap { id, load, groups, ready, linked in
+        // cool: only programs queued for the chip get the card (a sluggish Mac); busy without a queue gets none, which
+        // the selftest's sluggish-cool-mac-card checks
+        let cool: [(String, Double, [Watcher.BusyGroup], Double?, Bool)] = [("cool-saturated", 0.97, filling, 65.7, false)]
+        return (forms + cool).compactMap { id, load, groups, ready, linked in
             var m = mac; m.chipLoad = load; m.readyNow = ready
+            if id.hasPrefix("cool") { m.thermal = "nominal" }
+            // a queue that has lasted a minute, as the watcher sets it (QueueHold)
+            if Watcher.queued(load: load, ready: ready, cores: m.cores) { m.heldQueue = ready }
             guard var lc = Watcher.warmLive(m, together: groups, busiest: busiest[0], chromeLinked: linked, now: now) else { return nil }
             lc.nerdy = NerdyStuff.warm(m, card: lc.card, busiest: busiest, now: now)
             return (id, lc)

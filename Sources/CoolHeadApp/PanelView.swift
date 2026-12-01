@@ -248,7 +248,7 @@ struct PanelView: View {
                 // Nerdy stuff as the app writes it, from the samples' made-up readings
                 if let n = Wording.nerdySamples()[s.0] { var c = LiveCard.sample(s.0, s.1); c.nerdy = n; return c }
                 if let live = Fixture.nerdyLiveSamples(Date()).first(where: { $0.0 == s.0 })?.1 {
-                    var c = LiveCard.sample(s.0, s.1, details: live.details); c.nerdy = live.nerdy; c.heatCause = live.heatCause; c.aboutTheMac = live.aboutTheMac; return c
+                    var c = LiveCard.sample(s.0, s.1, details: live.details); c.nerdy = live.nerdy; c.heatCause = live.heatCause; c.slowsMac = live.slowsMac; c.aboutTheMac = live.aboutTheMac; return c
                 }
                 return LiveCard.sample(s.0, s.1)
             } }

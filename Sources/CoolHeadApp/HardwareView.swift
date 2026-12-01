@@ -273,6 +273,7 @@ struct RunningStrip: View {
         case "fire": return [HardwarePage.chip(busy: 0.93), memory ?? HardwarePage.memory(pressure: "critical")] + heat
         case "warm-busy": return [HardwarePage.chip(busy: 0.86), memory ?? HardwarePage.memory(pressure: "normal")] + heat
         case "warm-medium": return [HardwarePage.chip(busy: 0.66), memory ?? HardwarePage.memory(pressure: "normal")] + heat
+        case "cool-busy": return [HardwarePage.chip(busy: 0.97), memory ?? HardwarePage.memory(pressure: "normal")] + heat
         case .some: return [HardwarePage.chip(busy: 0.18), memory ?? HardwarePage.memory(pressure: "normal")] + heat
         case nil:
             if PanelView.limitedSnapshot { return [HardwarePage.chip(busy: 0.18), memory ?? HardwarePage.memory(pressure: "normal")] + heat }
