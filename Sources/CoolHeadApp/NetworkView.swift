@@ -25,12 +25,31 @@ final class NetworkTester: ObservableObject {
     /// A test finished while the view was closed, and its results haven't been looked at yet: the Network tool shows a
     /// dot in the result's color until they are.
     @Published private(set) var unseen = false
+    /// The page's height as last laid out, which the view reports; not published, as nothing redraws for it.
+    var height: CGFloat = 0
+    /// The height the page keeps from the moment a test starts until its result arrives, so pressing Start test or Test
+    /// again never shrinks the page: the last result's fixes, a longer top line, or the time it was tested leave room
+    /// behind them rather than pulling everything below up. Set by `start()` from `height`; kept through Stop (the
+    /// page would shrink on that press too) and while the panel is closed; cleared when the result arrives, and when the
+    /// page closes or opens with nothing running or kept, where it starts afresh.
+    @Published private(set) var held: CGFloat?
+    /// The last result's advice as it was shown, while Test again runs, so it can stay in place, paused, until the new
+    /// result replaces it. Kept as shown, not worked out again: the test reads who is using the network again as it
+    /// starts, which can change the advice. Set by `start()` from a result; cleared when the result arrives, on Stop,
+    /// and on a fresh open or a close with nothing running (a test still running keeps it, for when the page reopens).
+    @Published private(set) var previous: [Fix] = []
     private var work: Task<Void, Never>?
 
     /// A finished test's results, still within `keep`.
     var resultsKept: Bool {
         guard case .done = phase, let f = finished else { return false }
         return Date().timeIntervalSince(f) < NetworkTester.keep
+    }
+
+    /// The advice the page shows: the fixes for a finished test's result, none before or after a failed test.
+    var advice: [Fix] {
+        guard case .done(.done(let r)) = phase, let s = setup else { return [] }
+        return NetworkCheck.fixes(r, s)
     }
 
     /// A test is running, seen or not.
@@ -51,6 +70,8 @@ final class NetworkTester: ObservableObject {
         finished = nil
         phase = .reading
         seen = nil
+        held = nil
+        previous = []
         work?.cancel()
         work = Task {
             let s = await Task.detached { NetworkCheck.readSetup() }.value
@@ -64,6 +85,8 @@ final class NetworkTester: ObservableObject {
     /// doesn't disturb the measurement). Who was using the network is read again first, since the test itself fills it.
     func start() {
         work?.cancel()
+        held = max(held ?? 0, height)
+        previous = advice
         phase = .testing(started: Date())
         seen = nil
         finished = nil
@@ -79,12 +102,15 @@ final class NetworkTester: ObservableObject {
             phase = .done(outcome)
             finished = Date()
             unseen = !shown
+            held = nil
+            previous = []
         }
     }
 
     /// Stops a running test and goes back to the start.
     func stop() {
         work?.cancel()
+        previous = []
         phase = setup == nil ? .reading : .ready
         if setup == nil { open() }
     }
@@ -97,6 +123,8 @@ final class NetworkTester: ObservableObject {
         work = nil
         seen = nil
         finished = nil
+        held = nil
+        previous = []
         phase = .reading
     }
 
@@ -106,9 +134,13 @@ final class NetworkTester: ObservableObject {
         work = nil
     }
 
-    /// For renders: show a given state without reading or testing.
-    func show(_ phase: Phase, setup: NetworkCheck.Setup, seen: NetworkCheck.Where? = nil) {
+    /// For renders: show a given state without reading or testing; `started` as if Start test had just been pressed on
+    /// the page as it was, keeping its height as `start()` does.
+    func show(_ phase: Phase, setup: NetworkCheck.Setup, seen: NetworkCheck.Where? = nil, started: Bool = false) {
         work?.cancel()
+        held = started ? max(held ?? 0, height) : nil
+        // as `start()`, and with a state other than testing, as if Stop had been pressed after it
+        if started, case .testing = phase { previous = advice } else { previous = [] }
         self.setup = setup
         self.seen = seen
         self.phase = phase
@@ -139,8 +171,9 @@ struct NetworkView: View {
                     .buttonStyle(.plain).foregroundStyle(Ink.muted).accessibilityLabel("Close")
             }
             // one layout from the moment it opens, the same in every state: placeholders that turn into the data, so
-            // the page never grows as it goes, since starting small and then growing is jarring. Only fixes for a real
-            // problem add to it, after a test.
+            // the page never grows or shrinks as it goes, since a page that jumps is jarring. When a result arrives, advice
+            // longer than its box, or a top line longer than two lines, changes the height (see advice; and
+            // NetworkTester.held for starting a test).
             let result: NetworkCheck.Result? = { if case .done(.done(let r)) = tester.phase { return r }; return nil }()
             status
             HStack(spacing: 8) {
@@ -154,19 +187,26 @@ struct NetworkView: View {
             taskRow(result)
             privacy
             actionRow
-            if let r = result {
-                // the one fact the old Nerdy stuff held that nothing else shows, and only when it's the problem
-                if case .none = tester.setup?.dns {
-                    Label("No server is set to look up website names, so sites will not load by name.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
-                }
-                fixList(r)
+            // the one fact the old Nerdy stuff held that nothing else shows, and only when it's the problem: from the
+            // moment the connection is read, before a test and after one that couldn't finish (with no server to look
+            // names up, Apple's test can't reach its own servers), so the page doesn't grow when a result arrives. DNS's
+            // own none: `case .none` on the optional matched a missing reading, so this never showed
+            if tester.setup?.dns == NetworkCheck.DNS.none {
+                Label("No server is set to look up website names, so sites will not load by name.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
             }
+            advice(result)
         }
         .padding(12)
+        // while a test runs, at least as tall as the page was when it started (see NetworkTester.held): the room stays
+        // at the bottom. The page keeps its own height inside, so the held height only ever adds room (offered as the
+        // height, half a point short, it shrank the tiles' words to fit)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: tester.held, alignment: .top)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Ink.card, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tester.height = $0 }
     }
 
     // MARK: pieces
@@ -179,7 +219,16 @@ struct NetworkView: View {
     var testing: Bool { if case .testing = tester.phase { return true }; return false }
 
     /// The top line, the same height in every state: checking, ready, testing (with the time left), or the answer.
-    @ViewBuilder var status: some View {
+    var status: some View {
+        ZStack(alignment: .topLeading) {
+            // room for a two-line explanation, from a two-line one under it, so every state is the same height
+            // (letters, not blank lines: blank lines came out half a point shorter)
+            statusText("circle", .clear, "X", "X\nX").hidden().accessibilityHidden(true)
+            statusNow
+        }
+    }
+
+    @ViewBuilder var statusNow: some View {
         HStack(alignment: .top, spacing: 9) {
             switch tester.phase {
             case .reading:
@@ -210,7 +259,6 @@ struct NetworkView: View {
                 statusText(NetworkView.mark(v.level), NetworkView.color(v.level), v.title, meaning)
             }
         }
-        .frame(minHeight: 50, alignment: .top)      // room for a two-line explanation, so every state is the same height
     }
 
     /// "2:41pm on 19 November 2026": always with the date.
@@ -259,19 +307,20 @@ struct NetworkView: View {
         }
     }
 
-    /// Signal strength in a word: Strong from -67 dBm, Fair down to the -75 dBm where a Mac starts looking for a better
-    /// access point (`NetworkCheck.weakSignal`), Weak below that. The thresholds are Cool Head's own.
+    /// Signal strength in a word: Strong from -67 dBm (`NetworkCheck.strongSignal`), Fair down to the -75 dBm where a Mac
+    /// starts looking for a better access point (`NetworkCheck.weakSignal`), Weak below that. The thresholds are Cool
+    /// Head's own.
     static func signal(_ link: NetworkCheck.Link)
         -> (symbol: String, strength: Double, word: String, unit: String, level: Int, detail: String, numbers: String, channel: String) {
         switch link {
         case .wifi(let w):
-            let level = w.rssi >= -67 ? 0 : w.rssi > NetworkCheck.weakSignal ? 1 : 2
+            let level = NetworkCheck.signalLevel(link)
             let channel = "ch \(w.channel)" + (w.band.isEmpty ? "" : " · \(w.band)")
             return ("wifi", min(1, max(0.05, Double(w.rssi + 90) / 30)), ["Strong", "Fair", "Weak"][level], "Wi-Fi signal", level,
                     "\(w.rssi) dBm on channel \(w.channel)" + (w.band.isEmpty ? "" : " (\(w.band))"), "\(w.rssi) dBm", channel)
-        case .cable: return ("cable.connector", 1, "Cable", "connection", 0, "Connected by cable", "Cable", "connection")
-        case .other: return ("point.3.connected.trianglepath.dotted", 1, "Other", "connection", 0, "Connected, but not by Wi-Fi or cable", "Other", "connection")
-        case .none: return ("wifi.slash", 1, "None", "connection", 2, "Not connected to a network", "None", "connection")
+        case .cable: return ("cable.connector", 1, "Cable", "connection", NetworkCheck.signalLevel(link), "Connected by cable", "Cable", "connection")
+        case .other: return ("point.3.connected.trianglepath.dotted", 1, "Other", "connection", NetworkCheck.signalLevel(link), "Connected, but not by Wi-Fi or cable", "Other", "connection")
+        case .none: return ("wifi.slash", 1, "None", "connection", NetworkCheck.signalLevel(link), "Not connected to a network", "None", "connection")
         }
     }
 
@@ -321,10 +370,23 @@ struct NetworkView: View {
     }
 
     /// Start, Stop or Test again, always in the same place, with what pressing it means.
-    @ViewBuilder var actionRow: some View {
+    var actionRow: some View {
+        let shown: ActionRow = { switch tester.phase { case .reading, .ready: return .start; case .testing: return .stop; case .done: return .again } }()
+        // every state's row under the one shown, hidden, so the row is as tall as the tallest of them whatever it shows,
+        // and pressing its button, or a result arriving, never moves the page
+        return ZStack(alignment: .leading) {
+            ForEach(ActionRow.allCases.filter { $0 != shown }, id: \.self) { actionRow($0).hidden().accessibilityHidden(true) }
+            actionRow(shown)
+        }
+        .frame(minHeight: 32)
+    }
+
+    enum ActionRow: CaseIterable { case start, stop, again }
+
+    @ViewBuilder func actionRow(_ row: ActionRow) -> some View {
         HStack(spacing: 10) {
-            switch tester.phase {
-            case .reading, .ready:
+            switch row {
+            case .start:
                 Button("Start test") { tester.start() }.panelButton(prominent: true).controlSize(.small)
                     .disabled(tester.phase == .reading)
                 if tester.setup?.mayBeMetered == true {
@@ -332,17 +394,16 @@ struct NetworkView: View {
                 } else {
                     Text(NetworkCheck.dataNote).foregroundStyle(Ink.muted)
                 }
-            case .testing:
+            case .stop:
                 Button("Stop") { tester.stop() }.panelButton()
                 Text("Stops the test. Or look elsewhere: it carries on, and its results wait here.").foregroundStyle(Ink.muted)
-            case .done:
+            case .again:
                 Button("Test again") { note = nil; allFixes = false; tester.start() }.panelButton()
                 // when, beside the button and in bold, to read out on a call later; results are kept 30 minutes. The
-                // time stands on its own, not in the explaining text, so it's easy to see
+                // time stands on its own, not in the explaining text, so it's easy to see. Before a result, the row
+                // keeps room for the longest time there is
                 VStack(alignment: .leading, spacing: 2) {
-                    if let f = tester.finished {
-                        Text("Tested at \(NetworkView.stamp(f))").font(.callout.weight(.semibold)).foregroundStyle(Ink.text)
-                    }
+                    Text("Tested at \(NetworkView.stamp(tester.finished ?? NetworkView.longestStamp))").font(.callout.weight(.semibold)).foregroundStyle(Ink.text)
                     Text(NetworkCheck.dataNote).foregroundStyle(Ink.muted)
                 }
             }
@@ -350,8 +411,10 @@ struct NetworkView: View {
         }
         .font(.caption)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(minHeight: 32)
     }
+
+    /// A time as long as `stamp` writes, for the room the row keeps before a result (the line has room to spare).
+    static let longestStamp = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 9, day: 30, hour: 12, minute: 59)) ?? Date()
 
     /// Responsiveness on the draft's scale, Poor, Fair and Good, with a marker where this connection sits (none before a
     /// test, so the scale is there from the start).
@@ -397,30 +460,38 @@ struct NetworkView: View {
         let vpn = s.map { NetworkCheck.vpnSaid($0.vpn) }
         let dns = s.map(NetworkCheck.dnsSaid)
         let seen = tester.seen.map { NetworkCheck.whereSaid($0, s?.vpn) }
+        let noServer = s?.dns == NetworkCheck.DNS.none
         return VStack(alignment: .leading, spacing: 5) {
             Text("PRIVACY").font(.caption.weight(.bold)).tracking(0.5).foregroundStyle(Ink.muted)
             HStack(spacing: 8) {
                 privacyTile(vpn?.level == 0 ? "lock.shield.fill" : "lock.shield", vpn?.level ?? -1, vpn?.value, "VPN", waiting: s == nil)
                     .help(s.map { $0.vpn.map(NetworkCheck.vpnLine) ?? "No VPN is connected." } ?? "")
-                privacyTile("text.magnifyingglass", -1, dns?.value, "Site lookup (DNS)", waiting: s == nil)
+                // no server to look names up is an error, not a level: the tile says it in red, as the line below does
+                privacyTile("text.magnifyingglass", noServer ? 2 : -1, dns?.value, "Site lookup (DNS)", waiting: s == nil, error: noServer)
                     .help(s.map(NetworkCheck.dnsLine) ?? "")
                 privacyTile("globe", seen?.level ?? -1, seen?.value, "Sites see you in", waiting: testing && seen == nil)
                     .help(seen?.detail ?? "")
             }
-            Text(s.map { NetworkCheck.privacySentence($0, tester.seen) } ?? " ")
-                .font(.caption).foregroundStyle(Ink.muted).lineLimit(2, reservesSpace: true)
-                .fixedSize(horizontal: false, vertical: true)
+            // two lines' room in every state, from two lines of letters under it: room reserved by lineLimit, or by blank
+            // lines, came out a point shorter than two lines of text, so the page moved when the sentence filled them
+            ZStack(alignment: .topLeading) {
+                Text("X\nX").hidden().accessibilityHidden(true)
+                Text(s.map { NetworkCheck.privacySentence($0, tester.seen) } ?? "").lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.caption).foregroundStyle(Ink.muted)
         }
     }
 
     /// A tile like the speed tiles: a symbol and a word on top, what it is under it; dashes while waiting.
-    func privacyTile(_ symbol: String, _ level: Int, _ value: String?, _ label: String, waiting: Bool) -> some View {
+    func privacyTile(_ symbol: String, _ level: Int, _ value: String?, _ label: String, waiting: Bool, error: Bool = false) -> some View {
         tileFrame {
             HStack(spacing: 5) {
                 Image(systemName: symbol).font(.system(size: NetworkView.tileIcon, weight: .semibold))
                     .foregroundStyle(value == nil || level < 0 ? Ink.muted : NetworkView.color(level))
                 if let value {
                     Text(value).font(.system(.callout, design: .rounded).weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                        .foregroundStyle(error ? Color.red : Ink.text)
                 } else if waiting {
                     DashWave()
                 } else {
@@ -463,9 +534,79 @@ struct NetworkView: View {
         }
     }
 
+    /// Where the advice goes, there from the moment the page opens so the page doesn't grow or shrink around it: a
+    /// faded box saying advice will appear, which pulses while the test runs; then the advice, or the good news that
+    /// there's nothing to improve. While Test again runs, the last test's advice stays, faded, paused, and pulsing.
+    @ViewBuilder func advice(_ r: NetworkCheck.Result?) -> some View {
+        switch tester.phase {
+        case .reading, .ready:
+            adviceBox(.waiting)
+        case .testing:
+            if tester.previous.isEmpty { adviceBox(.waiting, pulsing: true) } else { paused(tester.previous) }
+        case .done:
+            if let r, let s = tester.setup {
+                if !tester.advice.isEmpty { fixList(tester.advice) }
+                // good news only when the top line names nothing, the signal is strong, and names can be looked up
+                // (see nothingToImprove): a fine verdict can still have slow uploads or a weaker signal, with no fixes
+                else { adviceBox(NetworkCheck.nothingToImprove(r, s) ? .goodNews : .noAdvice) }
+            } else {
+                // a test that couldn't finish; its top line says why
+                adviceBox(.noAdvice)
+            }
+        }
+    }
+
+    enum AdviceBox { case waiting, goodNews, noAdvice }
+
+    /// The box before advice, or in place of it when there's none; the same size whichever it shows (one line each).
+    /// The words are never faded, so they stay easy to read; only the box behind them is, and pulses while the test runs.
+    func adviceBox(_ kind: AdviceBox, pulsing: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12)
+        let (symbol, tint, words): (String, Color, String) = {
+            switch kind {
+            // no promise that advice will come: a fine verdict can name slow uploads or a weak signal and bring none
+            case .waiting: return ("lightbulb", Ink.muted, "Any advice from the test will appear here.")
+            case .goodNews: return ("checkmark.seal.fill", Color.green, "Good news: the test found nothing to improve.")
+            case .noAdvice: return ("info.circle", Ink.muted, "No advice for this result.")
+            }
+        }()
+        return HStack(alignment: .top, spacing: 8) {
+            // all three symbols under the one shown, so the box is as tall as the tallest of them whichever it shows
+            ZStack {
+                ForEach(["lightbulb", "checkmark.seal.fill", "info.circle"].filter { $0 != symbol }, id: \.self) { Image(systemName: $0).hidden() }
+                Image(systemName: symbol).foregroundStyle(tint)
+            }
+            .font(.callout).accessibilityHidden(true)
+            Text(words).font(.caption).fontWeight(kind == .goodNews ? .semibold : .regular)
+                .foregroundStyle(kind == .goodNews ? Ink.text : Ink.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background {
+            if kind == .goodNews {
+                shape.fill(Color.green.opacity(0.08)).overlay(shape.strokeBorder(Color.green.opacity(0.35), lineWidth: 1))
+            } else {
+                shape.fill(Color.primary.opacity(0.05)).overlay(shape.strokeBorder(Ink.edge, style: StrokeStyle(lineWidth: 1, dash: kind == .waiting ? [4, 3] : [])))
+                    .modifier(Pulse(on: pulsing))
+            }
+        }
+    }
+
+    /// The last test's advice while Test again runs: in place, faded, pulsing, and not clickable until the new result.
+    func paused(_ fixes: [Fix]) -> some View {
+        fixList(fixes).disabled(true).allowsHitTesting(false)
+            .modifier(Pulse(on: true))
+            .overlay(alignment: .topTrailing) {
+                Text("Paused for the test").font(.caption2.weight(.semibold)).foregroundStyle(Ink.muted)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Ink.card, in: Capsule()).overlay(Capsule().strokeBorder(Ink.edge, lineWidth: 1))
+                    .padding(.top, 6).padding(.trailing, 28)       // clear of the group's arrow
+            }
+    }
+
     /// The fixes, only when something is wrong, each as an option like a card's.
-    @ViewBuilder func fixList(_ r: NetworkCheck.Result) -> some View {
-        let fixes = tester.setup.map { NetworkCheck.fixes(r, $0) } ?? []
+    @ViewBuilder func fixList(_ fixes: [Fix]) -> some View {
         if !fixes.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 // the most useful shown first in the group's box, the rest folded under it with how many, as on a card,

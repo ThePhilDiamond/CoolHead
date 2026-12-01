@@ -27,6 +27,18 @@ public enum NetworkCheck {
     public static let goodRPM = 1000
     /// The signal, in dBm, at which a Mac starts looking for a better access point.
     public static let weakSignal = -75
+    /// A strong signal from here up; between this and `weakSignal`, fair. Cool Head's own threshold.
+    public static let strongSignal = -67
+
+    /// The signal's level, as its tile shows it: 0 strong (or a cable, or another kind of link), 1 fair, 2 weak (or no
+    /// link at all).
+    public static func signalLevel(_ link: Link) -> Int {
+        switch link {
+        case .wifi(let w): return w.rssi >= strongSignal ? 0 : w.rssi > weakSignal ? 1 : 2
+        case .cable, .other: return 0
+        case .none: return 2
+        }
+    }
     /// The channels AWDL prefers ("social" channels); a router on another channel makes the radio hop away to listen.
     public static let awdlChannels: Set<Int> = [6, 44, 149]
     /// The longest the test may take. The draft aims for about ten seconds and gives 40 as an example budget.
@@ -567,16 +579,16 @@ public enum NetworkCheck {
 
     /// The download speed HD video needs (Netflix, 1080p: 5 Mbps).
     static let hdVideoMbps = 5.0
+    /// What 4K video needs (Netflix), the 4K video task's speed.
+    static let uhdVideoMbps = 15.0
 
     /// The result in one plain sentence: what the connection is fine for, then only what isn't and what it affects, at
     /// most two things, so it reads as "everything is good except..." and gives only the key facts.
     public static func summary(_ r: Result, _ link: Link) -> String {
-        var problems: [String] = []
-        if case .wifi(let w) = link, w.rssi <= weakSignal { problems.append("the Wi-Fi signal is weak") }
-        if r.download < hdVideoMbps * 1_000_000 { problems.append("downloads are slow") }
-        if r.upload < 3.8e6 { problems.append("uploads are slow, so video calls may break up") }
-        if r.rpm <= poorRPM { problems.append("the delay is long, so calls and games may lag") }
-        else if r.rpm < goodRPM { problems.append("the delay grows while the connection is busy") }
+        // 4K video too slow is said only when it's all there is: otherwise "Fine for browsing and HD video" already
+        // leaves 4K out, and the line keeps to the problems that matter more
+        let all = problems(r, link)
+        let problems = all.count > 1 ? all.filter { $0 != tooSlowFor4K } : all
         if problems.isEmpty { return "Fast enough for everything, from 4K video to calls and games." }
         let phrase = ["Web": "browsing", "HD video": "HD video", "4K video": "4K video", "Video calls": "video calls", "Games": "games"]
         let fine = tasks.filter { fit($0, r) == .fine }.compactMap { phrase[$0.name] }
@@ -584,6 +596,29 @@ public enum NetworkCheck {
         guard !fine.isEmpty else { return issues.prefix(1).uppercased() + issues.dropFirst() + "." }
         let good = Fmt.list(fine)
         return "Fine for \(good), but \(issues)."
+    }
+
+    static let tooSlowFor4K = "downloads are too slow for 4K video"
+
+    /// What the result's top line names as not fine, in its words: a weak signal, slow downloads or uploads, a delay.
+    /// Every task the Good for row marks too slow or laggy is named here, so the line never says all is fine above one.
+    public static func problems(_ r: Result, _ link: Link) -> [String] {
+        var problems: [String] = []
+        if case .wifi(let w) = link, w.rssi <= weakSignal { problems.append("the Wi-Fi signal is weak") }
+        if r.download < hdVideoMbps * 1_000_000 { problems.append("downloads are slow") }
+        else if r.download < uhdVideoMbps * 1_000_000 { problems.append(tooSlowFor4K) }
+        if r.upload < 3.8e6 { problems.append("uploads are slow, so video calls may break up") }
+        if r.rpm <= poorRPM { problems.append("the delay is long, so calls and games may lag") }
+        else if r.rpm < goodRPM { problems.append("the delay grows while the connection is busy") }
+        return problems
+    }
+
+    /// The test found nothing to improve: the top line names nothing that isn't fine, the signal's tile is strong, and
+    /// website names can be looked up. It's about the connection's speed and health: the privacy tiles, about who sees
+    /// what, can still show a VPN that doesn't hide the address. Fixes come only with a fair or poor verdict, so a fine verdict with slow uploads
+    /// or a weaker signal has no fixes and still isn't good news.
+    public static func nothingToImprove(_ r: Result, _ s: Setup) -> Bool {
+        problems(r, s.link).isEmpty && signalLevel(s.link) == 0 && s.dns != .none
     }
 
     /// Everyday tasks and the speed each needs, from the people who run them: the FCC's Broadband Speed Guide (web and
@@ -599,7 +634,7 @@ public enum NetworkCheck {
     public static let tasks: [Task] = [
         Task(name: "Web", symbol: "globe", down: 1, up: 0, needsResponsive: false),
         Task(name: "HD video", symbol: "play.rectangle", down: hdVideoMbps, up: 0, needsResponsive: false),
-        Task(name: "4K video", symbol: "4k.tv", down: 15, up: 0, needsResponsive: false),
+        Task(name: "4K video", symbol: "4k.tv", down: uhdVideoMbps, up: 0, needsResponsive: false),
         Task(name: "Video calls", symbol: "video", down: 3.0, up: 3.8, needsResponsive: true),
         Task(name: "Games", symbol: "gamecontroller", down: 4, up: 0, needsResponsive: true),
     ]

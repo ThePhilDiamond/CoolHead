@@ -31,14 +31,35 @@ extension Fixture {
         let strong = N.Link.wifi(.init(rssi: -55, noise: -92, rate: 864, channel: 44, band: "5 GHz"))
         let weakLink = N.Link.wifi(.init(rssi: -80, noise: -90, rate: 50, channel: 1, band: "2.4 GHz"))
         let sums = [N.summary(res(300, 40, 1500), strong), N.summary(res(300, 2, 1500), strong), N.summary(res(8, 20, 250), .cable),
-                    N.summary(res(2, 0.5, 100), weakLink)]
+                    N.summary(res(2, 0.5, 100), weakLink), N.summary(res(10, 20, 1500), strong)]
         let summed = sums == [
             "Fast enough for everything, from 4K video to calls and games.",
             "Fine for browsing, HD video, 4K video, and games, but uploads are slow, so video calls may break up.",
             "Fine for browsing and HD video, but the delay is long, so calls and games may lag.",
             "Fine for browsing, but the Wi-Fi signal is weak, and downloads are slow.",
+            "Fine for browsing, HD video, video calls, and games, but downloads are too slow for 4K video.",
         ]
         review.append(("network-summary", summed, sums.joined(separator: " | ")))
+
+        // good news only when the connection shows nothing that isn't fine: the top line names nothing, the signal's tile
+        // is strong, and website names can be looked up (the privacy tiles are about who sees what, not the connection). A fine verdict with slow uploads, or a weaker signal, has no fixes
+        // (they come with a fair or poor verdict) but isn't good news
+        func setup(_ l: N.Link, dns: N.DNS = .router) -> N.Setup { N.Setup(link: l, dns: dns) }
+        func wifi(_ rssi: Int) -> N.Link { .wifi(.init(rssi: rssi, noise: -92, rate: 864, channel: 44, band: "5 GHz")) }
+        let g1 = N.nothingToImprove(res(300, 40, 1500), setup(strong)) && N.nothingToImprove(res(300, 40, 1500), setup(.cable))
+            && N.nothingToImprove(res(300, 40, 1500), setup(wifi(-67)))
+        let g2 = !N.nothingToImprove(res(300, 2, 1500), setup(strong)) && !N.nothingToImprove(res(50, 10, 2000), setup(weakLink))
+            && !N.nothingToImprove(res(300, 40, 1000 - 1), setup(strong)) && !N.nothingToImprove(res(10, 20, 1500), setup(strong))
+            && !N.nothingToImprove(res(300, 40, 1500), setup(wifi(-68))) && !N.nothingToImprove(res(300, 40, 1500), setup(wifi(-74)))
+            && !N.nothingToImprove(res(300, 40, 1500), setup(.none)) && !N.nothingToImprove(res(300, 40, 1500), setup(strong, dns: .none))
+        // and never beside a task the Good for row marks too slow or laggy, or a signal tile that isn't strong, at every
+        // speed band the tasks use and every signal band
+        let links = [wifi(-55), wifi(-67), wifi(-68), wifi(-74), wifi(-75), .cable, .other, .none]
+        let bands = [0.5, 2, 3.5, 4.5, 6, 10, 14.9, 15, 300].flatMap { d in [0.5, 2, 3.7, 3.8, 40].flatMap { u in [200, 300, 301, 999, 1000, 2000].map { res(d, u, $0) } } }
+        let honest = links.allSatisfy { l in bands.allSatisfy { r in
+            !N.nothingToImprove(r, setup(l)) || (N.tasks.allSatisfy { N.fit($0, r) == .fine } && N.signalLevel(l) == 0) } }
+        let g3 = N.fixes(res(50, 10, 2000), N.Setup(link: weakLink)).isEmpty && N.fixes(res(300, 2, 1500), N.Setup(link: strong)).isEmpty
+        review.append(("network-good-news", g1 && g2 && g3 && honest, "all clear \(g1), named problems \(g2), with no fixes \(g3), every task fine and signal strong \(honest)"))
 
         // fixes appear only when something is wrong, only for causes that apply, the busiest app first; a fine network
         // gets none (offering to fix it would do harm), and a VPN is never turned off by Cool Head
