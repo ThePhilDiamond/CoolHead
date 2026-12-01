@@ -67,6 +67,22 @@ extension Fixture {
                         && sample.all.count == 15 && sample.all.map(\.share) == sample.all.map(\.share).sorted(by: >),
                     "few: \(few?.top.map(\.name) ?? []) + \(few?.more.map(\.name) ?? []) of \(few?.all.count ?? 0); "
                     + "sample: \(sample.top.map(\.name)) + \(sample.more.map(\.name)) of \(sample.all.count)"))
+        // the week's place while the power log is read: a box at the loaded box's size, kept from the last load on this Mac
+        let r = EnergyWeekRule.self
+        var waitWrong: [String] = []
+        let states: [(PowerHistory?, Bool, EnergyWeekRule.Shows)] = [
+            (nil, false, .reading), (nil, true, .nothing), (PowerHistory.sample(), true, .week),
+            (PowerHistory(from: now, to: now, users: [], wakes: []), true, .nothing)]
+        for (i, (h, read, want)) in states.enumerated() where r.shows(history: h, read: read) != want { waitWrong.append("state \(i)") }
+        let keeps: [(Double, Bool, Bool, Bool)] = [(262.5, false, true, true), (262.5, true, true, false), (262.5, false, false, false),
+                                                  (0, false, true, false), (900, false, true, false), (.nan, false, true, false)]
+        for (h, open, own, want) in keeps where r.keeps(height: h, open: open, own: own) != want { waitWrong.append("keeps \(h) open \(open) own \(own)") }
+        let waits: [(Double?, Bool, Double?)] = [(262.5, false, 262.5), (262.5, true, nil), (nil, false, nil), (0, false, nil), (5000, false, nil)]
+        for (kept, shot, want) in waits where r.waitHeight(kept: kept, screenshot: shot) != want { waitWrong.append("wait \(String(describing: kept)) screenshot \(shot)") }
+        if !r.readingWords.hasSuffix("…") || r.readingWords.contains("!") || r.nothingWords.contains("!") { waitWrong.append("words") }
+        out.append(("power-page-waits-at-its-size", waitWrong.isEmpty,
+                    waitWrong.isEmpty ? "reading, nothing, and the week; a closed box's own height kept, read back unless a screenshot or out of range"
+                                  : "wrong: " + waitWrong.joined(separator: ", ")))
         out.append(("power-history-adds-up", addsUp,
                     "energy: \(energy); wakes: \(causes); names: \(shownNames); \(h?.title ?? "no history")"))
 

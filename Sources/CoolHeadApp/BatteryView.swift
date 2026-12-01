@@ -69,7 +69,7 @@ struct BatteryView: View {
                 }
             }
             // the week's energy use, here rather than in a Trends tool of its own (see EnergyWeek)
-            if energy { EnergyWeek(sample: PanelView.sampleSnapshot ? .sample() : nil) }
+            if energy { EnergyWeek(sample: PanelView.sampleSnapshot ? EnergyWeek.snapshotSample : nil, screenshot: PanelView.sampleSnapshot) }
             // no Nerdy stuff: every figure the hardware check reads is already in the sentences above, so it added
             // nothing. No Battery Saver switch: a
             // hungry job on battery gets its card instead (see Pauses.swift)
