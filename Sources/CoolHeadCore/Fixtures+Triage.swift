@@ -1,0 +1,142 @@
+import Foundation
+
+/// Checks for how the panel lays out its cards (Triage.swift): the one action at the top, the rest to act on as rows,
+/// everything working as expected folded into one line with copies of one program together, the header's count, and the
+/// bar back to the cards.
+extension Fixture {
+    /// No cards of its own: it lays out the others.
+    static func triageSamples(_ now: Date) -> [(String, Card)] { [] }
+
+    /// The panel in the state of 1 December 2026, made up: three Swift compilers building (one writing its output),
+    /// nehelper stuck for two days, memory almost full with Chrome using the most, and test tools that crashed 48 times.
+    /// Screenshots show it with COOLHEAD_SNAPSHOT_SCENE=triage, so they never show this Mac's own processes.
+    public static func triageScene(_ now: Date) -> [LiveCard] {
+        let swiftc = "/Library/Developer/CommandLineTools/usr/bin/swift-frontend"
+        func compiler(_ pid: pid_t, _ minutes: Double) -> LiveCard {
+            let start = now.addingTimeInterval(-minutes * 60)
+            let e = Evidence(pid: pid, name: "swift-frontend", path: swiftc, args: [], cwd: nil, start: start, mine: true, coresNow: 1.0,
+                             coresAverage: 1.0, performanceShare: nil, memoryBytes: 500_000_000, ancestors: [], writing: [], locks: [],
+                             progress: nil, bytesWrittenDuringSample: 2_000_000, lastOutput: now, lastLine: nil, savesAsItGoes: false, workStart: start)
+            return LiveCard(id: "pid-\(pid)", pid: pid, card: Card.make(e, now: now, busySince: start), details: [])
+        }
+        let ne = macOSProcess("nehelper", "/usr/libexec/nehelper", start: now.addingTimeInterval(-3 * 86400), cores: 0.6)
+        let stuck = Card.make(ne, now: now, busySince: now.addingTimeInterval(-2 * 86400 - 3600),
+                              background: .init(stuck: .init(since: now.addingTimeInterval(-2 * 86400 - 3600), afterRestart: false)))
+        var memory = LiveCard.sample("memory-warning", companionCard(now, .connected, toSleep: 14))
+        memory.causeKey = "memory"
+        return [compiler(90001, 4), compiler(90002, 3), compiler(90003, 12),
+                LiveCard(id: "pid-90004", pid: 90004, card: stuck, details: []), memory]
+            + CrashLoops.testToolsCard([("Google Chrome for Testing", 48)])
+    }
+
+    static func triageChecks(_ now: Date) -> [(String, Bool, String)] {
+        var review: [(String, Bool, String)] = []
+        let never: (LiveCard) -> Bool = { _ in false }
+        func ids(_ cs: [LiveCard]) -> String { cs.map(\.id).joined(separator: ",") }
+
+        // the scene: memory's one click at the top, nehelper's restart as a row, and the compilers (one line for all
+        // three) and the test tools working as expected
+        let scene = triageScene(now)
+        let p = Triage.plan(scene, cooled: never)
+        let bar = Triage.bar(p, cooled: never) ?? "none"
+        let leadTitle = p.lead?.card.recommended?.title ?? "none"
+        review.append(("triage-scene",
+                       p.lead?.id == "memory-warning" && p.lead?.card.recommended?.doer == .coolHead && ids(p.rows) == "pid-90004"
+                       && p.expected.map(\.count) == [3, 1] && p.toActOn == 2 && bar == "Do this first: \(leadTitle)"
+                       && Triage.copies(p.expected[0]) == "One of 3 copies of swift-frontend running now; the other 2 look the same.",
+                       "lead \(p.lead?.id ?? "none") (\(leadTitle)), rows \(ids(p.rows)), expected \(p.expected.map { ids($0) }), bar \(bar), copies \(p.expected.first.flatMap(Triage.copies) ?? "none")"))
+
+        // with no one click to press, there is no lead: the stuck card is a row, and the bar names its task
+        let alone = Triage.plan([scene[3]], cooled: never)
+        let task = scene[3].card.recommended
+        review.append(("triage-no-one-click", alone.lead == nil && ids(alone.rows) == "pid-90004" && task?.doer == .you
+                       && Triage.bar(alone, cooled: never) == "To do: \(task?.title ?? "?")",
+                       "lead \(alone.lead?.id ?? "none"), rows \(ids(alone.rows)), task \(task?.title ?? "none"), bar \(Triage.bar(alone, cooled: never) ?? "none")"))
+
+        // a warm Mac with nothing working hard ("Let it cool") is working as expected: nothing counted, no bar, though
+        // it suggests giving it air; the busy form adds heat, so it's to act on until it runs cooler
+        let warm = Dictionary(uniqueKeysWithValues: warmLiveSamples(now))
+        var warmLine = "no warm samples"
+        if let calm = warm["warm-calm"], let busy = warm["warm-together"] {
+            let c = Triage.plan([calm], cooled: never), b = Triage.plan([busy], cooled: never), eased = Triage.plan([busy], cooled: { _ in true })
+            review.append(("triage-let-it-cool", calm.card.recommended != nil && c.toActOn == 0 && Triage.bar(c, cooled: never) == nil && c.expected.count == 1
+                           && b.toActOn == 1 && eased.toActOn == 0,
+                           "calm: recommends \(calm.card.recommended?.title ?? "nothing"), to act on \(c.toActOn), bar \(Triage.bar(c, cooled: never) ?? "none"); busy: \(b.toActOn), cooled \(eased.toActOn)"))
+            // dealt with while the panel is open (its programs run cooler), the busy card keeps its row until the panel
+            // closes, so its note stays in view; it's no longer counted, and the bar no longer calls anyone back to it
+            let held = Triage.plan([busy], cooled: { _ in true }, held: [busy.id])
+            review.append(("triage-held-in-place", ids(held.rows) == busy.id && held.expected.isEmpty && held.toActOn == 0
+                           && Triage.bar(held, cooled: { _ in true }) == nil && eased.rows.isEmpty && eased.expected.count == 1,
+                           "held: rows \(ids(held.rows)), to act on \(held.toActOn), bar \(Triage.bar(held, cooled: { _ in true }) ?? "none"); not held: rows \(ids(eased.rows)), expected \(eased.expected.count)"))
+            warmLine = ""
+        }
+        if !warmLine.isEmpty { review.append(("triage-let-it-cool", false, warmLine)) }
+
+        // the most serious one click leads, whichever is given first; a tie goes to the one given first
+        let oneClicks = Wording.samples().filter { $0.1.recommended?.doer == .coolHead && $0.1.state == .unknown }.prefix(2)
+        if oneClicks.count == 2 {
+            let a = LiveCard.sample("a", oneClicks[oneClicks.startIndex].1)
+            var b = LiveCard.sample("b", oneClicks[oneClicks.startIndex + 1].1)
+            let tie = Triage.plan([a, b], cooled: never).lead?.id
+            b.serious = true
+            let red = Triage.plan([a, b], cooled: never)
+            review.append(("triage-serious-leads", tie == "a" && red.lead?.id == "b" && ids(red.rows) == "a",
+                           "tie \(tie ?? "none"); b red: lead \(red.lead?.id ?? "none"), rows \(ids(red.rows))"))
+            // while the panel is open, the card at the top stays there when a more serious one comes
+            let stays = Triage.plan([a, b], cooled: never, held: ["a"], heldLead: "a")
+            review.append(("triage-held-lead", stays.lead?.id == "a" && ids(stays.rows) == "b" && stays.toActOn == 2,
+                           "held a at the top, b red: lead \(stays.lead?.id ?? "none"), rows \(ids(stays.rows)), to act on \(stays.toActOn)"))
+        } else { review.append(("triage-serious-leads", false, "fewer than two samples with a one-click recommendation")) }
+
+        // Run it cooler, once it runs cooler, is no lead: its option reads Back to full speed there
+        if let s = Wording.samples().first(where: { $0.1.recommended?.kind == .cooler && $0.1.state == .unknown }) {
+            var c = LiveCard.sample("cool", s.1); c.heatCause = true
+            let hot = Triage.plan([c], cooled: never), cooled = Triage.plan([c], cooled: { _ in true })
+            review.append(("triage-cooled-not-lead", hot.lead?.id == "cool" && cooled.lead == nil && ids(cooled.rows) == "cool"
+                           && Triage.oneClick(c, cooled: true) == nil && Triage.bar(cooled, cooled: { _ in true }) == LakeRule.cardsNeedALook(1),
+                           "\(s.0): lead while hot \(hot.lead?.id ?? "none"), while cooled \(cooled.lead?.id ?? "none"), rows \(ids(cooled.rows)), bar \(Triage.bar(cooled, cooled: { _ in true }) ?? "none")"))
+        } else { review.append(("triage-cooled-not-lead", false, "no sample recommends Run it cooler")) }
+
+        // copies are grouped only as the same kind of card about the same program in the same state, and only for a
+        // process: a card about the Mac, or one with no process, is never grouped
+        let other = LiveCard(id: "pid-1", pid: 1, card: scene[3].card, details: [])
+        let mixed = Triage.plan([scene[0], other, scene[1]], cooled: never)
+        // each with a process of its own, so only the rule under test keeps them apart
+        func copy(_ id: pid_t, _ card: Card, mac: Bool = false) -> LiveCard {
+            var c = LiveCard(id: "pid-\(id)", pid: id, card: card, details: []); c.aboutTheMac = mac; return c
+        }
+        let base = scene[0].card
+        var renamed = base; renamed.names = ["clang"]
+        var unkinded = base; unkinded.cardID = nil
+        // the same compiler just started, writing nothing yet: the same kind of card in another state
+        let fresh = Evidence.sample(name: "swift-frontend", path: "/Library/Developer/CommandLineTools/usr/bin/swift-frontend",
+                                    start: now.addingTimeInterval(-60), cores: 1.0, pid: 90010)
+        let starting = Card.make(fresh, now: now, busySince: fresh.start)
+        let apart: [(String, [LiveCard])] = [
+            ("about the Mac", [copy(10, base, mac: true), copy(11, base, mac: true)]),
+            ("no process", [LiveCard.sample("n1", base), LiveCard.sample("n2", base)]),
+            ("other names", [copy(12, base), copy(13, renamed)]),
+            ("no kind", [copy(14, unkinded), copy(15, unkinded)]),
+            ("other state", [copy(16, base), copy(17, starting)])]
+        let wrongly = apart.filter { Triage.plan($0.1, cooled: never).expected.count != 2 }.map(\.0)
+        let stateMeant = starting.cardID == base.cardID && starting.state != base.state && starting.names == base.names
+        review.append(("triage-copies-grouped", mixed.expected.map(\.count) == [2] && ids(mixed.rows) == "pid-1" && wrongly.isEmpty && stateMeant
+                       && Triage.copies([scene[0]]) == nil
+                       && Triage.copies([scene[0], scene[1]]) == "One of 2 copies of swift-frontend running now; the other one looks the same.",
+                       "mixed: expected \(mixed.expected.map { ids($0) }), rows \(ids(mixed.rows)); grouped though apart: \(wrongly.isEmpty ? "none" : wrongly.joined(separator: ", ")); "
+                       + "just started: \(starting.cardID ?? "no kind") \(starting.state.rawValue) against \(base.cardID ?? "no kind") \(base.state.rawValue)"))
+
+        // a red card, or a safety matter, is to act on even when its job is going as it should
+        var red = copy(20, base), hot = copy(21, base)
+        red.serious = true; hot.safety = true
+        let calmRed = Triage.plan([red], cooled: never), calmHot = Triage.plan([hot], cooled: never)
+        review.append(("triage-red-acts", Triage.plan([copy(22, base)], cooled: never).toActOn == 0 && calmRed.toActOn == 1 && calmHot.toActOn == 1,
+                       "working job: \(Triage.plan([copy(22, base)], cooled: never).toActOn), red: \(calmRed.toActOn), safety: \(calmHot.toActOn)"))
+
+        // the words: the header's count and the folded line
+        let words = [Triage.count(1), Triage.count(3), Triage.expectedLine(1), Triage.expectedLine(2)].compactMap { $0 }
+        review.append(("triage-words", words == ["1 to act on", "3 to act on", "1 thing is working as expected", "2 things are working as expected"]
+                       && Triage.count(0) == nil && Triage.bar(Triage.plan([], cooled: never), cooled: never) == nil, words.joined(separator: " | ")))
+        return review
+    }
+}

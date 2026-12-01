@@ -18,15 +18,8 @@ public enum LakeRule {
             : "Checking \(judging == 1 ? "a busy program" : "\(judging) busy programs") for up to a minute, so a short burst of work is not flagged."
     }
 
-    /// The top row's count of cards that need a look ("1 needs a look", "2 need a look").
-    public static func needALook(_ n: Int) -> String { n == 1 ? "1 needs a look" : "\(n) need a look" }
-    /// The top row's count, the cards that are probably stuck first, in the card's own words ("1 is probably stuck, 2
-    /// need a look"); nil when no card needs a look.
-    public static func count(stuck: Int, cards n: Int) -> String? {
-        if stuck > 0 { return (stuck == 1 ? "1 is probably stuck" : "\(stuck) are probably stuck") + (n > stuck ? ", " + needALook(n - stuck) : "") }
-        return n > 0 ? needALook(n) : nil
-    }
-    /// The bar back to the cards, when none recommends a fix ("1 card needs a look").
+    /// The bar back to the cards, when none recommends a fix ("1 card needs a look"). The top row's count is
+    /// Triage.count.
     public static func cardsNeedALook(_ n: Int) -> String { n == 1 ? "1 card needs a look" : "\(n) cards need a look" }
 
     /// Seconds between frames: 30 a second for the first look, 20 after, while the panel is open; none while it is closed.
