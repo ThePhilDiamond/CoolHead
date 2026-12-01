@@ -9,37 +9,6 @@ import Foundation
 ///
 /// Only the watcher reads it, once a tick, with the chip's load (`MacState.readyNow`), so the two cover nearly the same
 /// time. Nil on the first reading, after a gap longer than a minute (sleep, a stall), or when the reading fails.
-/// Whether programs have queued for the chip long enough to name it, so a short burst (a 40-second build) or a load
-/// hovering at the line doesn't set the snowflake on fire and back: the queue counts once it has lasted a minute, the
-/// time a single busy program needs for its own card, and stops counting after 30 seconds without one. A quiet tick
-/// inside a run doesn't start it over; 30 seconds without a queue does, and so does a gap that long (sleep).
-///
-/// Lifetime: one per watcher, updated once a tick on the watcher's queue (`Watcher.tick`), from that tick's queue test;
-/// read only through what `update` returns, which the watcher puts on the tick's `MacState.heldQueue`.
-public struct QueueHold {
-    public static let start: TimeInterval = 60, clear: TimeInterval = 30
-    /// The first tick of the current run of queued ticks.
-    var since: Date?
-    /// The last tick with a queue, and its tasks ready.
-    var last: (at: Date, ready: Double)?
-    var held = false
-
-    public init() {}
-
-    /// This tick: `ready` is the tasks ready when programs queue (`Watcher.queued`), nil when they don't or it couldn't
-    /// be read. Returns the tasks ready at the last queued tick while the queue counts, nil while it doesn't.
-    public mutating func update(ready: Double?, now: Date) -> Double? {
-        // 30 seconds or more since the last queue (quiet ticks, or a gap such as sleep): the run is over
-        if let l = last, now.timeIntervalSince(l.at) >= Self.clear { since = nil; last = nil; held = false }
-        if let ready {
-            since = since ?? now
-            last = (now, ready)
-            if let s = since, now.timeIntervalSince(s) >= Self.start { held = true }
-        }
-        return held ? last?.ready : nil
-    }
-}
-
 public final class ReadyQueue: @unchecked Sendable {
     public static let shared = ReadyQueue()
     private let lock = NSLock()
@@ -66,3 +35,39 @@ public final class ReadyQueue: @unchecked Sendable {
         return max((average - l.average * f) / (1 - f), 0)
     }
 }
+
+/// Whether programs have queued for the chip long enough to name it, so a short burst (a 40-second build) or a load
+/// hovering at the line doesn't set the snowflake on fire and back: the queue counts once it has lasted a minute, the
+/// time a single busy program needs for its own card, and stops counting after 30 seconds without one. A quiet tick
+/// inside a run doesn't start it over; 30 seconds without a queue does, and so does a gap that long (sleep). So a queue
+/// on and off at the line, with no quiet stretch of 30 seconds, counts once a minute has passed since it began: the
+/// Mac is that slow on and off for that long. A minute and 30 seconds are measured on the watcher's ticks, about every
+/// 10 seconds, so each can be a couple of seconds longer or shorter.
+///
+/// Lifetime: one per watcher, updated once a tick on the watcher's queue (`Watcher.tick`), from that tick's queue test;
+/// read only through what `update` returns, which the watcher puts on the tick's `MacState.heldQueue`.
+public struct QueueHold {
+    public static let start: TimeInterval = 60, clear: TimeInterval = 30
+    /// The first tick of the current run of queued ticks.
+    var since: Date?
+    /// The last tick with a queue, and its tasks ready.
+    var last: (at: Date, ready: Double)?
+    var held = false
+
+    public init() {}
+
+    /// This tick: `ready` is the tasks ready when programs queue (`Watcher.queued`), nil when they don't or it couldn't
+    /// be read. Returns the tasks ready at the last queued tick while the queue counts, nil while it doesn't.
+    public mutating func update(ready: Double?, now: Date) -> Double? {
+        // 30 seconds or more since the last queue (quiet ticks, or a gap such as sleep), or the clock set back: the run
+        // is over, since its times can no longer be measured
+        if let l = last, now.timeIntervalSince(l.at) >= Self.clear || now < l.at { since = nil; last = nil; held = false }
+        if let ready {
+            since = since ?? now
+            last = (now, ready)
+            if let s = since, now.timeIntervalSince(s) >= Self.start { held = true }
+        }
+        return held ? last?.ready : nil
+    }
+}
+

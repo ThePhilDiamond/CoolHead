@@ -1670,7 +1670,8 @@ public final class Watcher {
     /// From the same state `warmLive` reads, so the selftest checks the gate the panel uses.
     static func wantsWarmCard(_ s: MacState, explained: Bool) -> Bool {
         let warm = s.thermal != "nominal"
-        return !explained && ((warm && !fastCharging(s)) || s.heldQueue != nil)
+        // no load reading: warmLive makes no card, so neither the busy groups nor downloads are read for it
+        return s.chipLoad != nil && !explained && ((warm && !fastCharging(s)) || s.heldQueue != nil)
     }
 
     /// More than 15 W into the battery: on a warm Mac, the charging card explains the heat.

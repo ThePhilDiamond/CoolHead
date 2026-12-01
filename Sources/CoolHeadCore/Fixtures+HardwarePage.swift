@@ -364,8 +364,14 @@ extension Fixture {
         let notYet = Watcher.warmLive(young, together: filling, busiest: nil, now: now) == nil && !Watcher.wantsWarmCard(young, explained: false)
             && Watcher.warmLive(youngWarm, together: filling, busiest: nil, now: now).map { !$0.slowsMac && $0.card.headline.hasSuffix("This is normal.") } == true
         let easedCard = Watcher.warmLive(eased, together: filling, busiest: nil, now: now)
+        // and the Nerdy stuff gives the held figure beside this moment's reading, so the two never seem to disagree
+        let easedNerdy = easedCard.map { NerdyStuff.warm(eased, card: $0.card, busiest: [], now: now).verdict } ?? []
+        var noLoad = eased; noLoad.chipLoad = nil
         let stillHeld = Watcher.wantsWarmCard(eased, explained: false) && easedCard?.slowsMac == true
             && (easedCard?.card.explanation.contains("About 66 tasks are ready to run") ?? false)
+            && easedNerdy.contains("Programs queued for at least a minute; at the last moment they did, 65.7 tasks were ready to run.")
+            && easedNerdy.contains { $0.hasPrefix("Tasks ready to run in about the last 10 seconds: 5.0") }
+            && !Watcher.wantsWarmCard(noLoad, explained: false)
         var tickHold = QueueHold(), ticked: [Double?] = []
         for (run, s) in [coolState(0.97, ready: 65.7), coolState(0.66, ready: 65.7)].enumerated() {
             var held: Double? = nil
@@ -656,12 +662,17 @@ extension Fixture {
         let quietInside = holdRun([(0, 66.0), (10, 66.0), (20, nil), (30, 66.0), (40, 66.0), (50, 66.0), (60, 66.0)])
         let longQuiet = holdRun([(0, 66.0), (10, 66.0), (20, nil), (30, nil)] + (4...10).map { ($0 * 10, 66.0) })
         let slept = holdRun((0...6).map { ($0 * 10, 66.0) } + [(3600, 66.0), (3610, 66.0)])
+        // the clock set back while held: its times can't be measured, so the run starts over
+        let setBack = holdRun((0...6).map { ($0 * 10, 66.0) } + [(-100, 66.0), (-90, 66.0)])
+        // on and off at the line with no quiet stretch of 30 seconds: the Mac is that slow on and off, so it counts
+        let onAndOff = holdRun([(0, 66.0), (10, nil), (20, 66.0), (30, nil), (40, 66.0), (50, nil), (60, 66.0)])
         let hold1 = minute == [nil, nil, nil, nil, nil, nil, 66, 66, 66, nil, nil]
             && burst40.allSatisfy { $0 == nil }
             && quietInside.last == 66 && quietInside.dropLast().allSatisfy { $0 == nil }
             && longQuiet == Array(repeating: nil, count: 10) + [66]
             && slept == [nil, nil, nil, nil, nil, nil, 66, nil, nil]
-        review.append(("queue-held-a-minute", hold1, "a minute \(minute), a 40-second burst \(burst40), a quiet tick inside \(quietInside), 30 seconds quiet \(longQuiet), after sleep \(slept)"))
+            && setBack == [nil, nil, nil, nil, nil, nil, 66, nil, nil] && onAndOff.last == 66 && onAndOff.dropLast().allSatisfy { $0 == nil }
+        review.append(("queue-held-a-minute", hold1, "a minute \(minute), a 40-second burst \(burst40), a quiet tick inside \(quietInside), 30 seconds quiet \(longQuiet), after sleep \(slept), clock set back \(setBack), on and off \(onAndOff)"))
         review.append(("ready-now", rq1, "steady \(String(format: "%.2f", steady)), burst \(String(format: "%.2f", burst)), 20 s after it \(String(format: "%.2f", after)) while the average reads \(String(format: "%.1f", averageAfter)), first \(first), gap \(gap), this Mac \(mine.map { String(format: "%.1f", $0) } ?? "nil")"))
 
         // what's busy, by the app that started it: an app with its children summed and said to have started them, an app

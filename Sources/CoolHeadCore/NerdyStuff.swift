@@ -265,7 +265,10 @@ public struct NerdyStuff {
         // the chip's load and the tasks ready to run decide which form the card takes (see Watcher.warmLive), so their
         // figures are shown beside the rules
         let rule = s.chipLoad.map { l in "Chip load in about the last 30 seconds: \(Int((l * 100).rounded()))%. From \(Int(ChipLoad.medium * 100))%, the card says many programs together keep the chip busy; under it, that nothing works hard." }
-        let queue = s.readyNow.map { r in "Tasks ready to run in about the last 10 seconds: \(String(format: "%.1f", r)), on \(s.cores) cores. From \(Int(ChipLoad.heavy * 100))% chip load with at least twice as many tasks as cores, the card says everything is slower." }
+        let queue = s.readyNow.map { r in "Tasks ready to run in about the last 10 seconds: \(String(format: "%.1f", r)), on \(s.cores) cores. From \(Int(ChipLoad.heavy * 100))% chip load with at least twice as many tasks as cores for a minute, the card says everything is slower, and keeps saying so until 30 seconds without that." }
+        // while the queue is held (QueueHold), the figure the card gives, from the last moment programs queued, which can
+        // differ from the reading above in the 30 seconds it takes to clear
+        let held = s.heldQueue.map { "Programs queued for at least a minute; at the last moment they did, \(String(format: "%.1f", $0)) tasks were ready to run." }
         // what the card is about, as warmLive and Watcher.wantsWarmCard decide it: a cool Mac has only the queue, and a
         // fast-charging one has the charging card for its heat, so neither verdict says heat no one explains
         let why = s.thermal == "nominal"
@@ -273,7 +276,7 @@ public struct NerdyStuff {
             : Watcher.fastCharging(s)
             ? "Warm and slow: fast charging, on its own card, adds heat, and no program busy for more than a minute explains the queue for the chip."
             : "Warm with no single cause: macOS says warm or hotter, and no program busy for more than a minute, and no fast charging, explains it."
-        var n = facts([], source: .thermal, verdict: [why] + [rule, queue].compactMap { $0 },
+        var n = facts([], source: .thermal, verdict: [why] + [rule, queue, held].compactMap { $0 },
                       card: c, before: mac(s, [.heat, .pressure, .moved, .battery, .power], at: now), log: log, key: key)
         if !busiest.isEmpty { n.lists.append(List("Busiest, by cores (\(Source.coolHead.rawValue))", busiest.map { String(format: "%.2f  %@", $0.1, $0.0) })) }
         return n
