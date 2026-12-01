@@ -98,6 +98,10 @@ struct FigureTile: View {
         .padding(.horizontal, 9).padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+        // one element for VoiceOver: what it is, its figure, then its level, which the tile shows by color or a badge
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(t.unit)
+        .accessibilityValue(t.value + NetworkView.levelWords(t.level))
     }
 }
 

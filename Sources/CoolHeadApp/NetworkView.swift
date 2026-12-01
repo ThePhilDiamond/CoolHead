@@ -253,6 +253,9 @@ struct NetworkView: View {
     /// Ink.goodText). The fair level has no color of its own for words or symbols: any yellow dark enough to read reads
     /// as brown, so it's shown on a yellow badge instead (`levelInk`).
     static func ink(_ level: Int) -> Color { level >= 2 ? Ink.alertText : Ink.goodText }
+    /// A level in words for VoiceOver, after a tile's figure (", fair"), since the tile shows it by color or a badge;
+    /// nothing for a tile with no level.
+    static func levelWords(_ level: Int) -> String { (0...2).contains(level) ? ", " + ["good", "fair", "poor"][level] : "" }
     /// A result's mark, in the top line and on the Network tool when results wait: good, fair, or poor.
     static func mark(_ level: Int) -> String { ["checkmark.circle.fill", "minus.circle.fill", "exclamationmark.triangle.fill"][min(max(level, 0), 2)] }
 
@@ -422,7 +425,7 @@ struct NetworkView: View {
         // one item for VoiceOver, its name then its reading, as the privacy tiles
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue(value.map { $0 + " " + unit } ?? (testing ? "Measuring" : "Not yet known"))
+        .accessibilityValue(value.map { $0 + " " + unit + NetworkView.levelWords(level) } ?? (testing ? "Measuring" : "Not yet known"))
     }
 
     /// The symbol on every speed and privacy tile, in points: a little bigger than before, so the icons read clearly.
@@ -598,7 +601,7 @@ struct NetworkView: View {
         // one item for VoiceOver, its name then its reading, and the problem when there is one
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue((value ?? (waiting ? "Measuring" : "Not yet known")) + (error ? ", a problem" : ""))
+        .accessibilityValue((value.map { $0 + NetworkView.levelWords(level) } ?? (waiting ? "Measuring" : "Not yet known")) + (error ? ", a problem" : ""))
     }
 
     func chip(_ words: String, _ symbol: String) -> some View {
@@ -789,7 +792,7 @@ struct DashWave: View {
 }
 
 /// A level's symbol or word: fine and poor in their color (NetworkView.ink); fair on Cool Head's yellow, with the symbol
-/// or word in near-black, as road signs and macOS's own warning symbol put black on yellow (about 13:1, where a yellow
+/// or word in near-black, as road signs and macOS's own warning symbol put black on yellow (10.7:1, where a yellow
 /// symbol on the light panel measured 1.5:1, and any yellow deep enough to read read as brown; chosen over white on
 /// yellow, 1.7:1, and amber, 1 December 2026). A symbol sits on a small rounded badge, a word on a pill, and a symbol
 /// that's already a filled circle (`filled`) has its circle in yellow and its mark in near-black. `otherwise`: the color
