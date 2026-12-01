@@ -52,6 +52,9 @@ let view = null;
 let doneTimer = null;
 let toolRun = 0;  // the newest tool run, so an older run's result arriving late is said but not shown
 let savePressed = false;  // Save and close is waiting for Chrome's question about bookmarks
+// the timer that takes a popup back to the list after its window was saved; one at a time, cleared when that save
+// turns out not to have closed the window, so an old one never ends a later save
+let savedTimer = null;
 const DONE_MS = 60000;
 // A popup still open this long after its window was saved isn't in that window: back to the list.
 const SAVED_GONE_MS = 3 * SAVED_CLOSE_MS;
@@ -147,6 +150,8 @@ async function openSafe() {
 // next press saves. With the dialog closed but Saved windows still open, the dialog opens again to say why, since the
 // window is still open; on another tool, why waits for the dialog's next opening.
 function notSaved(said, riskyNow) {
+  clearTimeout(savedTimer);
+  savedTimer = null;
   ui.windowSaving = null;
   ui.windowSaved = null;
   if (said && !ui.saveDialog) {
@@ -316,7 +321,7 @@ const on = {
       ui.windowSaving = 'saved';
       ui.windowSaved = { said: r.said, name: r.name, windowId: r.windowId };
       draw();
-      setTimeout(() => {
+      savedTimer = setTimeout(() => {
         if (ui.windowSaving !== 'saved') return;
         ui.windowSaving = null;
         ui.windowSaved = null;

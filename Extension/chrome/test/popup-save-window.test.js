@@ -226,3 +226,23 @@ test('the worker says the window stays open after all: Save and close comes back
   await flush();
   assert.equal(key('window-said')?.textContent, W.WINDOWS_STAYED_GONE, 'still showing why');
 });
+
+test('a save that stayed open, then a second save: the first one\'s timer is gone, so it never ends the second', async () => {
+  await dialog();
+  H.hold = [];
+  await press();
+  await letGo({ ...SAVED, windowId: 9 });
+  const first = timers.filter((t) => t.live && t.ms === 3 * SAVED_CLOSE_MS);
+  assert.equal(first.length, 1);
+  H.onMessage({ type: 'windowStayed', windowId: 9, said: W.WINDOWS_STAYED });
+  await flush();
+  assert.equal(first[0].live, false, 'cleared when the window stayed open');
+  H.hold = [];
+  await press();
+  await letGo({ ...SAVED, windowId: 9 });
+  assert.equal(timers.filter((t) => t.live && t.ms === 3 * SAVED_CLOSE_MS).length, 1, 'one timer, the second save\'s');
+  assert.equal(status(), W.windowsSaved(2));
+  H.onMessage({ type: 'windowStayed', windowId: 9, said: W.WINDOWS_STAYED_GONE });
+  await flush();
+  assert.equal(key('window-said')?.textContent, W.WINDOWS_STAYED_GONE, 'the second stay is heard too');
+});
