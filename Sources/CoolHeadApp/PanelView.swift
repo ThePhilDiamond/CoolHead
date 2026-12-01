@@ -798,6 +798,9 @@ struct CardView: View {
         case .cooler:
             // background priority: macOS runs it on the efficiency cores and slows its disk use; checked and undoable
             show(watcher.setCooler(live, on: !watcher.isCooled(live)))
+        case .coolerGroup(let app):
+            // the app's tools, each through the watcher's own check; the top of the panel undoes it
+            show(watcher.setCoolerGroup(app: app, on: true))
         case .quitApp(let bundle):
             // found by where the app is installed, not by its display name (which can differ, or be shared)
             if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.path == bundle }) {
@@ -1639,6 +1642,7 @@ enum FrozenItem: Identifiable {
     var detail: String {
         switch self {
         case .cooled(let c):
+            if c.toolsOf != nil { return "They're still working, just more slowly, since \(Fmt.time(c.since)), and so is anything they start." }
             if c.capLevel != nil { return "Limited since \(Fmt.time(c.since)). Full speed while it plays sound, records, or downloads." }
             return "It's still working, just more slowly, since \(Fmt.time(c.since))."
         case .paused(let p): return "Paused since \(Fmt.time(p.since)). Nothing is lost, and it carries on by itself when you plug in."
@@ -1891,7 +1895,8 @@ struct FrozenLine: View {
                 Text(item.line).font(.callout.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                if item.cooledItem == nil {
+                // an app's tools run cooler together have no limit: one button puts them back
+                if item.cooledItem == nil || item.cooledItem?.toolsOf != nil {
                     Button(item.button) { undo() }
                         .buttonStyle(IceButton()).font(.subheadline)
                         .fixedSize()
@@ -1903,7 +1908,7 @@ struct FrozenLine: View {
             Text(item.detail).font(.caption).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
             keep
             // from Barely running to Full speed, either way at once
-            if let c = item.cooledItem {
+            if let c = item.cooledItem, c.toolsOf == nil {
                 LimitGauge(offer: CPUCap.Offer(current: c.level, suggested: c.level, now: nil, app: true), words: false, onIce: true) { level in
                     // a pick that didn't take says so, which also puts the slider back on its level
                     switch watcher.setLimit(c, level: level) {

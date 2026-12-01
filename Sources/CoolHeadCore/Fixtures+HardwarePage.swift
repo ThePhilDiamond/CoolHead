@@ -306,6 +306,109 @@ extension Fixture {
             && (withMemory?.card.explanation.contains("almost all of its memory") ?? false)
         review.append(("warm-card-queue", w2, "queued \(queues); \(full?.headline ?? "none") \(full?.explanation ?? "")"))
 
+        // one option per busy group, by its kind: an app's tools run cooler; the browser in use sleeps or saves tabs
+        // (Chrome through the link, else its own setting; Safari has none); an app not in front, not playing sound or
+        // downloading, quits normally (a browser's tabs close, so it says so); a part of macOS, the app in front, and a
+        // program with no app get none. The busiest's is recommended when asked; tools already cooler aren't offered again
+        func grp(_ name: String, _ pid: pid_t?, tools: Bool = false, front: Bool = false, browser: Bool = false, busy: Bool = false, macOS: Bool = false) -> Watcher.BusyGroup {
+            var x = Watcher.BusyGroup(name: name, cores: 1, started: tools, macOS: macOS)
+            if let pid { x.app = (pid, "/Applications/\(name).app") }
+            x.tools = tools; x.front = front; x.browser = browser; x.busyWith = busy
+            return x
+        }
+        func kindOf(_ f: Fix?) -> String {
+            guard let f else { return "none" }
+            switch f.kind {
+            case .coolerGroup(let p): return "cooler \(p)"
+            case .quitApp(let b): return "quit \((b as NSString).lastPathComponent)" + (f.cautionOverride == true ? " losing" : "")
+            case .chromeCompanion(let a): return "link \(a)"
+            case .openPage(_, let page): return "page \(page)"
+            default: return "other"
+            }
+        }
+        let kinds = [grp("Claude", 1, tools: true), grp("Google Chrome", 2, front: true, browser: true), grp("Brave Browser", 3, front: true, browser: true),
+                     grp("Microsoft Edge", 4, front: true, browser: true), grp("Safari", 5, front: true, browser: true), grp("Slack", 6),
+                     grp("Slack", 7, front: true), grp("Slack", 8, busy: true), grp("Brave Browser", 9, browser: true), grp("nehelper", nil, macOS: true),
+                     grp("train.py", nil)].map { kindOf($0.option(chromeLinked: false)) }
+        let linked = kindOf(grp("Google Chrome", 2, front: true, browser: true).option(chromeLinked: true))
+        let opts = Watcher.BusyGroup.options([grp("nehelper", nil, macOS: true), grp("Claude", 1, tools: true), grp("Slack", 6)], chromeLinked: false, recommendFirst: true)
+        let skipped = Watcher.BusyGroup.options([grp("Claude", 1, tools: true), grp("Slack", 6)], chromeLinked: false, recommendFirst: true, cooledApps: [1])
+        let o1 = kinds == ["cooler 1", "page chrome://settings/performance", "page brave://settings/system", "page edge://settings/system", "none",
+                           "quit Slack.app", "none", "none", "quit Brave Browser.app losing", "none", "none"]
+            && linked == "link sleepHidden" && opts.map(\.recommended) == [true, false] && kindOf(opts.first) == "cooler 1"
+            && skipped.map(kindOf) == ["quit Slack.app"] && skipped.first?.recommended == true
+            && Watcher.BusyGroup.leftAlone([grp("Claude", 1, tools: true), grp("nehelper", nil, macOS: true)]) == "nehelper is a part of macOS, so Cool Head leaves it alone."
+            && Watcher.BusyGroup.leftAlone([grp("Claude", 1, tools: true), grp("Slack", 6), grp("nehelper", nil, macOS: true)]) == nil
+        // the protected list: security software gets nothing; macOS's Terminal may have its tools slowed; a part of macOS
+        // that's an app (the Dock) is never offered a quit, while an app of macOS's you open (Mail) is
+        func at(_ name: String, _ bundle: String, tools: Bool = false) -> String {
+            var x = Watcher.BusyGroup(name: name, cores: 1, started: tools); x.app = (77, bundle); x.tools = tools
+            return kindOf(x.option(chromeLinked: false))
+        }
+        let guarded = [at("Forcepoint", "/Applications/Forcepoint.app"), at("Forcepoint", "/Applications/Forcepoint.app", tools: true),
+                       at("Terminal", "/System/Applications/Utilities/Terminal.app", tools: true), at("Dock", "/System/Library/CoreServices/Dock.app"),
+                       at("Mail", "/System/Applications/Mail.app")]
+        let o3 = guarded == ["none", "none", "cooler 77", "none", "quit Mail.app"]
+        review.append(("busy-group-protected", o3, "\(guarded)"))
+        review.append(("busy-group-options", o1, "kinds \(kinds); linked \(linked); recommended \(opts.map(\.recommended)); cooled skipped \(skipped.map(kindOf))"))
+
+        // grouping by bundle: an app's own helpers (inside its bundle) are the app; what it started outside its bundle are
+        // its tools, and most of its work being tools is what offers Run them cooler; the app in front and a browser by
+        // name are marked; each group keeps its processes
+        let bundled = [Watcher.BusyProgram(pid: 10, name: "Claude", cores: 0.2, app: (10, "Claude"), bundle: "/A/Claude.app", path: "/A/Claude.app/Contents/MacOS/Claude"),
+                       Watcher.BusyProgram(pid: 11, name: "disclaimer", cores: 0.3, app: (10, "Claude"), bundle: "/A/Claude.app", path: "/A/Claude.app/Contents/Helpers/disclaimer"),
+                       Watcher.BusyProgram(pid: 12, name: "swift-frontend", cores: 2.0, app: (10, "Claude"), bundle: "/A/Claude.app", path: "/usr/bin/swift-frontend"),
+                       Watcher.BusyProgram(pid: 20, name: "Brave Browser", cores: 0.3, app: (20, "Brave Browser"), bundle: "/A/Brave Browser.app", path: "/A/Brave Browser.app/Contents/MacOS/Brave Browser"),
+                       Watcher.BusyProgram(pid: 21, name: "Brave Browser Helper", cores: 0.9, app: (20, "Brave Browser"), bundle: "/A/Brave Browser.app", path: "/A/Brave Browser.app/Contents/Frameworks/Helper"),
+                       Watcher.BusyProgram(pid: 30, name: "Xcode", cores: 1.0, app: (30, "Xcode"), bundle: "/A/Xcode.app", path: "/A/Xcode.app/Contents/MacOS/Xcode"),
+                       Watcher.BusyProgram(pid: 31, name: "clang", cores: 0.9, app: (30, "Xcode"), bundle: "/A/Xcode.app", path: "/usr/bin/clang")]
+        let bg = Watcher.busyGroups(bundled, front: 20)
+        let byName = Dictionary(uniqueKeysWithValues: bg.map { ($0.name, $0) })
+        let o2 = byName["Claude"].map { $0.tools && $0.started && $0.members == [10, 11, 12] && $0.app?.bundle == "/A/Claude.app" } == true
+            && byName["Brave Browser"].map { !$0.tools && !$0.started && $0.front && $0.browser } == true
+            && byName["Xcode"].map { !$0.tools && $0.started && !$0.front && !$0.browser } == true
+        review.append(("busy-group-kinds", o2, bg.map { "\($0.name) tools \($0.tools) started \($0.started) front \($0.front) browser \($0.browser)" }.joined(separator: "; ")))
+
+        // live, on this selftest's own processes: an outer shell stands for the app; the tools under it are slowed, a
+        // program inside the "bundle" is skipped but what it starts is not, one started later inherits the slower
+        // speed, and back to full speed sets every one still running, the inherited ones too
+        let dir = NSTemporaryDirectory() + "coolhead-test-tools-\(getpid())"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let go = dir + "/go"
+        let outer = Process()
+        outer.executableURL = URL(fileURLWithPath: "/bin/sh")
+        outer.arguments = ["-c", "/bin/sh -c 'while [ ! -f \(go) ]; do /bin/sleep 0.1; done; /usr/bin/tail -f /dev/null & wait' & wait"]
+        var t1 = "not run"
+        if (try? outer.run()) != nil {
+            let o = outer.processIdentifier
+            usleep(400_000)
+            let watcherT = Watcher()
+            let all = Watcher.tools(under: o, bundle: nil)
+            let first = watcherT.coolTools(under: o, bundle: nil, on: true)
+            // the inner shell is the outer one's child (macOS runs /bin/sh as another shell, so not found by that path)
+            let innerSh = all.first { Proc.bsd($0)?.ppid == o }
+            let innerDir = innerSh.flatMap(Proc.path).map { ($0 as NSString).deletingLastPathComponent }
+            let innerPri = innerSh.flatMap(Proc.schedulingPriority)
+            FileManager.default.createFile(atPath: go, contents: nil)
+            usleep(600_000)
+            let tail = Watcher.tools(under: o, bundle: nil).first { Proc.path($0) == "/usr/bin/tail" }
+            let tailPri = tail.flatMap(Proc.schedulingPriority)
+            // with the inner shell's folder as the "bundle": the shell is skipped, and the tail it started is still a tool
+            let skippedLive = innerDir.map { Watcher.tools(under: o, bundle: $0) } ?? []
+            let tailOutsideBin = tail.map { skippedLive.contains($0) } ?? false
+            let back = watcherT.coolTools(under: o, bundle: nil, on: false)
+            usleep(300_000)
+            let tailAfter = tail.flatMap(Proc.schedulingPriority), outerPri = Proc.schedulingPriority(o)
+            for p in Watcher.tools(under: o, bundle: nil) { kill(p, SIGTERM) }
+            outer.terminate(); outer.waitUntilExit()
+            try? FileManager.default.removeItem(atPath: dir)
+            let ok = innerSh != nil && !skippedLive.contains(innerSh ?? 0) && first.set >= 1 && (innerPri ?? 99) <= 4 && (tailPri ?? 99) <= 4
+                && tailOutsideBin && back.set >= 1 && (tailAfter ?? 0) > 4 && (outerPri ?? 0) > 4
+            t1 = ok ? "pass" : "fail"
+            review.append(("tools-run-cooler-live", ok, "set \(first.set) of \(first.of); inner sh \(innerPri.map(String.init) ?? "nil"); tail started later \(tailPri.map(String.init) ?? "nil"), outside /bin \(tailOutsideBin); back \(back.set) of \(back.of), tail then \(tailAfter.map(String.init) ?? "nil"); the stand-in app \(outerPri.map(String.init) ?? "nil")"))
+        }
+        if t1 == "not run" { review.append(("tools-run-cooler-live", false, "could not start the test shell")) }
+
         // tasks ready now, from macOS's one-minute average, which it updates every 5 seconds: steady work reads as itself,
         // a burst's height is gone within a tick of its end though the average still reads high, no figure on the first
         // reading or after a gap past a minute, and this Mac's own reading works
@@ -359,17 +462,30 @@ extension Fixture {
     static func hardwarePageSamples(_ now: Date) -> [(String, Card)] { warmLiveSamples(now).map { ($0.0, $0.1.card) } }
     /// The same, as the panel shows them, so a screenshot's title and snowflake follow the card (see PanelView).
     static func warmLiveSamples(_ now: Date) -> [(String, LiveCard)] {
-        let together = [Watcher.BusyGroup(name: "Terminal", cores: 2.9, started: true), Watcher.BusyGroup(name: "nehelper", cores: 0.6, macOS: true),
-                        Watcher.BusyGroup(name: "Google Chrome", cores: 0.4, started: true)]
-        var mac = MacState(); mac.thermal = "fair"; mac.memoryPressure = "normal"
+        func g(_ name: String, _ cores: Double, pid: pid_t? = nil, app: String? = nil, tools: Bool = false, front: Bool = false,
+               browser: Bool = false, macOS: Bool = false) -> Watcher.BusyGroup {
+            var x = Watcher.BusyGroup(name: name, cores: cores, started: pid != nil && tools, macOS: macOS)
+            if let pid, let app { x.app = (pid, app) }
+            x.tools = tools; x.front = front; x.browser = browser
+            return x
+        }
+        let claude = g("Claude", 2.9, pid: 100, app: "/Applications/Claude.app", tools: true)
+        let slack = g("Slack", 0.6, pid: 200, app: "/Applications/Slack.app")
+        let nehelper = g("nehelper", 0.5, macOS: true)
+        let together = [claude, slack, nehelper]
+        let filling = [g("Claude", 6.2, pid: 100, app: "/Applications/Claude.app", tools: true),
+                       g("Brave Browser", 1.2, pid: 300, app: "/Applications/Brave Browser.app", front: true, browser: true),
+                       g("Slack", 0.5, pid: 200, app: "/Applications/Slack.app"), nehelper]
+        let chrome = [g("Terminal", 4.1, pid: 400, app: "/System/Applications/Utilities/Terminal.app", tools: true),
+                      g("Google Chrome", 2.4, pid: 500, app: "/Applications/Google Chrome.app", front: true, browser: true),
+                      g("nehelper", 0.6, macOS: true)]
+        var mac = MacState(); mac.thermal = "fair"; mac.memoryPressure = "normal"; mac.cores = 8
         let busiest = [("Terminal", 0.4), ("bash", 0.38), ("nehelper", 0.3), ("mds_stores", 0.2)]
-        let filling = [Watcher.BusyGroup(name: "Claude", cores: 6.2, started: true), Watcher.BusyGroup(name: "Brave Browser", cores: 1.2, started: true),
-                       Watcher.BusyGroup(name: "nehelper", cores: 0.5, macOS: true)]
-        let forms: [(String, Double, [Watcher.BusyGroup], Double?)] = [("warm-calm", 0.18, together, nil), ("warm-together", 0.86, together, 6.0),
-                                                                       ("warm-saturated", 0.97, filling, 65.7)]
-        return forms.compactMap { id, load, groups, ready in
-            var m = mac; m.chipLoad = load; m.readyNow = ready; m.cores = 8
-            guard var lc = Watcher.warmLive(m, together: groups, busiest: busiest[0], now: now) else { return nil }
+        let forms: [(String, Double, [Watcher.BusyGroup], Double?, Bool)] = [("warm-calm", 0.18, together, nil, false), ("warm-together", 0.66, together, 6.0, false),
+                                                                             ("warm-saturated", 0.97, filling, 65.7, false), ("warm-saturated-chrome", 0.95, chrome, 41.2, true)]
+        return forms.compactMap { id, load, groups, ready, linked in
+            var m = mac; m.chipLoad = load; m.readyNow = ready
+            guard var lc = Watcher.warmLive(m, together: groups, busiest: busiest[0], chromeLinked: linked, now: now) else { return nil }
             lc.nerdy = NerdyStuff.warm(m, card: lc.card, busiest: busiest, now: now)
             return (id, lc)
         }

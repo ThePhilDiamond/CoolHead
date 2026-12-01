@@ -159,6 +159,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Watcher.shared.resumeAllPaused(why: "Cool Head quit")
         // everything held to a CPU limit runs freely again, so nothing is left stopped
         Watcher.shared.limiter.removeAll()
+        // an app's tools run cooler together go back to full speed, or what they start later would stay slow with
+        // nothing left to undo it
+        Watcher.shared.toolsBackToFullSpeed()
         Watcher.shared.closePressureSpell()
         // when each card was last shown, so a card that left within the last minute is not counted again after a restart
         Watcher.shared.cardRecord.flush()

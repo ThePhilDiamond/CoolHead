@@ -234,7 +234,7 @@ struct RunningStrip: View {
         switch ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_RUNNING"] {
         case "hot": return "serious"
         case "fire": return "critical"
-        case "warm", "warm-busy": return "fair"
+        case "warm", "warm-medium", "warm-busy": return "fair"
         case .some: return "nominal"
         case nil: return PanelView.limitedSnapshot ? "nominal" : nil
         }
@@ -261,7 +261,7 @@ struct RunningStrip: View {
         let chipC: Double? = switch snapshot {
         case "hot": 92
         case "fire": 104
-        case "warm", "warm-busy": 73
+        case "warm", "warm-medium", "warm-busy": 73
         case .some: 55
         case nil: PanelView.limitedSnapshot ? 55 : load.chipC
         }
@@ -272,6 +272,7 @@ struct RunningStrip: View {
         case "hot": return [HardwarePage.chip(busy: 0.62), memory ?? HardwarePage.memory(pressure: "warning")] + heat
         case "fire": return [HardwarePage.chip(busy: 0.93), memory ?? HardwarePage.memory(pressure: "critical")] + heat
         case "warm-busy": return [HardwarePage.chip(busy: 0.86), memory ?? HardwarePage.memory(pressure: "normal")] + heat
+        case "warm-medium": return [HardwarePage.chip(busy: 0.66), memory ?? HardwarePage.memory(pressure: "normal")] + heat
         case .some: return [HardwarePage.chip(busy: 0.18), memory ?? HardwarePage.memory(pressure: "normal")] + heat
         case nil:
             if PanelView.limitedSnapshot { return [HardwarePage.chip(busy: 0.18), memory ?? HardwarePage.memory(pressure: "normal")] + heat }
