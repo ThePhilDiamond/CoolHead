@@ -12,7 +12,7 @@ enum WhimsySnapshot {
 /// "Whimsy" itself (docs/ANIMATION.md): plain type while off; with the pointer on it, its letters wiggle and sparkles
 /// twinkle round it, an invitation. On, an illuminated capital, as in a medieval manuscript: a gold W in Luminari (a
 /// medieval hand that comes with every Mac) on a deep blue square with a gold rim, then "himsy" in ink with a thin gold
-/// edge, and a shine running along the edge every 2.4 seconds that widens and brightens the gold where it passes. The ink
+/// edge, and a shine running across the word every 2.4 seconds that brings out a wider, brighter gold edge where it passes. The ink
 /// is dark on light and parchment on dark, so the word reads at every moment of the shine. It runs only while it shows,
 /// and stands still with Reduce motion. Its line keeps the on look's height either way, so turning it on never moves
 /// the page.
@@ -67,14 +67,13 @@ struct WhimsyWord: View {
     /// On: the illuminated capital and the gold-edged ink, the shine at `p` (0 the left edge, 1 the right).
     func illuminated(_ p: Double) -> some View {
         let dark = scheme == .dark
-        let ink = dark ? Color(red: 0.95, green: 0.92, blue: 0.84) : Color(red: 0.13, green: 0.12, blue: 0.20)
         let capital = Text("W").font(Self.capitalFont)
         let rest = Text("himsy").font(Self.regalFont)
         // one sweep across the whole word: the capital takes about its first fifth, the rest the remainder
         let split = 0.2, pCapital = p / split, pRest = (p - split) / (1 - split)
         // a band of light around the shine, for the edge's widening
-        let band = LinearGradient(stops: [.init(color: .clear, location: Self.clamp(pRest - 0.18)), .init(color: .white, location: Self.clamp(pRest)),
-                                          .init(color: .clear, location: Self.clamp(pRest + 0.18))], startPoint: .leading, endPoint: .trailing)
+        let band = Band(stops: [.init(color: .clear, location: Self.clamp(pRest - 0.18)), .init(color: .white, location: Self.clamp(pRest)),
+                                .init(color: .clear, location: Self.clamp(pRest + 0.18))])
         return HStack(alignment: .lastTextBaseline, spacing: 1) {
             capital.hidden().overlay { shine(pCapital, bright: true).mask(capital) }
                 .padding(.horizontal, 3)
@@ -83,9 +82,12 @@ struct WhimsyWord: View {
             // the letters, their thin gold edge, and the wider edge the shine brings are drawn once as pictures (EdgeImages);
             // each frame only slides the band of light across, so the word costs about what the lake does
             rest.hidden().overlay {
-                let pictures = EdgeImages.pictures(dark: dark, ink: ink, scale: displayScale)
+                let pictures = EdgeImages.pictures(dark: dark, scale: displayScale)
+                // the band spans the letters, not the room around them, so the shine lines up with the word
+                let w = max(Double(pictures.glow.width) / displayScale, 1), inset = Double(EdgeImages.room) / w
                 ZStack {
-                    Image(decorative: pictures.glow, scale: displayScale).mask(band)
+                    Image(decorative: pictures.glow, scale: displayScale)
+                        .mask(band.startPoint(inset).endPoint(1 - inset).gradient)
                     Image(decorative: pictures.letters, scale: displayScale)
                 }
                 .padding(-EdgeImages.room)
@@ -100,6 +102,18 @@ struct WhimsyWord: View {
             Text("himsy").font(Self.regalFont)
         }
         .hidden()
+    }
+
+    /// The ink of "himsy": dark on light, parchment on dark.
+    static func ink(dark: Bool) -> Color { dark ? Color(red: 0.95, green: 0.92, blue: 0.84) : Color(red: 0.13, green: 0.12, blue: 0.20) }
+
+    /// A horizontal band of light whose ends can be moved in from the view's edges.
+    struct Band {
+        let stops: [Gradient.Stop]
+        var from = 0.0, to = 1.0
+        func startPoint(_ x: Double) -> Band { var b = self; b.from = x; return b }
+        func endPoint(_ x: Double) -> Band { var b = self; b.to = x; return b }
+        var gradient: LinearGradient { LinearGradient(stops: stops, startPoint: UnitPoint(x: from, y: 0.5), endPoint: UnitPoint(x: to, y: 0.5)) }
     }
 
     /// A stop's place in a gradient, kept between 0 and 1 so the stops stay in order while the shine is off either end.
@@ -246,6 +260,10 @@ struct LevelMark: View {
             }
         }
         .font(.system(size: 12, weight: .semibold))
+        // an edge in the text color, so the shape shows against a light card even where the yellow fill does not
+        .shadow(color: Color.primary.opacity(0.6), radius: 0.6)
+        // the same room at every level, so the word beside it never shifts when the level changes
+        .frame(width: 16, height: 15)
         .accessibilityHidden(true)
     }
 }
@@ -257,11 +275,13 @@ struct LevelMark: View {
 @MainActor
 enum EdgeImages {
     static let room: CGFloat = 3
-    private static var made: [String: (letters: CGImage, glow: CGImage)] = [:]
+    private struct Key: Hashable { let dark: Bool; let scale: CGFloat }
+    private static var made: [Key: (letters: CGImage, glow: CGImage)] = [:]
 
-    static func pictures(dark: Bool, ink: Color, scale: CGFloat) -> (letters: CGImage, glow: CGImage) {
-        let key = "\(dark)-\(scale)"
+    static func pictures(dark: Bool, scale: CGFloat) -> (letters: CGImage, glow: CGImage) {
+        let key = Key(dark: dark, scale: scale)
         if let done = made[key] { return done }
+        let ink = WhimsyWord.ink(dark: dark)
         let rest = Text("himsy").font(WhimsyWord.regalFont)
         let letters = ZStack {
             copies(rest, width: dark ? 1.3 : 0.6, color: WhimsyWord.rimGold)
@@ -271,7 +291,8 @@ enum EdgeImages {
         // a rich gold on light, where a pale one barely shows on the pale card; a light gold on dark
         let glow = copies(rest, width: dark ? 2.0 : 1.7, color: dark ? Color(red: 1, green: 0.88, blue: 0.52) : Color(red: 0.95, green: 0.70, blue: 0.18))
         let pair = (letters: picture(letters, scale), glow: picture(glow, scale))
-        made[key] = pair
+        // kept only when both were drawn; a failed drawing is tried again next frame rather than kept blank
+        if pair.letters.width > 1 && pair.glow.width > 1 { made[key] = pair }
         return pair
     }
 
