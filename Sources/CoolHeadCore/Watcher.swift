@@ -563,6 +563,7 @@ public final class Watcher {
             }
             return c
         }
+        refreshTidy()
         onPublish?()
     }
 
@@ -806,6 +807,7 @@ public final class Watcher {
             for (k, i) in cooled where i.rule == r { cooled[k]?.capLevel = kept }
             if spedUp.removeValue(forKey: r) != nil { spedUpAt[r] = nil; applyRules(lastRuled, Date()) }
             log("Every time: set to \(level.rawValue)")
+            refreshTidy()
             onPublish?()
             return .done("\(item.name) \(CPUCap.phrase(level)) every time now.")
         }
@@ -1018,6 +1020,58 @@ public final class Watcher {
         limiter.remove("rule:" + key)
         liftRule(key)
         log("Every time: a rule removed")
+        refreshTidy()
+        onPublish?()
+    }
+
+    // MARK: - The monthly tidy-up (RuleTidy)
+
+    /// Tidy: each rule removed as its list's − button removes it, so what a rule slowed is back to full speed and a
+    /// trusted item's cards are judged afresh. Puts the tidy-up away for a month. Returns the names removed.
+    public func tidy(_ rules: [RuleTidy.Rule]) -> [String] {
+        var removed: [String] = []
+        for r in rules {
+            switch r.list {
+            case .trusted:
+                guard Trust.contains(r.key) else { continue }
+                Trust.remove(r.key)
+            case .cooler:
+                guard CoolerRules.contains(r.key) else { continue }
+                removeRule(key: r.key)
+            }
+            removed.append(r.name)
+        }
+        RuleTidy.answered()
+        log("Tidy-up: \(removed.count) rule\(removed.count == 1 ? "" : "s") not needed in 30 days removed")
+        refreshTrust()
+        return removed
+    }
+
+    /// Keep them: the rules stay, and the tidy-up is put away for a month.
+    public func keepRules() {
+        RuleTidy.answered()
+        log("Tidy-up: the rules not needed in 30 days kept")
+        refreshTidy()
+        onPublish?()
+    }
+
+    /// Lift the limit, for a limit the tidy-up raised: the rule stays, running cooler with no limit, as Cooler on its
+    /// line's slider does.
+    public func liftLimit(rule key: String) {
+        guard CoolerRules.levels[key] != nil else { return }
+        CoolerRules.setLevel(key, nil)
+        limiter.remove("rule:" + key)
+        for (k, i) in cooled where i.rule == key { cooled[k]?.capLevel = nil }
+        log("Tidy-up: a rule's limit lifted")
+        refreshTidy()
+        onPublish?()
+    }
+
+    /// Keep it, for a limit the tidy-up raised: not raised again until the limit changes.
+    public func keepLimit(rule key: String) {
+        RuleDates.keepLimit(key)
+        log("Tidy-up: a rule's limit kept")
+        refreshTidy()
         onPublish?()
     }
 
@@ -1923,9 +1977,49 @@ public final class Watcher {
             releaseProtected()
             applyRules(ruled, now)
             applyLimits(ruled, now)
+            noteRulesActed(live, ruled, now)
             onPublish?()
         }
     }
+
+    /// Dates the rules that changed what Cool Head did this sample, for the monthly tidy-up (RuleDates, RuleTidy), on
+    /// the main thread after the rules are applied: a trusted item whose card trust kept calm (not one flagged anyway),
+    /// and an Always cooler rule slowing something now. For a rule with a CPU limit, also whether something under it ran
+    /// and whether the limit held it back: in force (not set aside while it plays sound or downloads) and running for
+    /// less than all of each period. Only rules kept for every time count; RuleDates ignores any other key.
+    func noteRulesActed(_ live: [LiveCard], _ ruled: [Ruled], _ now: Date) {
+        let a = Watcher.rulesActed(live: live, slowing: cooled.values.compactMap(\.rule), spedUp: Set(spedUp.keys),
+                                   running: ruled.map(\.key), levels: CoolerRules.levels, groups: limiter.snapshot)
+        RuleDates.acted(.trusted, a.trusted, now: now)
+        RuleDates.acted(.cooler, a.cooler, now: now)
+        RuleDates.limitSeen(ran: a.ran, held: a.held, now: now)
+        refreshTidy(now)
+    }
+
+    /// The monthly tidy-up as things stand (RuleTidy), for the panel: read each sample and whenever a rule is added,
+    /// removed, or changed here, so the card never offers a rule that has gone. Changed only when it differs, so the
+    /// panel isn't redrawn each sample for nothing.
+    public private(set) var tidy = RuleTidy.Plan(unused: [], limits: [], all: [])
+    func refreshTidy(_ now: Date = Date()) {
+        let t = RuleTidy.plan(now: now)
+        if t != tidy { tidy = t }
+    }
+
+    /// Which rules acted, from what a sample saw: the trusted items whose cards trust kept calm; the rules slowing
+    /// something (`slowing`), less those at full speed for now; and for rules with a limit, those with something running
+    /// (`running`, each process's rule) and those whose limit group held it back.
+    static func rulesActed(live: [LiveCard], slowing: [String], spedUp: Set<String>, running: [String], levels: [String: CPUCap.Level],
+                           groups: [String: CPULimiter.Group]) -> (trusted: Set<String>, cooler: Set<String>, ran: Set<String>, held: Set<String>) {
+        let trusted = Set(live.filter(\.trusted).compactMap(\.trustKey))
+        let cooler = Set(slowing).subtracting(spedUp)
+        let ran = Set(running).filter { levels[$0]?.cores != nil }
+        let held = ran.filter { k in groups["rule:" + k].map { !$0.held && $0.share < heldBackShare } ?? false }
+        return (trusted, cooler, ran, held)
+    }
+
+    /// A limited group running for less than this share of each period is being held back by its limit; at its full
+    /// share it uses less than the limit allows, so the limit changes nothing.
+    static let heldBackShare = 0.95
 
     /// Lets go of anything on the protected list (Protected) that Cool Head is slowing, limiting, or holding paused,
     /// however it came to be held: back to full speed, out of its limit, carrying on, with a note at the top of the

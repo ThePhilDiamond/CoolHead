@@ -19,9 +19,13 @@ public enum Trust {
         defaults.dictionary(forKey: defaultsKey) as? [String: String] ?? [:]
     }
     public static func contains(_ key: String?) -> Bool { key.map { all[$0] != nil } ?? false }
-    /// Trusts it, and takes it off Always cooler: leaving something alone and always slowing it are opposites.
+    /// Trusts it, and takes it off Always cooler: leaving something alone and always slowing it are opposites. Newly
+    /// trusted, it gets its dates (RuleDates); trusted again, it keeps them.
     public static func add(_ key: String, name: String) {
-        var d = all; d[key] = name; defaults.set(d, forKey: defaultsKey)
+        var d = all
+        let new = d[key] == nil
+        d[key] = name; defaults.set(d, forKey: defaultsKey)
+        if new { RuleDates.added(.trusted, key) }
         CoolerRules.forget(key)
     }
     public static func remove(_ key: String) { forget(key) }
@@ -30,6 +34,7 @@ public enum Trust {
         var d = all
         guard d.removeValue(forKey: key) != nil else { return }
         defaults.set(d, forKey: defaultsKey)
+        RuleDates.forget(.trusted, key)
     }
 
     /// What it means to trust something, in one line, for the card.
