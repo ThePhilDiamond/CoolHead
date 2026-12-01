@@ -1,0 +1,1 @@
+- A reminder under Managed by Cool Head that it's time to resume syncing is easier to read: on the frost, with Whimsy on, it's in a deeper orange, and on the plain card, with Whimsy off, its words are in the panel's usual ink beside an orange icon.

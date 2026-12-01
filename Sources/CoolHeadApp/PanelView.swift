@@ -2233,7 +2233,15 @@ struct FrozenLine: View {
                 }
                 .padding(.vertical, 2)
             }
-            if let f = failed { Text(f).font(.caption).foregroundStyle(whimsy ? Ink.warnOnFrost : Ink.warnText).fixedSize(horizontal: false, vertical: true) }
+            if let f = failed {
+                // on the frost, on a band of the ice's own color: as the last line it sits over the frost's specks and the
+                // haze at its foot, which left it about 2.7:1 in dark mode (measured 1 December 2026). The band reaches past
+                // the words without taking room, so the line is the same size with Whimsy on or off
+                Text(f).font(.caption).foregroundStyle(whimsy ? Ink.warnOnFrost : Ink.warnText).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background { if whimsy { RoundedRectangle(cornerRadius: 5).fill(IceTint.color) } }
+                    .padding(.horizontal, -5).padding(.vertical, -2)
+            }
         }
         .padding(.horizontal, inset).padding(.top, 8 + top).padding(.bottom, 8 + bottom)
         .frame(maxWidth: .infinity, alignment: .leading)
