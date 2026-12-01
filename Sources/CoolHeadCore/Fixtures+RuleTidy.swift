@@ -21,7 +21,8 @@ extension Fixture {
             RuleTidy.Rule(key: "app:com.example.slack", name: "Slack", list: .cooler, dates: .init(added: ago(70), acted: ago(34))),
             RuleTidy.Rule(key: "app:com.example.spotify", name: "Spotify", list: .cooler, dates: .init(added: ago(45), acted: ago(41))),
         ]
-        return RuleTidy.plan(rules: rules, levels: ["app:com.example.dropbox": .barely], tidied: nil, now: now, calendar: calendar)
+        let watched = (0..<100).map { RuleDates.day(now, minus: $0, calendar: calendar) }
+        return RuleTidy.plan(rules: rules, levels: ["app:com.example.dropbox": .barely], tidied: nil, watched: watched, now: now, calendar: calendar)
     }
 
     static func ruleTidyChecks(_ now: Date) -> [(String, Bool, String)] {
@@ -114,15 +115,28 @@ extension Fixture {
         }
         let rules = [rule("app:a", added: 90, acted: 31), rule("app:b", .trusted, added: 40), rule("app:c", added: 90, acted: 29),
                      rule("app:d", added: 29), rule("app:e", added: 90, acted: 45)]
-        let fresh = RuleTidy.plan(rules: rules, levels: [:], tidied: nil, now: now, calendar: cal).unused.map(\.key)
-        let soon = RuleTidy.plan(rules: rules, levels: [:], tidied: ago(29), now: now, calendar: cal).unused.map(\.key)
-        let month = RuleTidy.plan(rules: rules, levels: [:], tidied: ago(30), now: now, calendar: cal).unused.map(\.key)
-        review.append(("rule-tidy-unused", fresh == ["app:e", "app:b", "app:a"] && soon.isEmpty && month == fresh,
-                       "offered \(fresh); 29 days after an answer \(soon); 30 days after \(month)"))
+        func days(_ n: Int, from: Int = 0) -> [String] { (0..<n).map { RuleDates.day(now, minus: from + $0, calendar: cal) }.reversed() }
+        let every = days(100)
+        func offered(_ rs: [RuleTidy.Rule], tidied: Date? = nil, watched: [String]) -> [String] {
+            RuleTidy.plan(rules: rs, levels: [:], tidied: tidied, watched: watched, now: now, calendar: cal).unused.map(\.key)
+        }
+        let fresh = offered(rules, watched: every)
+        let soon = offered(rules, tidied: ago(29), watched: every)
+        let month = offered(rules, tidied: ago(30), watched: every)
+        let ahead = offered(rules, tidied: ago(-40), watched: every)
+        review.append(("rule-tidy-unused", fresh == ["app:e", "app:b", "app:a"] && soon.isEmpty && month == fresh && ahead == fresh,
+                       "offered \(fresh); 29 days after an answer \(soon); 30 days after \(month); an answer dated ahead \(ahead)"))
+
+        // unused counts only days Cool Head was running: a rule last needed 45 days ago is offered after 30 such days
+        // since, not after 29, nor after a month with Cool Head off; days before it was last needed don't count
+        let lastMonth = [rule("app:old", added: 90, acted: 45)]
+        let thirty = offered(lastMonth, watched: days(30)), twentyNine = offered(lastMonth, watched: days(29))
+        let off = offered(lastMonth, watched: days(20, from: 50) + days(20))
+        review.append(("rule-tidy-days-watched", thirty == ["app:old"] && twentyNine.isEmpty && off.isEmpty,
+                       "30 days watched \(thirty); 29 \(twentyNine); 40, half before it was needed \(off)"))
 
         // a limit is raised once it held its app back on every day it ran, on at least 7 days in the last 30; not with a
         // day it ran unheld, fewer days, days only from before the window, Keep it, no limit, or on the trusted list
-        func days(_ n: Int, from: Int = 0) -> [String] { (0..<n).map { RuleDates.day(now, minus: from + $0, calendar: cal) }.reversed() }
         let seven = days(7), eight = days(8)
         let limits = [rule("app:held", added: 60, acted: 0, ran: eight, held: eight),
                       rule("app:gap", added: 60, acted: 0, ran: eight, held: Array(eight.dropFirst())),
@@ -133,7 +147,7 @@ extension Fixture {
                       rule("app:trust", .trusted, added: 60, acted: 0, ran: seven, held: seven)]
         let lv: [String: CPUCap.Level] = ["app:held": .barely, "app:gap": .barely, "app:six": .barely, "app:old": .barely, "app:kept": .barely,
                                           "app:cooler": .cooler, "app:trust": .barely]
-        let raised = RuleTidy.plan(rules: limits, levels: lv, tidied: ago(1), now: now, calendar: cal).limits
+        let raised = RuleTidy.plan(rules: limits, levels: lv, tidied: ago(1), watched: [], now: now, calendar: cal).limits
         let firstDay = cal.startOfDay(for: cal.date(byAdding: .day, value: -7, to: now)!)
         review.append(("rule-tidy-daily-limit", raised.map(\.rule.key) == ["app:held"] && raised.first?.days == 8 && raised.first?.from == firstDay,
                        "raised \(raised.map(\.rule.key)), \(raised.first?.days ?? 0) days, from the first \(raised.first?.from == firstDay)"))
@@ -162,75 +176,171 @@ extension Fixture {
             && RuleTidy.date(jan, now: jan, calendar: cal) == "5 January"
         review.append(("rule-tidy-date-year", years, RuleTidy.date(jan.addingTimeInterval(-10 * 86_400), now: jan, calendar: cal)))
 
+        // days watched, in the throwaway set, for the checks that read the stored plan: the last 40
+        Trust.defaults.set(Array((0..<40).map { RuleDates.day(now, minus: $0) }.reversed()), forKey: RuleDates.watchedKey)
+        func aged(_ l: RuleDates.List, _ key: String) { var d = RuleDates.stored(l); d[key] = .init(added: ago(40)); RuleDates.save(l, d) }
+
         // Tidy removes each rule as its list's − does (a trust and an Always cooler rule with its limit), and puts the
         // tidy-up away; Keep them puts it away and removes nothing
+        Trust.defaults.removeObject(forKey: RuleTidy.tidiedKey)
         Trust.add(job, name: "export.py"); CoolerRules.add(app, name: "Huddle"); CoolerRules.setLevel(app, .barely)
+        aged(.trusted, job); aged(.cooler, app)
         let w = Watcher()
-        let before = RuleTidy.plan(now: now.addingTimeInterval(31 * 86_400)).unused.count
-        let removed = w.tidy(RuleTidy.rules(now: now))
+        let drawn = RuleTidy.plan(now: now).unused
+        let removed = w.tidy(drawn, now: now)
         let after = !Trust.contains(job) && !CoolerRules.contains(app) && CoolerRules.levels[app] == nil
             && RuleDates.stored(.trusted).isEmpty && RuleDates.stored(.cooler).isEmpty
-        let putAway = (Trust.defaults.object(forKey: RuleTidy.tidiedKey) as? Date).map { now.timeIntervalSince($0) < 60 } ?? false
+        let putAway = (Trust.defaults.object(forKey: RuleTidy.tidiedKey) as? Date) == now
         Trust.defaults.removeObject(forKey: RuleTidy.tidiedKey)
-        Trust.add(job, name: "export.py")
-        RuleDates.save(.trusted, [job: .init(added: ago(40))])
+        Trust.add(job, name: "export.py"); aged(.trusted, job)
         let offeredBeforeKeep = RuleTidy.plan(now: now).unused.count == 1
-        w.keepRules()
+        w.keepRules(now: now)
         let keptAll = offeredBeforeKeep && Trust.contains(job) && RuleTidy.plan(now: now).unused.isEmpty
             && RuleTidy.plan(now: now.addingTimeInterval(31 * 86_400)).unused.count == 1
-        review.append(("rule-tidy-actions", before == 2 && removed.sorted() == ["Huddle", "export.py"] && after && putAway && keptAll,
-                       "offered \(before); removed \(removed.sorted()), lists empty \(after); put away \(putAway); Keep them \(keptAll)"))
+        review.append(("rule-tidy-actions", drawn.count == 2 && removed.sorted() == ["Huddle", "export.py"] && after && putAway && keptAll,
+                       "offered \(drawn.count); removed \(removed.sorted()), lists empty \(after); put away \(putAway); Keep them \(keptAll)"))
 
-        // Lift the limit keeps the rule, with no limit; Keep it isn't raised again at that limit
-        CoolerRules.add(app, name: "Huddle"); CoolerRules.setLevel(app, .barely)
-        w.liftLimit(rule: app)
-        let lifted = CoolerRules.contains(app) && CoolerRules.levels[app] == nil
-        CoolerRules.setLevel(app, .barely)
-        for d in 0..<8 { RuleDates.limitSeen(ran: [app], held: [app], now: back(7 - d)) }
-        let raisedBefore = !RuleTidy.plan(now: now).limits.isEmpty
-        w.keepLimit(rule: app)
-        let keptLimit = RuleTidy.plan(now: now).limits.isEmpty
-        review.append(("rule-tidy-limit-actions", lifted && raisedBefore && keptLimit,
-                       "lifted, rule kept \(lifted); raised \(raisedBefore); Keep it puts it away \(keptLimit)"))
-
-        // the watcher dates what a sample saw (a calm trusted card; a limited rule's process running), and its plan for
-        // the panel follows each sample and every change at once: a sample, trust taken away, Keep them, a limit
-        // lifted, changed, or kept, and a rule removed
-        CoolerRules.remove(app)
+        // Tidy pressed on a card drawn before a change: a rule needed since stays, one already gone isn't counted, and
+        // with nothing removed the tidy-up isn't put away
         Trust.defaults.removeObject(forKey: RuleTidy.tidiedKey)
+        let shown = RuleTidy.plan(now: now).unused
+        RuleDates.acted(.trusted, [job], now: now)
+        let neededSince = w.tidy(shown, now: now)
+        aged(.trusted, job)
+        let shownAgain = RuleTidy.plan(now: now).unused
+        Trust.remove(job)
+        let alreadyGone = w.tidy(shownAgain, now: now)
+        let notPutAway = Trust.defaults.object(forKey: RuleTidy.tidiedKey) == nil
+        review.append(("rule-tidy-stale", shown.count == 1 && neededSince.isEmpty && shownAgain.count == 1 && alreadyGone.isEmpty && notPutAway
+                            && RuleTidy.nothingTidied.hasPrefix("Nothing was removed"),
+                       "needed since: removed \(neededSince); already gone: removed \(alreadyGone); not put away \(notPutAway)"))
+
+        // Lift the limit keeps the rule, with no limit; Keep it isn't raised again at that limit; neither changes
+        // anything once the limit or the rule has changed since the card showed it
+        func raise(_ v: Watcher? = nil) {
+            for d in 0..<8 { RuleDates.limitSeen(ran: [app], held: [app], now: back(7 - d)) }
+            v?.refreshTidy(now)
+        }
+        CoolerRules.add(app, name: "Huddle"); CoolerRules.setLevel(app, .barely); raise()
+        let wrongLevel = !w.liftLimit(rule: app, level: .slow) && CoolerRules.levels[app] == .barely
+        let lifted = w.liftLimit(rule: app, level: .barely) && CoolerRules.contains(app) && CoolerRules.levels[app] == nil
+        let liftedAgain = !w.liftLimit(rule: app, level: .barely)
+        CoolerRules.setLevel(app, .barely); raise()
+        let raisedBefore = !RuleTidy.plan(now: now).limits.isEmpty
+        let keptLimit = w.keepLimit(rule: app, level: .barely) && RuleTidy.plan(now: now).limits.isEmpty
+        CoolerRules.setLevel(app, .slow); CoolerRules.setLevel(app, .barely); raise()
+        w.removeRule(key: app)
+        let keptGone = !w.keepLimit(rule: app, level: .barely)
+        review.append(("rule-tidy-limit-actions", wrongLevel && lifted && liftedAgain && raisedBefore && keptLimit && keptGone,
+                       "another level left alone \(wrongLevel); lifted, rule kept \(lifted); not twice \(liftedAgain); raised \(raisedBefore); "
+                       + "Keep it puts it away \(keptLimit); nothing kept for a rule gone \(keptGone)"))
+
+        // a limit stored by 0.21.0's name ("half") set to the level it means now (.easy) isn't a change: its record stays
+        CoolerRules.add(app, name: "Huddle")
+        Trust.defaults.set([app: "half"], forKey: CoolerRules.levelsKey)
+        RuleDates.limitSeen(ran: [app], held: [app], now: now)
+        CoolerRules.setLevel(app, .easy)
+        let sameLimit = RuleDates.stored(.cooler)[app]?.ran == [RuleDates.day(now)]
+        CoolerRules.setLevel(app, .slow)
+        let newLimit = RuleDates.stored(.cooler)[app]?.ran.isEmpty == true
+        CoolerRules.remove(app)
+        review.append(("rule-dates-old-limit-names", sameLimit && newLimit, "half to easy keeps the days \(sameLimit); to slow clears them \(newLimit)"))
+
+        // the dates are read leniently (an entry missing what another version didn't write keeps the rest), and a list
+        // that can't be read at all is kept aside, once, before fresh dates replace it
         Trust.add(job, name: "export.py")
-        RuleDates.save(.trusted, [job: .init(added: ago(40))])
+        let partial = #"{"\#(job)":{"added":100,"acted":200}}"#
+        Trust.defaults.set(Data(partial.utf8), forKey: RuleDates.storeKey(.trusted))
+        let lenient = RuleDates.stored(.trusted)[job].map { $0.acted != nil && $0.ran.isEmpty } == true
+        let garbage = Data("not dates".utf8), aside = RuleDates.storeKey(.trusted) + ".unreadable"
+        Trust.defaults.set(garbage, forKey: RuleDates.storeKey(.trusted))
+        let fresh2 = RuleDates.all(.trusted, now: now)[job]?.added == now
+        Trust.defaults.set(Data("other".utf8), forKey: RuleDates.storeKey(.trusted))
+        _ = RuleDates.stored(.trusted)
+        let keptAside = Trust.defaults.data(forKey: aside) == garbage
+        Trust.remove(job)
+        review.append(("rule-dates-unreadable", lenient && fresh2 && keptAside,
+                       "an entry missing fields read \(lenient); unreadable list dated afresh \(fresh2); first unreadable copy kept \(keptAside)"))
+
+        // This once and back to Every time is the same rule: it keeps its dates (on a child process of the selftest's
+        // own, run cooler for real, as Every time needs something running)
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["20"]
+        var keptDates = false, onceNote = "not started"
+        if (try? child.run()) != nil {
+            let cpid = child.processIdentifier
+            usleep(200_000)
+            let once = "program:/Users/x/bin/once-check"
+            var lc = LiveCard(id: "once", pid: cpid, start: Proc.bsd(cpid)?.start, card: Card(state: .working, headline: "", explanation: "", fixes: []),
+                              details: [])
+            lc.trustKey = once; lc.trustName = "once-check"
+            let ow = Watcher()
+            _ = ow.setCooler(lc, on: true)
+            ow.addRule(lc)
+            RuleDates.save(.cooler, [once: .init(added: ago(90), acted: ago(5))])
+            if let item = ow.cooledList.first(where: { $0.rule == once }) {
+                _ = ow.setEveryTime(item, false)
+                let off = !CoolerRules.contains(once)
+                _ = ow.setEveryTime(item, true)
+                let e = RuleDates.stored(.cooler)[once]
+                keptDates = off && e?.added == ago(90) && e?.acted == ago(5)
+                onceNote = "this once took it off the list \(off); added kept \(e?.added == ago(90)); last needed kept \(e?.acted == ago(5))"
+            } else { onceNote = "Run it cooler did not take" }
+            ow.removeRule(key: once)
+            _ = ow.setCooler(lc, on: false)
+            Fixture.end(child)
+        }
+        review.append(("rule-dates-this-once-and-back", keptDates, onceNote))
+
+        // a day is added once, even when a change of time zone has put a later day before it
+        CoolerRules.add(app, name: "Huddle"); CoolerRules.setLevel(app, .barely)
+        RuleDates.limitSeen(ran: [app], held: [], now: now)
+        RuleDates.limitSeen(ran: [app], held: [], now: back(-1))
+        RuleDates.limitSeen(ran: [app], held: [], now: now)
+        let seenDays = RuleDates.stored(.cooler)[app]?.ran ?? []
+        CoolerRules.remove(app)
+        review.append(("rule-dates-day-once", seenDays.count == 2, "\(seenDays)"))
+
+        // the watcher dates what a sample saw (a calm trusted card; a limited rule's process running; the day it ran),
+        // and its plan for the panel follows each sample and every change at once: a sample, trust taken away, Keep
+        // them, a limit lifted, changed, or kept, and a rule removed
+        Trust.defaults.removeObject(forKey: RuleTidy.tidiedKey)
+        Trust.defaults.set(Array((1..<40).map { RuleDates.day(now, minus: $0) }.reversed()), forKey: RuleDates.watchedKey)
+        Trust.add(job, name: "export.py"); aged(.trusted, job)
         let v = Watcher()
         v.noteRulesActed([], [], now)
         let sampleSeen = v.tidy.unused.map(\.key) == [job]
+        let watchedToday = RuleDates.watchedDays().last == RuleDates.day(now)
         v.keepRules()
         let keepSeen = v.tidy.unused.isEmpty
         var trustedCard = calm; trustedCard.trustKey = job
         v.noteRulesActed([trustedCard], [], now)
         let dated = RuleDates.stored(.trusted)[job]?.acted == now
+        let watchedOnce = RuleDates.watchedDays().count == 40          // 39 before, and today once over two samples
         v.untrust(key: job)
         let untrustSeen = v.tidy.all.isEmpty
         CoolerRules.add(app, name: "Huddle"); CoolerRules.setLevel(app, .barely)
         v.noteRulesActed([], [Watcher.Ruled(pid: 1, start: now, key: app)], now)
         let ranDated = RuleDates.stored(.cooler)[app]?.ran == [RuleDates.day(now)]
-        func raise() { for d in 0..<8 { RuleDates.limitSeen(ran: [app], held: [app], now: back(7 - d)) }; v.refreshTidy(now) }
-        raise()
+        raise(v)
         let raisedSeen = v.tidy.limits.count == 1
-        v.liftLimit(rule: app)
+        v.liftLimit(rule: app, level: .barely)
         let liftSeen = v.tidy.limits.isEmpty
-        CoolerRules.setLevel(app, .barely); raise()
+        CoolerRules.setLevel(app, .barely); raise(v)
         _ = v.setLimit(Watcher.CooledItem(key: "x", pid: 0, start: nil, name: "Huddle", reportSubject: "", since: now, before: nil, after: nil,
                                           rule: app, trustKey: app), level: .slow)
         let changeSeen = v.tidy.limits.isEmpty
-        CoolerRules.setLevel(app, .barely); raise()
-        v.keepLimit(rule: app)
+        CoolerRules.setLevel(app, .barely); raise(v)
+        v.keepLimit(rule: app, level: .barely)
         let keepItSeen = v.tidy.limits.isEmpty
         v.removeRule(key: app)
         let removeSeen = v.tidy.all.isEmpty
         let current = [("a sample", sampleSeen), ("Keep them", keepSeen), ("trust taken away", untrustSeen), ("a limit raised", raisedSeen),
                        ("lifted", liftSeen), ("changed", changeSeen), ("kept", keepItSeen), ("a rule removed", removeSeen)]
-        review.append(("rule-tidy-watcher-current", dated && ranDated && current.allSatisfy(\.1),
-                       "dated a calm card \(dated); dated a limited rule running \(ranDated); stale after: \(current.filter { !$0.1 }.map(\.0))"))
+        review.append(("rule-tidy-watcher-current", dated && ranDated && watchedToday && watchedOnce && current.allSatisfy(\.1),
+                       "dated a calm card \(dated); a limited rule running \(ranDated); the day watched \(watchedToday), once \(watchedOnce); "
+                       + "stale after: \(current.filter { !$0.1 }.map(\.0))"))
         return review
     }
 }

@@ -30,6 +30,17 @@ public enum RuleDates {
         public init(added: Date, acted: Date? = nil, ran: [String] = [], held: [String] = [], limitKept: Date? = nil) {
             self.added = added; self.acted = acted; self.ran = ran; self.held = held; self.limitKept = limitKept
         }
+
+        /// Read leniently: anything but `added` may be missing, so an entry written by another version (a field added
+        /// or dropped since) keeps its dates rather than failing the whole list.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            added = try c.decode(Date.self, forKey: .added)
+            acted = try c.decodeIfPresent(Date.self, forKey: .acted)
+            ran = try c.decodeIfPresent([String].self, forKey: .ran) ?? []
+            held = try c.decodeIfPresent([String].self, forKey: .held) ?? []
+            limitKept = try c.decodeIfPresent(Date.self, forKey: .limitKept)
+        }
     }
 
     /// How many days of `ran` and `held` are kept: enough for RuleTidy's window.
@@ -37,12 +48,16 @@ public enum RuleDates {
 
     static func storeKey(_ l: List) -> String { l == .trusted ? "trustedDates" : "alwaysCoolerDates" }
 
-    /// The entries as stored, without filling in any that are missing. One that can't be read is logged and treated as
-    /// none, so the rules get fresh dates (never called unused early) rather than failing.
+    /// The entries as stored, without filling in any that are missing. A list that can't be read at all is treated as
+    /// none, so the rules get fresh dates (never called unused early), and its bytes are kept aside first, under the
+    /// same name with ".unreadable" (the first such copy only), so what was lost can still be looked at.
     static func stored(_ l: List) -> [String: Entry] {
         guard let data = Trust.defaults.data(forKey: storeKey(l)) else { return [:] }
         do { return try JSONDecoder().decode([String: Entry].self, from: data) } catch {
-            NSLog("Cool Head: the dates on the %@ rules could not be read (%@); they start again from now", l.rawValue, "\(error)")
+            let aside = storeKey(l) + ".unreadable"
+            if Trust.defaults.object(forKey: aside) == nil { Trust.defaults.set(data, forKey: aside) }
+            NSLog("Cool Head: the dates on the %@ rules could not be read (%@); they start again from now, and what was stored is kept as %@",
+                  l.rawValue, "\(error)", aside)
             return [:]
         }
     }
@@ -69,6 +84,11 @@ public enum RuleDates {
     /// A rule was just added to a list (from Trust.add or CoolerRules.add, only when it wasn't on it).
     static func added(_ l: List, _ key: String, now: Date = Date()) {
         var d = stored(l); d[key] = Entry(added: now); save(l, d)
+    }
+
+    /// A rule back on its list with the dates it had (Every time again after This once).
+    static func restore(_ l: List, _ key: String, _ e: Entry) {
+        var d = stored(l); d[key] = e; save(l, d)
     }
 
     /// A rule left its list.
@@ -121,7 +141,8 @@ public enum RuleDates {
         for (k, isHeld) in ran.map({ ($0, false) }) + held.map({ ($0, true) }) {
             guard var e = d[k] else { continue }
             var days = isHeld ? e.held : e.ran
-            guard days.last != today else { continue }
+            // a day once, even after a change of time zone has put an earlier day last
+            guard !days.contains(today) else { continue }
             days.append(today)
             days = days.filter { $0 >= oldest }
             if isHeld { e.held = days } else { e.ran = days }
@@ -138,6 +159,21 @@ public enum RuleDates {
         e.ran = []; e.held = []; e.limitKept = nil
         d[key] = e; save(.cooler, d)
     }
+
+    /// The days Cool Head was running, kept so a rule is called unused only after 30 days it could have been needed:
+    /// with the Mac off or Cool Head quit for a month, nothing is offered on its return. Added once a day by the watcher
+    /// (Watcher.noteRulesActed); the last `watchedKept` days are kept.
+    static let watchedKey = "rulesWatchedDays"
+    static let watchedKept = 400
+    public static func watched(now: Date = Date()) {
+        var days = watchedDays()
+        let today = day(now)
+        guard !days.contains(today) else { return }
+        let oldest = day(now, minus: watchedKept - 1)
+        days = (days + [today]).filter { $0 >= oldest }
+        Trust.defaults.set(days, forKey: watchedKey)
+    }
+    static func watchedDays() -> [String] { Trust.defaults.stringArray(forKey: watchedKey) ?? [] }
 
     /// Keep it, for a limit raised by the tidy-up: not raised again until the limit changes.
     public static func keepLimit(_ key: String, now: Date = Date()) {
@@ -157,8 +193,10 @@ public enum RuleDates {
 /// limit is raised once it has held something back on every day it ran, on at least `dailyDays` days in the last
 /// `windowDays`, and once answered (Lift the limit, or Keep it) isn't raised again at that limit.
 public enum RuleTidy {
-    /// A rule not needed for this long is offered for tidying; the card comes back no sooner than this after an answer.
-    public static let unusedAfter: TimeInterval = 30 * 86_400
+    /// A rule not needed on this many days Cool Head was running is offered for tidying (RuleDates.watched).
+    public static let unusedDays = 30
+    /// After Tidy or Keep them, the unused rules aren't offered again for this long.
+    public static let answerLasts: TimeInterval = 30 * 86_400
     /// The days a limit's record is read over, and how many it must have run on before it's raised.
     public static let windowDays = 30
     public static let dailyDays = 7
@@ -199,7 +237,7 @@ public enum RuleTidy {
     /// The tidy-up as things stand, from the rules and their dates on this Mac.
     public static func plan(now: Date = Date()) -> Plan {
         let tidied = Trust.defaults.object(forKey: tidiedKey) as? Date
-        return plan(rules: rules(now: now), levels: CoolerRules.levels, tidied: tidied, now: now)
+        return plan(rules: rules(now: now), levels: CoolerRules.levels, tidied: tidied, watched: RuleDates.watchedDays(), now: now)
     }
 
     /// Every rule with its dates, Trusted first, each list by name.
@@ -211,10 +249,17 @@ public enum RuleTidy {
         }
     }
 
-    /// The same, from given rules, limits, and when the last answer was (nil for never), for the checks.
-    public static func plan(rules: [Rule], levels: [String: CPUCap.Level], tidied: Date?, now: Date, calendar: Calendar = .current) -> Plan {
-        let offer = tidied.map { now.timeIntervalSince($0) >= unusedAfter } ?? true
-        let unused = offer ? rules.filter { now.timeIntervalSince($0.since) >= unusedAfter }.sorted { $0.since < $1.since } : []
+    /// The same, from given rules, limits, when the last answer was (nil for never), and the days Cool Head was
+    /// running, for the checks. A rule is unused after `unusedDays` of those days since the day it was last needed (or
+    /// added). An answer dated ahead of now (the clock was set back) doesn't hold the card off.
+    public static func plan(rules: [Rule], levels: [String: CPUCap.Level], tidied: Date?, watched: [String], now: Date,
+                            calendar: Calendar = .current) -> Plan {
+        let offer = tidied.map { $0 > now || now.timeIntervalSince($0) >= answerLasts } ?? true
+        func unusedFor(_ r: Rule) -> Bool {
+            let since = RuleDates.day(r.since, calendar: calendar)
+            return watched.filter { $0 > since }.count >= unusedDays
+        }
+        let unused = offer ? rules.filter(unusedFor).sorted { $0.since < $1.since } : []
         let first = RuleDates.day(now, minus: windowDays - 1, calendar: calendar)
         let limits = rules.compactMap { r -> DailyLimit? in
             guard r.list == .cooler, let level = levels[r.key], level.cores != nil, r.dates.limitKept == nil else { return nil }
@@ -278,7 +323,11 @@ public enum RuleTidy {
 
     /// After Tidy: "Removed Slack, Spotify, and export.py."
     public static func tidied(_ names: [String]) -> String { "Removed \(Fmt.list(names))." }
+    /// After Tidy, when every rule the card showed was needed since or had already gone.
+    public static let nothingTidied = "Nothing was removed: those rules were needed since, or had already gone."
     public static let kept = "Kept. Cool Head asks again in a month about any still not needed."
+    /// After Lift the limit or Keep it, when the rule or its limit changed after the card showed it.
+    public static func limitChangedSince(_ name: String) -> String { "Nothing was changed: \(name)'s rule or its limit has changed since." }
     public static func lifted(_ name: String) -> String { "\(name) has no limit now. It still runs cooler every time." }
     public static func limitKept(_ name: String) -> String { "Kept. Cool Head won't ask about \(name)'s limit again unless you change it." }
 

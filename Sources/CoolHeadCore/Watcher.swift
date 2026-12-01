@@ -224,9 +224,9 @@ public final class Watcher {
     private var spedUp: [String: Set<String>] = [:]
     @ObservationIgnored private var spedUpAt: [String: Date] = [:]
     /// Rules switched from Every time to This once: kept here, not stored, until the processes running then have all
-    /// quit, so it runs cooler (at its level) until it quits and not the next time. Rule key → name, level, and those
-    /// processes.
-    private var onceRules: [String: (name: String, level: CPUCap.Level?, running: Set<String>)] = [:]
+    /// quit, so it runs cooler (at its level) until it quits and not the next time. Rule key → name, level, those
+    /// processes, and the rule's dates (RuleDates), put back if it's set to Every time again before then.
+    private var onceRules: [String: (name: String, level: CPUCap.Level?, running: Set<String>, dates: RuleDates.Entry?)] = [:]
     /// Their names, for the sampling queue.
     @ObservationIgnored private let onceLock = NSLock()
     @ObservationIgnored private var onceNames: [String: String] = [:]
@@ -238,7 +238,7 @@ public final class Watcher {
     private var activeLevels: [String: CPUCap.Level] {
         CoolerRules.levels.merging(onceRules.compactMapValues(\.level)) { stored, _ in stored }
     }
-    private func setOnceRules(_ r: [String: (name: String, level: CPUCap.Level?, running: Set<String>)]) {
+    private func setOnceRules(_ r: [String: (name: String, level: CPUCap.Level?, running: Set<String>, dates: RuleDates.Entry?)]) {
         onceRules = r
         onceLock.lock(); onceNames = r.mapValues(\.name); onceLock.unlock()
     }
@@ -1026,11 +1026,14 @@ public final class Watcher {
 
     // MARK: - The monthly tidy-up (RuleTidy)
 
-    /// Tidy: each rule removed as its list's − button removes it, so what a rule slowed is back to full speed and a
-    /// trusted item's cards are judged afresh. Puts the tidy-up away for a month. Returns the names removed.
-    public func tidy(_ rules: [RuleTidy.Rule]) -> [String] {
+    /// Tidy: the rules the card showed that are still unused now (one needed since the card was drawn, or gone, is
+    /// left out), each removed as its list's − button removes it, so what a rule slowed is back to full speed and a
+    /// trusted item's cards are judged afresh. Puts the tidy-up away for a month, but only once something was removed.
+    /// Returns the names removed.
+    public func tidy(_ rules: [RuleTidy.Rule], now: Date = Date()) -> [String] {
+        let still = Set(RuleTidy.plan(now: now).unused.map(\.id))
         var removed: [String] = []
-        for r in rules {
+        for r in rules where still.contains(r.id) {
             switch r.list {
             case .trusted:
                 guard Trust.contains(r.key) else { continue }
@@ -1041,38 +1044,48 @@ public final class Watcher {
             }
             removed.append(r.name)
         }
-        RuleTidy.answered()
+        if !removed.isEmpty { RuleTidy.answered(now: now) }
         log("Tidy-up: \(removed.count) rule\(removed.count == 1 ? "" : "s") not needed in 30 days removed")
         refreshTrust()
         return removed
     }
 
     /// Keep them: the rules stay, and the tidy-up is put away for a month.
-    public func keepRules() {
-        RuleTidy.answered()
+    public func keepRules(now: Date = Date()) {
+        RuleTidy.answered(now: now)
         log("Tidy-up: the rules not needed in 30 days kept")
         refreshTidy()
         onPublish?()
     }
 
     /// Lift the limit, for a limit the tidy-up raised: the rule stays, running cooler with no limit, as Cooler on its
-    /// line's slider does.
-    public func liftLimit(rule key: String) {
-        guard CoolerRules.levels[key] != nil else { return }
+    /// line's slider does. Only the limit the card showed (`level`), and only while it's still raised: false, and
+    /// nothing changed, once the rule or its limit has changed since.
+    @discardableResult public func liftLimit(rule key: String, level: CPUCap.Level) -> Bool {
+        guard stillRaised(key, level) else { refreshTidy(); return false }
         CoolerRules.setLevel(key, nil)
         limiter.remove("rule:" + key)
         for (k, i) in cooled where i.rule == key { cooled[k]?.capLevel = nil }
         log("Tidy-up: a rule's limit lifted")
         refreshTidy()
         onPublish?()
+        return true
     }
 
-    /// Keep it, for a limit the tidy-up raised: not raised again until the limit changes.
-    public func keepLimit(rule key: String) {
+    /// Keep it, for a limit the tidy-up raised: not raised again until the limit changes. False, and nothing kept,
+    /// once the rule or its limit has changed since the card showed it.
+    @discardableResult public func keepLimit(rule key: String, level: CPUCap.Level) -> Bool {
+        guard stillRaised(key, level) else { refreshTidy(); return false }
         RuleDates.keepLimit(key)
         log("Tidy-up: a rule's limit kept")
         refreshTidy()
         onPublish?()
+        return true
+    }
+
+    /// Whether the tidy-up would still raise this rule's limit, at this level, now.
+    func stillRaised(_ key: String, _ level: CPUCap.Level) -> Bool {
+        RuleTidy.plan().limits.contains { $0.rule.key == key && $0.level == level }
     }
 
     /// Rules and limits applied once, now, from a fresh read of your own processes, outside the 10-second sample (on
@@ -1091,6 +1104,8 @@ public final class Watcher {
             if let r = item.rule, let o = onceRules[r] {
                 CoolerRules.add(r, name: o.name)
                 CoolerRules.setLevel(r, o.level)
+                // the same rule back, so its dates too: when it was added, last needed, and its limit's record
+                if let d = o.dates { RuleDates.restore(.cooler, r, d) }
                 var all = onceRules; all.removeValue(forKey: r); setOnceRules(all)
                 log("Every time: a rule kept again")
                 refreshTrust(); onPublish?()
@@ -1109,9 +1124,10 @@ public final class Watcher {
         let wasFast = spedUp.removeValue(forKey: r) != nil
         spedUpAt[r] = nil
         let running = Set(lastRuled.filter { $0.key == r }.map(\.id)).union(cooled.values.filter { $0.rule == r }.map(\.key))
+        let dates = RuleDates.stored(.cooler)[r]
         CoolerRules.remove(r)
         // at full speed for now, there's nothing to keep until it quits
-        if !wasFast, !running.isEmpty { var all = onceRules; all[r] = (name, level, running); setOnceRules(all) }
+        if !wasFast, !running.isEmpty { var all = onceRules; all[r] = (name, level, running, dates); setOnceRules(all) }
         log("Every time: switched to this once")
         refreshTrust(); onPublish?()
         return .done(wasFast ? "\(name) is not slowed any more." : "\(name) runs this way until it quits, not the next time.")
@@ -1993,6 +2009,7 @@ public final class Watcher {
         RuleDates.acted(.trusted, a.trusted, now: now)
         RuleDates.acted(.cooler, a.cooler, now: now)
         RuleDates.limitSeen(ran: a.ran, held: a.held, now: now)
+        RuleDates.watched(now: now)
         refreshTidy(now)
     }
 

@@ -31,7 +31,8 @@ public enum CoolerRules {
         let was = d[key]
         d[key] = level?.rawValue
         Trust.defaults.set(d, forKey: levelsKey)
-        if was != level?.rawValue { RuleDates.limitChanged(key) }
+        // by the level each means: a name stored by 0.21.0 ("half") is the same limit as its level now (.easy)
+        if was.flatMap(CPUCap.Level.init(stored:)) != level { RuleDates.limitChanged(key) }
     }
 
     /// Adds a rule, and stops trusting it. A new rule gets its dates (RuleDates); one added again keeps them.

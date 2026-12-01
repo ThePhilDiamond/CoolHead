@@ -68,7 +68,7 @@ struct RuleTidyCard: View {
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
         Button {
             let names = madeUp ? rules.map(\.name) : watcher.tidy(rules)
-            TidyNotes.shared.say("unused", RuleTidy.tidied(names), in: watcher.panelSession)
+            TidyNotes.shared.say("unused", names.isEmpty ? RuleTidy.nothingTidied : RuleTidy.tidied(names), in: watcher.panelSession)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles").accessibilityHidden(true)
@@ -100,13 +100,15 @@ struct RuleTidyCard: View {
             .font(.callout)
             HStack(spacing: 8) {
                 Button("Lift the limit") {
-                    if !madeUp { watcher.liftLimit(rule: l.rule.key) }
-                    TidyNotes.shared.say("limit|" + l.rule.key, RuleTidy.lifted(l.rule.name), in: watcher.panelSession)
+                    let done = madeUp || watcher.liftLimit(rule: l.rule.key, level: l.level)
+                    TidyNotes.shared.say("limit|" + l.rule.key, done ? RuleTidy.lifted(l.rule.name) : RuleTidy.limitChangedSince(l.rule.name),
+                                         in: watcher.panelSession)
                 }
                 .accessibilityLabel("Lift \(l.rule.name)'s limit")
                 Button("Keep it") {
-                    if !madeUp { watcher.keepLimit(rule: l.rule.key) }
-                    TidyNotes.shared.say("limit|" + l.rule.key, RuleTidy.limitKept(l.rule.name), in: watcher.panelSession)
+                    let done = madeUp || watcher.keepLimit(rule: l.rule.key, level: l.level)
+                    TidyNotes.shared.say("limit|" + l.rule.key, done ? RuleTidy.limitKept(l.rule.name) : RuleTidy.limitChangedSince(l.rule.name),
+                                         in: watcher.panelSession)
                 }
                 .accessibilityLabel("Keep \(l.rule.name)'s limit")
             }
