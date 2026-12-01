@@ -130,16 +130,18 @@ struct PanelSwitch: ToggleStyle {
                 HStack(alignment: .center, spacing: 10) {
                     configuration.label
                     Spacer(minLength: 8)
-                    Capsule()
+                    // circular ends: the default ends draw partly flat, and the off edge showed the flat part as a short
+                    // line at each end
+                    Capsule(style: .circular)
                         .fill(on ? Ink.accent : Color.primary.opacity(0.2))
-                        .overlay { if !on { Capsule().strokeBorder(Ink.tintEdge, lineWidth: 1) } }
+                        .overlay { if !on { Capsule(style: .circular).strokeBorder(Ink.tintEdge, lineWidth: 1) } }
                         .frame(width: 32, height: 18)
                         .overlay(alignment: on ? .trailing : .leading) {
                             Circle().fill(Color.white).shadow(color: .black.opacity(0.25), radius: 0.5, y: 0.5).padding(2)
                         }
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: on)
                         // the keyboard's ring, in Cool Head blue as on every Mac, drawn here in place of the system's
-                        .overlay { Capsule().strokeBorder(Ink.accent, lineWidth: 2).padding(-4).opacity(focused ? 1 : 0) }
+                        .overlay { Capsule(style: .circular).strokeBorder(Ink.accent, lineWidth: 2).padding(-4).opacity(focused ? 1 : 0) }
                 }
                 .frame(minHeight: 24)
                 .contentShape(Rectangle())
