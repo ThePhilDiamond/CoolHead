@@ -6,7 +6,8 @@ import Foundation
 /// is held to its target as surely as one using one. A group is an app and its helpers, stopped and continued
 /// together so one isn't left waiting on another.
 ///
-/// Only your own processes, as with Run it cooler. A group can be set aside (`hold(_:_:)`) while you're using the app
+/// Only your own processes, as with Run it cooler, and never one on the protected list (Protected): `set` and `update`
+/// leave out any such process, and continue it if it was in the group, so no group can hold one. A group can be set aside (`hold(_:_:)`) while you're using the app
 /// or it plays sound or downloads: it runs freely until then. Everything stopped is continued when a group is removed,
 /// when Cool Head quits (`removeAll`), and, after a crash, when Cool Head next starts (`recover`), since the processes
 /// limited are saved with their start times.
@@ -38,6 +39,8 @@ public final class CPULimiter {
     private var cycle: DispatchSourceTimer?
     private var measure: DispatchSourceTimer?
     private var ticks = 0
+    /// Whether a process must never be limited (Protected.reason). The selftest swaps in its own.
+    var protects: (pid_t) -> Bool = { Protected.reason(pid: $0) != nil }
 
     public init() {}
 
@@ -59,6 +62,7 @@ public final class CPULimiter {
     /// Starts or changes a group's limit. Full speed removes it.
     public func set(_ key: String, pids: Set<pid_t>, trust: String?, root: pid_t, level: CPUCap.Level) {
         guard level != .full else { remove(key); return }
+        let pids = pids.filter { !protects($0) }
         queue.sync {
             var g = groups[key] ?? Group(pids: pids, trust: trust, root: root, level: level)
             let gone = g.pids.subtracting(pids)
@@ -72,6 +76,7 @@ public final class CPULimiter {
 
     /// New helpers join, ones that quit leave.
     public func update(_ key: String, pids: Set<pid_t>) {
+        let pids = pids.filter { !protects($0) }
         queue.sync {
             guard var g = groups[key] else { return }
             for p in g.pids.subtracting(pids) { kill(p, SIGCONT) }

@@ -523,7 +523,12 @@ struct TrustedView: View {
             if watcher.addRule(appPath: url.path) {
                 reload(); coolerSelected = self.cooler.first { $0.name == name }?.key; coolerNote = nil
             } else {
-                coolerNote = "macOS's own apps cannot be slowed: Cool Head explains them instead."
+                // why it can't have a rule, from the protected list (Protected)
+                coolerNote = switch Protected.reason(appPath: url.path) {
+                case .security(let product)?: "\(product) is security software, which Cool Head never slows: slowing it can leave your Mac unprotected."
+                case .coolHead?: "Cool Head never slows itself."
+                default: "macOS's own apps cannot be slowed: Cool Head explains them instead."
+                }
             }
         } else if watcher.trust(appPath: url.path) {
             reload(); selected = list.first { $0.name == name }?.key; note = nil

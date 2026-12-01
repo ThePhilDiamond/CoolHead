@@ -25,10 +25,9 @@ public enum RunCooler {
         CardTemplate.says(isVirtualMachine(e) ? "This slows everything inside it a lot." : "This slows it, so it makes less heat.", undo: true)
     }
 
-    /// Whether to offer it at all: your own process, busy, not one of macOS's own programs, and not already at background
-    /// priority.
+    /// Whether to offer it at all: a process a card may act on (Protected.offersActions: yours, and not macOS's, security
+    /// software, or Cool Head), busy, and not already at background priority.
     public static func offered(_ e: Evidence) -> Bool {
-        let macOS = e.script == nil && (e.path.map(CaseReport.isMacOS) ?? true)
-        return e.mine && e.coresNow >= 0.5 && !macOS && e.atBackgroundPriority != true
+        Protected.offersActions(e) && e.coresNow >= 0.5 && e.atBackgroundPriority != true
     }
 }

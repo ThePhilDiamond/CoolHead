@@ -92,9 +92,9 @@ public struct Situation {
             return CardTemplate.says(nil, lose) + (output.map { " \($0) may stay unfinished." } ?? "")
         }
         let appMain = e.script == nil && (e.path.map { $0.components(separatedBy: ".app/").count == 2 && $0.contains(".app/Contents/MacOS/") } ?? false)
-        // a script run by macOS's own interpreter (/usr/bin/python3) is still the person's job
-        let macOSProgram = e.script == nil && (e.path.map(CaseReport.isMacOS) ?? true)
-        let stoppable = e.mine && !macOSProgram && !appMain
+        // never what Protected keeps cards from offering (macOS's programs, security software, what isn't yours); a
+        // script run by macOS's own interpreter (/usr/bin/python3) is still the person's job
+        let stoppable = Protected.offersActions(e) && !appMain
         stop = stoppable ? Fix(id: "stop", title: "Stop it", consequence: stopConsequence(), kind: .stop, recommended: state == .stalled) : nil
         cooler = RunCooler.offered(e)
             ? Fix(id: "cooler", title: "Run it cooler", consequence: RunCooler.consequence(e), kind: .cooler, recommended: false,

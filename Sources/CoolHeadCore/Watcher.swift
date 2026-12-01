@@ -397,6 +397,7 @@ public final class Watcher {
     /// Freezes a job until the Mac is plugged in. Checked by reading back the process's state.
     public func pauseJob(_ c: LiveCard) -> Outcome {
         guard let p = c.pid, sameProcess(c) else { log("Pause pressed for \(c.reportSubject): it had already gone", about: c.cause); return .gone }
+        if let no = refuses(p, "Pause", c) { return no }
         // sound can start between readings, so it's read again now; a download is judged from the latest reading
         let playing = BusyWith.playingNow()
         if let r = BusyWith.atClick(group: c.pauseGroup.isEmpty ? [p] : c.pauseGroup, playing: playing,
@@ -559,6 +560,18 @@ public final class Watcher {
     /// The result of acting on a card, with a sentence saying what changed when it worked.
     public enum Outcome { case done(String), gone, failed(String) }
 
+    /// Why a process is on the protected list (Protected.reason), or nil. The selftest swaps in its own, to mark a
+    /// child process of its own protected and check it's let go.
+    @ObservationIgnored var protects: (pid_t) -> Protected.Reason? = { Protected.reason(pid: $0) }
+
+    /// An action on a process on the protected list (Protected) is refused, whatever offered it: the cards never offer
+    /// one, so this only guards against a card that does by mistake. Nil when it may go ahead.
+    func refuses(_ p: pid_t, _ what: String, _ c: LiveCard) -> Outcome? {
+        guard let r = protects(p) else { return nil }
+        log("\(what) pressed for \(c.reportSubject): not done, \(r.why)", about: c.cause)
+        return .failed(r.why)
+    }
+
     /// True if this process number still belongs to the process the card was about (numbers are reused).
     func sameProcess(_ c: LiveCard) -> Bool {
         guard let p = c.pid, let b = Proc.bsd(p) else { return false }
@@ -568,6 +581,7 @@ public final class Watcher {
 
     public func stop(_ c: LiveCard) -> Outcome {
         guard let p = c.pid, sameProcess(c) else { log("Stop pressed for \(c.reportSubject): it had already gone", about: c.cause); return .gone }
+        if let no = refuses(p, "Stop", c) { return no }
         let ok = kill(p, SIGTERM) == 0
         // a paused process can't act on the signal until it carries on
         if ok, Proc.bsd(p)?.stopped == true { kill(p, SIGCONT) }
@@ -583,6 +597,7 @@ public final class Watcher {
         guard !Disguise.refusesTrash(paths) else {
             log("Stop and delete pressed for \(c.reportSubject): refused, part of macOS", about: c.cause); return .failed("it is part of macOS after all")
         }
+        if let p = c.pid, sameProcess(c), let no = refuses(p, "Stop and delete", c) { return no }
         if let plist = launchItem, let a = BackgroundAgents.disguised(plist: plist) { BackgroundAgents.turnOff(a); refreshHeldBack(force: true) }
         if let p = c.pid, sameProcess(c) { kill(p, SIGTERM) }
         let failed = Disguise.moveToTrash(paths)
@@ -627,6 +642,8 @@ public final class Watcher {
     /// Ends an app that isn't responding, as Force Quit in the Apple menu does. Only after the person confirms.
     public func forceQuit(_ c: LiveCard) -> Outcome {
         guard let p = c.pid, sameProcess(c) else { log("Force quit pressed for \(c.reportSubject): it had already gone", about: c.cause); return .gone }
+        // an app of macOS's you opened (Safari, Mail) can be force quit, as from the Apple menu; nothing else protected
+        if protects(p) != .macOS, let no = refuses(p, "Force quit", c) { return no }
         let ok = kill(p, SIGKILL) == 0
         let why = ok ? "" : String(cString: strerror(errno))
         log("Force quit pressed for \(c.reportSubject): " + (ok ? "ended" : "failed (\(why))"), about: c.cause)
@@ -648,6 +665,8 @@ public final class Watcher {
     public func setCooler(_ c: LiveCard, on: Bool) -> Outcome {
         let what = on ? "Run it cooler" : "Back to full speed"
         guard let p = c.pid, sameProcess(c) else { log("\(what) pressed for \(c.reportSubject): it had already gone", about: c.cause); return .gone }
+        // back to full speed is always allowed: it only lets go
+        if on, let no = refuses(p, what, c) { return no }
         guard setpriority(4 /* PRIO_DARWIN_PROCESS */, id_t(p), on ? 0x1000 /* PRIO_DARWIN_BG */ : 0) == 0 else {
             let why = String(cString: strerror(errno))
             log("\(what) pressed for \(c.reportSubject): failed (\(why))", about: c.cause)
@@ -860,7 +879,8 @@ public final class Watcher {
                 key = Trust.key(path: path, name: b.name, args: runtime ? Proc.args(pid) : [], cwd: runtime ? Proc.cwd(pid) : nil)
             }
             keys[pid] = (st, scripts, key)
-            if let key, rules[key] != nil { out.append(Ruled(pid: pid, start: b.start, key: key)) }
+            // never anything on the protected list, whatever a rule says (a rule made before it was protected)
+            if let key, rules[key] != nil, protects(pid) == nil { out.append(Ruled(pid: pid, start: b.start, key: key)) }
         }
         ruleKeys = keys
         return out
@@ -882,9 +902,10 @@ public final class Watcher {
         return true
     }
 
-    /// Always cooler's + button: an app chosen in a file dialog. macOS's own apps can't have a rule.
+    /// Always cooler's + button: an app chosen in a file dialog. Nothing on the protected list (Protected) can have a
+    /// rule: macOS's own apps, security software, or Cool Head.
     public func addRule(appPath: String) -> Bool {
-        guard !CaseReport.isMacOS(appPath), appPath.hasSuffix(".app") else { return false }
+        guard Protected.reason(appPath: appPath) == nil, appPath.hasSuffix(".app") else { return false }
         let name = (FileManager.default.displayName(atPath: appPath) as NSString).deletingPathExtension
         CoolerRules.add(Trust.key(appPath: appPath), name: name)
         log("Every time: an app added from Always cooler")
@@ -1609,9 +1630,27 @@ public final class Watcher {
                     notices.append("\(item.name) is back to full speed: its app sped it up again, probably because you're using it.")
                 }
             }
+            releaseProtected()
             applyRules(ruled, now)
             applyLimits(ruled, now)
             onPublish?()
+        }
+    }
+
+    /// Lets go of anything on the protected list (Protected) that Cool Head is slowing, limiting, or holding paused,
+    /// however it came to be held: back to full speed, out of its limit, carrying on. Each sample, on the main thread,
+    /// after ended processes are unpinned, so a process number reused by another process is never touched.
+    func releaseProtected() {
+        for (k, item) in cooled {
+            guard let r = protects(item.pid) else { continue }
+            _ = setBackground(item.pid, false)
+            cooled.removeValue(forKey: k)
+            limiter.remove(k)
+            log("Released \(item.reportSubject): \(r.why)")
+        }
+        for j in pausedJobs {
+            guard let r = protects(j.pid) else { continue }
+            resumeJob(j, why: "released, \(r.why)")
         }
     }
 }
