@@ -269,6 +269,7 @@ struct ToolButton: View {
     let action: () -> Void
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var still
+    @AppStorage(Whimsy.key) private var whimsy = false
 
     var body: some View {
         Button(action: action) {
@@ -277,8 +278,8 @@ struct ToolButton: View {
                 .font(.system(size: 15))
                 .frame(height: 18)
                 // the far half of the ring behind the globe, fainter; the near half in front of it
-                .background { if ring { Orbit(near: false, still: still, on: on, hovering: hovering) } }
-                .overlay { if ring { Orbit(near: true, still: still, on: on, hovering: hovering) } }
+                .background { if ring { Orbit(near: false, still: still, on: on, hovering: hovering, whimsy: whimsy) } }
+                .overlay { if ring { Orbit(near: true, still: still, on: on, hovering: hovering, whimsy: whimsy) } }
                 .overlay(alignment: .topTrailing) {
                     if let badge {
                         Image(systemName: badge.symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(badge.color)
@@ -315,6 +316,8 @@ struct Orbit: View {
     /// The tool is open: the gaps the dashes cut take the open button's highlight.
     var on = false
     var hovering = false
+    /// Whimsy on: the neon rainbow; off, plain dashes (docs/ANIMATION.md).
+    var whimsy = true
     @Environment(\.barWash) private var wash
     /// Red, orange, yellow, green, blue, and violet, bright enough to read as neon on both the light and dark bar.
     static let rainbow = LinearGradient(colors: [Color(red: 1, green: 0.18, blue: 0.33), Color(red: 1, green: 0.58, blue: 0),
@@ -340,8 +343,13 @@ struct Orbit: View {
                 let dashes = StrokeStyle(lineWidth: 1.7, lineCap: .round, dash: [2.5, 3], dashPhase: phase)
                 // a neon rainbow fixed across the ring, so each dash changes color as it travels through it, with a soft
                 // glow of the same colors over it; the same whether the tool is open or closed, so a test always looks the same
-                half.stroke(Orbit.rainbow, style: dashes)
-                    .overlay { half.stroke(Orbit.rainbow, style: dashes).blur(radius: 1.6).opacity(0.9) }
+                if whimsy {
+                    half.stroke(Orbit.rainbow, style: dashes)
+                        .overlay { half.stroke(Orbit.rainbow, style: dashes).blur(radius: 1.6).opacity(0.9) }
+                } else {
+                    // Whimsy off: plain Cool Head blue, or white on the open tool's deep blue, where blue wouldn't show
+                    half.stroke(on ? Ink.onFill : Ink.accent, style: dashes)
+                }
             }
             .opacity(near ? 1 : 0.4)
         }

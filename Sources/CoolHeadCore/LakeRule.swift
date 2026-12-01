@@ -6,10 +6,7 @@ import Foundation
 /// It shows while nothing needs a look, as the calm state: during the first look it says Cool Head is scanning, then that it
 /// is monitoring. A card that needs a look hides it. Light mode has a setting sun; dark mode, a crescent moon.
 public enum LakeRule {
-    /// The setting under Look; on to start.
-    public static let settingKey = "lakeShown"
-
-    /// Shown while the setting is on, nothing needs a look, and no tool or page fills the middle.
+    /// Shown while Whimsy is on (Whimsy.swift; off to start), nothing needs a look, and no tool or page fills the middle.
     public static func shows(enabled: Bool, calm: Bool, toolOpen: Bool) -> Bool { enabled && calm && !toolOpen }
 
     /// The line under it: scanning while Cool Head takes its first look, then monitoring.
