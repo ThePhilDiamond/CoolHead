@@ -1,5 +1,5 @@
 // Draws Settings with the real render.js through the same stand-in for the page as render-cues.test.js: the Appearance
-// card shows each choice, the stored one checked, and choosing one asks for it.
+// card shows each choice in the Effort bar's pill, the stored one checked and the one tab stop, and choosing one asks for it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -45,22 +45,45 @@ function settings(look) {
   const on = new Proxy({}, { get: (_, k) => (...a) => asked.push([k, ...a]) });
   const root = new El('div');
   render(root, v, { screen: 'settings', ticked: new Set() }, on);
-  const radios = [...root.walk()].filter((e) => e.tagName === 'INPUT' && e.attrs.name === 'look');
-  return { radios, asked, checked: radios.filter((e) => e.checked).map((e) => e.value) };
+  const radios = [...root.walk()].filter((e) => e.attrs.role === 'radio' && e.attrs['data-key']?.startsWith('look-'));
+  const group = [...root.walk()].find((e) => e.attrs.role === 'radiogroup' && e.attrs['aria-labelledby'] === 'look-h');
+  return {
+    radios, group, asked,
+    values: radios.map((e) => e.dataset.choice),
+    checked: radios.filter((e) => e.attrs['aria-checked'] === 'true').map((e) => e.dataset.choice),
+    stops: radios.filter((e) => e.attrs.tabindex === '0').map((e) => e.dataset.choice),
+  };
 }
 
 test('Appearance in Settings: three choices, the stored one checked, System when none is stored', () => {
   for (const [look, want] of [[undefined, 'system'], ['light', 'light'], ['dark', 'dark'], ['sepia', 'system']]) {
     const r = settings(look);
-    assert.deepEqual(r.radios.map((e) => e.value), ['system', 'light', 'dark'], String(look));
+    assert.deepEqual(r.values, ['system', 'light', 'dark'], String(look));
     assert.deepEqual(r.checked, [want], String(look));
+    assert.deepEqual(r.stops, [want], `${look}: one tab stop, the chosen one`);
+    assert.ok(r.group.className.split(/\s+/).includes('pill'), 'the same pill as Effort');
   }
 });
 
 test('choosing one asks for it by name', () => {
   const r = settings('system');
-  r.radios.find((e) => e.value === 'dark').listeners.change();
+  r.radios.find((e) => e.dataset.choice === 'dark').listeners.click();
   assert.deepEqual(r.asked.filter((a) => a[0] === 'look'), [['look', 'dark']]);
+});
+
+test('arrow keys move along the Appearance pill without choosing', () => {
+  const r = settings('light');
+  const focused = [];
+  for (const e of r.radios) e.focus = () => focused.push(e.dataset.choice);
+  const light = r.radios.find((e) => e.dataset.choice === 'light');
+  light.parentElement = r.group;
+  // the stand-in page finds only data-key; here the group finds a choice by data-choice, as the real page does
+  r.group.querySelector = (sel) => r.radios.find((e) => sel === `[data-choice="${e.dataset.choice}"]`) || null;
+  for (const [key, want] of [['ArrowRight', 'dark'], ['ArrowLeft', 'system'], ['Home', 'system'], ['End', 'dark']]) {
+    light.listeners.keydown({ key, currentTarget: light, preventDefault() {} });
+    assert.equal(focused.at(-1), want, key);
+  }
+  assert.deepEqual(r.asked.filter((a) => a[0] === 'look'), [], 'moving chooses nothing');
 });
 
 // The toolbar icon card in the same Settings: a row for each style, the stored one checked, and a click asks for it.

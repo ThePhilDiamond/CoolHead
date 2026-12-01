@@ -1,5 +1,6 @@
 // Draws the real popup (popup/render.js and src/logic/view.js) from made-up tabs, for screenshots and design
-// review without Chrome's extension APIs. Open preview.html?screen=home&theme=dark. All data here is invented.
+// review without Chrome's extension APIs. Open preview.html?screen=home&theme=dark; &level= and &look= set Effort and
+// Appearance. All data here is invented.
 import { render } from '../popup/render.js';
 import * as W from '../src/logic/words.js';
 import { buildView, buildStart, contextFrom } from '../src/logic/view.js';
@@ -46,6 +47,7 @@ const s = {
   ...structuredClone(LOCAL_DEFAULTS),
   ...structuredClone(SESSION_DEFAULTS),
   level: q.get('level') || 'auto',
+  look: q.get('look') || 'system',
   keepSites: q.get('sites') ? q.get('sites').split(',') : [],
   use,
   asleep: asleep.map((t) => t.id),

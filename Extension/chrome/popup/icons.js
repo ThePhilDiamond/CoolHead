@@ -7,6 +7,9 @@ export const PATHS = {
   tools: '<path d="M10.2 1.8 5.8 8h3.4l-1.4 6.2L13 7.4H9.6z" fill="currentColor" stroke-width="1.1"/><path d="M1.6 5.6h2.6M1 8.4h2.6M1.6 11.2h2.6"/>',
   play: '<path d="M5 3.2v9.6l7.6-4.8z"/>',
   moon: '<path d="M12.6 10.4A5.6 5.6 0 0 1 5.6 3.4a5.6 5.6 0 1 0 7 7z"/>',
+  // Appearance's Light, and its System: a circle half dark, half light, as the Mac draws Auto
+  sun: '<circle cx="8" cy="8" r="2.8"/><path d="M8 1.4v1.7M8 12.9v1.7M1.4 8h1.7M12.9 8h1.7M3.3 3.3l1.2 1.2M11.5 11.5l1.2 1.2M3.3 12.7l1.2-1.2M11.5 4.5l1.2-1.2"/>',
+  system: '<circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/>',
   moonTabs: '<path d="M10.8 7.4A3.6 3.6 0 0 1 6.6 3.2a3.6 3.6 0 1 0 4.2 4.2z"/><path d="M2 11.6h12M3.4 14h9.2"/>',
   merge: '<rect x="1.4" y="4.6" width="4.4" height="6.8" rx="1"/><path d="M6.6 8h3.2M8.4 6.4L10 8l-1.6 1.6"/><rect x="10.6" y="2.8" width="4" height="10.4" rx="1"/>',
   chevUp: '<path d="M3.5 10L8 5.5 12.5 10"/>',

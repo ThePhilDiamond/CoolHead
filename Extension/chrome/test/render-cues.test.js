@@ -182,7 +182,7 @@ test('during a session the Session row shows it is on, and the session card says
 test('Effort: Auto apart, then one, two, and three pills; the chosen level says what it does under the bar', () => {
   const t = tree([tab({ active: true })], state({ level: 'balanced' }));
   const opts = t.all.filter((e) => e.attrs.role === 'radio');
-  assert.deepEqual(opts.map((e) => e.attrs['data-level']), ['auto', 'light', 'balanced', 'focus']);
+  assert.deepEqual(opts.map((e) => e.attrs['data-choice']), ['auto', 'light', 'balanced', 'focus']);
   assert.deepEqual(opts.map((e) => [...e.walk()].filter((x) => x.tagName === 'I').length), [0, 1, 2, 3]);
   assert.deepEqual(opts.map((e) => e.attrs['aria-checked']), ['false', 'false', 'true', 'false']);
   assert.ok(t.has(opts[0], 'auto') && opts.slice(1).every((e) => t.has(e, 'step')));
@@ -194,8 +194,8 @@ test('Effort: Auto apart, then one, two, and three pills; the chosen level says 
   // with no Cool Head to work with (not a Mac), three levels and no Auto
   const alone = tree([tab({ active: true })], state({ level: 'light' }), {}, { isMac: false });
   const three = alone.all.filter((e) => e.attrs.role === 'radio');
-  assert.deepEqual(three.map((e) => e.attrs['data-level']), ['light', 'balanced', 'focus']);
-  assert.ok(alone.all.some((e) => alone.has(e, 'effpill') && alone.has(e, 'three')));
+  assert.deepEqual(three.map((e) => e.attrs['data-choice']), ['light', 'balanced', 'focus']);
+  assert.ok(alone.all.some((e) => alone.has(e, 'pill') && alone.has(e, 'three')));
   // during a session, the line says the level is paused
   const ses = tree([tab({ active: true })], state({ level: 'light', session: { active: true, tabIds: [], startedAt: NOW - MIN } }));
   assert.equal(ses.all.find((e) => e.attrs.id === 'eff-line').textContent, ses.v.levels.status);
@@ -253,7 +253,7 @@ test('the review\'s small points: one tab stop in Effort, Auto waiting says what
   assert.deepEqual(alone.all.filter((e) => e.attrs.role === 'radio').map((e) => e.attrs.tabindex), ['0', '-1', '-1']);
   // hovering Auto while it waits says only what it needs, not "Auto: Auto needs"
   const l = tree([tab({ active: true })], state({ level: 'light' }));
-  const auto = l.all.find((e) => e.attrs['data-level'] === 'auto');
+  const auto = l.all.find((e) => e.attrs['data-choice'] === 'auto');
   auto.listeners.mouseenter();
   assert.equal(l.all.find((e) => e.attrs.id === 'eff-line').textContent, Words.AUTO_NEEDS);
   // Merge's row points at the card it opens, only while it is open
