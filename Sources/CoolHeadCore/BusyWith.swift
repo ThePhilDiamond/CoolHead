@@ -29,7 +29,10 @@ public enum BusyWith: Equatable {
     public struct Sample: Equatable {
         public var at: Date
         public var bytesIn: [pid_t: Double]
-        public init(at: Date, bytesIn: [pid_t: Double]) { self.at = at; self.bytesIn = bytesIn }
+        /// False when nettop couldn't be run, so nothing is known: not the same as a quiet network, which reads fine
+        /// with nothing coming in.
+        public var read = true
+        public init(at: Date, bytesIn: [pid_t: Double], read: Bool = true) { self.at = at; self.bytesIn = bytesIn; self.read = read }
     }
 
     // MARK: Deciding
@@ -147,7 +150,7 @@ public enum BusyWith: Equatable {
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return Sample(at: now, bytesIn: [:]) }
+        guard (try? p.run()) != nil else { return Sample(at: now, bytesIn: [:], read: false) }
         // it takes about a second; one that hangs is stopped
         DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if p.isRunning { p.terminate() } }
         let data = out.fileHandleForReading.readDataToEndOfFile()

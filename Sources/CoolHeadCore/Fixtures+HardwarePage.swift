@@ -436,12 +436,72 @@ extension Fixture {
             for p in [busyTool, laterChild, idle, protectedTool].compactMap({ $0 }) { kill(p, SIGTERM) }
             try? FileManager.default.removeItem(atPath: dir)
             liveOK = r.slowed == 1 && r.of == 2 && slowedNow.0 <= 4 && slowedNow.1 <= 4 && slowedNow.2 > 4 && slowedNow.3 > 4 && slowedNow.4 > 4
-                && idleAfterSample <= 4 && back == 2 && afterUndo.0 > 4 && afterUndo.1 <= 4 && afterUndo.2 > 4
+                && idleAfterSample <= 4 && back?.back == 2 && back?.failed == 0 && afterUndo.0 > 4 && afterUndo.1 <= 4 && afterUndo.2 > 4
                 && saved == 1 && orphanedBefore <= 4 && orphanedAfter > 4 && orphanChildAfter > 4 && notes == ["Test quit, so the tools it started are back to full speed."]
                 && store.all.isEmpty && crashOK
-            liveNote = "slowed \(r.slowed) of \(r.of); busy \(slowedNow.0), its later child \(slowedNow.1), idle \(slowedNow.2), protected \(slowedNow.3), app \(slowedNow.4); idle after it turned busy \(idleAfterSample); Speed up set \(back.map(String.init) ?? "nil"): busy \(afterUndo.0), held child \(afterUndo.1), idle \(afterUndo.2); after the app quit \(orphanedBefore) then \(orphanedAfter), what it started \(orphanChildAfter) (\(notes)); after a crash \(crashOK)"
+            liveNote = "slowed \(r.slowed) of \(r.of); busy \(slowedNow.0), its later child \(slowedNow.1), idle \(slowedNow.2), protected \(slowedNow.3), app \(slowedNow.4); idle after it turned busy \(idleAfterSample); Speed up set \(back.map { "\($0.back), \($0.failed) kept" } ?? "nil"): busy \(afterUndo.0), held child \(afterUndo.1), idle \(afterUndo.2); after the app quit \(orphanedBefore) then \(orphanedAfter), what it started \(orphanChildAfter) (\(notes)); after a crash \(crashOK)"
         }
         review.append(("tools-run-cooler-live", liveOK, liveNote))
+
+        // ToolsCooler's edges, live: what a slowed tool started is recorded, so when that tool ends it isn't lost; a
+        // release macOS refuses keeps the record for another try; a release in the middle of a sample leaves nothing
+        // slowed unlisted; a refused tool isn't tried again each sample; a saved record that can't be read says so
+        var edgeNote = "could not start the test shell", edgeOK = false
+        let dir2 = NSTemporaryDirectory() + "coolhead-test-tools2-\(getpid())"
+        try? FileManager.default.createDirectory(atPath: dir2, withIntermediateDirectories: true)
+        let go3 = dir2 + "/go"
+        let app2 = Process()
+        app2.executableURL = URL(fileURLWithPath: "/bin/sh")
+        app2.arguments = ["-c", "/bin/sh -c 'while [ ! -f \(go3) ]; do /bin/sleep 0.1; done; /usr/bin/tail -f /dev/null & wait' & /usr/bin/tail -f /dev/null & wait"]
+        if (try? app2.run()) != nil {
+            let a = app2.processIdentifier
+            usleep(500_000)
+            let kids = Proc.children(of: a).filter { Proc.path($0) != "/bin/sleep" }
+            let tool = kids.first { Proc.path($0) != "/usr/bin/tail" }, other = kids.first { Proc.path($0) == "/usr/bin/tail" }
+            let w2 = Watcher()
+            w2.protects = { $0 == other ? .macOS : Protected.reason(pid: $0) }
+            var calls: [pid_t: Int] = [:]
+            let set: (pid_t, Bool) -> Bool = { p, on in calls[p, default: 0] += 1; return w2.setBackground(p, on) }
+            let s2 = ToolsCooler(defaults: nil)
+            _ = s2.slow(app: a, name: "Edge", bundle: "/nonexistent.app", members: [tool, other].compactMap { $0 }, set: set)
+            FileManager.default.createFile(atPath: go3, contents: nil)
+            usleep(600_000)
+            let grandchild = tool.flatMap { t in Proc.children(of: t).first }
+            _ = s2.keepUp(busy: [other].compactMap { $0 }, set: set)                   // records the inherited grandchild
+            _ = s2.keepUp(busy: [other].compactMap { $0 }, set: set)
+            let refusedTries = other.map { calls[$0] ?? 0 } ?? -1                       // once, in slow; never again
+            let recorded = grandchild.map { s2.all.first?.slowed[$0] != nil } ?? false
+            if let tool { kill(tool, SIGKILL) }
+            usleep(300_000)
+            _ = s2.keepUp(busy: [], set: set)
+            let keptAfterParentEnded = grandchild.map { s2.all.first?.slowed[$0] != nil } ?? false
+            // a release macOS refuses keeps the record; a second, allowed, sets it back and the record goes
+            let refusedRelease = s2.release(app: a, set: { _, _ in false })
+            let stillListed = s2.all.count == 1
+            let allowed = s2.release(app: a, set: set)
+            let grandchildAfter = pri(grandchild)
+            // a release in the middle of a sample: the busy program that sample slows goes back at once
+            let s3 = ToolsCooler(defaults: nil)
+            _ = s3.slow(app: a, name: "Race", bundle: "/nonexistent.app", members: [grandchild].compactMap { $0 }, set: set)
+            w2.protects = { Protected.reason(pid: $0) }
+            _ = w2.setBackground(other ?? 0, false)
+            _ = s3.keepUp(busy: [other].compactMap { $0 }, set: set, beforeRelock: { _ = s3.release(app: a, set: set) })
+            usleep(200_000)
+            let raceOK = pri(other) > 4 && s3.all.isEmpty
+            // a saved record that can't be read: dropped, and said why
+            let suite2 = "com.coolhead.selftest.tools2.\(getpid())"
+            let d2 = UserDefaults(suiteName: suite2)
+            d2?.set(Data("not a record".utf8), forKey: ToolsCooler.key)
+            let unreadable = ToolsCooler(defaults: d2).problem != nil
+            d2?.removePersistentDomain(forName: suite2)
+            for p in [grandchild, other].compactMap({ $0 }) { kill(p, SIGTERM) }
+            kill(a, SIGTERM); app2.waitUntilExit()
+            try? FileManager.default.removeItem(atPath: dir2)
+            edgeOK = refusedTries == 1 && recorded && keptAfterParentEnded && refusedRelease?.failed ?? 0 >= 1 && stillListed
+                && allowed?.failed == 0 && grandchildAfter > 4 && s2.all.isEmpty && raceOK && unreadable
+            edgeNote = "refused tool tried \(refusedTries) time(s); inherited grandchild recorded \(recorded), kept after its parent ended \(keptAfterParentEnded), then \(grandchildAfter) after release; a refused release kept the record \(stillListed) (\(refusedRelease.map { "\($0.failed) kept" } ?? "nil")); release mid-sample left nothing slowed \(raceOK); unreadable record said so \(unreadable)"
+        }
+        review.append(("tools-run-cooler-edges", edgeOK, edgeNote))
         // what counts as part of the app: its bundle, or another copy of a bundle of the same name (Chrome's update copy)
         let inside = [ToolsCooler.isInside("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", bundle: "/Applications/Google Chrome.app"),
                       ToolsCooler.isInside("/private/var/folders/x/X/com.google.Chrome.code_sign_clone/code_sign_clone.abc/Google Chrome.app/Contents/MacOS/Google Chrome", bundle: "/Applications/Google Chrome.app"),
@@ -452,8 +512,9 @@ extension Fixture {
         let quiet = sample([999: 50])
         let blocked = [Watcher.busyWith([1, 2], playing: [2], soundOpen: [], incoming: quiet), Watcher.busyWith([1, 2], playing: nil, soundOpen: [1], incoming: quiet),
                        Watcher.busyWith([1, 2], playing: [], soundOpen: [], incoming: sample([2: 200_000])),
-                       Watcher.busyWith([1, 2], playing: [], soundOpen: [], incoming: sample([:])), Watcher.busyWith([1, 2], playing: [], soundOpen: [], incoming: quiet)]
-        review.append(("quit-held-back", blocked == [true, true, true, true, false], "\(blocked)"))
+                       Watcher.busyWith([1, 2], playing: [], soundOpen: [], incoming: BusyWith.Sample(at: at, bytesIn: [:], read: false)),
+                       Watcher.busyWith([1, 2], playing: [], soundOpen: [], incoming: quiet), Watcher.busyWith([1, 2], playing: [], soundOpen: [], incoming: sample([:]))]
+        review.append(("quit-held-back", blocked == [true, true, true, true, false, false], "\(blocked)"))
         review.append(("tools-inside-the-app", inside == [true, true, false, false], "\(inside)"))
 
         // tasks ready now, from macOS's one-minute average, which it updates every 5 seconds: steady work reads as itself,

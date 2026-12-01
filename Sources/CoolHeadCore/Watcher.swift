@@ -471,9 +471,11 @@ public final class Watcher {
         resumeAllPaused(why: "Cool Head started")
         // tools left running cooler by a Cool Head that crashed or was force quit: back to full speed, since nothing
         // else would ever undo it (and what they start inherits it)
+        if let problem = ToolsCooler.shared.problem { log("Tools running cooler: \(problem)") }
         if !ToolsCooler.shared.all.isEmpty {
-            log("Tools left running cooler from before: back to full speed")
-            ToolsCooler.shared.releaseAll(set: { setBackground($0, $1) })
+            let n = ToolsCooler.shared.releaseAll(set: { setBackground($0, $1) })
+            log("Tools left running cooler from before: \(n) set back to full speed")
+            if n > 0 { notices.append("Cool Head stopped before it could set the tools it slowed back to full speed, so it has now.") }
         }
         CPULimiter.recover()
         // which app is in front, for every-time rules: an app with one is back to full speed the moment you switch to it
@@ -673,10 +675,12 @@ public final class Watcher {
     /// "Back to full speed" from a pinned item.
     public func restore(_ item: CooledItem) -> Outcome {
         if item.toolsOf != nil {
-            let n = ToolsCooler.shared.release(app: item.pid, set: { setBackground($0, $1) }, heldElsewhere: heldElsewhere)
+            let r = ToolsCooler.shared.release(app: item.pid, set: { setBackground($0, $1) }, heldElsewhere: heldElsewhere)
             toolsVersion += 1
-            log("\(item.reportSubject) back to full speed: \(n.map(String.init) ?? "none") set")
-            return n == nil ? .gone : .done("\(item.name) are back to full speed.")
+            log("\(item.reportSubject) back to full speed: " + (r.map { "\($0.back) set back, \($0.failed) kept slow by macOS" } ?? "no record"))
+            guard let r else { return .done("\(item.name) were already back to full speed.") }
+            if r.failed > 0 { return .failed("macOS kept \(r.failed) of them slow; press Speed up again to try once more") }
+            return .done("\(item.name) are back to full speed.")
         }
         var c = LiveCard(id: "pinned", pid: item.pid, start: item.start,
                          card: Card(state: .working, headline: "", explanation: "", fixes: []), details: [], reportSubject: item.reportSubject)
@@ -845,7 +849,8 @@ public final class Watcher {
         log("Run \(name)'s tools cooler pressed: \(r.slowed) of \(r.of) slowed")
         toolsVersion += 1
         guard r.slowed > 0 else {
-            return .failed(r.of == 0 ? "none of \(name)'s tools is working hard now" : "macOS did not let Cool Head slow \(name)'s tools")
+            return .failed(r.of == 0 ? "Cool Head found none of \(name)'s busy programs to slow; they may have just finished"
+                                     : "macOS or Cool Head's list of what it leaves alone kept \(name)'s tools at full speed")
         }
         let left = r.of - r.slowed
         return .done("Slowing \(name)'s busy tools to keep your Mac quick. They are still working, just more slowly, and so is what they start."
@@ -1560,11 +1565,12 @@ public final class Watcher {
         var path: String? = nil
     }
 
-    /// Whether an app (with everything under it) is playing sound or downloading, so it isn't offered a quit. No download
-    /// reading at all (nettop failed or found nothing) counts as downloading: a quit is never offered on a guess.
+    /// Whether an app (with everything under it) is playing sound or downloading, so it isn't offered a quit. When
+    /// downloads couldn't be read at all (nettop failed), it counts as downloading: a quit is never offered on a guess. A
+    /// quiet network reads fine, with nothing coming in.
     static func busyWith(_ all: Set<pid_t>, playing: Set<pid_t>?, soundOpen: Set<pid_t>, incoming: BusyWith.Sample) -> Bool {
         BusyWith.playingSound(group: all, playing: playing, soundOpen: soundOpen)
-            || incoming.bytesIn.isEmpty || BusyWith.rate(group: all, in: incoming) >= BusyWith.downloadRate
+            || !incoming.read || BusyWith.rate(group: all, in: incoming) >= BusyWith.downloadRate
     }
 
     /// Whether programs wait their turn for the chip: the Chip load dial at Heavy, and at least twice as many tasks ready to
