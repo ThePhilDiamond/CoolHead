@@ -13,15 +13,11 @@ extension Fixture {
         } } }
         review.append(("lake-shows", cases == ["on true calm true tool false"], cases.joined(separator: "; ")))
 
-        // its words, and the top row's count
-        let words = [LakeRule.caption(firstLook: true), LakeRule.caption(firstLook: false), LakeRule.needALook(1), LakeRule.needALook(3),
-                     LakeRule.cardsNeedALook(1), LakeRule.cardsNeedALook(2), LakeRule.firstLookDetail(judging: 2),
-                     LakeRule.count(stuck: 1, cards: 1), LakeRule.count(stuck: 2, cards: 2), LakeRule.count(stuck: 1, cards: 3), LakeRule.count(stuck: 0, cards: 2)].compactMap { $0 }
-        review.append(("lake-words", words == ["Scanning your Mac…", "Monitoring your Mac", "1 needs a look", "3 need a look",
-                                                "1 card needs a look", "2 cards need a look",
-                                                "Checking 2 busy programs for up to a minute, so a short burst of work is not flagged.",
-                                                "1 is probably stuck", "2 are probably stuck", "1 is probably stuck, 2 need a look", "2 need a look"]
-                       && LakeRule.count(stuck: 0, cards: 0) == nil
+        // its words (the top row's count is Triage's, checked with it)
+        let words = [LakeRule.caption(firstLook: true), LakeRule.caption(firstLook: false),
+                     LakeRule.cardsNeedALook(1), LakeRule.cardsNeedALook(2), LakeRule.firstLookDetail(judging: 2)]
+        review.append(("lake-words", words == ["Scanning your Mac…", "Monitoring your Mac", "1 card needs a look", "2 cards need a look",
+                                                "Checking 2 busy programs for up to a minute, so a short burst of work is not flagged."]
                        && LakeRule.frameInterval(firstLook: true) < LakeRule.frameInterval(firstLook: false), words.joined(separator: " | ")))
 
         // the sun or moon shows above the horizon and never below the far waterline, at every width the panel can have
