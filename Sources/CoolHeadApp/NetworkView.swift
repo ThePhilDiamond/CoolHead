@@ -246,8 +246,11 @@ struct NetworkView: View {
 
     // MARK: pieces
 
-    // poor is red, as at the menu bar's worst level
+    // poor is red, as at the menu bar's worst level. For fills (bars, a dial's bands), where the shape carries the level;
+    // words and symbols take `ink`, since macOS's yellow is too faint to read on the light panel.
     static func color(_ level: Int) -> Color { [Color.green, .yellow, .red][min(max(level, 0), 2)] }
+    /// The same levels for words and symbols: deeper in light, readable on the card and a tile's gray (see Ink.goodText).
+    static func ink(_ level: Int) -> Color { [Ink.goodText, Ink.fairText, Ink.alertText][min(max(level, 0), 2)] }
     /// A result's mark, in the top line and on the Network tool when results wait: good, fair, or poor.
     static func mark(_ level: Int) -> String { ["checkmark.circle.fill", "minus.circle.fill", "exclamationmark.triangle.fill"][min(max(level, 0), 2)] }
 
@@ -291,7 +294,7 @@ struct NetworkView: View {
                     return NetworkCheck.summary(r, s.link) + (v.level == 0 ? " If the Mac feels slow, look at the Mac." : "")
                 }()
                 // when, with the date, so it can be read out on a call later (kept 30 minutes)
-                statusText(NetworkView.mark(v.level), NetworkView.color(v.level), v.title, meaning)
+                statusText(NetworkView.mark(v.level), NetworkView.ink(v.level), v.title, meaning)
             }
         }
     }
@@ -340,7 +343,7 @@ struct NetworkView: View {
             let shownNow: String = signalNumbers ? sig.numbers + ", " + sig.channel : sig.word
             let face = tileFrame {
                 HStack(spacing: 5) {
-                    Image(systemName: sig.symbol, variableValue: sig.strength).font(.title3).foregroundStyle(NetworkView.color(sig.level))
+                    Image(systemName: sig.symbol, variableValue: sig.strength).font(.title3).foregroundStyle(NetworkView.ink(sig.level))
                     Text(signalNumbers ? sig.numbers : sig.word).font(.system(.callout, design: .rounded).weight(.semibold))
                         .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
                 }
@@ -401,7 +404,7 @@ struct NetworkView: View {
         tileFrame {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Image(systemName: symbol).font(.system(size: NetworkView.tileIcon, weight: .semibold))
-                    .foregroundStyle(value == nil ? Ink.muted : NetworkView.color(level))
+                    .foregroundStyle(value == nil ? Ink.muted : NetworkView.ink(level))
                 if let value {
                     // the figure gives way before its unit does, so "Mbps" is never cut off
                     Text(value).font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
@@ -579,7 +582,7 @@ struct NetworkView: View {
         tileFrame {
             HStack(spacing: 5) {
                 Image(systemName: symbol).font(.system(size: NetworkView.tileIcon, weight: .semibold))
-                    .foregroundStyle(value == nil || level < 0 ? Ink.muted : NetworkView.color(level))
+                    .foregroundStyle(value == nil || level < 0 ? Ink.muted : NetworkView.ink(level))
                 if let value {
                     Text(value).font(.system(.callout, design: .rounded).weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
                         .foregroundStyle(error ? Ink.alertText : Ink.text)
@@ -615,7 +618,7 @@ struct NetworkView: View {
                                 .foregroundStyle(f == nil ? Ink.muted : Ink.text)
                             if let f {
                                 Image(systemName: f == .fine ? "checkmark.circle.fill" : f == .laggy ? "exclamationmark.circle.fill" : "xmark.circle.fill")
-                                    .font(.system(size: 10)).foregroundStyle(f == .fine ? Color.green : f == .laggy ? .yellow : .orange)
+                                    .font(.system(size: 10)).foregroundStyle(f == .fine ? Ink.goodText : f == .laggy ? Ink.fairText : Ink.warnText)
                                     .background(Circle().fill(Ink.card)).offset(x: 4, y: 3)
                             }
                         }
