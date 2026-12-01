@@ -89,12 +89,13 @@ struct SettingsView: View {
                                     Text("System matches your Mac.").font(.caption).foregroundStyle(Ink.muted)
                                 }
                                 Spacer()
-                                Picker("Appearance", selection: $appearance) {
-                                    Text("System").tag(AppearanceChoice.system.rawValue)
-                                    Text("Light").tag(AppearanceChoice.light.rawValue)
-                                    Text("Dark").tag(AppearanceChoice.dark.rawValue)
-                                }
-                                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                                // a stored value that isn't one of the three is System, as the panel treats it, so System
+                                // shows chosen
+                                PillPicker(label: "Appearance", choice: Binding(get: { AppearanceChoice(stored: appearance).rawValue },
+                                                                                set: { appearance = $0 }), options: [
+                                    .init(id: AppearanceChoice.system.rawValue, name: "System", symbol: "circle.lefthalf.filled"),
+                                    .init(id: AppearanceChoice.light.rawValue, name: "Light", symbol: "sun.max"),
+                                    .init(id: AppearanceChoice.dark.rawValue, name: "Dark", symbol: "moon")])
                             }
                             Divider()
                             Text("Menu bar icon").font(.callout)
@@ -163,6 +164,84 @@ struct SettingsView: View {
         case .available(let v): return "\(v) ready"
         case .idle: return ""
         }
+    }
+}
+
+/// A choice of a few, drawn as Cool Head for Chrome draws Effort and Appearance (popup.css, .choices): a pill on the card
+/// with an edge 3:1 on it and the choices in a row, each with its symbol. The chosen one is white on the deep blue of the
+/// open tool (7:1 or more; in dark, with an edge in the accent, since the deep blue meets the dark card at 2:1). The first is
+/// the default, which follows something else (System follows the Mac): it is set apart, as the extension's Auto is, by a
+/// faint fill that stays when another is chosen, so its place still shows, and a divider after it. Thin dividers, 3:1
+/// on the pill, stand between the others. Each choice is a button, so the keyboard reaches it as it reaches every button
+/// in the panel, and VoiceOver hears the group's name and which choice is selected.
+struct PillPicker: View {
+    struct Option {
+        let id: String
+        let name: String
+        let symbol: String
+    }
+    let label: String
+    @Binding var choice: String
+    let options: [Option]
+
+    /// The extension's colors for the pill, so the two look alike: its edge and dividers in its control-edge gray (--control),
+    /// 3:1 or more on the card in light and dark, and the default's faint fill.
+    static let edge = Ink.dynamic(0x8A8A8A, 0x8C8C8C)
+    static let divider = edge
+    static let defaultFill = Color(nsColor: NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.085) : NSColor(white: 0, alpha: 0.06)
+    })
+
+    /// The button as drawn, with nothing dimmed while it's pressed.
+    struct Plain: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label }
+    }
+
+    /// A choice's symbol and name; VoiceOver hears the name alone, not the symbol's ("moon").
+    static func name(_ option: Option, bold: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: option.symbol).font(.system(size: 11, weight: bold ? .semibold : .regular)).accessibilityHidden(true)
+            Text(option.name).font(.callout.weight(bold ? .semibold : .regular))
+        }
+    }
+
+    // circular ends, as CSS draws the extension's pill; the default ends draw partly flat, and at the pill's edge the flat
+    // part showed as a short line at each end
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(options.enumerated()), id: \.element.id) { i, option in
+                let chosen = option.id == choice
+                if i == 1 {
+                    // after the default, a stronger divider, always shown
+                    Capsule(style: .circular).fill(PillPicker.divider).frame(width: 1.5, height: 16).padding(.horizontal, 2.5)
+                } else if i > 1 {
+                    // between two others, a thin one, hidden beside the chosen one
+                    Rectangle().fill(PillPicker.divider).frame(width: 1, height: 12)
+                        .opacity(chosen || options[i - 1].id == choice ? 0 : 1)
+                }
+                Button { choice = option.id } label: {
+                    // the semibold name's room is kept whether or not it's chosen, so the pill keeps one width and
+                    // nothing in it moves when another is chosen
+                    ZStack {
+                        PillPicker.name(option, bold: true).hidden()
+                        PillPicker.name(option, bold: chosen)
+                    }
+                    .foregroundStyle(chosen ? Ink.onFill : Ink.muted)
+                    .frame(minHeight: 24).padding(.horizontal, i == 0 ? 10 : 8)
+                    .background(Capsule(style: .circular).fill(chosen ? Ink.fill : i == 0 ? PillPicker.defaultFill : .clear))
+                    .overlay(Capsule(style: .circular).strokeBorder(chosen ? Ink.fillEdge : .clear, lineWidth: 1))
+                    .contentShape(Capsule(style: .circular))
+                }
+                .buttonStyle(PillPicker.Plain())
+                .accessibilityAddTraits(chosen ? [.isSelected] : [])
+            }
+        }
+        .padding(3)
+        .background(Capsule(style: .circular).fill(Ink.card))
+        .overlay(Capsule(style: .circular).strokeBorder(PillPicker.edge, lineWidth: 1))
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
     }
 }
 

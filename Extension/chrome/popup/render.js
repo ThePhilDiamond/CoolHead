@@ -368,20 +368,7 @@ function effortBar(view, on) {
     line.classList.toggle('preview', other);
     line.replaceChildren(...(other ? says(o) : own()));
   };
-  const keydown = (e) => {
-    // from Auto waiting for Cool Head (not in the list that can be chosen), right goes to the first, left to the last
-    const at = enabled.findIndex((o) => o.id === e.currentTarget.dataset.level);
-    const i = at < 0 ? (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? 0 : -1) : at;
-    let next = null;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = enabled[(i + 1) % enabled.length];
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = enabled[(i - 1 + enabled.length) % enabled.length];
-    if (e.key === 'Home') next = enabled[0];
-    if (e.key === 'End') next = enabled[enabled.length - 1];
-    if (next) {
-      e.preventDefault();
-      e.currentTarget.parentElement.querySelector(`[data-level="${next.id}"]`)?.focus();
-    }
-  };
+  const keydown = pillKeys(enabled.map((o) => o.id));
   // one tab stop in the group: the chosen level, even one waiting for Cool Head, or the first that can be chosen
   const chosenShown = l.options.some((o) => o.id === l.chosen);
   const buttons = l.options.map((o) => {
@@ -391,7 +378,7 @@ function effortBar(view, on) {
       class: `${o.id === 'auto' ? 'auto' : 'step'}${on_ ? ' on' : ''}`,
       role: 'radio', 'aria-checked': on_ ? 'true' : 'false', tabindex: on_ || (!chosenShown && o === enabled[0]) ? '0' : '-1',
       'aria-disabled': o.disabled ? 'true' : null, title: o.disabled && l.needs ? l.needs : o.what,
-      'data-level': o.id, 'data-key': `level-${o.id}`,
+      'data-choice': o.id, 'data-key': `level-${o.id}`,
       onclick: () => { if (!o.disabled) on.level(o.id); }, onkeydown: keydown,
       onmouseenter: () => show(o), onmouseleave: () => show(null), onfocus: () => show(o), onblur: () => show(null),
     },
@@ -401,8 +388,42 @@ function effortBar(view, on) {
   });
   return h('div', { class: 'effortbar' },
     h('span', { class: 'efflabel', id: 'eff-label', text: W.LEVEL_LABEL }),
-    h('div', { class: `effpill${l.options.length === 3 ? ' three' : ''}`, role: 'radiogroup', 'aria-labelledby': 'eff-label', 'aria-describedby': 'eff-line' }, buttons),
+    h('div', { class: `choices${l.options.length === 3 ? ' three' : ''}`, role: 'radiogroup', 'aria-labelledby': 'eff-label', 'aria-describedby': 'eff-line' }, buttons),
     line);
+}
+
+// The pill's keys, for Effort and Appearance alike: arrow keys, Home, and End move between the choices that can be
+// chosen without choosing; Enter or Space chooses, as a button does. From a choice not in the list (Auto waiting for
+// Cool Head), right goes to the first and left to the last.
+function pillKeys(ids) {
+  return (e) => {
+    const at = ids.indexOf(e.currentTarget.dataset.choice);
+    const i = at < 0 ? (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? 0 : -1) : at;
+    let next = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = ids[(i + 1) % ids.length];
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = ids[(i - 1 + ids.length) % ids.length];
+    if (e.key === 'Home') next = ids[0];
+    if (e.key === 'End') next = ids[ids.length - 1];
+    if (next) {
+      e.preventDefault();
+      e.currentTarget.parentElement.querySelector(`[data-choice="${next}"]`)?.focus();
+    }
+  };
+}
+
+// Appearance: System, Light, or Dark in the same pill as Effort, the chosen one in Cool Head blue; System, which follows
+// Chrome, set apart as Effort's Auto is, with a half-dark circle, and Light and Dark with a sun and a moon. One tab stop,
+// the chosen one, and the arrow keys between them.
+function lookPill(st, on) {
+  const keydown = pillKeys(W.LOOK_CHOICES.map(([look]) => look));
+  return h('div', { class: 'choices even', role: 'radiogroup', 'aria-labelledby': 'look-h', 'aria-describedby': 'look-line', style: 'margin-top:8px' },
+    W.LOOK_CHOICES.map(([look, name]) => {
+      const chosen = st.look === look;
+      return h('button', {
+        class: `${look === 'system' ? 'auto' : 'step'}${chosen ? ' on' : ''}`, role: 'radio', 'aria-checked': chosen ? 'true' : 'false', tabindex: chosen ? '0' : '-1',
+        'data-choice': look, 'data-key': `look-${look}`, onclick: () => on.look(look), onkeydown: keydown,
+      }, icon(look === 'system' ? 'system' : look === 'light' ? 'sun' : 'moon'), h('span', { text: name }));
+    }));
 }
 
 // ---------- saved windows ----------
@@ -659,8 +680,8 @@ function settingsScreen(view, ui, on) {
     // Light, Dark, or Chrome's own, as on Cool Head's Settings page (SettingsView.swift); for these pages only
     h('section', { class: 'card', 'aria-labelledby': 'look-h' },
       h('h2', { id: 'look-h', text: W.LOOK_TITLE }),
-      h('div', { role: 'radiogroup', 'aria-labelledby': 'look-h', style: 'margin-top:6px' },
-        W.LOOK_CHOICES.map(([look, name, why]) => radio('look', look, st.look === look, name, why, () => on.look(look))))),
+      lookPill(st, on),
+      h('p', { class: 'why', id: 'look-line', style: 'margin-top:6px', text: W.LOOK_SYSTEM_LINE })),
     iconCard(st, on),
     h('section', { class: 'card', 'aria-labelledby': 'key-h' },
       h('h2', { id: 'key-h', text: W.SHORTCUT_TITLE }),

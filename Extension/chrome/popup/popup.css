@@ -338,27 +338,38 @@ button.tabtitle.show:hover svg { color: var(--accent); }
 .sugrow:hover { background: var(--fill-hover); }
 .sugrow .sugn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 12px; }
 
-/* ---- Effort, above the bottom bar ---- */
+/* ---- Effort, above the bottom bar, and the same pill of choices for Appearance in Settings (.choices; .pill is the
+   band's way home) ----
+   every choice fills the pill's height, so each one's curve sits the pill's 3 px inside its edge */
 .effortbar { padding: 2px 4px 8px; }
 .efflabel { display: block; margin-bottom: 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.effpill { display: grid; grid-template-columns: 1fr 1fr 1.25fr 1fr; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; background: var(--card); }
-.effpill.three { grid-template-columns: 1fr 1.25fr 1fr; }
-.effpill button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; background: transparent; color: var(--muted); font: 12px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 5px 0; border-radius: 999px; cursor: pointer; }
-.effpill button:hover { color: var(--text); }
-/* Auto: its contents centred in a box of its own, a faint fill, and a soft divider after it */
-.effpill .auto { flex-direction: row; gap: 4px; margin-right: 7px; background: light-dark(rgba(0,0,0,0.055), rgba(255,255,255,0.08)); }
-.effpill .auto::after { content: ''; position: absolute; right: -5px; top: 5px; bottom: 5px; width: 1.5px; border-radius: 1px; background: light-dark(#C2C2C2, #585858); }
-.effpill .auto .ico { width: 13px; height: 13px; }
-/* between the levels: short, thin dividers, hidden beside the one chosen */
-.effpill .step + .step::before { content: ''; position: absolute; left: 0; top: 30%; bottom: 30%; width: 1px; background: light-dark(#D2D2D2, #4A4A4A); }
-.effpill .step.on::before, .effpill .step.on + .step::before { display: none; }
-/* chosen: one light blue for every option; the border only on Auto */
-.effpill button.on { background: var(--tint); color: light-dark(var(--tool-open), #CFE0F8); font-weight: 600; }
-.effpill .auto.on { box-shadow: inset 0 0 0 1px var(--tint-edge); }
-.effpill button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.choices { display: grid; grid-template-columns: 1fr 1fr 1.25fr 1fr; padding: 3px; border: 1px solid var(--control); border-radius: 999px; background: var(--card); }
+.choices.three { grid-template-columns: 1fr 1.25fr 1fr; }
+/* Appearance: System set apart as Auto is, then Light and Dark; each its icon beside its name */
+.choices.even { grid-template-columns: 1.15fr 1fr 1fr; }
+.choices.even button { flex-direction: row; gap: 5px; }
+.choices.even .ico { width: 14px; height: 14px; }
+.choices button { position: relative; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; background: transparent; color: var(--muted); font: 12px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 5px 0; min-height: 24px; border-radius: 999px; cursor: pointer; }
+.choices button:hover { color: var(--text); }
+/* Auto, and Appearance's System, the defaults, which follow something else: contents centred in a box of their own,
+   a faint fill that stays when another is chosen, so the default's place still shows, and a divider after, 3:1 on the
+   pill */
+.choices .auto { flex-direction: row; gap: 4px; margin-right: 7px; background: light-dark(rgba(0,0,0,0.06), rgba(255,255,255,0.085)); }
+.choices .auto::after { content: ''; position: absolute; right: -5px; top: 5px; bottom: 5px; width: 1.5px; border-radius: 1px; background: var(--control); }
+.choices .auto .ico { width: 13px; height: 13px; }
+.choices.even .auto .ico { width: 14px; height: 14px; }
+/* between the levels: short, thin dividers, 3:1 on the pill, hidden beside the one chosen */
+.choices .step + .step::before { content: ''; position: absolute; left: 0; top: 30%; bottom: 30%; width: 1px; background: var(--control); }
+.choices .step.on::before, .choices .step.on + .step::before { display: none; }
+/* chosen: white on the deep blue of the bottom bar's open tool, 7:1 on the pill in light; in dark, which the deep blue
+   meets at 2:1, with an edge in the accent, 5:1 */
+.choices button.on { background: var(--tool-open); color: #FFFFFF; font-weight: 600; box-shadow: inset 0 0 0 1px light-dark(var(--tool-open), var(--accent)); }
+/* with forced colors (Windows' contrast themes), which drop fills and shadows, the chosen one keeps an outline */
+@media (forced-colors: active) { .choices button.on { outline: 2px solid Highlight; outline-offset: -2px; } }
+.choices button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .pips { display: flex; gap: 3px; height: 3px; }
 .pips i { display: block; width: 12px; height: 3px; border-radius: 2px; background: light-dark(#9A9A9A, #8A8A8A); }
-.effpill button.on .pips i { background: currentColor; }
+.choices button.on .pips i { background: currentColor; }
 .effline { margin: 5px 2px 0; font-size: 11.5px; line-height: 1.3; color: var(--muted); }
 .effline.preview { font-style: italic; }
 .effline b { color: var(--text); font-weight: 600; }

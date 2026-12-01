@@ -1,0 +1,2 @@
+- Appearance, in Cool Head's Settings and in Cool Head for Chrome's, is now the same pill as Effort: System, Light with a sun, and Dark with a moon, the chosen one in white on deep blue. System, the default, keeps a faint gray place of its own when Light or Dark is chosen, as Auto does in Effort.
+  - In Effort, the chosen level is in the same deep blue, the dividers are easier to see, and Auto fills the pill's height.
