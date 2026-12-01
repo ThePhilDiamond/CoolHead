@@ -158,7 +158,6 @@ struct PanelView: View {
             // items in the middle
             .background(Color(nsColor: Badge.color(level)).opacity(looking ? 0 : 0.10))
             .background(BarFrost.bar)
-            .environment(\.barWash, Color(nsColor: Badge.color(level)).opacity(looking ? 0 : 0.10))
         }
         .frame(width: PanelView.width + extra)
         // macOS's own controls (filled buttons) in Cool Head blue too, not the Mac's accent color (see Ink.accent)
@@ -2806,14 +2805,15 @@ struct IconButton: View {
     }
 }
 
-/// A denser frost behind the top and bottom bars: the window's own color, part see-through, under the level's wash. The
-/// panel's frost alone turns mid-gray over a bright desktop, where gray text on it measured about 3:1.
+/// Behind the top and bottom bars: a light wash of the window's own color, under the level's tint, over the panel's glass.
 enum BarFrost {
-    /// The top and bottom bars: a light wash of the window color over the panel's glass, so the whole panel reads as one
-    /// sheet of glass, the bars set apart by their level tint and the dividers. At 75% the bars hid the glass; on an
-    /// earlier measurement, gray text measured 5:1 at 75% in dark mode over a bright desktop, and 4.3:1 at 60%. The
-    /// text on the bars is full strength or nearly (Ink.text, Ink.muted at 82%), which carries most of its own contrast.
-    static let bar = Color(nsColor: .windowBackgroundColor).opacity(0.2)
+    /// The top and bottom bars: a wash of the window color over the panel's glass, so the whole panel reads as one sheet
+    /// of glass, the bars set apart by their level tint and the dividers. 20% in light; 45% in dark, where bare glass over
+    /// a bright desktop turns mid-gray and gray text on it fell to about 3:1, and 20% was estimated at 4.0 to 4.5:1 for
+    /// the bars' small gray text, against about 5:1 at 45%. At 75%, as before, the bars hid the glass.
+    static let bar = Color(nsColor: NSColor(name: nil) { a in
+        NSColor.windowBackgroundColor.withAlphaComponent(a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.45 : 0.2)
+    })
 }
 
 /// Text and surface colors chosen for contrast in both light and dark, instead of macOS's paler secondary greys.

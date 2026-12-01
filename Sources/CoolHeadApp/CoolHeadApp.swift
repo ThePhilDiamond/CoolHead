@@ -516,6 +516,9 @@ extension NSBezierPath {
 /// For screenshots and checks: after 25 seconds of watching, draws the panel in light and dark to PNG files and quits.
 /// COOLHEAD_SNAPSHOT=/path/prefix "Cool Head.app/Contents/MacOS/Cool Head"
 enum Snapshot {
+    /// Behind the panel in a screenshot: the window's color, or nothing with COOLHEAD_SNAPSHOT_CLEAR=1, so the screenshot is
+    /// see-through where the panel's glass would be, to lay over a picture of a desktop (screenshots can't capture glass).
+    static let behind: AnyShapeStyle = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CLEAR"] == "1" ? AnyShapeStyle(Color.clear) : AnyShapeStyle(.background)
     static func take(to prefix: String) {
         if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CHECK"] != nil { Task { await Updater.shared.check(quiet: false) } }
         let after = Double(ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_AFTER"] ?? "") ?? 25
@@ -581,7 +584,7 @@ enum Snapshot {
                 // the panel's height before and at moments after, in points, goes to <prefix>-heights.txt)
                 if let from = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_NETWORK_FROM"], !from.isEmpty {
                     NetworkTester.shared.show(phase(from), setup: setup, seen: seen(from))
-                    let host = NSHostingView(rootView: PanelView(watcher: Watcher.shared).background(.background))
+                    let host = NSHostingView(rootView: PanelView(watcher: Watcher.shared).background(Snapshot.behind))
                     let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless,
                                           backing: .buffered, defer: false)
                     window.contentView = host
@@ -613,9 +616,7 @@ enum Snapshot {
                 _ = Watcher.shared.pauseJob(c)
             }
             for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
-                // (COOLHEAD_SNAPSHOT_CLEAR=1: nothing behind the panel, so a render can be laid over a picture of the glass)
-                let clear = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CLEAR"] != nil
-                let host = NSHostingView(rootView: PanelView(watcher: Watcher.shared).background(clear ? AnyShapeStyle(Color.clear) : AnyShapeStyle(.background)))
+                let host = NSHostingView(rootView: PanelView(watcher: Watcher.shared).background(Snapshot.behind))
                 host.appearance = NSAppearance(named: look)
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless,
                                       backing: .buffered, defer: false)

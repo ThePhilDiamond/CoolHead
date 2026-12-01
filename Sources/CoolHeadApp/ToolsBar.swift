@@ -277,13 +277,29 @@ struct ToolButton: View {
                 ToolIcon(symbol: symbol, size: 15)
                 .font(.system(size: 15))
                 .frame(height: 18)
+                // cut out of the icon, so whatever is behind the button shows through, glass and highlight alike: a thin
+                // gap round each dash of the ring in front, as the Battery icon's bolt does, and a ring round the badge
+                .mask {
+                    ZStack {
+                        Rectangle().padding(-8)
+                        if ring { Orbit.Gaps(still: still).blendMode(.destinationOut) }
+                        if let badge {
+                            Color.clear.overlay(alignment: .topTrailing) {
+                                Image(systemName: badge.symbol).font(.system(size: 9, weight: .bold)).opacity(0)
+                                    .background(Circle().padding(-1.5))
+                                    .offset(x: 6, y: -4)
+                            }
+                            .blendMode(.destinationOut)
+                        }
+                    }
+                    .compositingGroup()
+                }
                 // the far half of the ring behind the globe, fainter; the near half in front of it
                 .background { if ring { Orbit(near: false, still: still, on: on, hovering: hovering, whimsy: whimsy) } }
                 .overlay { if ring { Orbit(near: true, still: still, on: on, hovering: hovering, whimsy: whimsy) } }
                 .overlay(alignment: .topTrailing) {
                     if let badge {
                         Image(systemName: badge.symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(badge.color)
-                            .background(Circle().fill(Color(nsColor: .windowBackgroundColor)).padding(-1.5))
                             .offset(x: 6, y: -4)
                     }
                 }
@@ -318,7 +334,6 @@ struct Orbit: View {
     var hovering = false
     /// Whimsy on: the neon rainbow; off, plain dashes (docs/ANIMATION.md).
     let whimsy: Bool
-    @Environment(\.barWash) private var wash
     /// Red, orange, yellow, green, blue, and violet, bright enough to read as neon on both the light and dark bar.
     static let rainbow = LinearGradient(colors: [Color(red: 1, green: 0.18, blue: 0.33), Color(red: 1, green: 0.58, blue: 0),
                                                  Color(red: 1, green: 0.84, blue: 0.04), Color(red: 0.19, green: 0.82, blue: 0.35),
@@ -326,20 +341,10 @@ struct Orbit: View {
                                         startPoint: .leading, endPoint: .trailing)
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { t in
-            // one dash length and its gap travel every 0.4 seconds, left to right across the near half
-            let phase = still ? 0 : CGFloat(t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.4) / 0.4 * 5.5)
+            let phase = Orbit.phase(t.date, still: still)
             let half = Ellipse().trim(from: near ? 0 : 0.5, to: near ? 0.5 : 1)
             ZStack {
-                // in front, each dash cuts a thin gap in the globe's lines, as the Battery icon's bolt does, so it reads
-                // the gap is drawn in what's behind the button, layer by layer: the window, the bar's tint, and the
-                // button's own highlight when it's open or under the mouse
-                if near {
-                    let gap = StrokeStyle(lineWidth: 3.9, lineCap: .round, dash: [2.5, 3], dashPhase: phase)
-                    half.stroke(Color(nsColor: .windowBackgroundColor), style: gap)
-                    half.stroke(wash, style: gap)
-                    if on { half.stroke(Ink.fill, style: gap) }
-                    else if hovering { half.stroke(Color.primary.opacity(0.07), style: gap) }
-                }
+                // in front, each dash's gap in the globe's lines is cut out of the icon itself (Gaps, in ToolButton)
                 let dashes = StrokeStyle(lineWidth: 1.7, lineCap: .round, dash: [2.5, 3], dashPhase: phase)
                 // a neon rainbow fixed across the ring, so each dash changes color as it travels through it, with a soft
                 // glow of the same colors over it; the same whether the tool is open or closed, so a test always looks the same
@@ -355,6 +360,24 @@ struct Orbit: View {
         }
         .frame(width: 27, height: 8)
         .allowsHitTesting(false)
+    }
+
+    /// Where the dashes are: one dash length and its gap travel every 0.4 seconds, left to right across the near half.
+    static func phase(_ date: Date, still: Bool) -> CGFloat {
+        still ? 0 : CGFloat(date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.4) / 0.4 * 5.5)
+    }
+
+    /// The near half's dashes, wider, in step with the drawn ones: what is cut out of the icon so each dash crosses the
+    /// globe's lines with a thin gap round it, showing whatever is behind the button.
+    struct Gaps: View {
+        let still: Bool
+        var body: some View {
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { t in
+                Ellipse().trim(from: 0, to: 0.5)
+                    .stroke(Color.black, style: StrokeStyle(lineWidth: 3.9, lineCap: .round, dash: [2.5, 3], dashPhase: Orbit.phase(t.date, still: still)))
+            }
+            .frame(width: 27, height: 8)
+        }
     }
 }
 
@@ -533,11 +556,3 @@ struct TrustedView: View {
     }
 }
 
-/// The tools bar's tint (the level's color, as the top row has), so a gap cut in an icon matches what's behind it.
-private struct BarWashKey: EnvironmentKey { static let defaultValue = Color.clear }
-extension EnvironmentValues {
-    var barWash: Color {
-        get { self[BarWashKey.self] }
-        set { self[BarWashKey.self] = newValue }
-    }
-}
