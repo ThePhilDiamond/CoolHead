@@ -330,23 +330,27 @@ case "overhead":
         }
         app = apps[0]
     }
-    print("Watching Cool Head at \(app) for \(Fmt.duration(seconds)), reading it every \(Int(Overhead.every)) seconds.")
+    let length = seconds.truncatingRemainder(dividingBy: 60) == 0 ? Fmt.duration(seconds) : "\(Int(seconds)) seconds"
+    print("Watching Cool Head at \(app) for \(length), reading it every \(Int(Overhead.every)) seconds.")
     var watch = Overhead.Watch()
     let began = ProcessInfo.processInfo.systemUptime
     func since() -> Double { ProcessInfo.processInfo.systemUptime - began }
     // whether a window was seen open since the reading before, this one included; a stretch counts as open if one was
     var seenOpen = false, pids: [pid_t] = [], said = 0
     while true {
-        let t = since()
+        // the time of day first: a program started after it is in this reading's list or counts whole at the next
+        let t = since(), wall = Date()
         pids = Overhead.running()[app] ?? []
         let openNow = Overhead.windowOpen(Set(pids))
-        watch.add(Overhead.read(app: app, pids: pids, gpuTimes: GPU.times()), time: t, wall: Date(), open: seenOpen || openNow)
+        let reading = Overhead.read(app: app, pids: pids, gpu: GPU.connections())
+        watch.add(reading.parts, unread: reading.unread, time: t, wall: wall, open: seenOpen || openNow)
         seenOpen = openNow
         if Int(t / 60) > said, let a = watch.averageClosed {
             said = Int(t / 60)
             print("  after \(Fmt.duration(t)): \(String(format: "%.2f%%", a * 100)) of one core on average with the panel closed")
         }
-        if t >= seconds { break }
+        // done, or Cool Head has quit, which the verdict says
+        if t >= seconds || !watch.appAtEnd { break }
         while since() < t + Overhead.every {
             usleep(UInt32(min(Overhead.look, max(0.01, t + Overhead.every - since())) * 1_000_000))
             if Overhead.windowOpen(Set(pids)) { seenOpen = true }
@@ -356,13 +360,8 @@ case "overhead":
     for line in watch.lines { print(line) }
     print("Programs watched: " + (watch.appPIDs.sorted().map { "the app (pid \($0))" } + watch.otherPIDs.sorted().map { "\(Proc.path($0).map { ($0 as NSString).lastPathComponent } ?? "a helper") (pid \($0))" }).joined(separator: ", "))
     print("Not counted: programs Cool Head runs for a moment, such as ps, as Activity Monitor does not count them either.")
-    if let why = watch.unjudged {
-        print("Not judged: \(why)")
-        exit(check ? 1 : 0)
-    }
-    let over = watch.over
-    if over.isEmpty { print("Within every limit.") } else { print("Past a limit:"); for o in over { print("  " + o) } }
-    exit(check && !over.isEmpty ? 1 : 0)
+    for line in watch.verdict { print(line) }
+    exit(check && !watch.passes ? 1 : 0)
 case "selftest":
     let results = Fixture.runAll()
     for (id, ok, note) in results { print("\(ok ? "pass" : "FAIL")  \(id)  \(note)") }

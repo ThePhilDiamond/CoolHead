@@ -32,10 +32,11 @@ public enum Overhead {
 
     // MARK: finding Cool Head
 
-    /// Where each of Cool Head's programs sits in its app: the app, the `coolhead` command, and the helper Chrome starts for
-    /// Cool Head for Chrome. All three are Cool Head's code running on the Mac, so all three count.
+    /// Where each of Cool Head's programs sits in its app: the app, and the helper Chrome starts for Cool Head for Chrome,
+    /// both of which run on their own. The `coolhead` command in the app runs only when someone types it (the app never
+    /// does), so it is not Cool Head's own load, and a watch run from it would otherwise count itself.
     static let app = "/Contents/MacOS/Cool Head"
-    static let parts = [app, "/Contents/MacOS/coolhead", "/Contents/Helpers/coolhead-chrome-host"]
+    static let parts = [app, "/Contents/Helpers/coolhead-chrome-host"]
 
     /// The app a program belongs to, if it is one of Cool Head's: "/Applications/Cool Head.app".
     public static func bundle(of path: String) -> String? {
@@ -76,26 +77,36 @@ public enum Overhead {
         public let cpuSeconds: Double
         public let footprint: UInt64
         public let peakFootprint: UInt64
-        /// Graphics-chip time since it started, in nanoseconds; nil when this Mac does not say how much each program uses.
-        public let gpu: UInt64?
+        /// Graphics-chip time used through each of its connections to the chip, by connection, in nanoseconds; nil when
+        /// this Mac did not say how much each program uses.
+        public let gpu: [UInt64: UInt64]?
         /// The app itself, rather than its Chrome helper or command.
         public let isApp: Bool
 
-        public init(pid: pid_t, started: Date, cpuSeconds: Double, footprint: UInt64, peakFootprint: UInt64, gpu: UInt64?, isApp: Bool) {
+        public init(pid: pid_t, started: Date, cpuSeconds: Double, footprint: UInt64, peakFootprint: UInt64, gpu: [UInt64: UInt64]?, isApp: Bool) {
             self.pid = pid; self.started = started; self.cpuSeconds = cpuSeconds; self.footprint = footprint
             self.peakFootprint = peakFootprint; self.gpu = gpu; self.isApp = isApp
         }
     }
 
-    /// The figures of the given app's running programs. Graphics-chip times come from one reading for every process (see
-    /// GPU.times): a Mac whose graphics driver publishes them always has some (macOS draws the screen), so none at all
-    /// means this Mac does not say.
-    public static func read(app bundle: String, pids: [pid_t], gpuTimes: [pid_t: UInt64]) -> [Part] {
-        pids.compactMap { pid in
-            guard let u = Proc.usage(pid), let b = Proc.bsd(pid) else { return nil }
-            return Part(pid: pid, started: b.start, cpuSeconds: u.cpuSeconds, footprint: u.footprint, peakFootprint: u.peakFootprint,
-                        gpu: gpuTimes.isEmpty ? nil : gpuTimes[pid] ?? 0, isApp: Proc.path(pid) == bundle + app)
+    /// One reading of the given app's running programs: the figures of each, and the programs still running whose
+    /// figures could not be read (said, never dropped as if they had quit). Graphics-chip times come from one reading of
+    /// every connection to the chip (see GPU.connections): a Mac whose graphics driver publishes them always has some
+    /// (macOS draws the screen), so none at all means this Mac did not say, or could not be asked, this time.
+    public static func read(app bundle: String, pids: [pid_t], gpu chip: [UInt64: (pid: pid_t, time: UInt64)]) -> (parts: [Part], unread: [pid_t]) {
+        var parts: [Part] = [], unread: [pid_t] = [], byPID: [pid_t: [UInt64: UInt64]] = [:]
+        for (id, c) in chip { byPID[c.pid, default: [:]][id] = c.time }
+        for pid in pids {
+            guard let u = Proc.usage(pid), let b = Proc.bsd(pid) else {
+                // still one of Cool Head's programs: it is running, and could not be read
+                if Proc.path(pid).flatMap(Overhead.bundle(of:)) != nil { unread.append(pid) }
+                continue
+            }
+            // a graphics connection whose figures could not be read is left out by GPU.connections, so it counts as none
+            parts.append(Part(pid: pid, started: b.start, cpuSeconds: u.cpuSeconds, footprint: u.footprint, peakFootprint: u.peakFootprint,
+                              gpu: chip.isEmpty ? nil : byPID[pid] ?? [:], isApp: Proc.path(pid) == bundle + app))
         }
+        return (parts, unread)
     }
 
     /// Whether any of these processes has a window on screen: for the app, its panel (its status item belongs to macOS,
@@ -126,8 +137,12 @@ public enum Overhead {
         /// since it started, the most it can have been at once.
         public private(set) var footprint: UInt64 = 0
         public private(set) var peak: UInt64 = 0
-        /// False once a reading came from a Mac that does not say how much of its graphics chip each program uses.
+        /// False once a reading came without graphics-chip figures (a Mac that does not say how much of its graphics chip
+        /// each program uses, or a reading of them that failed): its limit is then not checked, and the watch says so.
         public private(set) var gpuRead = true
+        /// Readings in which a program of Cool Head's was running but could not be read. Its last figures are kept, so
+        /// what it used is counted at the next reading that can read it; any at all and the watch is not judged.
+        public private(set) var unreadReadings = 0
         public private(set) var appAtEnd = false
         /// Every app process seen: more than one means Cool Head quit and opened again while watched.
         public private(set) var appPIDs: Set<pid_t> = []
@@ -139,18 +154,22 @@ public enum Overhead {
         public init() {}
 
         /// Adds a reading taken `time` seconds into the watch (on a clock that only moves forward) at `wall`, the time of
-        /// day; `open` says whether a window was seen open since the reading before.
-        public mutating func add(_ parts: [Part], time: Double, wall: Date, open: Bool) {
+        /// day; `open` says whether a window was seen open since the reading before; `unread` are programs running whose
+        /// figures could not be read.
+        public mutating func add(_ parts: [Part], unread: [pid_t] = [], time: Double, wall: Date, open: Bool) {
             var cpu = 0.0, gpu: UInt64 = 0
             for p in parts {
                 if let before = last[p.pid], before.started == p.started {
                     cpu += max(0, p.cpuSeconds - before.cpuSeconds)
-                    // a connection to the chip that closes takes its time with it (see GPU.share), so a fall counts as none
-                    if let a = before.gpu, let b = p.gpu, b > a { gpu += b - a }
+                    // each connection to the chip apart: one opened since the reading before counts whole, and one that
+                    // closed takes only its own time with it
+                    if let a = before.gpu, let b = p.gpu {
+                        for (id, t) in b { let old = a[id] ?? 0; if t > old { gpu += t - old } }
+                    }
                 } else if let w = lastWall, p.started >= w {
                     // started since the reading before: everything it used was used while watched
                     cpu += p.cpuSeconds
-                    gpu += p.gpu ?? 0
+                    gpu += p.gpu?.values.reduce(0, +) ?? 0
                 }
                 if p.gpu == nil { gpuRead = false }
                 if p.isApp { appPIDs.insert(p.pid) } else { otherPIDs.insert(p.pid) }
@@ -158,9 +177,12 @@ public enum Overhead {
             if let t = lastTime { stretches.append(Stretch(seconds: max(0, time - t), cpu: cpu, gpu: gpu, open: open)) }
             readings += 1
             footprint = parts.reduce(0) { $0 + $1.footprint }
-            peak = max(peak, parts.reduce(0) { $0 + $1.peakFootprint })
-            appAtEnd = parts.contains(where: \.isApp)
-            last = Dictionary(parts.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+            // the kernel's highest, or what it uses now if that were ever more
+            peak = max(peak, parts.reduce(0) { $0 + max($1.peakFootprint, $1.footprint) })
+            let kept = unread.compactMap { last[$0] }
+            if !unread.isEmpty { unreadReadings += 1 }
+            appAtEnd = parts.contains(where: \.isApp) || kept.contains(where: \.isApp)
+            last = Dictionary((parts + kept).map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
             lastTime = time
             lastWall = wall
         }
@@ -197,6 +219,9 @@ public enum Overhead {
 
         /// Why the figures cannot be judged against the limits, if they cannot.
         public var unjudged: String? {
+            if unreadReadings > 0 {
+                return "In \(unreadReadings) of its \(readings) readings, one of its programs was running but could not be read, so its figures may be short."
+            }
             if appPIDs.isEmpty { return "Cool Head was not running." }
             if !appAtEnd { return "Cool Head quit while it was watched." }
             if appPIDs.count > 1 { return "Cool Head quit and opened again while it was watched." }
@@ -239,9 +264,21 @@ public enum Overhead {
                 out.append("Graphics chip, panel closed: \(gpuClosed == 0 ? "none" : ms(gpuClosed)) (limit: none)")
                 if openSeconds > 0 { out.append("Graphics chip, a window open: \(gpuOpen == 0 ? "none" : ms(gpuOpen)) (no limit yet)") }
             } else {
-                out.append("Graphics chip: cannot tell, since this Mac does not say how much of it each program uses")
+                out.append("Graphics chip: not measured, since this Mac did not say how much of it each program used")
             }
             return out
+        }
+
+        /// Whether the watch can be judged and is within every limit it measures.
+        public var passes: Bool { unjudged == nil && over.isEmpty }
+
+        /// The verdict, in lines: why it cannot be judged, each limit passed, or the limits it kept, naming any it could not
+        /// measure. The size limit is not a watch's to check.
+        public var verdict: [String] {
+            if let why = unjudged { return ["Not judged: \(why)"] }
+            if !over.isEmpty { return ["Past a limit:"] + over.map { "  " + $0 } }
+            return [gpuRead ? "Within its limits for CPU, memory, and the graphics chip."
+                    : "Within its limits for CPU and memory. The graphics chip was not measured, so its limit was not checked."]
         }
 
         /// A measured share, to a hundredth of a percent ("1.34%"), and a limit as it was set ("2%").

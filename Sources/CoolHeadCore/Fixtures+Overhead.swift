@@ -14,20 +14,22 @@ extension Fixture {
                        && Overhead.gpuNanoseconds == 0 && Overhead.sizeBytes == 50_000_000,
                        "2% and 8% of one core, 150 MB of memory, no graphics chip, 50 MB for the app and extension"))
 
-        // which programs are Cool Head's: the app, its command, and its Chrome helper, inside an app; nothing else
-        let ours = ["/Applications/Cool Head.app/Contents/MacOS/Cool Head", "/Applications/Cool Head.app/Contents/MacOS/coolhead",
+        // which programs are Cool Head's: the app and its Chrome helper, inside an app; not its command, which runs only
+        // when someone types it, and nothing else
+        let ours = ["/Applications/Cool Head.app/Contents/MacOS/Cool Head",
                     "/Applications/Cool Head.app/Contents/Helpers/coolhead-chrome-host"].allSatisfy { Overhead.bundle(of: $0) == "/Applications/Cool Head.app" }
-        let notOurs = ["/usr/local/bin/coolhead", "/Users/a/CoolHead/.build/release/coolhead", "/Applications/Cool Head.app/Contents/MacOS/Cool Head Helper",
+        let notOurs = ["/Applications/Cool Head.app/Contents/MacOS/coolhead", "/usr/local/bin/coolhead", "/Users/a/CoolHead/.build/release/coolhead", "/Applications/Cool Head.app/Contents/MacOS/Cool Head Helper",
                        "/Applications/Cool Head.app/Contents/Resources/Cool Head", "/Applications/Cool Head/Contents/MacOS/Cool Head"].allSatisfy { Overhead.bundle(of: $0) == nil }
         review.append(("overhead-finds-cool-head", ours && notOurs && Overhead.bundle(of: "/private/tmp/b/Cool Head.app/Contents/MacOS/Cool Head") == "/private/tmp/b/Cool Head.app",
-                       "the app, its command and its Chrome helper in any copy of Cool Head.app; a command outside one, or another app's program, is not"))
+                       "the app and its Chrome helper in any copy of Cool Head.app; its command, a command outside one, or another app's program, is not"))
 
         // a watch made up of readings every 5 seconds: the app's CPU rate in each stretch, whether a window was open in it,
         // and its graphics-chip time
         let began = now.addingTimeInterval(-3600)
         func part(_ pid: pid_t = 100, started: Date = began, cpu: Double, footprint: UInt64 = 40 * mb, peak: UInt64 = 70 * mb,
-                  gpu: UInt64? = 0, app: Bool = true) -> Overhead.Part {
-            Overhead.Part(pid: pid, started: started, cpuSeconds: cpu, footprint: footprint, peakFootprint: peak, gpu: gpu, isApp: app)
+                  gpu: UInt64? = 0, connections: [UInt64: UInt64]? = nil, app: Bool = true) -> Overhead.Part {
+            Overhead.Part(pid: pid, started: started, cpuSeconds: cpu, footprint: footprint, peakFootprint: peak,
+                          gpu: connections ?? gpu.map { [1: $0] }, isApp: app)
         }
         func watch(_ seconds: Int = 300, rate: (Double) -> Double, open: (Double) -> Bool = { _ in false },
                    gpu: (Double) -> UInt64 = { _ in 0 }) -> Overhead.Watch {
@@ -93,20 +95,25 @@ extension Fixture {
         func memory(_ peaks: [UInt64]) -> Overhead.Watch {
             var w = Overhead.Watch()
             for t in stride(from: 0.0, through: 120, by: 5) {
-                w.add(peaks.enumerated().map { part(pid_t(100 + $0.offset), cpu: 1 + t / 1000, footprint: 10 * mb, peak: $0.element, app: $0.offset == 0) },
+                w.add(peaks.enumerated().map { part(pid_t(100 + $0.offset), cpu: 1 + t / 1000, footprint: 5 * mb, peak: $0.element, app: $0.offset == 0) },
                       time: t, wall: now.addingTimeInterval(t), open: false)
             }
             return w
         }
         let atLimit = memory([140 * mb, 10 * mb]), belowLimit = memory([140 * mb, 10 * mb - 1])
+        // a highest figure the kernel left at zero still counts what is used now
+        var noPeak = Overhead.Watch()
+        for t in stride(from: 0.0, through: 120, by: 5) {
+            noPeak.add([part(cpu: 1 + t / 1000, footprint: 400 * mb, peak: 0)], time: t, wall: now.addingTimeInterval(t), open: false)
+        }
         // a helper that has quit still counts at its highest: the most there has been at once
         var left = Overhead.Watch()
         for t in stride(from: 0.0, through: 120, by: 5) {
-            left.add([part(cpu: 1 + t / 1000, peak: 140 * mb)] + (t < 60 ? [part(9, cpu: 1, peak: 10 * mb, app: false)] : []),
+            left.add([part(cpu: 1 + t / 1000, peak: 140 * mb)] + (t < 60 ? [part(9, cpu: 1, footprint: 8 * mb, peak: 10 * mb, app: false)] : []),
                      time: t, wall: now.addingTimeInterval(t), open: false)
         }
         review.append(("overhead-memory", atLimit.peak == 150 * mb && atLimit.over == ["Memory at its highest: 150 MB, at or over the limit of 150 MB."]
-                       && belowLimit.over.isEmpty && atLimit.footprint == 20 * mb && left.peak == 150 * mb && left.footprint == 40 * mb,
+                       && belowLimit.over.isEmpty && atLimit.footprint == 10 * mb && left.peak == 150 * mb && left.footprint == 40 * mb && noPeak.peak == 400 * mb && !noPeak.over.isEmpty,
                        "140 MB and 10 MB at most: \(atLimit.over); a byte less: within; after the 10 MB helper quit: \(Fmt.bytes(left.peak)) at most"))
 
         // a connection to the graphics chip that closes takes its time with it: the fall counts as none, never as a wrap
@@ -114,16 +121,48 @@ extension Fixture {
         for (i, g) in [UInt64(9_000_000), 9_000_000, 1_000_000, 1_000_000].enumerated() {
             fell.add([part(cpu: 1, gpu: g)], time: Double(i) * 5, wall: now.addingTimeInterval(Double(i) * 5), open: false)
         }
-        review.append(("overhead-graphics-falls", fell.gpuClosed == 0, "9 ms, then 1 ms after a connection closed: \(fell.gpuClosed) ns counted"))
+        // one connection closing while another opens and works: the new one's time counts, not hidden by the fall
+        var swap = Overhead.Watch()
+        let readings: [[UInt64: UInt64]] = [[1: 10_000_000], [1: 10_000_000], [2: 6_000_000], [2: 6_000_000]]
+        for (i, c) in readings.enumerated() {
+            swap.add([part(cpu: 1, connections: c)], time: Double(i) * 5, wall: now.addingTimeInterval(Double(i) * 5), open: false)
+        }
+        review.append(("overhead-graphics-falls", fell.gpuClosed == 0 && swap.gpuClosed == 6_000_000,
+                       "9 ms, then 1 ms after a connection closed: \(fell.gpuClosed) ns counted; one closed at 10 ms as another did 6 ms: \(swap.gpuClosed) ns"))
 
         // a Mac that does not say how much of its graphics chip each program uses: said so, never judged as none
         var blind = Overhead.Watch()
         for t in stride(from: 0.0, through: 120, by: 5) { blind.add([part(cpu: 1 + t / 1000, gpu: nil)], time: t, wall: now.addingTimeInterval(t), open: false) }
         review.append(("overhead-graphics-unread", !blind.gpuRead && blind.over.isEmpty
-                       && blind.lines.contains("Graphics chip: cannot tell, since this Mac does not say how much of it each program uses")
-                       && Overhead.read(app: "/nowhere/Cool Head.app", pids: [getpid()], gpuTimes: [:]).first?.gpu == nil
-                       && Overhead.read(app: "/nowhere/Cool Head.app", pids: [getpid()], gpuTimes: [1: 5]).first?.gpu == 0,
-                       "cannot tell, and none for a program with no connection to the chip on a Mac that says"))
+                       && blind.lines.contains("Graphics chip: not measured, since this Mac did not say how much of it each program used")
+                       && blind.verdict == ["Within its limits for CPU and memory. The graphics chip was not measured, so its limit was not checked."] && blind.passes
+                       && Overhead.read(app: "/nowhere/Cool Head.app", pids: [getpid()], gpu: [:]).parts.first?.gpu == nil
+                       && Overhead.read(app: "/nowhere/Cool Head.app", pids: [getpid()], gpu: [7: (1, 5)]).parts.first?.gpu == [:],
+                       "not measured, and none for a program with no connection to the chip on a Mac that says"))
+
+        // a program running but unreadable at some readings: its last figures are kept, so what it used is counted at the
+        // next reading, and the watch is not judged; the app unreadable at the end has not quit
+        func gaps(_ unreadAt: (Int) -> Bool) -> Overhead.Watch {
+            var w = Overhead.Watch(), cpu = 120.0
+            for i in 0...24 {
+                let t = Double(i) * 5
+                if i > 0 { cpu += 0.1 * 5 }
+                if unreadAt(i) { w.add([], unread: [100], time: t, wall: now.addingTimeInterval(t), open: false) }
+                else { w.add([part(cpu: cpu)], time: t, wall: now.addingTimeInterval(t), open: false) }
+            }
+            return w
+        }
+        let odd = gaps { $0 % 2 == 1 }, atEnd = gaps { $0 == 24 }
+        let gapReason = "In 12 of its 25 readings, one of its programs was running but could not be read, so its figures may be short."
+        review.append(("overhead-unread-readings", near(odd.averageClosed, 0.1) && odd.unjudged == gapReason && !odd.passes
+                       && odd.verdict == ["Not judged: " + gapReason] && atEnd.appAtEnd && atEnd.unjudged?.hasPrefix("In 1 of its 25 readings") == true
+                       && Overhead.read(app: "/nowhere/Cool Head.app", pids: [1], gpu: [:]).unread.isEmpty,
+                       "unread at every other reading: \(odd.averageClosed ?? -1) of a true 0.1, \(odd.unjudged ?? "judged"); unread at the end: \(atEnd.unjudged ?? "judged")"))
+
+        // the verdict names what it checked
+        review.append(("overhead-verdict", calm.verdict == ["Within its limits for CPU, memory, and the graphics chip."] && calm.passes
+                       && spike.verdict == ["Past a limit:", "  CPU in its busiest minute: 9.00% of one core, at or over the limit of 8%."] && !spike.passes,
+                       calm.verdict.joined(separator: " ") + " | " + spike.verdict.joined(separator: " ")))
 
         // figures that cannot be judged: not running, quit, opened again, too short, the panel never closed for a minute
         func one(_ ts: [Double], _ pids: [pid_t?], open: Bool = false) -> Overhead.Watch {
@@ -150,9 +189,9 @@ extension Fixture {
             usleep(300_000)
             var w = Overhead.Watch()
             let t0 = ProcessInfo.processInfo.systemUptime
-            w.add(Overhead.read(app: "/nowhere/Cool Head.app", pids: [loop.processIdentifier], gpuTimes: [:]), time: 0, wall: Date(), open: false)
+            w.add(Overhead.read(app: "/nowhere/Cool Head.app", pids: [loop.processIdentifier], gpu: [:]).parts, time: 0, wall: Date(), open: false)
             usleep(1_000_000)
-            let parts = Overhead.read(app: "/nowhere/Cool Head.app", pids: [loop.processIdentifier], gpuTimes: [:])
+            let parts = Overhead.read(app: "/nowhere/Cool Head.app", pids: [loop.processIdentifier], gpu: [:]).parts
             w.add(parts, time: ProcessInfo.processInfo.systemUptime - t0, wall: Date(), open: false)
             let rate = w.stretches.first.map { $0.cpu / $0.seconds } ?? -1
             live = (rate > 0.05 && rate < 1.3 && parts.first.map { $0.peakFootprint >= $0.footprint && $0.footprint > 0 && !$0.isApp } == true,

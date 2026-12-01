@@ -20,6 +20,15 @@ public enum GPU {
     /// Graphics-chip time each process has used, in nanoseconds, added up over all its connections to the chip.
     public static func times() -> [pid_t: UInt64] {
         var out: [pid_t: UInt64] = [:]
+        for c in connections().values { out[c.pid, default: 0] &+= c.time }
+        return out
+    }
+
+    /// Every connection to the graphics chip, by its IORegistry number, with the process that made it and the chip time it
+    /// has used, in nanoseconds. Kept apart, a connection that closes cannot hide the time another one used meanwhile, as
+    /// it does in a process's total (see Overhead.Watch). A connection whose figures cannot be read is left out.
+    public static func connections() -> [UInt64: (pid: pid_t, time: UInt64)] {
+        var out: [UInt64: (pid: pid_t, time: UInt64)] = [:]
         var it: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &it) == KERN_SUCCESS else { return [:] }
         defer { IOObjectRelease(it) }
@@ -29,10 +38,12 @@ public enum GPU {
             if IORegistryEntryGetChildIterator(chip, kIOServicePlane, &clients) == KERN_SUCCESS {
                 var c = IOIteratorNext(clients)
                 while c != 0 {
-                    if let creator = IORegistryEntryCreateCFProperty(c, "IOUserClientCreator" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String,
+                    var id: UInt64 = 0
+                    if IORegistryEntryGetRegistryEntryID(c, &id) == KERN_SUCCESS,
+                       let creator = IORegistryEntryCreateCFProperty(c, "IOUserClientCreator" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String,
                        let pid = pid(creator: creator),
                        let usage = IORegistryEntryCreateCFProperty(c, "AppUsage" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [[String: Any]] {
-                        out[pid, default: 0] &+= total(usage)
+                        out[id] = (pid, total(usage))
                     }
                     IOObjectRelease(c)
                     c = IOIteratorNext(clients)
