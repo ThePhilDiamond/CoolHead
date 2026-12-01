@@ -2140,17 +2140,19 @@ struct IceButton: ButtonStyle {
         @State private var hovering = false
         @AppStorage(Whimsy.key) private var whimsy = false
         var body: some View {
-            // with Whimsy off there is no frost to match: the panel's own button, with its 3:1 edge
-            if whimsy { ice } else { PanelButtonStyle(prominent: false).makeBody(configuration: configuration) }
+            ice
         }
+        /// With Whimsy off there is no frost to match: the panel's own colors and 3:1 edge, at the same size, so the
+        /// card does not reflow when Whimsy changes.
         @ViewBuilder var ice: some View {
             let shape = RoundedRectangle(cornerRadius: 6)
             let wash = configuration.isPressed ? 0.5 : hovering ? 0.85 : 0.7
             configuration.label
                 .foregroundStyle(Ink.text)
                 .padding(.horizontal, 9).padding(.vertical, 3.5)
-                .background(shape.fill(tinted ? AnyShapeStyle(IceTint.color.opacity(wash * 0.5)) : AnyShapeStyle(Color(nsColor: .controlBackgroundColor).opacity(wash))))
-                .overlay(shape.strokeBorder(tinted ? Frozen.ice.opacity(0.7) : Color.primary.opacity(0.12), lineWidth: 1))
+                .background(shape.fill(!whimsy ? AnyShapeStyle(configuration.isPressed ? Ink.tintPressed : hovering ? Ink.tintHover : Ink.tint)
+                                        : tinted ? AnyShapeStyle(IceTint.color.opacity(wash * 0.5)) : AnyShapeStyle(Color(nsColor: .controlBackgroundColor).opacity(wash))))
+                .overlay(shape.strokeBorder(!whimsy ? Ink.tintEdge : tinted ? Frozen.ice.opacity(0.7) : Color.primary.opacity(0.12), lineWidth: 1))
                 .contentShape(shape)
                 .onHover { hovering = $0 }
         }

@@ -22,6 +22,7 @@ struct WhimsyWord: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.colorScheme) private var scheme
     @ObservedObject private var focus = PanelFocus.shared
+    @Environment(\.displayScale) private var displayScale
     static let regalFont = Font.custom("Luminari-Regular", size: 17)
     static let capitalFont = Font.custom("Luminari-Regular", size: 19)
     static let blue = Color(red: 0.10, green: 0.20, blue: 0.50)
@@ -35,7 +36,7 @@ struct WhimsyWord: View {
             let t = WhimsySnapshot.t ?? tl.date.timeIntervalSinceReferenceDate
             ZStack(alignment: .leading) {
                 // the on look's room, always, so turning it on never moves the page
-                illuminated(0.5).hidden()
+                room
                 Group {
                     if on { illuminated(shineAt(t)) } else { plain(t, wiggle: pointed && !still) }
                 }
@@ -69,42 +70,49 @@ struct WhimsyWord: View {
         let ink = dark ? Color(red: 0.95, green: 0.92, blue: 0.84) : Color(red: 0.13, green: 0.12, blue: 0.20)
         let capital = Text("W").font(Self.capitalFont)
         let rest = Text("himsy").font(Self.regalFont)
+        // one sweep across the whole word: the capital takes about its first fifth, the rest the remainder
+        let split = 0.2, pCapital = p / split, pRest = (p - split) / (1 - split)
         // a band of light around the shine, for the edge's widening
-        let band = LinearGradient(stops: [.init(color: .clear, location: max(0, p - 0.18)), .init(color: .white, location: max(0, min(1, p))),
-                                          .init(color: .clear, location: min(1, p + 0.18))], startPoint: .leading, endPoint: .trailing)
+        let band = LinearGradient(stops: [.init(color: .clear, location: Self.clamp(pRest - 0.18)), .init(color: .white, location: Self.clamp(pRest)),
+                                          .init(color: .clear, location: Self.clamp(pRest + 0.18))], startPoint: .leading, endPoint: .trailing)
         return HStack(alignment: .lastTextBaseline, spacing: 1) {
-            capital.hidden().overlay { shine(p, bright: true).mask(capital) }
+            capital.hidden().overlay { shine(pCapital, bright: true).mask(capital) }
                 .padding(.horizontal, 3)
                 .background(RoundedRectangle(cornerRadius: 3).fill(Self.blue))
                 .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Self.rimGold, lineWidth: 1))
-            ZStack {
-                // where the shine passes, a wider, brighter gold edge
-                ZStack { edge(rest, width: dark ? 1.7 : 1.4, fill: shine(p, bright: true)) }.mask(band)
-                // everywhere, a thin gold edge, brightest under the shine
-                edge(rest, width: dark ? 0.95 : 0.6, fill: shine(p, bright: false))
-                // on dark, a dark line between the gold and the pale ink, so the letters keep their shape in the glow
-                if dark { edge(rest, width: 0.45, fill: LinearGradient(colors: [Self.keyline, Self.keyline], startPoint: .leading, endPoint: .trailing)) }
-                rest.foregroundStyle(ink)
+            // the letters, their thin gold edge, and the wider edge the shine brings are drawn once as pictures (EdgeImages);
+            // each frame only slides the band of light across, so the word costs about what the lake does
+            rest.hidden().overlay {
+                let pictures = EdgeImages.pictures(dark: dark, ink: ink, scale: displayScale)
+                ZStack {
+                    Image(decorative: pictures.glow, scale: displayScale).mask(band)
+                    Image(decorative: pictures.letters, scale: displayScale)
+                }
+                .padding(-EdgeImages.room)
             }
         }
     }
 
-    /// The word drawn in gold a hair out in every direction, under its ink: a gold edge.
-    func edge(_ word: Text, width: Double, fill: LinearGradient) -> some View {
-        ForEach(0..<12, id: \.self) { i in
-            let a = Double(i) * .pi / 6
-            word.hidden().overlay { fill.mask(word) }.offset(x: width * cos(a), y: width * sin(a))
+    /// The illuminated look's room, without drawing it: the same letters and padding, unseen.
+    var room: some View {
+        HStack(alignment: .lastTextBaseline, spacing: 1) {
+            Text("W").font(Self.capitalFont).padding(.horizontal, 3)
+            Text("himsy").font(Self.regalFont)
         }
+        .hidden()
     }
+
+    /// A stop's place in a gradient, kept between 0 and 1 so the stops stay in order while the shine is off either end.
+    static func clamp(_ x: Double) -> Double { max(0, min(1, x)) }
 
     /// Gold with a band of light at `p`: bright for the capital and the widened edge, a deeper gold for the thin edge.
     func shine(_ p: Double, bright: Bool) -> LinearGradient {
         let deep = bright ? Color(red: 0.85, green: 0.65, blue: 0.22) : Self.rimGold
         let mid = bright ? Color(red: 1.0, green: 0.84, blue: 0.45) : Color(red: 0.95, green: 0.78, blue: 0.32)
         let light = Color(red: 1, green: 0.97, blue: 0.82)
-        return LinearGradient(stops: [.init(color: deep, location: 0), .init(color: mid, location: max(0, p - 0.15)),
-                                      .init(color: light, location: max(0, min(1, p))),
-                                      .init(color: mid, location: min(1, p + 0.15)), .init(color: deep, location: 1)],
+        return LinearGradient(stops: [.init(color: deep, location: 0), .init(color: mid, location: Self.clamp(p - 0.15)),
+                                      .init(color: light, location: Self.clamp(p)),
+                                      .init(color: mid, location: Self.clamp(p + 0.15)), .init(color: deep, location: 1)],
                               startPoint: .leading, endPoint: .trailing)
     }
 }
@@ -114,8 +122,9 @@ struct Sparkles: View {
     let t: Double
     let dark: Bool
     static let room: CGFloat = 9
-    /// Where each sparkle sits, across and down the word (0 to 1, a little beyond for the edges), and its size.
-    static let spots: [(x: Double, y: Double, r: Double)] = [(-0.06, 0.15, 4), (0.22, -0.18, 3), (0.55, 1.05, 3.5), (0.82, -0.2, 4.5), (1.07, 0.6, 3), (0.4, -0.25, 2.5)]
+    /// Where each sparkle sits, across and down the word (0 to 1, a little beyond for the edges), and its size; none below
+    /// the word, where it would sit on the line under it.
+    static let spots: [(x: Double, y: Double, r: Double)] = [(-0.06, 0.15, 4), (0.22, -0.18, 3), (1.12, 0.15, 3.5), (0.82, -0.2, 4.5), (1.07, 0.6, 3), (0.4, -0.25, 2.5)]
     var body: some View {
         Canvas { c, size in
             let tint = dark ? Color(red: 1, green: 0.88, blue: 0.5) : Color(red: 0.85, green: 0.62, blue: 0.1)
@@ -219,40 +228,67 @@ struct WhimsyCard: View {
     }
 }
 
-/// The level of a plain gauge (Whimsy off), as the Status badge shows it in the menu bar: a circle when all is well, a
-/// triangle for a look, an octagon for a problem, in the level's color with an edge, so the level shows by shape without
-/// color and the mark stands out at 3:1 on the light top row. Gray before the first reading.
+/// The level of a plain gauge (Whimsy off), as the Status badge shows it in the menu bar: a circle with a check when all
+/// is well, a triangle with an exclamation mark for a look, an octagon with a cross for a problem, in the level's color
+/// with the glyph in black, so the level shows by its glyph and shape without color, and the glyph stands out on every
+/// fill (5:1 or more). A dashed gray circle before the first reading.
 struct LevelMark: View {
     let level: Int
+    static let symbols = ["checkmark.circle.fill", "exclamationmark.triangle.fill", "xmark.octagon.fill"]
     var body: some View {
-        let fill = level < 0 ? Ink.muted : NetworkView.color(level)
         Group {
-            switch level {
-            case 1: shape(Triangle(), fill)
-            case 2: shape(Octagon(), fill)
-            default: shape(Circle(), fill)
+            if level < 0 {
+                Image(systemName: "circle.dashed").foregroundStyle(Ink.muted)
+            } else {
+                Image(systemName: Self.symbols[min(level, 2)])
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(Color.black, NetworkView.color(level))
             }
         }
-        .frame(width: 10, height: 10)
+        .font(.system(size: 12, weight: .semibold))
         .accessibilityHidden(true)
     }
-    func shape<S: Shape>(_ s: S, _ fill: Color) -> some View {
-        s.fill(fill).overlay(s.stroke(Color.primary.opacity(0.55), lineWidth: 1))
-    }
-    struct Triangle: Shape {
-        func path(in r: CGRect) -> Path {
-            Path { p in p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY)); p.closeSubpath() }
+}
+
+/// The illuminated word's "himsy", drawn once for each look and screen scale: `letters`, the ink with its thin gold edge
+/// (and on dark, a dark line between the gold and the pale ink, so the letters keep their shape in the glow); and `glow`,
+/// the wider, brighter gold edge that the shine reveals as it passes. Each has `room` points around the letters, so no
+/// edge is cut off.
+@MainActor
+enum EdgeImages {
+    static let room: CGFloat = 3
+    private static var made: [String: (letters: CGImage, glow: CGImage)] = [:]
+
+    static func pictures(dark: Bool, ink: Color, scale: CGFloat) -> (letters: CGImage, glow: CGImage) {
+        let key = "\(dark)-\(scale)"
+        if let done = made[key] { return done }
+        let rest = Text("himsy").font(WhimsyWord.regalFont)
+        let letters = ZStack {
+            copies(rest, width: dark ? 1.3 : 0.6, color: WhimsyWord.rimGold)
+            if dark { copies(rest, width: 0.8, color: WhimsyWord.keyline) }
+            rest.foregroundStyle(ink)
         }
+        // a rich gold on light, where a pale one barely shows on the pale card; a light gold on dark
+        let glow = copies(rest, width: dark ? 2.0 : 1.7, color: dark ? Color(red: 1, green: 0.88, blue: 0.52) : Color(red: 0.95, green: 0.70, blue: 0.18))
+        let pair = (letters: picture(letters, scale), glow: picture(glow, scale))
+        made[key] = pair
+        return pair
     }
-    struct Octagon: Shape {
-        func path(in r: CGRect) -> Path {
-            Path { p in
-                for i in 0..<8 {
-                    let a = (Double(i) + 0.5) * .pi / 4, pt = CGPoint(x: r.midX + r.width / 2 * cos(a), y: r.midY + r.height / 2 * sin(a))
-                    if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
-                }
-                p.closeSubpath()
+
+    private static func copies(_ word: Text, width: Double, color: Color) -> some View {
+        ZStack {
+            ForEach(0..<12, id: \.self) { i in
+                let a = Double(i) * .pi / 6
+                word.foregroundStyle(color).offset(x: width * cos(a), y: width * sin(a))
             }
         }
+    }
+
+    private static func picture<V: View>(_ view: V, _ scale: CGFloat) -> CGImage {
+        let r = ImageRenderer(content: view.padding(room))
+        r.scale = scale
+        return r.cgImage ?? CGImage(width: 1, height: 1, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                    provider: CGDataProvider(data: Data(count: 4) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
     }
 }
