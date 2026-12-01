@@ -460,12 +460,14 @@ struct NetworkView: View {
         let vpn = s.map { NetworkCheck.vpnSaid($0.vpn) }
         let dns = s.map(NetworkCheck.dnsSaid)
         let seen = tester.seen.map { NetworkCheck.whereSaid($0, s?.vpn) }
+        let noServer = s?.dns == NetworkCheck.DNS.none
         return VStack(alignment: .leading, spacing: 5) {
             Text("PRIVACY").font(.caption.weight(.bold)).tracking(0.5).foregroundStyle(Ink.muted)
             HStack(spacing: 8) {
                 privacyTile(vpn?.level == 0 ? "lock.shield.fill" : "lock.shield", vpn?.level ?? -1, vpn?.value, "VPN", waiting: s == nil)
                     .help(s.map { $0.vpn.map(NetworkCheck.vpnLine) ?? "No VPN is connected." } ?? "")
-                privacyTile("text.magnifyingglass", -1, dns?.value, "Site lookup (DNS)", waiting: s == nil)
+                // no server to look names up is an error, not a level: the tile says it in red, as the line below does
+                privacyTile("text.magnifyingglass", noServer ? 2 : -1, dns?.value, "Site lookup (DNS)", waiting: s == nil, error: noServer)
                     .help(s.map(NetworkCheck.dnsLine) ?? "")
                 privacyTile("globe", seen?.level ?? -1, seen?.value, "Sites see you in", waiting: testing && seen == nil)
                     .help(seen?.detail ?? "")
@@ -482,13 +484,14 @@ struct NetworkView: View {
     }
 
     /// A tile like the speed tiles: a symbol and a word on top, what it is under it; dashes while waiting.
-    func privacyTile(_ symbol: String, _ level: Int, _ value: String?, _ label: String, waiting: Bool) -> some View {
+    func privacyTile(_ symbol: String, _ level: Int, _ value: String?, _ label: String, waiting: Bool, error: Bool = false) -> some View {
         tileFrame {
             HStack(spacing: 5) {
                 Image(systemName: symbol).font(.system(size: NetworkView.tileIcon, weight: .semibold))
                     .foregroundStyle(value == nil || level < 0 ? Ink.muted : NetworkView.color(level))
                 if let value {
                     Text(value).font(.system(.callout, design: .rounded).weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                        .foregroundStyle(error ? Color.red : Ink.text)
                 } else if waiting {
                     DashWave()
                 } else {
