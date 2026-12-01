@@ -149,6 +149,8 @@ public enum HardwarePage {
         /// The cards are on screen (no tool open over them), so the top row need not say what a card below says.
         public var cardsInView = true
         public var addingHeat = false
+        /// Programs queue for the chip, warm or cool (a card with `LiveCard.slowsMac`): everything is slower.
+        public var chipQueued = false
         public var toWatch = 0
         public var resumeSync = false
         /// The battery's or drive's own heat, warm or hot (see `partHeat(batteryC:charging:driveC:)`). Heat is a safety
@@ -184,6 +186,11 @@ public enum HardwarePage {
             if signs.memoryCritical { return (2, signs.cardsInView ? "Everything on your Mac is slower." : "Apps and programs are using all of your Mac's memory, so everything is slower.") }
             if signs.stuck > 0 { return (2, signs.stuck == 1 ? "A program is not making progress." : "\(signs.stuck) programs are not making progress.") }
             if let p = signs.partHeat, p.level >= 2 { return (2, "The \(p.part) is hot.") }
+            // programs queued for the chip (every core full and a queue): the same effect, and the same level, as a full
+            // memory, warm or cool, since in flames means blocked, not only hot. Busy without a queue isn't slower: no
+            // level. After a stuck program and a hot part, which a queue on any busy Mac mustn't hide: their cards ask
+            // for something the queue's doesn't
+            if signs.chipQueued { return (2, signs.cardsInView ? "Everything on your Mac is slower." : "Many programs together keep your Mac's chip fully busy, so everything is slower.") }
             // moderate: melting
             if thermal == "serious" { return (1, "macOS is slowing your Mac a little to cool it.") }
             if signs.memoryTight { return (1, signs.cardsInView ? "Your Mac is slower than it could be." : "Apps and programs are using almost all of your Mac's memory, so it is slower than it could be.") }

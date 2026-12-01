@@ -1,0 +1,3 @@
+- A Mac that is slow because programs queue for the chip now gets the card for its causes even when it isn't warm, with one option for each of the busiest groups.
+  - Warm or cool, programs queued for the chip for a minute set the snowflake on fire, as a full memory does, and the top of the panel says everything on your Mac is slower. A short burst, such as a quick build, doesn't.
+  - The card shows beside the fast-charging card too, and a card you chose to wait on while the Mac was busy comes back once programs queue.

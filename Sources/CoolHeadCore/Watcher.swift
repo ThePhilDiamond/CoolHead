@@ -56,6 +56,10 @@ public struct LiveCard: Identifiable {
     /// when nothing explains it. Heat with a cause turns the badge yellow, so the cause is flagged rather than
     /// left green under "Running warm". It doesn't notify on its own.
     public var heatCause = false
+    /// True while this card's cause makes everything on the Mac slower (programs queued for the chip), warm or cool. It
+    /// counts in the panel's title and turns the top row to "Everything on your Mac is slower.", as a full memory does,
+    /// so a cool Mac's card never sits under "All calm".
+    public var slowsMac = false
     /// About the Mac as a whole (warm with no single cause, fast charging), not a program: never counted as a job
     /// running in the panel's title.
     public var aboutTheMac = false
@@ -73,9 +77,10 @@ public struct LiveCard: Identifiable {
     /// A safety matter (a part's own heat): while it's red it can't be set aside, so it stays on the list until it eases.
     public var safety = false
     /// How bad it is, to tell whether a card the person chose to wait on has got meaningfully worse:
-    /// 2 for stuck or critical memory, 1 for something that needs a look, 0 otherwise.
+    /// 2 for stuck, critical memory, or programs queued for the chip (the snowflake's flames: blocked, as full memory is),
+    /// 1 for something that needs a look, 0 otherwise. So a warm card waited on while busy comes back once programs queue.
     public var severity: Int {
-        if card.state == .stalled || id.hasPrefix("memory-critical") || serious { return 2 }
+        if card.state == .stalled || id.hasPrefix("memory-critical") || serious || slowsMac { return 2 }
         return needsLook || heatCause ? 1 : 0
     }
 }
@@ -282,6 +287,8 @@ public final class Watcher {
     /// Bytes coming in, by process, from the last 30 seconds of nettop readings (see BusyWith). Read once a tick, and
     /// only while a card offers Pause until you plug in.
     @ObservationIgnored private var downloadSamples: [BusyWith.Sample] = []
+    /// How long programs have queued for the chip; updated and read only in `tick`, on the watcher's queue.
+    @ObservationIgnored private var queueHold = QueueHold()
     /// Apps and jobs held to a CPU limit (CPUCap, CPULimiter), by the same key as `cooled`, or "rule:" and the rule's key.
     @ObservationIgnored public let limiter = CPULimiter()
     /// What's playing sound and how much each process downloads, read each sample only while something is limited,
@@ -1104,6 +1111,7 @@ public final class Watcher {
         s.memoryCritical = cards.contains { memory($0) && $0.severity >= 2 }
         s.memoryTight = cards.contains { memory($0) && $0.severity < 2 && $0.needsLook }
         s.addingHeat = cards.contains { $0.heatCause && !isCooled($0) }
+        s.chipQueued = cards.contains { $0.slowsMac }
         s.toWatch = cards.filter { !memory($0) && $0.card.state != .stalled && $0.needsLook }.count
         s.resumeSync = syncPauses.contains { $0.until <= Date() }                       // time to resume syncing
         s.partHeat = partHeat
@@ -1172,6 +1180,7 @@ public final class Watcher {
         var state = MacState.read()
         state.chipLoad = ChipLoad.shared.value(now: now)
         state.readyNow = ReadyQueue.shared.sample(now: now)
+        state.heldQueue = Watcher.holdQueue(state, &queueHold, now: now)
         // for screenshots: COOLHEAD_SNAPSHOT_WARM shows the Mac as warm, so a card shows what it recommends then
         if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_WARM"] != nil { state.thermal = "fair" }
         // for screenshots and tests: COOLHEAD_TEST_MEMORY shows memory as tight, so the memory card and its options show
@@ -1501,13 +1510,16 @@ public final class Watcher {
     /// - Medium or Heavy: many programs together keep the chip busy, each too briefly or too lightly for a card of its
     ///   own. `together` names the busiest groups. A cause of heat, so the title counts it and the snowflake melts.
     /// Its own function, so the selftest checks the same card the panel shows.
+    /// `warm` false: the Mac is cool but programs queue for the chip (a sluggish Mac); only the queued form applies.
     static func warmCard(busiest: (String, Double)?, memoryFull: Bool, together: [BusyGroup]? = nil, queue: (ready: Double, cores: Int)? = nil,
-                         chromeLinked: Bool = false, cooledApps: Set<pid_t> = [], now: Date) -> Card {
-        let memory = memoryFull ? "Apps and programs also use almost all of its memory, so your Mac moves data between memory and storage, which adds work and some heat." : nil
+                         chromeLinked: Bool = false, cooledApps: Set<pid_t> = [], warm: Bool = true, now: Date) -> Card {
+        // on a cool Mac the work, not the heat: nothing says heat to a Mac macOS calls a normal temperature
+        let memory = memoryFull ? "Apps and programs also use almost all of its memory, so your Mac moves data between memory and storage, which adds work" + (warm ? " and some heat." : ".") : nil
         // more asked of the chip than it can do: programs wait their turn, so the advice is to find the biggest, not wait
         if let together, let q = queue {
             var card = Card(state: .working,
-                        CardTemplate("Your Mac", .words("is warm, and many programs together keep its chip fully busy"), .everythingSlower,
+                        CardTemplate("Your Mac", .words(warm ? "is warm, and many programs together keep its chip fully busy"
+                                                             : "is cool, but many programs together keep its chip fully busy"), .everythingSlower,
                                      evidence: [BusyGroup.sentence(together),
                                                 "About \(Int(q.ready.rounded())) tasks are ready to run, more than twice what the chip can run at once, so each waits its turn."].compactMap { $0 },
                                      effect: [memory ?? BusyGroup.leftAlone(together) ?? "None works hard for long enough to have a card of its own, but together they ask more than the chip can do."]),
@@ -1544,19 +1556,27 @@ public final class Watcher {
 
     /// The warm card as the panel shows it, from the chip's load (`MacState.chipLoad`). A cause of heat only in its busy
     /// form. With no load reading there is no warm card (see `macCards`), so it never guesses the load is light.
-    /// Everything it judges comes from one tick's state: the chip's load (`chipLoad`), tasks ready now (`readyNow`), the
-    /// cores, and memory. With the dial at Heavy and at least twice as many tasks ready as cores, programs wait their
-    /// turn: the card says everything is slower and recommends finding the biggest, rather than "This is normal" and
-    /// waiting. Nil with no load reading, so it never guesses the load is light.
+    /// Everything it judges comes from one tick's state: the chip's load (`chipLoad`), the queue held for a minute
+    /// (`heldQueue`), the cores, and memory. With the dial at Heavy and at least twice as many tasks ready as cores for a
+    /// minute, programs wait their turn: the card says everything is slower and recommends finding the biggest, rather
+    /// than "This is normal" and waiting. Nil with no load reading, so it never guesses the load is light.
     static func warmLive(_ s: MacState, together: [BusyGroup], busiest: (String, Double)?, chromeLinked: Bool = false,
                          cooledApps: Set<pid_t> = [], now: Date) -> LiveCard? {
         guard let load = s.chipLoad else { return nil }
+        // on a cool Mac only the queued form: a sluggish Mac gets the card for its causes even when it isn't warm, and it
+        // isn't counted as a cause of heat; a cool Mac whose programs don't queue gets none
+        let warm = s.thermal != "nominal"
         let busy = load >= ChipLoad.medium, memoryFull = s.memoryLevel != nil
-        let queue = queued(load: load, ready: s.readyNow, cores: s.cores) ? s.readyNow.map { (ready: $0, cores: s.cores) } : nil
-        var lc = LiveCard(id: "heat", pid: nil, card: warmCard(busiest: busiest, memoryFull: memoryFull, together: busy ? together : nil,
-                                                              queue: queue, chromeLinked: chromeLinked, cooledApps: cooledApps, now: now),
-                          details: [], reportSubject: busy ? "warm from many programs together" : "warm with no single cause")
-        lc.heatCause = busy
+        // the queue once it has lasted a minute, until 30 seconds without one (MacState.heldQueue, QueueHold), with the
+        // figure from the last tick it queued; while it's held the card keeps its queued form, even if the load has
+        // eased in those 30 seconds, so the card and its flames never disagree
+        let queue = s.heldQueue.map { (ready: $0, cores: s.cores) }
+        guard warm || queue != nil else { return nil }
+        var lc = LiveCard(id: "heat", pid: nil, card: warmCard(busiest: busiest, memoryFull: memoryFull, together: busy || queue != nil ? together : nil,
+                                                              queue: queue, chromeLinked: chromeLinked, cooledApps: cooledApps, warm: warm, now: now),
+                          details: [], reportSubject: !warm ? "slow from many programs together" : busy ? "warm from many programs together" : "warm with no single cause")
+        lc.heatCause = busy && warm
+        lc.slowsMac = queue != nil
         lc.aboutTheMac = true
         return lc
     }
@@ -1581,6 +1601,13 @@ public final class Watcher {
     static func busyWith(_ all: Set<pid_t>, playing: Set<pid_t>?, soundOpen: Set<pid_t>, incoming: BusyWith.Sample) -> Bool {
         BusyWith.playingSound(group: all, playing: playing, soundOpen: soundOpen)
             || !incoming.read || BusyWith.rate(group: all, in: incoming) >= BusyWith.downloadRate
+    }
+
+    /// This tick's `MacState.heldQueue`: the tick's queue test (`queued`) through the watcher's `QueueHold`, so the queue
+    /// counts once it has lasted a minute, and until 30 seconds without one.
+    static func holdQueue(_ s: MacState, _ hold: inout QueueHold, now: Date) -> Double? {
+        let q = s.chipLoad.map { queued(load: $0, ready: s.readyNow, cores: s.cores) } ?? false
+        return hold.update(ready: q ? s.readyNow : nil, now: now)
     }
 
     /// Whether programs wait their turn for the chip: the Chip load dial at Heavy, and at least twice as many tasks ready to
@@ -1637,11 +1664,23 @@ public final class Watcher {
             .filter { $0.cores >= 0.25 }.sorted { $0.cores != $1.cores ? $0.cores > $1.cores : $0.name < $1.name }
     }
 
+    /// Whether `macCards` builds the warm card (`warmLive`, which then picks its form): never while a program's own card
+    /// explains the load; on a warm Mac unless fast charging explains the heat; and whenever programs queue for the chip,
+    /// warm or cool, charging or not, since neither the temperature nor charging explains a queue.
+    /// From the same state `warmLive` reads, so the selftest checks the gate the panel uses.
+    static func wantsWarmCard(_ s: MacState, explained: Bool) -> Bool {
+        let warm = s.thermal != "nominal"
+        return !explained && ((warm && !fastCharging(s)) || s.heldQueue != nil)
+    }
+
+    /// More than 15 W into the battery: on a warm Mac, the charging card explains the heat.
+    static func fastCharging(_ s: MacState) -> Bool { s.charging && (s.batteryWatts ?? 0) > 15 }
+
     /// Cards about the Mac as a whole, which no single process explains.
     private func macCards(_ s: MacState, now: Date, explained: Bool) -> [LiveCard] {
         var out: [LiveCard] = []
         let warm = s.thermal != "nominal"
-        let fastCharging = s.charging && (s.batteryWatts ?? 0) > 15
+        let fastCharging = Watcher.fastCharging(s)
         if fastCharging, let w = s.batteryWatts, warm {
             var lc = LiveCard(id: "charging", pid: nil, card: Watcher.chargingCard(watts: w, now: now),
                               details: [], reportSubject: "fast charging adding heat")
@@ -1653,7 +1692,9 @@ public final class Watcher {
         // warm, and no busy process or charging to point to: say so, and what explains it, by the chip's load (the dial's
         // own number, from this same state): nothing works hard, or many programs together keep it busy. Not before the
         // load is read (the first 10 seconds, or the first tick after sleep), rather than guess it
-        if warm && !explained && !fastCharging {
+        // programs queued for the chip (a sluggish Mac): the same card for its causes, warm or cool, and even beside the
+        // charging card, since charging explains heat, never a queue; worded for a cool Mac when it isn't warm
+        if Watcher.wantsWarmCard(s, explained: explained) {
             let me = getpid()
             let top = tracks.filter { $0.key != me && $0.value.cores >= 0.25 }.max { $0.value.cores < $1.value.cores }
             let busiest = top.flatMap { t in Proc.path(t.key).map { (($0 as NSString).lastPathComponent, t.value.cores) } }

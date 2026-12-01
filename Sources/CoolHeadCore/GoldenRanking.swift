@@ -60,6 +60,7 @@ enum GoldenRanking {
     warm-together · - · working · → none · quit-200, cooler-100, busy
     warm-saturated · - · working · → cooler-100 · cooler-100, quit-200, saver, busy
     warm-saturated-chrome · - · working · → cooler-400 · cooler-400, sleep, busy
+    cool-saturated · - · working · → cooler-100 · cooler-100, quit-200, saver, busy
     memory-leaking-app · - · unknown · → reopen · reopen, quit2
     memory-ollama-model · - · unknown · → unload · unload, quit2, lookup
     memory-low-disk-xcode · - · unknown · → builddata · builddata, quit, disk
