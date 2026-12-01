@@ -168,8 +168,8 @@ struct SettingsView: View {
 }
 
 /// A choice of a few, drawn as Cool Head for Chrome draws Effort and Appearance (popup.css, .choices): a pill on the card
-/// with an edge and the choices in a row, each with its symbol. The chosen one is white on the deep blue of the open tool
-/// (7:1 or more; in dark, with an edge in the accent, since the deep blue meets the dark card at 2:1). The first choice is
+/// with an edge 3:1 on it and the choices in a row, each with its symbol. The chosen one is white on the deep blue of the
+/// open tool (7:1 or more; in dark, with an edge in the accent, since the deep blue meets the dark card at 2:1). The first is
 /// the default, which follows something else (System follows the Mac): it is set apart, as the extension's Auto is, by a
 /// faint fill that stays when another is chosen, so its place still shows, and a divider after it. Thin dividers, 3:1
 /// on the pill, stand between the others. Each choice is a button, so the keyboard reaches it as it reaches every button
@@ -184,9 +184,10 @@ struct PillPicker: View {
     @Binding var choice: String
     let options: [Option]
 
-    /// The extension's colors for the pill, so the two look alike: its edge, the dividers, and the default's faint fill.
-    static let edge = Ink.dynamic(0xE3E3E3, 0x474747)
-    static let divider = Ink.dynamic(0x8A8A8A, 0x8C8C8C)
+    /// The extension's colors for the pill, so the two look alike: its edge and dividers in its control-edge gray (--control),
+    /// 3:1 or more on the card in light and dark, and the default's faint fill.
+    static let edge = Ink.dynamic(0x8A8A8A, 0x8C8C8C)
+    static let divider = edge
     static let defaultFill = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.085) : NSColor(white: 0, alpha: 0.06)
     })
