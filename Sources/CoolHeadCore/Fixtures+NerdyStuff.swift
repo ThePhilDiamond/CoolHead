@@ -40,6 +40,7 @@ extension Fixture {
         let plain = Card(state: .working, headline: "", explanation: "", fixes: [Fix.guide("air", "Give it air", "This shows how.", steps: ["Move it."], recommended: true)])
         out.append(("charging", made("charging", card: plain, NerdyStuff.charging(warmMac, card: plain, now: now))))
         out.append(("heat", made("heat", card: plain, NerdyStuff.warm(warmMac, card: plain, busiest: (1...9).map { ("p\($0)", 0.9 - Double($0) / 20) }, now: now))))
+        out += warmLiveSamples(now)
         // memory, with the samples' own groups and a few more, so the list is cut at five
         // the same card as Wording's memory-chrome sample (its MacState and Chrome group), so a screenshot's Nerdy stuff
         // matches the card drawn above it; the readings Nerdy stuff shows are added after the card is made

@@ -56,6 +56,8 @@ enum GoldenRanking {
     disguise-macos-name · disguise · unknown · → remove · remove, share
     disguise-apple-label · disguise · unknown · → remove · remove, share
     disguise-protection-off · disguise · unknown · → protect · protect, reinstall, share
+    warm-calm · - · working · → air · air
+    warm-together · - · working · → none · busy
     memory-leaking-app · - · unknown · → reopen · reopen, quit2
     memory-ollama-model · - · unknown · → unload · unload, quit2, lookup
     memory-low-disk-xcode · - · unknown · → builddata · builddata, quit, disk

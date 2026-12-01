@@ -261,8 +261,10 @@ public struct NerdyStuff {
     }
 
     /// Warm with no single cause, with the busiest programs, by cores, as name and cores.
-    public static func warm(_ s: MacState, card c: Card, busiest: [(String, Double)], now: Date, log: [Watcher.LogEntry] = [], key: String = "") -> NerdyStuff {
-        var n = facts([], source: .thermal, verdict: ["Warm with no single cause: macOS says warm or hotter, and no busy program or fast charging explains it."],
+    public static func warm(_ s: MacState, card c: Card, busiest: [(String, Double)], load: Double? = nil, now: Date, log: [Watcher.LogEntry] = [], key: String = "") -> NerdyStuff {
+        // the chip's load decides which form the card takes (see Watcher.warmCard), so its figure is shown beside the rule
+        let rule = load.map { l in "Chip load in about the last 30 seconds: \(Int((l * 100).rounded()))%. From \(Int(ChipLoad.medium * 100))%, the card says many programs together keep the chip busy; under it, that nothing works hard." }
+        var n = facts([], source: .thermal, verdict: ["Warm with no single cause: macOS says warm or hotter, and no program busy for more than a minute, and no fast charging, explains it."] + [rule].compactMap { $0 },
                       card: c, before: mac(s, [.heat, .pressure, .moved, .battery, .power], at: now), log: log, key: key)
         if !busiest.isEmpty { n.lists.append(List("Busiest, by cores (\(Source.coolHead.rawValue))", busiest.map { String(format: "%.2f  %@", $0.1, $0.0) })) }
         return n

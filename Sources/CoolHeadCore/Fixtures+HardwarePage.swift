@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Checks for the Hardware tool's page (see HardwarePage.swift): the verdict puts the worst finding first and never
@@ -118,20 +119,53 @@ extension Fixture {
         let dg3 = labels == ["Chip load", "Memory", "Chip temp", "Battery temp", "Drive temp"]
         review.append(("dial-steps", dg1 && dg2 && dg3, (chips + mems).map { "\($0.label) \($0.text) at \($0.needle.map { String(format: "%.2f", $0) } ?? "none")" }.joined(separator: ", ")))
 
-        // chip load over the last ten readings: a moment's spike doesn't move the dial; a sustained load does; old readings
-        // drop off; closing the panel forgets them
-        var avg = HardwarePage.LoadAverage()
-        let empty = avg.value == nil
-        for _ in 0..<9 { avg.add(0.1) }
-        avg.add(1.0)
-        let spike = HardwarePage.chip(busy: avg.value).text
-        for _ in 0..<12 { avg.add(0.9) }
-        let sustained = HardwarePage.chip(busy: avg.value).text, kept = avg.readings.count
-        avg.add(1.5)
-        let clamped = avg.readings.last == 1.0
-        avg.clear()
-        let a1 = empty && spike == "Light" && sustained == "Heavy" && kept == HardwarePage.LoadAverage.span && clamped && avg.value == nil
-        review.append(("chip-load-average", a1, "spike \(spike), sustained \(sustained), kept \(kept), cleared \(avg.value == nil)"))
+        // chip load (ChipLoad): busy ticks over all ticks of the readings in about the last 30 seconds, so weighted by
+        // time; a moment's spike doesn't move the dial, a sustained load does, a reading over a sliver of time counts for
+        // that sliver only, a reading older than the window never stands for now, a reading after a longer gap is a new
+        // baseline, and a 32-bit counter that wraps still gives its true count
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        // ticks as macOS gives them (user, system, idle, nice), advanced by `ticks` at `share` busy, wrapping as it does
+        final class Ticks {
+            var c: [UInt32]
+            init(user: UInt32 = 0, idle: UInt32 = 0) { c = [user, 0, idle, 0] }
+            func advance(_ ticks: UInt32, _ share: Double) -> [UInt32] {
+                let busy = UInt32((Double(ticks) * share).rounded())
+                c[0] = c[0] &+ busy; c[2] = c[2] &+ (ticks - busy); return c
+            }
+        }
+        func feed(_ load: ChipLoad, _ k: Ticks, _ steps: [(at: Double, ticks: UInt32, share: Double)]) {
+            for s in steps { load.add(ticks: k.advance(s.ticks, s.share), now: t0.addingTimeInterval(s.at)) }
+        }
+        let l1 = ChipLoad(), k1 = Ticks(), empty = l1.value(now: t0) == nil
+        l1.add(ticks: k1.c, now: t0)
+        let baselineOnly = l1.value(now: t0) == nil
+        feed(l1, k1, (1...9).map { (Double($0) * 3, 300, 0.1) } + [(30, 300, 1.0)])
+        let spike = HardwarePage.chip(busy: l1.value(now: t0.addingTimeInterval(30))).text
+        let l2 = ChipLoad(), k2 = Ticks()
+        l2.add(ticks: k2.c, now: t0)
+        feed(l2, k2, (1...3).map { (Double($0) * 10, 1000, 0.9) })
+        let sustained = HardwarePage.chip(busy: l2.value(now: t0.addingTimeInterval(30))).text
+        let stale = l2.value(now: t0.addingTimeInterval(61)) == nil
+        // a steady 45% over three 10-second readings, then a reading 10 ms later over one tick, all busy: still 45%
+        let l3 = ChipLoad(), k3 = Ticks()
+        l3.add(ticks: k3.c, now: t0)
+        feed(l3, k3, (1...3).map { (Double($0) * 10, 1000, 0.45) } + [(30.01, 1, 1.0)])
+        let sliver = l3.value(now: t0.addingTimeInterval(30.01)) ?? -1
+        // an hour's gap: no reading for it, and the next counts from the new baseline
+        let l4 = ChipLoad(), k4 = Ticks()
+        l4.add(ticks: k4.c, now: t0)
+        feed(l4, k4, [(3600, 360_000, 0.95)])
+        let gapIgnored = l4.value(now: t0.addingTimeInterval(3600)) == nil
+        feed(l4, k4, [(3610, 1000, 0.2)])
+        let afterGap = l4.value(now: t0.addingTimeInterval(3610)) ?? -1
+        // the user counter wraps past 2^32 between readings
+        let l5 = ChipLoad(), k5 = Ticks(user: UInt32.max - 99, idle: 5000)
+        l5.add(ticks: k5.c, now: t0)
+        feed(l5, k5, [(10, 300, 2.0 / 3)])
+        let wrapped = l5.value(now: t0.addingTimeInterval(10)) ?? -1
+        let a1 = empty && baselineOnly && spike == "Light" && sustained == "Heavy" && stale && abs(sliver - 0.45) < 0.001
+            && gapIgnored && abs(afterGap - 0.2) < 0.001 && abs(wrapped - 2.0 / 3) < 0.001
+        review.append(("chip-load-reading", a1, "baseline only \(baselineOnly), spike \(spike), sustained \(sustained), stale \(stale), sliver \(String(format: "%.4f", sliver)), gap ignored \(gapIgnored), after gap \(String(format: "%.3f", afterGap)), wrapped \(String(format: "%.3f", wrapped))"))
 
         // the battery's or drive's own heat counts toward the snowflake, the title, and the menu bar icon, whatever the
         // chip says and whether or not its card is on the list; warmth while charging is expected; the battery on a tie
@@ -213,15 +247,85 @@ extension Fixture {
                  HardwarePage.heat(chipC: 55, thermal: "nominal", batteryC: 46, driveC: 34),          // hot battery
                  HardwarePage.heat(chipC: 55, thermal: "nominal", batteryC: 42, charging: true),      // warm, charging: chip
                  HardwarePage.heat(chipC: 55, thermal: "nominal", batteryC: 42),                      // warm, not charging
-                 HardwarePage.heat(chipC: 90, thermal: "serious", batteryC: 42),                      // a tie: chip
+                 HardwarePage.heat(chipC: 75, thermal: "fair", batteryC: 42),                         // a tie, both warm: chip
                  HardwarePage.heat(chipC: 55, thermal: "nominal", driveC: 72),                        // warm drive
                  HardwarePage.heat(chipC: nil, thermal: "nominal", batteryC: 31)]                     // no chip reading
         let h1 = h.map { $0?.name ?? "none" } == ["Chip temperature", "Battery temperature", "Chip temperature", "Battery temperature", "Chip temperature", "Drive temperature", "Battery temperature"]
             && h.map { $0?.level ?? -1 } == [0, 2, 0, 1, 1, 1, 0]
         review.append(("heat-ring-part", h1, h.map { "\($0?.name ?? "none") \($0?.text ?? "") level \($0?.level ?? -1)" }.joined(separator: ", ")))
+        // one heat scale: the chip's dial and the panel's title take the same step from macOS's thermal state, so "Running
+        // warm" never sits over a green dial (30 November 2026: fair read "Running warm" beside a green 163°F)
+        let steps = ["nominal", "fair", "serious", "critical"]
+        let dial = steps.map { HardwarePage.heat(chipC: 70, thermal: $0)?.level ?? -1 }
+        let title = steps.map { ["Running warm": 1, "Running hot": 2][HardwarePage.heatTitle(thermal: $0, partHeat: nil) ?? ""] ?? 0 }
+        review.append(("heat-dial-matches-title", dial == [0, 1, 2, 2] && dial == title, "dial \(dial), title \(title)"))
+        // the Hardware page's tiles on the dial's scales: the chip by macOS's steps, the battery's warmth expected while
+        // it charges, the drive warm from 70°C
+        func tileLevels(_ thermal: String, battery: Double, charging: Bool, drive: Int) -> [Int] {
+            var r = HardwarePage.sample(); r.chipC = 70; r.battery?.temperatureC = battery; r.battery?.charging = charging; r.drive?.temperatureC = drive
+            return HardwarePage.parts(r, thermal: thermal).first { $0.kind == .temps }?.tiles.map(\.level) ?? []
+        }
+        let tileCases = [tileLevels("nominal", battery: 31, charging: false, drive: 34), tileLevels("fair", battery: 42, charging: true, drive: 34),
+                         tileLevels("serious", battery: 42, charging: false, drive: 72), tileLevels("critical", battery: 46, charging: true, drive: 34)]
+        let dialCases = [HardwarePage.heat(chipC: 70, thermal: "fair", batteryC: 42, charging: true)?.level, HardwarePage.heat(chipC: 70, thermal: "nominal", batteryC: 42, charging: true)?.level]
+        review.append(("hardware-tiles-match-dial", tileCases == [[0, 0, 0], [1, 0, 0], [2, 1, 1], [2, 2, 0]] && dialCases == [1, 0], "tiles \(tileCases), dial \(dialCases)"))
+
+        // warm with no card of its own: the card follows the chip's load, the dial's own reading. Light (or not read yet):
+        // nothing works hard, calm, not a cause of heat, so the title doesn't count it and the header doesn't say
+        // something adds heat. From Medium: many programs together, a cause of heat. Never counted as a job.
+        let groups = [Watcher.BusyGroup(name: "Terminal", cores: 2.9, started: true), Watcher.BusyGroup(name: "nehelper", cores: 0.6, macOS: true)]
+        let loads = [0.0, 0.2, 0.49, 0.5, 0.86]
+        let warmCards = loads.map { Watcher.warmLive(load: $0, together: groups, busiest: nil, memoryFull: false, now: now) }
+        let forms = warmCards.map { $0.card.headline.contains("many programs together") ? "together" : $0.card.headline.contains("nothing works hard") ? "calm" : "?" }
+        let causes = warmCards.map(\.heatCause), macWide = warmCards.allSatisfy(\.aboutTheMac)
+        let watcher = Watcher()
+        let headers = [warmCards[1], warmCards[4]].map { HardwarePage.running(thermal: "fair", signs: watcher.signs([$0]), fans: nil) }
+        let w1 = forms == ["calm", "calm", "calm", "together", "together"] && causes == [false, false, false, true, true] && macWide
+            && headers[0].meaning == "Warm, but at full speed." && headers[0].icon == 0
+            && headers[1].meaning == "Your Mac is warm, and something running is adding to the heat." && headers[1].icon == 1
+            && warmCards[4].card.explanation.contains("Terminal, with the programs it started, uses about 3 cores, and nehelper, a part of macOS, uses about 60% of one core.")
+        review.append(("warm-card-follows-load", w1, "forms \(forms), causes \(causes), headers \(headers.map { "\($0.icon) \($0.meaning)" })"))
+
+        // what's busy, by the app that started it: an app with its children summed and said to have started them, an app
+        // on its own not, a program of macOS's named as such, under a quarter of a core left out, busiest first; the
+        // card's sentence names one or two
+        let progs = [Watcher.BusyProgram(pid: 10, name: "Claude", cores: 0.1, app: (10, "Claude")),
+                     Watcher.BusyProgram(pid: 11, name: "bash", cores: 0.8, app: (10, "Claude")),
+                     Watcher.BusyProgram(pid: 12, name: "swift-frontend", cores: 2.1, app: (10, "Claude")),
+                     Watcher.BusyProgram(pid: 20, name: "Safari", cores: 0.4, app: (20, "Safari")),
+                     Watcher.BusyProgram(pid: 30, name: "nehelper", cores: 0.6, macOS: true),
+                     Watcher.BusyProgram(pid: 40, name: "train.py", cores: 0.3),
+                     Watcher.BusyProgram(pid: 50, name: "mds", cores: 0.2, macOS: true)]
+        let made = Watcher.busyGroups(progs)
+        let lines = [Watcher.BusyGroup.sentence(Array(made.prefix(1))), Watcher.BusyGroup.sentence([made[2], made[3]]), Watcher.BusyGroup.sentence([])]
+        let g1 = made.map(\.name) == ["Claude", "nehelper", "Safari", "train.py"] && abs(made[0].cores - 3.0) < 0.001 && made[0].started
+            && !made[2].started && made[1].macOS && !made[3].macOS
+            && lines == ["Claude, with the programs it started, uses about 3 cores.", "Safari uses about 40% of one core, and train.py uses about 30% of one core.", nil]
+        // the live walk, on this selftest's own parent: one group, its cores, and named by the first app above it (said to
+        // have started it) or by itself; a program that has exited is left out
+        var live: [pid_t: Watcher.Track] = [getppid(): Watcher.Track(cpu: 0, written: 0, cores: 1.0)]
+        live[pid_t(Int32.max - 7)] = Watcher.Track(cpu: 0, written: 0, cores: 2.0)
+        let walked = Watcher.busyGroups(live, me: getpid())
+        let ownName = Proc.path(getppid()).map { ($0 as NSString).lastPathComponent } ?? Proc.bsd(getppid())?.name
+        let appNames = Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName))
+        let g2 = walked.count == 1 && abs((walked.first?.cores ?? 0) - 1.0) < 0.001
+            && (walked.first.map { $0.started ? appNames.contains($0.name) : $0.name == ownName } ?? false)
+        review.append(("busy-groups", g1 && g2, made.map { "\($0.name) \($0.cores)" }.joined(separator: ", ") + " | " + lines.map { $0 ?? "nil" }.joined(separator: " | ") + " | live \(walked.map { "\($0.name) \($0.cores) started \($0.started)" })"))
         return review
     }
 
-    /// No sample cards of its own for `coolhead wording`.
-    static func hardwarePageSamples(_ now: Date) -> [(String, Card)] { [] }
+    /// The warm card in both forms, made up: nothing works hard (a light chip), and many programs together (a busy one).
+    static func hardwarePageSamples(_ now: Date) -> [(String, Card)] { warmLiveSamples(now).map { ($0.0, $0.1.card) } }
+    /// The same, as the panel shows them, so a screenshot's title and snowflake follow the card (see PanelView).
+    static func warmLiveSamples(_ now: Date) -> [(String, LiveCard)] {
+        let together = [Watcher.BusyGroup(name: "Terminal", cores: 2.9, started: true), Watcher.BusyGroup(name: "nehelper", cores: 0.6, macOS: true),
+                        Watcher.BusyGroup(name: "Google Chrome", cores: 0.4, started: true)]
+        var mac = MacState(); mac.thermal = "fair"; mac.memoryPressure = "normal"
+        let busiest = [("Terminal", 0.4), ("bash", 0.38), ("nehelper", 0.3), ("mds_stores", 0.2)]
+        return [("warm-calm", 0.18), ("warm-together", 0.86)].map { id, load in
+            var lc = Watcher.warmLive(load: load, together: together, busiest: busiest[0], memoryFull: false, now: now)
+            lc.nerdy = NerdyStuff.warm(mac, card: lc.card, busiest: busiest, load: load, now: now)
+            return (id, lc)
+        }
+    }
 }

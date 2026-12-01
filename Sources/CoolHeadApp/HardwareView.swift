@@ -8,7 +8,7 @@ import SwiftUI
 struct HardwareView: View {
     let close: () -> Void
     @State private var showDiagnostics = false
-    @ObservedObject private var load = ChipLoad.shared
+    @ObservedObject private var load = PanelReadings.shared
 
     /// This Mac's hardware report, or in a screenshot made-up hardware (never this Mac's own).
     var report: HardwareReport? {
@@ -16,9 +16,12 @@ struct HardwareView: View {
             var r = HardwarePage.sample(kind); if !MacOutline.laptop { r.battery = nil }; return r
         }
         if PanelView.sampleSnapshot { var r = HardwarePage.sample(); if !MacOutline.laptop { r.battery = nil }; return r }
-        // the chip's temperature is the heat dial's live one, not the report's (read up to 10 minutes ago)
+        // the chip's temperature is the heat dial's live one, not the report's (read up to 10 minutes ago), and the
+        // battery's the live one the dial uses too, with whether it charges, so each tile takes the dial's color
         var r = HardwareWatch.shared.report
         if let c = load.chipC { r?.chipC = c }
+        let mac = Watcher.shared.mac
+        if let b = mac.batteryTempC, r?.battery != nil { r?.battery?.temperatureC = b; r?.battery?.charging = mac.charging }
         return r
     }
 
@@ -74,7 +77,7 @@ struct HardwareView: View {
                     }
                 }
                 storage
-                VStack(spacing: 10) { ForEach(HardwarePage.parts(r), id: \.kind) { part($0) } }
+                VStack(spacing: 10) { ForEach(HardwarePage.parts(r, thermal: RunningStrip.snapshotThermal ?? Watcher.shared.mac.thermal), id: \.kind) { part($0) } }
             } else {
                 Text("Checking the hardware…").foregroundStyle(Ink.muted)
                 storage
@@ -218,7 +221,7 @@ struct RunningStrip: View {
     var extra: CGFloat = 0
     /// The cards are on screen, with no tool open over them (HardwarePage.Signs.cardsInView).
     var cardsInView = true
-    @ObservedObject private var load = ChipLoad.shared
+    @ObservedObject private var load = PanelReadings.shared
     /// The dials are a setting, off to start: the snowflake and its words say how the Mac is without them, and someone
     /// who doesn't know or care what the figures mean gets less clutter.
     nonisolated static let gaugesKey = "showGauges"
@@ -230,6 +233,7 @@ struct RunningStrip: View {
         switch ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_RUNNING"] {
         case "hot": return "serious"
         case "fire": return "critical"
+        case "warm", "warm-busy": return "fair"
         case .some: return "nominal"
         case nil: return PanelView.limitedSnapshot ? "nominal" : nil
         }
@@ -256,6 +260,7 @@ struct RunningStrip: View {
         let chipC: Double? = switch snapshot {
         case "hot": 92
         case "fire": 104
+        case "warm", "warm-busy": 73
         case .some: 55
         case nil: PanelView.limitedSnapshot ? 55 : load.chipC
         }
@@ -265,10 +270,11 @@ struct RunningStrip: View {
         switch snapshot {
         case "hot": return [HardwarePage.chip(busy: 0.62), memory ?? HardwarePage.memory(pressure: "warning")] + heat
         case "fire": return [HardwarePage.chip(busy: 0.93), memory ?? HardwarePage.memory(pressure: "critical")] + heat
+        case "warm-busy": return [HardwarePage.chip(busy: 0.86), memory ?? HardwarePage.memory(pressure: "normal")] + heat
         case .some: return [HardwarePage.chip(busy: 0.18), memory ?? HardwarePage.memory(pressure: "normal")] + heat
         case nil:
             if PanelView.limitedSnapshot { return [HardwarePage.chip(busy: 0.18), memory ?? HardwarePage.memory(pressure: "normal")] + heat }
-            return [HardwarePage.chip(busy: load.average.value), HardwarePage.memory(watcher.mac)] + heat
+            return [HardwarePage.chip(busy: watcher.mac.chipLoad), HardwarePage.memory(watcher.mac)] + heat
         }
     }
 
@@ -383,27 +389,23 @@ struct RunningStrip: View {
     }
 }
 
-/// The share of the chip's cores in use, from macOS's own counters, averaged over about the last 30 seconds, and the
-/// chip's temperature (ChipTemperature), read every 3 seconds while the panel is open and not at all while it's closed.
+/// The chip's temperature (ChipTemperature), read every 3 seconds while the panel is open and not at all while it's
+/// closed. The chip's load is the watcher's (MacState.chipLoad), the number the warm card is made from.
 @MainActor
-final class ChipLoad: ObservableObject {
+final class PanelReadings: ObservableObject {
     /// One reading for the heat dial and the Hardware page's chip tile, so the two always agree. They didn't
     /// when the page showed the reading from its report, up to 10 minutes old, since the hottest sensor moves several
     /// degrees in seconds.
-    static let shared = ChipLoad()
-    /// Chip load over about the last 30 seconds (see HardwarePage.LoadAverage); empty until the second reading.
-    @Published var average = HardwarePage.LoadAverage()
+    static let shared = PanelReadings()
     /// The hottest chip sensor, for the heat dial (see ChipTemperature); nil where it can't be read.
     @Published var chipC: Double?
-    private var last: (busy: UInt64, total: UInt64)?
     private var timer: Timer?
 
     func start() {
         sample()
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in Task { @MainActor in self.sample() } }
     }
-    /// Stops reading and forgets the readings, so the next opening never shows an old load as now.
-    func stop() { timer?.invalidate(); timer = nil; last = nil; average.clear() }
+    func stop() { timer?.invalidate(); timer = nil }
 
     private func sample() {
         // about a twentieth of a second, so off the main thread
@@ -411,17 +413,6 @@ final class ChipLoad: ObservableObject {
             let c = ChipTemperature.read()
             DispatchQueue.main.async { self.chipC = c }
         }
-        var info = host_cpu_load_info()
-        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
-        let ok = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count) }
-        }
-        guard ok == KERN_SUCCESS else { return }
-        let t = info.cpu_ticks
-        let busyTicks = UInt64(t.0) + UInt64(t.1) + UInt64(t.3)          // user, system, nice
-        let total = busyTicks + UInt64(t.2)                               // plus idle
-        if let l = last, total > l.total { average.add(Double(busyTicks - l.busy) / Double(total - l.total)) }
-        last = (busyTicks, total)
     }
 }
 

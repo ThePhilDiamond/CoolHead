@@ -5,6 +5,9 @@ import IOKit
 /// The whole Mac's state right now: heat, power, battery and memory.
 public struct MacState {
     public var thermal: String = "unknown"           // nominal, fair, serious, critical (macOS's own words)
+    /// The chip's load over about the last 30 seconds (see ChipLoad), set by the watcher each tick with the cards it makes
+    /// from it, so the Chip load dial and the warm card judge one number; nil before the second reading or after a gap.
+    public var chipLoad: Double?
     public var batteryPercent: Int?
     public var charging = false
     public var onPower = false
