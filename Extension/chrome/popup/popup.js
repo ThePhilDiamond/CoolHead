@@ -4,6 +4,7 @@ import { render } from './render.js';
 import { applyLook } from '../src/logic/look.js';
 import { windowOnly } from '../src/logic/session.js';
 import * as W from '../src/logic/words.js';
+import { SAVED_CLOSE_MS } from '../src/logic/windows.js';
 
 const root = document.getElementById('app');
 const say = document.getElementById('say');
@@ -36,12 +37,21 @@ const ui = {
   // window (nothing to save, a tab not saved), shown in the dialog until it closes or Save is pressed again.
   saveDialog: false,
   windowSaid: null,
+  // Save and close pressed: 'saving' while the worker writes the folder, then 'saved' until the window closes, and
+  // the popup with it; null again if the save fails. One save at a time: a press meanwhile does nothing. Closing the
+  // dialog leaves it, so opening it again shows the save still going. windowSaved is the worker's answer, { said,
+  // name }, shown once saved.
+  windowSaving: null,
+  windowSaved: null,
 };
 const BOOKMARKS = { permissions: ['bookmarks'] };
 let view = null;
 let doneTimer = null;
 let toolRun = 0;  // the newest tool run, so an older run's result arriving late is said but not shown
+let savePressed = false;  // Save and close is waiting for Chrome's question about bookmarks
 const DONE_MS = 60000;
+// A popup still open this long after its window was saved isn't in that window: back to the list.
+const SAVED_GONE_MS = 3 * SAVED_CLOSE_MS;
 
 function ask(msg) {
   return chrome.runtime.sendMessage(msg).then((r) => {
@@ -242,15 +252,19 @@ const on = {
     const w = view.windows;
     const words = v.replace(/\s+/g, ' ').trim() || w.defaultWords;
     const line = root.querySelector('.savedas');
-    if (line) line.textContent = W.windowsSavedAs(W.windowFolderName(words, w.tabsHere, w.day));
+    if (line) line.textContent = W.windowsWillSaveAs(W.windowFolderName(words, w.tabsHere, w.day));
   },
   // The first time, Chrome asks about bookmarks; with tabs that have unsent typing or a call, the first press says so
-  // and the second closes. The window then closes, and this popup with it; the worker finishes the work.
+  // and the second saves. Once saved, the worker closes the window a moment later, and this popup with it. One press
+  // at a time: a press while Chrome asks, or while saving, does nothing (and the worker refuses a second save too).
   async saveWindow(words) {
+    if (ui.windowSaving || savePressed) return;
     if (!view.windows.granted) {
+      savePressed = true;
       const ok = await chrome.permissions.request(BOOKMARKS).catch(() => false);
+      if (ok) view = await ask({ type: 'view' }).catch(() => view);
+      savePressed = false;
       if (!ok) return;
-      view = await ask({ type: 'view' });
     }
     ui.windowSaid = null;
     if (view.windows.risky.length && !ui.windowRisky) {
@@ -259,13 +273,43 @@ const on = {
       announce(W.windowsRisky(view.windows.risky));
       return;
     }
-    // Saved, the window closes and the popup with it; still here, the save didn't go through, and the dialog says why.
-    const r = await act({ action: 'saveWindow', words, anyway: ui.windowRisky });
-    // A tab found risky only now (the view was a moment old) asks as the first press does, so the next press saves.
-    if (!ui.saveDialog || r.saved || !r.said) return;
-    if (!ui.windowRisky && r.view.windows.risky.length) ui.windowRisky = true;
-    else ui.windowSaid = r.said;
+    // Saving shows in Save and close's place, and focus moves there, since the button is gone.
+    ui.windowSaving = 'saving';
     draw();
+    root.querySelector('[data-key="window-saving"]')?.focus();
+    announce(W.windowsSaving(view.windows.tabsHere));
+    let r;
+    try {
+      r = await act({ action: 'saveWindow', words, anyway: ui.windowRisky });
+    } catch (e) {
+      console.error(e);
+      r = { said: W.WINDOWS_FAILED, saved: false, view };
+      announce(r.said);
+    }
+    // Saved: the dialog says so, and the worker closes the window, and this popup with it, a moment later. A popup
+    // in another window outlives it, and goes back to the list after a while.
+    if (r.saved) {
+      ui.windowSaving = 'saved';
+      ui.windowSaved = { said: r.said, name: r.name };
+      draw();
+      setTimeout(() => {
+        if (ui.windowSaving !== 'saved') return;
+        ui.windowSaving = null;
+        ui.windowSaved = null;
+        if (ui.saveDialog) on.closeDialog(); else draw();
+        refresh().catch(console.error);
+      }, SAVED_GONE_MS);
+      return;
+    }
+    // Not saved: Save and close comes back, with why in the dialog. A tab found risky only now (the view was a moment
+    // old) asks as the first press does, so the next press saves.
+    ui.windowSaving = null;
+    if (ui.saveDialog && r.said) {
+      if (!ui.windowRisky && r.view.windows.risky.length) ui.windowRisky = true;
+      else ui.windowSaid = r.said;
+    }
+    draw();
+    if (ui.saveDialog) root.querySelector('[data-key="window-save"]')?.focus();
   },
   // Asking in a row; Cancel puts focus back on the button that asked.
   askWindow(id, action) {

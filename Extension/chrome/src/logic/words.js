@@ -579,6 +579,8 @@ export const CLOSE_DIALOG = 'Cancel';
 export const WINDOWS_DESCRIBE = 'Describe it (optional)';
 export const WINDOWS_DESCRIBE_HINT = 'Trip planning';
 export const windowFolderName = (words, n, day) => `${words} · ${n} ${n === 1 ? 'tab' : 'tabs'} · ${day}`;
+// under the field, the folder's name as it will be; once saved, as it is
+export const windowsWillSaveAs = (name) => `Will be saved as "${name}"`;
 export const windowsSavedAs = (name) => `Saved as "${name}"`;
 export const WINDOWS_SAVE = 'Save and close';
 export const WINDOWS_SAVE_NOTE = 'A tab with unsent typing or a call asks first. The window closes only once its folder is saved.';
@@ -599,7 +601,10 @@ export const WINDOWS_SAVE_ANYWAY = 'Save and close anyway';
 export const windowsRisky = (titles) => `${titles.length === 1 ? 'A tab has' : `${titles.length} tabs have`} unsent typing or a call: ${titles.join(', ')}. Closing the window ends ${titles.length === 1 ? 'it' : 'them'}.`;
 export const WINDOWS_NOTHING = 'This window has no pages to save.';
 export const WINDOWS_FAILED = "Not every tab could be saved, so the window stays open.";
-export const windowsSaved = (words, n) => `Saved ${n} ${n === 1 ? 'tab' : 'tabs'} as "${words}" and closed the window.`;
+// in Save and close's place while the folder is written, then once it is, just before the window closes
+export const windowsSaving = (n) => `Saving ${n} ${n === 1 ? 'tab' : 'tabs'}…`;
+export const windowsSaved = (n) => `Saved ${n} ${n === 1 ? 'tab' : 'tabs'}. Closing the window.`;
+export const WINDOWS_SAVING_ALREADY = 'That window is already being saved.';
 export const windowsReopened = (n) => `Reopened ${n} ${n === 1 ? 'tab' : 'tabs'}, asleep until you click them.`;
 export const WINDOWS_REOPEN_FAILED = "Not every tab could be reopened, so the folder stays in your bookmarks.";
 export const WINDOWS_REMOVED = 'Removed the folder.';

@@ -280,6 +280,13 @@ button.tabtitle.show:hover svg { color: var(--accent); }
 
 /* Saved windows: the folder's whole name under the field, each saved window's row, and the question under a row */
 .savedas { font-size: 12px; color: var(--muted); margin: 6px 0 0; overflow-wrap: anywhere; }
+/* Save and close pressed: in the button's place and at its height, a bar while saving, then a tick once saved */
+.saving { min-height: 36px; margin-top: 10px; display: flex; flex-direction: column; justify-content: center; }
+.saving:focus { outline: none; }
+.saving progress { display: block; width: 100%; height: 6px; accent-color: var(--accent); margin: 0 0 6px; }
+.saving p { display: flex; gap: 6px; align-items: flex-start; margin: 0; font-size: 13px; }
+.saving .ico { width: 16px; height: 16px; flex: none; color: var(--accent); stroke-width: 2.2; margin-top: 1px; }
+.field input[readonly] { color: var(--muted); }
 .savedwin .tabmain { flex: 1; }
 .savedwin .acts { display: flex; gap: 6px; flex: none; }
 .savedwin .iconbtn.bin { color: var(--muted); }
