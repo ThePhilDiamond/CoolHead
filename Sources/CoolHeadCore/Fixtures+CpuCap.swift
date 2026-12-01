@@ -156,35 +156,72 @@ extension Fixture {
         defer { end(a) }
         let limiter = CPULimiter()
         // the limiter narrows toward the amount a step a second, so it settles sooner on a quick Mac than on a busy test
-        // machine (a CI runner read 0.69 and 0.90 at a fixed 4 seconds, 25 November 2026): wait, up to 20 seconds,
-        // for two readings a second apart both within the level's range, and say how long it took
-        func settle(_ key: String, _ fits: (Double) -> Bool) -> (used: Double, seconds: Int) {
-            var inRow = 0, last = -1.0
-            for s in 1...20 {
-                Thread.sleep(forTimeInterval: 1)
-                last = limiter.snapshot[key]?.used ?? -1
-                inRow = fits(last) ? inRow + 1 : 0
-                if inRow == 2 { return (last, s) }
+        // machine (a CI runner read 0.69 and 0.90 at a fixed 4 seconds, 25 November 2026). Each second's use wanders on
+        // a busy runner, and each step answers the last second's, so one second high is followed by one low (main's CI
+        // passed on single seconds from 0.38 to 0.63, and on 30 November 2026 a fresh group never had two seconds in a
+        // row in range in 20 seconds). So the process's own CPU time is read every half second, and it holds the amount
+        // when what it used over the last 4 seconds is within the level's range, where a high second and the low one
+        // after it cancel out, and no half second of those 4 is more than 0.35 core from the amount, so a limit that
+        // swings (0.9 core one second, 0.1 the next) doesn't pass on its average: a whole-second read can straddle the
+        // limiter's own second, half high and half low, but each second has a half second that doesn't. Nothing is
+        // counted from its first 4 seconds: the first measurement only starts the count, and each step after it at most
+        // halves or doubles the share (CPULimiter.nextShare), so from full speed it takes until about then to narrow to
+        // Barely running, and a window across the narrowing reads between the two (0.29 to 0.61 on this Mac when it was
+        // counted). Up to 20 seconds; it says how long it took, and the share the limiter had set (100% means it was
+        // not holding the process back: the Mac gave it less than the amount).
+        let warmUp = 4.0, window = 4.0, step = 0.5, swing = 0.35
+        struct Reading { var used = -1.0, seconds = 0.0, share = -1.0, steady = false, widest = 0.0, gone: String? = nil }
+        func settle(_ key: String, _ p: Process, amount: Double, _ fits: (Double) -> Bool) -> Reading {
+            // times from the clock that only moves forward (systemUptime), not the wall clock
+            var times: [(at: TimeInterval, cpu: Double)] = [], r = Reading()
+            func rate(_ a: (at: TimeInterval, cpu: Double), _ b: (at: TimeInterval, cpu: Double)) -> Double {
+                (b.cpu - a.cpu) / max(0.001, b.at - a.at)
             }
-            return (last, 20)
+            let reads = Int((window / step).rounded()), start = ProcessInfo.processInfo.systemUptime
+            for _ in 1...Int((20 / step).rounded()) {
+                Thread.sleep(forTimeInterval: step)
+                r.seconds = ProcessInfo.processInfo.systemUptime - start
+                guard r.seconds >= warmUp else { continue }
+                guard let u = Proc.usage(p.processIdentifier) else { r.gone = "the busy loop had gone"; return r }
+                times.append((ProcessInfo.processInfo.systemUptime, u.cpuSeconds))
+                guard times.count > reads else { continue }
+                let span = Array(times.suffix(reads + 1))
+                let halves = zip(span, span.dropFirst()).map { rate($0, $1) }
+                r.used = rate(span[0], span[reads])
+                r.widest = halves.max { abs($0 - amount) < abs($1 - amount) } ?? r.used
+                r.steady = abs(r.widest - amount) <= swing + 1e-9   // 0.55 at Barely running is 0.35000000000000003 off
+                r.share = limiter.snapshot[key]?.share ?? -1
+                if fits(r.used) && r.steady { return r }
+            }
+            return r
         }
         let barelyFits = { (u: Double) in u > 0 && u < 0.35 }, slowFits = { (u: Double) in abs(u - 0.5) < 0.15 }
         let pid = a.processIdentifier
         limiter.set("a", pids: [pid], trust: nil, root: pid, level: .barely)
-        let barely = settle("a", barelyFits)
+        let barely = settle("a", a, amount: 0.2, barelyFits)
         limiter.set("a", pids: [pid], trust: nil, root: pid, level: .slow)
-        let change = settle("a", slowFits)
+        let change = settle("a", a, amount: 0.5, slowFits)
         limiter.remove("a")
-        var fresh = (used: -1.0, seconds: 0)
+        // ended before the fresh group starts: let go, it would keep a core busy beside it (on 30 November 2026 it
+        // still ran while the fresh group read 0.30 core on a CI runner)
+        end(a)
+        var fresh = Reading(gone: "could not start a second busy loop")
         if let b = busyLoop() {
             let bp = b.processIdentifier
             limiter.set("b", pids: [bp], trust: nil, root: bp, level: .slow)
-            fresh = settle("b", slowFits)
+            fresh = settle("b", b, amount: 0.5, slowFits)
             limiter.remove("b")
             end(b)
         }
-        let ok = barelyFits(barely.used) && slowFits(change.used) && slowFits(fresh.used)
-        func say(_ r: (used: Double, seconds: Int)) -> String { String(format: "%.2f", r.used) + " core after \(r.seconds) s" }
+        let ok = barelyFits(barely.used) && barely.steady && slowFits(change.used) && change.steady
+            && slowFits(fresh.used) && fresh.steady
+        func say(_ r: Reading) -> String {
+            let after = String(format: " after %.1f s", r.seconds)
+            if let g = r.gone { return "no reading: " + g + (r.seconds > 0 ? after : "") }
+            return String(format: "%.2f core over %g s,", r.used, window) + after
+                + (r.steady ? "" : String(format: ", one half second at %.2f", r.widest))
+                + (r.share < 0 ? "" : ", the limiter set to run it " + String(format: "%.0f", r.share * 100) + "% of the time")
+        }
         return ("cpu-limit-holds-the-amount", ok,
                 "Barely running \(say(barely)); then Slow and steady \(say(change)); a fresh group at Slow and steady \(say(fresh))")
     }
