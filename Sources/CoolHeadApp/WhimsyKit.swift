@@ -10,55 +10,100 @@ enum WhimsySnapshot {
 }
 
 /// "Whimsy" itself (docs/ANIMATION.md): plain type while off; with the pointer on it, its letters wiggle and sparkles
-/// twinkle round it, an invitation; on, gold letters in Luminari, a medieval hand that comes with every Mac, with a band
-/// of light passing across every 2.4 seconds and sparkles. It runs only while it shows, and stands still with Reduce
-/// motion. Its line keeps the on look's height either way, so turning it on never moves the page.
+/// twinkle round it, an invitation. On, an illuminated capital, as in a medieval manuscript: a gold W in Luminari (a
+/// medieval hand that comes with every Mac) on a deep blue square with a gold rim, then "himsy" in ink with a thin gold
+/// edge, and a shine running along the edge every 2.4 seconds that widens and brightens the gold where it passes. The ink
+/// is dark on light and parchment on dark, so the word reads at every moment of the shine. It runs only while it shows,
+/// and stands still with Reduce motion. Its line keeps the on look's height either way, so turning it on never moves
+/// the page.
 struct WhimsyWord: View {
     let on: Bool
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.colorScheme) private var scheme
+    @ObservedObject private var focus = PanelFocus.shared
     static let regalFont = Font.custom("Luminari-Regular", size: 17)
+    static let capitalFont = Font.custom("Luminari-Regular", size: 19)
+    static let blue = Color(red: 0.10, green: 0.20, blue: 0.50)
+    static let rimGold = Color(red: 0.80, green: 0.60, blue: 0.16)
+    static let keyline = Color(red: 0.12, green: 0.11, blue: 0.10)
 
     var body: some View {
         let pointed = hovering || WhimsySnapshot.hover
         let lively = on || pointed
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !lively || still)) { tl in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !lively || still || !focus.visible)) { tl in
             let t = WhimsySnapshot.t ?? tl.date.timeIntervalSinceReferenceDate
             ZStack(alignment: .leading) {
-                // the on look's room, always: Luminari's line is taller than the plain one
-                Text("Whimsy").font(Self.regalFont).hidden()
-                let wiggle = pointed && !still
-                let letters = HStack(spacing: on ? 0.6 : 0) {
-                    ForEach(Array("Whimsy".enumerated()), id: \.offset) { i, ch in
-                        Text(String(ch))
-                            .font(on ? Self.regalFont : .callout)
-                            .rotationEffect(.degrees(wiggle ? 7 * sin(t * 9 + Double(i) * 1.1) : 0))
-                            .offset(y: wiggle ? -1.6 * sin(t * 9 + Double(i) * 0.8) : 0)
-                    }
-                }
+                // the on look's room, always, so turning it on never moves the page
+                illuminated(0.5).hidden()
                 Group {
-                    if on { letters.hidden().overlay { gold(t).mask(letters) } }
-                    else { letters.foregroundStyle(Ink.text) }
+                    if on { illuminated(shineAt(t)) } else { plain(t, wiggle: pointed && !still) }
                 }
                 .overlay { if lively { Sparkles(t: still ? 1.2 : t, dark: scheme == .dark).padding(-Sparkles.room) } }
             }
         }
         .onHover { hovering = $0 }
+        // one word for VoiceOver, never its letters one by one
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Whimsy")
     }
 
-    /// The letters' gold, with a band of light passing across: near white in dark mode; a paler gold in light mode, so
-    /// the letters never wash out into the page.
-    func gold(_ t: Double) -> some View {
+    /// Where the shine is, across the word: from just off the left to just off the right; in the middle with Reduce motion.
+    func shineAt(_ t: Double) -> Double { still ? 0.5 : (t.truncatingRemainder(dividingBy: 2.4) / 2.4) * 1.6 - 0.3 }
+
+    /// Off: plain type, its letters wiggling while the pointer is on it.
+    func plain(_ t: Double, wiggle: Bool) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array("Whimsy".enumerated()), id: \.offset) { i, ch in
+                Text(String(ch)).font(.callout)
+                    .rotationEffect(.degrees(wiggle ? 7 * sin(t * 9 + Double(i) * 1.1) : 0))
+                    .offset(y: wiggle ? -1.6 * sin(t * 9 + Double(i) * 0.8) : 0)
+            }
+        }
+        .foregroundStyle(Ink.text)
+    }
+
+    /// On: the illuminated capital and the gold-edged ink, the shine at `p` (0 the left edge, 1 the right).
+    func illuminated(_ p: Double) -> some View {
         let dark = scheme == .dark
-        let deep = dark ? Color(red: 0.85, green: 0.65, blue: 0.22) : Color(red: 0.55, green: 0.38, blue: 0.05)
-        let mid = dark ? Color(red: 1.0, green: 0.84, blue: 0.45) : Color(red: 0.78, green: 0.58, blue: 0.12)
-        let shine = dark ? Color(red: 1, green: 0.97, blue: 0.85) : Color(red: 0.90, green: 0.72, blue: 0.30)
-        // where the band is, from just off the left to just off the right; held in the middle with Reduce motion
-        let p = still ? 0.5 : (t.truncatingRemainder(dividingBy: 2.4) / 2.4) * 1.6 - 0.3
+        let ink = dark ? Color(red: 0.95, green: 0.92, blue: 0.84) : Color(red: 0.13, green: 0.12, blue: 0.20)
+        let capital = Text("W").font(Self.capitalFont)
+        let rest = Text("himsy").font(Self.regalFont)
+        // a band of light around the shine, for the edge's widening
+        let band = LinearGradient(stops: [.init(color: .clear, location: max(0, p - 0.18)), .init(color: .white, location: max(0, min(1, p))),
+                                          .init(color: .clear, location: min(1, p + 0.18))], startPoint: .leading, endPoint: .trailing)
+        return HStack(alignment: .lastTextBaseline, spacing: 1) {
+            capital.hidden().overlay { shine(p, bright: true).mask(capital) }
+                .padding(.horizontal, 3)
+                .background(RoundedRectangle(cornerRadius: 3).fill(Self.blue))
+                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Self.rimGold, lineWidth: 1))
+            ZStack {
+                // where the shine passes, a wider, brighter gold edge
+                ZStack { edge(rest, width: dark ? 1.7 : 1.4, fill: shine(p, bright: true)) }.mask(band)
+                // everywhere, a thin gold edge, brightest under the shine
+                edge(rest, width: dark ? 0.95 : 0.6, fill: shine(p, bright: false))
+                // on dark, a dark line between the gold and the pale ink, so the letters keep their shape in the glow
+                if dark { edge(rest, width: 0.45, fill: LinearGradient(colors: [Self.keyline, Self.keyline], startPoint: .leading, endPoint: .trailing)) }
+                rest.foregroundStyle(ink)
+            }
+        }
+    }
+
+    /// The word drawn in gold a hair out in every direction, under its ink: a gold edge.
+    func edge(_ word: Text, width: Double, fill: LinearGradient) -> some View {
+        ForEach(0..<12, id: \.self) { i in
+            let a = Double(i) * .pi / 6
+            word.hidden().overlay { fill.mask(word) }.offset(x: width * cos(a), y: width * sin(a))
+        }
+    }
+
+    /// Gold with a band of light at `p`: bright for the capital and the widened edge, a deeper gold for the thin edge.
+    func shine(_ p: Double, bright: Bool) -> LinearGradient {
+        let deep = bright ? Color(red: 0.85, green: 0.65, blue: 0.22) : Self.rimGold
+        let mid = bright ? Color(red: 1.0, green: 0.84, blue: 0.45) : Color(red: 0.95, green: 0.78, blue: 0.32)
+        let light = Color(red: 1, green: 0.97, blue: 0.82)
         return LinearGradient(stops: [.init(color: deep, location: 0), .init(color: mid, location: max(0, p - 0.15)),
-                                      .init(color: shine, location: max(0, min(1, p))),
+                                      .init(color: light, location: max(0, min(1, p))),
                                       .init(color: mid, location: min(1, p + 0.15)), .init(color: deep, location: 1)],
                               startPoint: .leading, endPoint: .trailing)
     }
@@ -138,6 +183,8 @@ struct WhimsyRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(PanelSwitch())
+        // the line is coy on purpose; VoiceOver also hears plainly what kind of setting it is
+        .accessibilityHint("Purely cosmetic: it changes how Cool Head looks, never what it does.")
         .overlay {
             // over the rows around it, never taking room: drawn in a tall space centered on the row
             if on, let start = burst ?? (WhimsySnapshot.t != nil ? Date() : nil) {
@@ -155,8 +202,8 @@ struct WhimsyCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "sparkles").font(.title3).foregroundStyle(Ink.accent)
-                Text("Something new: Whimsy").font(.body.weight(.semibold))
+                Image(systemName: "sparkles").font(.title3).foregroundStyle(Ink.accent).accessibilityHidden(true)
+                Text("Something new: Whimsy").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
             }
             Text("A purely cosmetic extra: it changes how Cool Head looks, never what it does. Best discovered for yourself.")
                 .font(.callout).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
@@ -169,5 +216,43 @@ struct WhimsyCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Ink.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
+    }
+}
+
+/// The level of a plain gauge (Whimsy off), as the Status badge shows it in the menu bar: a circle when all is well, a
+/// triangle for a look, an octagon for a problem, in the level's color with an edge, so the level shows by shape without
+/// color and the mark stands out at 3:1 on the light top row. Gray before the first reading.
+struct LevelMark: View {
+    let level: Int
+    var body: some View {
+        let fill = level < 0 ? Ink.muted : NetworkView.color(level)
+        Group {
+            switch level {
+            case 1: shape(Triangle(), fill)
+            case 2: shape(Octagon(), fill)
+            default: shape(Circle(), fill)
+            }
+        }
+        .frame(width: 10, height: 10)
+        .accessibilityHidden(true)
+    }
+    func shape<S: Shape>(_ s: S, _ fill: Color) -> some View {
+        s.fill(fill).overlay(s.stroke(Color.primary.opacity(0.55), lineWidth: 1))
+    }
+    struct Triangle: Shape {
+        func path(in r: CGRect) -> Path {
+            Path { p in p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY)); p.closeSubpath() }
+        }
+    }
+    struct Octagon: Shape {
+        func path(in r: CGRect) -> Path {
+            Path { p in
+                for i in 0..<8 {
+                    let a = (Double(i) + 0.5) * .pi / 4, pt = CGPoint(x: r.midX + r.width / 2 * cos(a), y: r.midY + r.height / 2 * sin(a))
+                    if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+                }
+                p.closeSubpath()
+            }
+        }
     }
 }

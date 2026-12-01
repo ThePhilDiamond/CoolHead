@@ -11,16 +11,16 @@ public enum Whimsy {
     public static func on(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: key) }
     /// The app's mark that the welcome was finished (PanelView's WelcomeCard).
     public static let welcomedKey = "welcomed"
-    /// Someone who finished the welcome before Whimsy existed, and so has never chosen: a card in the panel asks them
-    /// once (WhimsyCard), since the frost, the dials, and the rainbow they know now come with Whimsy.
+    /// Set when someone is done with Whimsy's question, in the welcome or in its card: a fact of its own, so flipping the
+    /// switch without finishing never counts as an answer.
+    public static let askedKey = "whimsyAsked"
+    /// Someone who finished the welcome before Whimsy existed, and has not yet finished its card: the card in the panel
+    /// asks them (WhimsyCard), since the frost, the dials, and the rainbow they know now come with Whimsy.
     public static func asks(_ defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: welcomedKey) && defaults.object(forKey: key) == nil
+        defaults.bool(forKey: welcomedKey) && !defaults.bool(forKey: askedKey)
     }
-    /// The choice is kept from the moment the welcome or that card is done, left off or not, so the card never comes back;
-    /// a choice already made is never changed.
-    public static func decide(_ defaults: UserDefaults = .standard) {
-        if defaults.object(forKey: key) == nil { defaults.set(false, forKey: key) }
-    }
+    /// The welcome or the card is done: the card never comes back, and Whimsy stays as they left it, on or off.
+    public static func decide(_ defaults: UserDefaults = .standard) { defaults.set(true, forKey: askedKey) }
     /// The line under its name: coy on purpose, since turning it on shows what it does at once.
     public static let line = "Strictly optional. Mildly magical."
 

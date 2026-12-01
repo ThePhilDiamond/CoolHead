@@ -14,7 +14,7 @@ struct PanelView: View {
     @State private var whatsNew = PanelView.limitedSnapshot ? nil : WhatsNew.pending
     /// Whimsy's card for someone updating, until they choose (COOLHEAD_SNAPSHOT_WHIMSY_ASK=1 shows it in a screenshot).
     @State private var askWhimsy = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_WHIMSY_ASK"] != nil
-        || (!PanelView.limitedSnapshot && Whimsy.asks())
+        || (ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT"] == nil && Whimsy.asks())
     /// A screenshot limited to some cards (COOLHEAD_SNAPSHOT_ONLY) or to example cards (COOLHEAD_SNAPSHOT_SAMPLES):
     /// no welcome or What's new, and the header follows only the cards shown.
     static let limitedSnapshot = ["COOLHEAD_SNAPSHOT_ONLY", "COOLHEAD_SNAPSHOT_SAMPLES"].contains { ProcessInfo.processInfo.environment[$0] != nil }
@@ -199,7 +199,7 @@ struct PanelView: View {
     var emptyMiddle: Bool {
         lakeShown && shownCards.isEmpty && FrozenItem.all(watcher).isEmpty && watcher.notices.isEmpty && memoryCleared == nil
             && !watcher.syncPauses.contains(where: { $0.until <= Date() }) && whatsNew == nil
-            && !showsWelcome && !Updater.shared.phase.showsBanner
+            && !showsWelcome && !askWhimsy && !Updater.shared.phase.showsBanner
     }
     /// Memory cleared while its card was open (Watcher.MemoryCleared); screenshots can show it with made-up words
     /// (COOLHEAD_SNAPSHOT_MEMORY_CLEARED=none, or used for an option used before it cleared).
@@ -2038,21 +2038,24 @@ struct Frozen: ViewModifier {
     @AppStorage(Whimsy.key) private var whimsy = false
 
     /// With Whimsy off, a plain card like any other: the Managed by Cool Head heading says these are held.
+    /// The switch changes only what is behind and around the lines, never the lines themselves, so they keep their own
+    /// state (a failed action's message, say) when Whimsy is turned on or off.
     func body(content: Content) -> some View {
-        if whimsy {
-            content
-                .background(
+        content
+            .background {
+                if whimsy {
                     ZStack {
                         RoundedRectangle(cornerRadius: 10).fill(IceTint.color)
                         Frost().clipShape(RoundedRectangle(cornerRadius: 10))
                     }
-                )
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(red: 0.70, green: 0.88, blue: 1.0).opacity(0.9), lineWidth: 1))
-        } else {
-            content
-                .background(Ink.card, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
-        }
+                } else {
+                    RoundedRectangle(cornerRadius: 10).fill(Ink.card)
+                }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(whimsy ? Color(red: 0.70, green: 0.88, blue: 1.0).opacity(0.9) : Ink.edge, lineWidth: 1)
+            }
     }
 }
 
@@ -2075,6 +2078,9 @@ struct FrostSwitch: View {
     let every: Bool
     let set: (Bool) -> Void
     @Namespace private var space
+    /// With Whimsy off, on a plain card: the panel's own pale blue track, and the chosen side in white with the blue
+    /// edge every control has, so it stands out by more than its weight.
+    @AppStorage(Whimsy.key) private var whimsy = false
     static let track = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 0.08, green: 0.13, blue: 0.19, alpha: 0.55)
@@ -2091,8 +2097,8 @@ struct FrostSwitch: View {
             side(true, "Every time", "repeat")
         }
         .padding(2)
-        .background(Capsule().fill(FrostSwitch.track))
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+        .background(Capsule().fill(whimsy ? FrostSwitch.track : Ink.tint))
+        .overlay(Capsule().strokeBorder(whimsy ? Color.primary.opacity(0.14) : Ink.tintEdge, lineWidth: 1))
         .fixedSize()
         .accessibilityElement(children: .contain).accessibilityLabel("Keep it")
         .help("Just this once: back to normal the next time it starts. Every time: the same each time it runs.")
@@ -2109,7 +2115,8 @@ struct FrostSwitch: View {
             .padding(.horizontal, 10).padding(.vertical, 3.5)
             .background {
                 if chosen {
-                    Capsule().fill(FrostSwitch.thumb)
+                    Capsule().fill(whimsy ? FrostSwitch.thumb : Ink.card)
+                        .overlay { if !whimsy { Capsule().strokeBorder(Ink.tintEdge, lineWidth: 1) } }
                         .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
                         .matchedGeometryEffect(id: "chosen", in: space)
                 }
@@ -2131,7 +2138,12 @@ struct IceButton: ButtonStyle {
         let configuration: ButtonStyleConfiguration
         let tinted: Bool
         @State private var hovering = false
+        @AppStorage(Whimsy.key) private var whimsy = false
         var body: some View {
+            // with Whimsy off there is no frost to match: the panel's own button, with its 3:1 edge
+            if whimsy { ice } else { PanelButtonStyle(prominent: false).makeBody(configuration: configuration) }
+        }
+        @ViewBuilder var ice: some View {
             let shape = RoundedRectangle(cornerRadius: 6)
             let wash = configuration.isPressed ? 0.5 : hovering ? 0.85 : 0.7
             configuration.label

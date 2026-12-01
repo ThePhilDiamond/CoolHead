@@ -357,7 +357,7 @@ struct RunningStrip: View {
         VStack(spacing: 3) {
             if let s = Whimsy.plainSymbol(g) { Image(systemName: s).font(.system(size: 18, weight: .regular)).foregroundStyle(Ink.muted).frame(height: 21) }
             HStack(spacing: 5) {
-                Circle().fill(g.level < 0 ? Ink.muted : NetworkView.color(g.level)).frame(width: 8, height: 8)
+                LevelMark(level: g.level)
                 Text(g.text).font(.system(size: 14, weight: .semibold, design: .rounded)).monospacedDigit()
                     .foregroundStyle(Ink.text).lineLimit(1).fixedSize()
             }

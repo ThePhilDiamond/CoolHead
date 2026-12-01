@@ -19,7 +19,7 @@ extension Fixture {
         }
 
         // asked once: never someone new (they choose in the welcome), and someone updating from before Whimsy until they
-        // are done with its card, left off or turned on; a choice already made is kept
+        // press Got it on its card, left off or turned on (flipping the switch and quitting asks again); a choice is kept
         var asked: [String] = []
         func trial(_ name: String, _ steps: (UserDefaults) -> Void) {
             let suite = "coolhead-selftest-whimsy-ask-\(UUID().uuidString)"
@@ -33,8 +33,10 @@ extension Fixture {
         trial("updating") { d in d.set(true, forKey: Whimsy.welcomedKey) }
         trial("updating, card done") { d in d.set(true, forKey: Whimsy.welcomedKey); Whimsy.decide(d) }
         trial("updating, turned on, card done") { d in d.set(true, forKey: Whimsy.welcomedKey); d.set(true, forKey: Whimsy.key); Whimsy.decide(d) }
+        trial("updating, turned on, quit before Got it") { d in d.set(true, forKey: Whimsy.welcomedKey); d.set(true, forKey: Whimsy.key) }
         review.append(("whimsy-asks-once", asked == ["new, before the welcome: no card, off", "new, welcome done: no card, off", "updating: asks, off",
-                                                     "updating, card done: no card, off", "updating, turned on, card done: no card, on"],
+                                                     "updating, card done: no card, off", "updating, turned on, card done: no card, on",
+                                                     "updating, turned on, quit before Got it: asks, on"],
                        asked.joined(separator: "; ")))
 
         // the line under it: as chosen, one short line, and no exclamation mark (app copy has none)

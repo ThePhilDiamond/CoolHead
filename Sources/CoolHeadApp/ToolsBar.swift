@@ -317,7 +317,7 @@ struct Orbit: View {
     var on = false
     var hovering = false
     /// Whimsy on: the neon rainbow; off, plain dashes (docs/ANIMATION.md).
-    var whimsy = true
+    let whimsy: Bool
     @Environment(\.barWash) private var wash
     /// Red, orange, yellow, green, blue, and violet, bright enough to read as neon on both the light and dark bar.
     static let rainbow = LinearGradient(colors: [Color(red: 1, green: 0.18, blue: 0.33), Color(red: 1, green: 0.58, blue: 0),
