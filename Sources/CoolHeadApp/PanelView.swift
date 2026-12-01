@@ -2194,6 +2194,10 @@ struct FrozenLine: View {
     var top: CGFloat = 0
     var bottom: CGFloat = 0
     @State private var failed: String?
+    /// With Whimsy on the lines sit on the frost, where a reminder that's due is in the deeper orange that reads there;
+    /// with it off, on a plain card, its words are in ink and only its icon is orange (Phil, 1 December 2026: the deeper
+    /// orange looks brownish on the plain card and orange on the frost).
+    @AppStorage(Whimsy.key) private var whimsy = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -2201,6 +2205,7 @@ struct FrozenLine: View {
             // "Busy Test is running slow and steady while you aren't using it" lost its middle)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: item.icon).frame(width: 18)
+                    .foregroundStyle(item.due ? (whimsy ? Ink.warnOnFrost : Ink.warnText) : Ink.text)
                 Text(item.line).font(.callout.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
@@ -2212,7 +2217,7 @@ struct FrozenLine: View {
                         .help(item.undo.title)
                 }
             }
-            .foregroundStyle(item.due ? Ink.warnText : Ink.text)
+            .foregroundStyle(item.due && whimsy ? Ink.warnOnFrost : Ink.text)
             // every word in full-strength ink, over the lighter glass (25 November 2026: hard to read over the frost)
             Text(item.detail).font(.caption).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
             keep
@@ -2228,7 +2233,7 @@ struct FrozenLine: View {
                 }
                 .padding(.vertical, 2)
             }
-            if let f = failed { Text(f).font(.caption).foregroundStyle(Ink.warnText).fixedSize(horizontal: false, vertical: true) }
+            if let f = failed { Text(f).font(.caption).foregroundStyle(whimsy ? Ink.warnOnFrost : Ink.warnText).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(.horizontal, inset).padding(.top, 8 + top).padding(.bottom, 8 + bottom)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -3186,6 +3191,10 @@ enum Ink {
     /// 5.6:1 on a tile's gray, and 4.6:1 on the ice of Managed by Cool Head (the earlier #A15C00 was 4.3:1 on a tile and
     /// 3.5:1 on the ice, review of 1 December 2026).
     static let warnText = dynamic(0x8A4B00, 0xFFB04D)
+    /// Warning words on the frost of Managed by Cool Head, with Whimsy on: light #7A4200, deeper than `warnText`, which
+    /// falls to 4.3:1 on the ice where the frost's texture lies behind a stroke; this is 5.1:1 or more there, and dark
+    /// #FFB04D 4.8:1 (coolhead-test-dueline, measured glyph by glyph, 1 December 2026).
+    static let warnOnFrost = dynamic(0x7A4200, 0xFFB04D)
     /// Green words and symbols on the panel, for the fine level (NetworkView.ink): light #1A6E2E, 5.3:1 or more even on
     /// a tile's gray, where macOS's green measured 2.2:1 on white; dark, macOS's own #30D158, 5.5:1 or more on the card.
     /// The fair level has no text color: it's shown dark on a yellow badge (LevelInk).
