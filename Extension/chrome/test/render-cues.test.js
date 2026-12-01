@@ -195,7 +195,7 @@ test('Effort: Auto apart, then one, two, and three pills; the chosen level says 
   const alone = tree([tab({ active: true })], state({ level: 'light' }), {}, { isMac: false });
   const three = alone.all.filter((e) => e.attrs.role === 'radio');
   assert.deepEqual(three.map((e) => e.attrs['data-choice']), ['light', 'balanced', 'focus']);
-  assert.ok(alone.all.some((e) => alone.has(e, 'pill') && alone.has(e, 'three')));
+  assert.ok(alone.all.some((e) => alone.has(e, 'choices') && alone.has(e, 'three')));
   // during a session, the line says the level is paused
   const ses = tree([tab({ active: true })], state({ level: 'light', session: { active: true, tabIds: [], startedAt: NOW - MIN } }));
   assert.equal(ses.all.find((e) => e.attrs.id === 'eff-line').textContent, ses.v.levels.status);

@@ -388,7 +388,7 @@ function effortBar(view, on) {
   });
   return h('div', { class: 'effortbar' },
     h('span', { class: 'efflabel', id: 'eff-label', text: W.LEVEL_LABEL }),
-    h('div', { class: `pill${l.options.length === 3 ? ' three' : ''}`, role: 'radiogroup', 'aria-labelledby': 'eff-label', 'aria-describedby': 'eff-line' }, buttons),
+    h('div', { class: `choices${l.options.length === 3 ? ' three' : ''}`, role: 'radiogroup', 'aria-labelledby': 'eff-label', 'aria-describedby': 'eff-line' }, buttons),
     line);
 }
 
@@ -416,7 +416,7 @@ function pillKeys(ids) {
 // the chosen one, and the arrow keys between them.
 function lookPill(st, on) {
   const keydown = pillKeys(W.LOOK_CHOICES.map(([look]) => look));
-  return h('div', { class: 'pill even', role: 'radiogroup', 'aria-labelledby': 'look-h', 'aria-describedby': 'look-line', style: 'margin-top:8px' },
+  return h('div', { class: 'choices even', role: 'radiogroup', 'aria-labelledby': 'look-h', 'aria-describedby': 'look-line', style: 'margin-top:8px' },
     W.LOOK_CHOICES.map(([look, name]) => {
       const chosen = st.look === look;
       return h('button', {

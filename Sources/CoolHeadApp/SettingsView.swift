@@ -89,7 +89,10 @@ struct SettingsView: View {
                                     Text("System matches your Mac.").font(.caption).foregroundStyle(Ink.muted)
                                 }
                                 Spacer()
-                                PillPicker(label: "Appearance", choice: $appearance, options: [
+                                // a stored value that isn't one of the three is System, as the panel treats it, so System
+                                // shows chosen
+                                PillPicker(label: "Appearance", choice: Binding(get: { AppearanceChoice(stored: appearance).rawValue },
+                                                                                set: { appearance = $0 }), options: [
                                     .init(id: AppearanceChoice.system.rawValue, name: "System", symbol: "circle.lefthalf.filled"),
                                     .init(id: AppearanceChoice.light.rawValue, name: "Light", symbol: "sun.max"),
                                     .init(id: AppearanceChoice.dark.rawValue, name: "Dark", symbol: "moon")])
@@ -164,7 +167,7 @@ struct SettingsView: View {
     }
 }
 
-/// A choice of a few, drawn as Cool Head for Chrome draws Effort and Appearance (popup.css, .pill): a pill on the card
+/// A choice of a few, drawn as Cool Head for Chrome draws Effort and Appearance (popup.css, .choices): a pill on the card
 /// with an edge and the choices in a row, each with its symbol. The chosen one is white on the deep blue of the open tool
 /// (7:1 or more; in dark, with an edge in the accent, since the deep blue meets the dark card at 2:1). The first choice is
 /// the default, which follows something else (System follows the Mac): it is set apart, as the extension's Auto is, by a
@@ -183,7 +186,7 @@ struct PillPicker: View {
 
     /// The extension's colors for the pill, so the two look alike: its edge, the dividers, and the default's faint fill.
     static let edge = Ink.dynamic(0xE3E3E3, 0x474747)
-    static let divider = Ink.dynamic(0x8A8A8A, 0x7C7C7C)
+    static let divider = Ink.dynamic(0x8A8A8A, 0x8C8C8C)
     static let defaultFill = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.085) : NSColor(white: 0, alpha: 0.06)
     })
@@ -191,6 +194,14 @@ struct PillPicker: View {
     /// The button as drawn, with nothing dimmed while it's pressed.
     struct Plain: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View { configuration.label }
+    }
+
+    /// A choice's symbol and name; VoiceOver hears the name alone, not the symbol's ("moon").
+    static func name(_ option: Option, bold: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: option.symbol).font(.system(size: 11, weight: bold ? .semibold : .regular)).accessibilityHidden(true)
+            Text(option.name).font(.callout.weight(bold ? .semibold : .regular))
+        }
     }
 
     // circular ends, as CSS draws the extension's pill; the default ends draw partly flat, and at the pill's edge the flat
@@ -208,9 +219,11 @@ struct PillPicker: View {
                         .opacity(chosen || options[i - 1].id == choice ? 0 : 1)
                 }
                 Button { choice = option.id } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: option.symbol).font(.system(size: 11, weight: chosen ? .semibold : .regular))
-                        Text(option.name).font(.callout.weight(chosen ? .semibold : .regular))
+                    // the semibold name's room is kept whether or not it's chosen, so the pill keeps one width and
+                    // nothing in it moves when another is chosen
+                    ZStack {
+                        PillPicker.name(option, bold: true).hidden()
+                        PillPicker.name(option, bold: chosen)
                     }
                     .foregroundStyle(chosen ? Ink.onFill : Ink.muted)
                     .frame(minHeight: 24).padding(.horizontal, i == 0 ? 10 : 8)

@@ -32,6 +32,25 @@ const EDGES = [
   ['danger', 'bg'], ['danger', 'card'], ...WASHES.map((w) => ['linked', w]), ...WASHES.map((w) => ['muted', w]),
 ];
 
+// The pill of choices (Effort and Appearance): the chosen one is white on the open tool's deep blue, which stands 3:1 on
+// the card in light; in dark it meets the card at 2:1, so it has an edge in the accent there. Its dividers are --control.
+test('the pill of choices: white on the chosen one, and the chosen one or its edge 3:1 on the card', () => {
+  for (const mode of ['light', 'dark']) {
+    assert.ok(ratio('#FFFFFF', tokens['tool-open'][mode]) >= 4.5, `white on --tool-open, ${mode}`);
+  }
+  assert.ok(ratio(tokens['tool-open'].light, tokens.card.light) >= 3, '--tool-open on the card, light');
+  assert.ok(ratio(tokens.accent.dark, tokens.card.dark) >= 3, 'the accent edge on the card, dark');
+  assert.match(css, /\.choices button\.on \{[^}]*light-dark\(var\(--tool-open\), var\(--accent\)\)/, 'the chosen one has the accent edge in dark');
+  assert.match(css, /\.choices \.step \+ \.step::before \{[^}]*background: var\(--control\)/, 'dividers in --control');
+});
+
+// .pill is the band's way home, with a 3:1 edge; the pill of choices has its own class, so its rules never reach it.
+test('the band\'s pill keeps its own rule and its 3:1 edge', () => {
+  const rules = [...css.matchAll(/^\.pill \{([^}]*)\}/gm)];
+  assert.equal(rules.length, 1, 'one .pill rule');
+  assert.match(rules[0][1], /border: 1px solid var\(--control\)/);
+});
+
 test('the popup defines both modes for every color token', () => {
   for (const name of ['bg', 'text', 'muted', 'card', 'accent', 'on-accent', 'control', 'danger', 'linked', ...WASHES]) {
     assert.ok(tokens[name], `missing --${name}`);

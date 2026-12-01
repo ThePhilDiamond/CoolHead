@@ -61,7 +61,7 @@ test('Appearance in Settings: three choices, the stored one checked, System when
     assert.deepEqual(r.values, ['system', 'light', 'dark'], String(look));
     assert.deepEqual(r.checked, [want], String(look));
     assert.deepEqual(r.stops, [want], `${look}: one tab stop, the chosen one`);
-    assert.ok(r.group.className.split(/\s+/).includes('pill'), 'the same pill as Effort');
+    assert.ok(r.group.className.split(/\s+/).includes('choices'), 'the same pill as Effort');
   }
 });
 
