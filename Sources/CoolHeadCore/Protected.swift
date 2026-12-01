@@ -29,7 +29,9 @@ public enum Protected {
         public var why: String {
             switch self {
             case .coolHead: return "it is part of Cool Head"
-            case .security(let p): return "it is part of \(p), and Cool Head never slows or stops security software"
+            // the product isn't named: this goes into the activity log, which a problem report can carry to GitHub,
+            // and which security tool an employer runs isn't for a public report
+            case .security: return "it is security software, which Cool Head never slows or stops"
             case .macOS: return "it is part of macOS, and Cool Head never slows or stops macOS's own work"
             case .notYours: return "it is not yours, so macOS does not let Cool Head change it"
             case .unknown: return "Cool Head cannot tell what it is"
@@ -71,8 +73,10 @@ public enum Protected {
         return reason(path: Proc.path(pid), name: b.name, mine: b.uid == getuid(), startedByMacOS: b.ppid <= 1, script: false)
     }
 
-    /// An app chosen with Always cooler's + button: nil when it may have a rule.
-    public static func reason(appPath: String) -> Reason? {
+    /// An app chosen with Always cooler's + button: nil when it may have a rule. Links are followed first:
+    /// /Applications/Safari.app is a link to macOS's own copy.
+    public static func reason(appPath given: String) -> Reason? {
+        let appPath = resolved(given)
         if isCoolHead(appPath + "/") { return .coolHead }
         let name = ((appPath as NSString).lastPathComponent as NSString).deletingPathExtension
         if let p = SecuritySoftware.product(path: appPath + "/", name: name) { return .security(p.name) }
@@ -89,15 +93,45 @@ public enum Protected {
 
     /// Whether a card offers to quit or force quit it, as the Apple menu's Force Quit does: an app you opened, macOS's
     /// own included (Safari, Mail), but never security software, Cool Head, or what isn't yours.
-    public static func offersQuit(_ e: Evidence) -> Bool {
-        let r = reason(e)
-        return r == nil || r == .macOS
+    public static func offersQuit(_ e: Evidence) -> Bool { allowsForceQuit(reason(e), path: e.path) }
+
+    /// Whether Force quit may end it: anything not on the list, and an app of macOS's that you open, as the Apple menu's
+    /// Force Quit lists them: one in an Applications folder (Mail, Safari) or Finder; never one of macOS's services, or
+    /// a part of macOS that happens to be an app (the Dock, Control Center, the login window).
+    public static func allowsForceQuit(_ r: Reason?, path: String?) -> Bool {
+        guard let r else { return true }
+        guard r == .macOS, let p = path, let at = p.range(of: ".app/Contents/MacOS/") else { return false }
+        let bundle = String(p[..<at.lowerBound]) + ".app"
+        return Served.opened(bundle) || bundle == "/System/Library/CoreServices/Finder.app"
+    }
+
+    /// Why a quit or restart option can't be offered for this app (security software, or Cool Head itself), or nil;
+    /// macOS's own apps, such as Safari, can be quit like any other. Card.init leaves such options out of every card.
+    public static func refusesQuit(_ k: Fix.Kind) -> Reason? {
+        switch k {
+        case .quitApp(let b), .restartBrowser(let b):
+            let r = reason(appPath: b)
+            return r == .macOS ? nil : r
+        default: return nil
+        }
+    }
+
+    /// The path with every link followed, as the kernel reports a program's (/private/var, not /var: Foundation's
+    /// resolvingSymlinksInPath takes /private off again, so it never matches the kernel's); as given if it can't be.
+    static func resolved(_ path: String) -> String {
+        guard let r = realpath(path, nil) else { return path }
+        defer { free(r) }
+        return String(cString: r)
     }
 
     /// Inside Cool Head's own app (the app, its command-line tool, its Chrome helper), wherever it's installed.
-    /// `app`: where Cool Head is; the selftest, which doesn't run from inside it, gives one.
+    /// `app`: where Cool Head is; the selftest, which doesn't run from inside it, gives one. The kernel reports a
+    /// program's path with links followed and in the disk's own letter case, which the app's own path may not be (opened
+    /// through a link, or typed in another case), so both are compared that way.
     static func isCoolHead(_ path: String, app: String = Bundle.main.bundlePath) -> Bool {
-        app.hasSuffix(".app") && path.hasPrefix(app + "/")
+        guard app.hasSuffix(".app") else { return false }
+        let real = resolved(app).lowercased()
+        return path.lowercased().hasPrefix(real + "/") || path.lowercased().hasPrefix(app.lowercased() + "/")
     }
 }
 
@@ -149,10 +183,17 @@ public enum SecuritySoftware {
     ]
 
     /// The product a process belongs to, from its path, name and app's bundle identifier. A pattern must start a word
-    /// ("eset" matches ESET or com.eset, never the middle of "Reset"). macOS's own programs are never matched.
+    /// ("eset" matches ESET or com.eset, never the middle of "Reset"). macOS's own programs are never matched. Folders
+    /// count only where software is installed (/Applications, /Library, /opt, /usr/local); anywhere else (your own
+    /// folders, a temporary folder, another disk) only the program's own name and the apps it's inside count:
+    /// ~/dev/sophos-demo/server is the person's work, not Sophos.
     public static func product(path: String?, name: String) -> (name: String, kind: Kind)? {
         if let p = path, CaseReport.isMacOS(p) { return nil }
-        var text = name + " " + (path ?? "")
+        let installed = ["/Applications/", "/Library/", "/opt/", "/usr/local/"]
+        let place = path.map { p in
+            installed.contains(where: p.hasPrefix) ? p : p.split(separator: "/").filter { $0.hasSuffix(".app") }.joined(separator: " ") + " " + (p as NSString).lastPathComponent
+        } ?? ""
+        var text = name + " " + place
         if let p = path, let r = p.range(of: ".app/"), let id = Bundle(path: String(p[..<r.lowerBound]) + ".app")?.bundleIdentifier {
             text += " " + id
         }

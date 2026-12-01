@@ -510,7 +510,8 @@ public final class Watcher {
     /// Trusts an app chosen with the Trusted list's + button. macOS's own apps can't be trusted (they're explained
     /// instead), so this says no to them.
     public func trust(appPath: String) -> Bool {
-        guard !CaseReport.isMacOS(appPath), appPath.hasSuffix(".app") else { return false }
+        // links followed: /Applications/Safari.app is a link to macOS's own copy
+        guard !CaseReport.isMacOS(Protected.resolved(appPath)), appPath.hasSuffix(".app") else { return false }
         let name = (FileManager.default.displayName(atPath: appPath) as NSString).deletingPathExtension
         Trust.add(Trust.key(appPath: appPath), name: name)
         log("Trusted an app from the trusted list")
@@ -643,7 +644,7 @@ public final class Watcher {
     public func forceQuit(_ c: LiveCard) -> Outcome {
         guard let p = c.pid, sameProcess(c) else { log("Force quit pressed for \(c.reportSubject): it had already gone", about: c.cause); return .gone }
         // an app of macOS's you opened (Safari, Mail) can be force quit, as from the Apple menu; nothing else protected
-        if protects(p) != .macOS, let no = refuses(p, "Force quit", c) { return no }
+        if !Protected.allowsForceQuit(protects(p), path: Proc.path(p)), let no = refuses(p, "Force quit", c) { return no }
         let ok = kill(p, SIGKILL) == 0
         let why = ok ? "" : String(cString: strerror(errno))
         log("Force quit pressed for \(c.reportSubject): " + (ok ? "ended" : "failed (\(why))"), about: c.cause)
@@ -719,6 +720,8 @@ public final class Watcher {
     /// held to the level. Full speed lifts the limit and leaves it running cooler.
     public func limit(_ c: LiveCard, level: CPUCap.Level) -> Outcome {
         guard let p = c.pid, sameProcess(c) else { log("Limit pressed for \(c.reportSubject): it had already gone", about: c.cause); return .gone }
+        // here as well as in Run it cooler, which a limit on something already slowed skips
+        if level != .full, let no = refuses(p, "Limit", c) { return no }
         let key = Watcher.key(c)
         if cooled[key] == nil, case .failed(let why) = setCooler(c, on: true) { return .failed(why) }
         let name = c.displaySubject.isEmpty ? "It" : c.displaySubject
@@ -809,8 +812,12 @@ public final class Watcher {
 
     // MARK: - Every time
 
+    /// Background priority on or off for one process, as rules and anything slowing several processes at once use it.
+    /// It never slows one on the protected list (Protected), process by process, so a rule, or a group of processes,
+    /// can't slow one by mistake; full speed is always allowed.
     private func setBackground(_ pid: pid_t, _ on: Bool) -> Bool {
-        setpriority(4 /* PRIO_DARWIN_PROCESS */, id_t(pid), on ? 0x1000 /* PRIO_DARWIN_BG */ : 0) == 0
+        if on, protects(pid) != nil { return false }
+        return setpriority(4 /* PRIO_DARWIN_PROCESS */, id_t(pid), on ? 0x1000 /* PRIO_DARWIN_BG */ : 0) == 0
     }
 
     /// Puts back to full speed everything a rule slowed, for one rule or (nil) for rules that no longer exist.
@@ -879,8 +886,8 @@ public final class Watcher {
                 key = Trust.key(path: path, name: b.name, args: runtime ? Proc.args(pid) : [], cwd: runtime ? Proc.cwd(pid) : nil)
             }
             keys[pid] = (st, scripts, key)
-            // never anything on the protected list, whatever a rule says (a rule made before it was protected)
-            if let key, rules[key] != nil, protects(pid) == nil { out.append(Ruled(pid: pid, start: b.start, key: key)) }
+            // nothing on the protected list is slowed, whatever a rule says (setBackground refuses it)
+            if let key, rules[key] != nil { out.append(Ruled(pid: pid, start: b.start, key: key)) }
         }
         ruleKeys = keys
         return out
@@ -1638,19 +1645,22 @@ public final class Watcher {
     }
 
     /// Lets go of anything on the protected list (Protected) that Cool Head is slowing, limiting, or holding paused,
-    /// however it came to be held: back to full speed, out of its limit, carrying on. Each sample, on the main thread,
-    /// after ended processes are unpinned, so a process number reused by another process is never touched.
+    /// however it came to be held: back to full speed, out of its limit, carrying on, with a note at the top of the
+    /// panel saying why. Each sample, on the main thread, after ended processes are unpinned, so a process number reused
+    /// by another process is never touched. Not for a program that can't be read for a moment (.unknown): it was yours
+    /// when Cool Head took it on, and letting it go would only slow it again at the next reading.
     func releaseProtected() {
         for (k, item) in cooled {
-            guard let r = protects(item.pid) else { continue }
+            guard let r = protects(item.pid), r != .unknown else { continue }
             _ = setBackground(item.pid, false)
             cooled.removeValue(forKey: k)
             limiter.remove(k)
             log("Released \(item.reportSubject): \(r.why)")
+            notices.append("\(item.name) is back to full speed: \(r.why).")
         }
         for j in pausedJobs {
-            guard let r = protects(j.pid) else { continue }
-            resumeJob(j, why: "released, \(r.why)")
+            guard let r = protects(j.pid), r != .unknown else { continue }
+            if case .done = resumeJob(j, why: "released, \(r.why)") { notices.append("\(j.name) carries on: \(r.why).") }
         }
     }
 }

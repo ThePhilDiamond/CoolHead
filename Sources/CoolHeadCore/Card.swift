@@ -403,7 +403,8 @@ public struct Card {
         // Waiting isn't an option in the list: each card has a clock in its corner for that (10 minutes, 30 minutes or
         // an hour, never "until it's done"). The rest in one fixed order.
         var seen = false
-        var kept = fixes.filter { if case .wait = $0.kind { return false }; return true }.map { f -> Fix in
+        // Nor is quitting or restarting what Cool Head never quits: security software, or itself (Protected).
+        var kept = fixes.filter { if case .wait = $0.kind { return false }; return Protected.refusesQuit($0.kind) == nil }.map { f -> Fix in
             var f = f
             if f.recommended { if seen { f.recommended = false }; seen = true }    // one recommendation at most
             return f

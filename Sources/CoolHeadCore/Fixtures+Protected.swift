@@ -42,13 +42,29 @@ extension Fixture {
         let render = p("render", "/Users/x/bin/render", mine: true, parent: 4242)
         let unreadableScript = p("python3", nil, mine: true, parent: 4242, args: ["python3", "export.py"], cwd: "/Users/x/Photos")
         let app = p("Huddle", "/Applications/Huddle.app/Contents/MacOS/Huddle", mine: true, parent: 1)
+        // macOS services whose names start like a shell's: a runtime only by its whole name (review, 1 December 2026)
+        let sharingd = p("sharingd", "/usr/libexec/sharingd", mine: true, parent: 1)
+        let sharedfilelistd = p("sharedfilelistd", "/System/Library/CoreServices/sharedfilelistd", mine: true, parent: 1)
+        let python312 = p("python3.12", "/usr/bin/python3.12", mine: true, parent: 1)
+        // a security product's name in your own folders is your work; in your own Applications folder it's the product
+        let sophosDemo = p("server", "/Users/x/src/sophos-demo/server", mine: true, parent: 4242)
+        let edpaModel = p("train", "/Users/x/dev/edpa-model/target/release/train", mine: true, parent: 4242)
+        let gpInHome = p("GlobalProtect", "/Users/x/Applications/GlobalProtect.app/Contents/MacOS/GlobalProtect", mine: true, parent: 1)
+        let sophosInstalled = p("SophosScanD", "/Library/Sophos Anti-Virus/SophosScanD", mine: false, parent: 1)
+        // folders count only where software is installed: a temporary folder's name doesn't make a program security software
+        let kandjiResearch = p("node", "/private/tmp/kandji-research/node_modules/.bin/node", mine: true, parent: 4242)
+        let jamfInstalled = p("jamf", "/usr/local/jamf/bin/jamf", mine: false, parent: 1)
 
         // 1. what's on the list, and why
         let reasons: [(String, Evidence, Protected.Reason?)] = [
             ("nehelper", nehelper, .macOS), ("Finder", finder, .macOS), ("falcond", falcon, .security("CrowdStrike Falcon")),
             ("another user's helper", otherUser, .notYours), ("an unreadable program", unreadable, .unknown),
             ("your shell loop", shellLoop, nil), ("zip you ran", zip, nil), ("a shell launchd adopted", orphanZsh, nil),
-            ("a script run by macOS's Python", script, nil), ("a script whose runner cannot be read", unreadableScript, nil), ("your own tool", render, nil), ("an app", app, nil)]
+            ("a script run by macOS's Python", script, nil), ("a script whose runner cannot be read", unreadableScript, nil), ("your own tool", render, nil), ("an app", app, nil),
+            ("sharingd", sharingd, .macOS), ("sharedfilelistd", sharedfilelistd, .macOS), ("python3.12", python312, nil),
+            ("your sophos-demo", sophosDemo, nil), ("your edpa-model", edpaModel, nil), ("GlobalProtect in your Applications", gpInHome, .security("GlobalProtect")),
+            ("Sophos installed", sophosInstalled, .security("Sophos")), ("a kandji-research folder", kandjiResearch, nil),
+            ("Jamf installed", jamfInstalled, .security("Jamf"))]
         let wrong = reasons.filter { Protected.reason($0.1) != $0.2 }.map { "\($0.0): \(String(describing: Protected.reason($0.1)))" }
         let me = Protected.reason(pid: getpid()) == .coolHead
         let coolHeadApp = "/Applications/Cool Head.app"
@@ -57,13 +73,27 @@ extension Fixture {
             // run from a build folder, as this selftest is, nothing beside it counts as Cool Head
             && !Protected.isCoolHead("/Users/x/coolhead/.build/release/coolhead-chrome-host", app: "/Users/x/coolhead/.build/release")
             && Protected.reason(path: coolHeadApp + "/Contents/MacOS/Cool Head", name: "Cool Head", mine: true, startedByMacOS: true, script: false, app: coolHeadApp) == .coolHead
+            // the kernel's path in the disk's own letter case, and with links followed
+            && Protected.isCoolHead("/APPLICATIONS/cool head.app/Contents/MacOS/Cool Head", app: coolHeadApp)
+        let real = NSTemporaryDirectory() + "coolhead-test-app-\(getpid())"
+        try? FileManager.default.createDirectory(atPath: real + "/Real.app/Contents/MacOS", withIntermediateDirectories: true)
+        try? FileManager.default.createSymbolicLink(atPath: real + "/Link.app", withDestinationPath: real + "/Real.app")
+        let byLink = Protected.isCoolHead(realPath(real + "/Real.app") + "/Contents/MacOS/Cool Head", app: real + "/Link.app")
+        try? FileManager.default.removeItem(atPath: real)
+        let unnamed = !Protected.Reason.security("GlobalProtect").why.contains("GlobalProtect")
         // launchd runs as root, which macOS doesn't let Cool Head read: not yours
         let launchd = Protected.reason(pid: 1) == .notYours
-        let apps = Protected.reason(appPath: "/System/Applications/Mail.app") == .macOS
+        // an app picked through a link to macOS's own copy (/Applications/Safari.app is one)
+        let links = NSTemporaryDirectory() + "coolhead-test-links-\(getpid())"
+        try? FileManager.default.createDirectory(atPath: links, withIntermediateDirectories: true)
+        try? FileManager.default.createSymbolicLink(atPath: links + "/Mail.app", withDestinationPath: "/System/Applications/Mail.app")
+        let linked = Protected.reason(appPath: links + "/Mail.app") == .macOS && !Watcher().trust(appPath: links + "/Mail.app")
+        try? FileManager.default.removeItem(atPath: links)
+        let apps = linked && Protected.reason(appPath: "/System/Applications/Mail.app") == .macOS
             && Protected.reason(appPath: "/Applications/GlobalProtect.app") == .security("GlobalProtect")
             && Protected.reason(appPath: "/Applications/Huddle.app") == nil
-        review.append(("protected-list-says-why", wrong.isEmpty && me && inside && launchd && apps,
-                       wrong.isEmpty ? "every case as expected; this selftest \(me), inside Cool Head's app \(inside), launchd \(launchd), apps \(apps)" : wrong.joined(separator: "; ")))
+        review.append(("protected-list-says-why", wrong.isEmpty && me && inside && byLink && unnamed && launchd && apps,
+                       wrong.isEmpty ? "every case as expected; this selftest \(me), inside Cool Head's app \(inside), through a link \(byLink), product unnamed \(unnamed), launchd \(launchd), apps \(apps) (through a link \(linked))" : wrong.joined(separator: "; ")))
 
         // 2. no card offers to stop, pause, slow, or limit what's on it, busy or stuck, on battery or not; your own tool
         // still gets them, so the check isn't empty
@@ -90,9 +120,16 @@ extension Fixture {
             Hang.body(.notResponding, e, stuckFor: 60, who: e.name, waiting: [], volumes: [], terminal: nil, now: now).fixes.contains { $0.kind == .forceQuit }
         }
         let quitOK = forceQuits(mail) && !forceQuits(gp)
+        // quitting: never security software; macOS's own apps and others, yes
+        let quits = Card(state: .working, headline: "", explanation: "", fixes: [
+            Fix(id: "q1", title: "Quit GlobalProtect", consequence: "", kind: .quitApp("/Applications/GlobalProtect.app")),
+            Fix(id: "q2", title: "Quit Mail", consequence: "", kind: .quitApp("/System/Applications/Mail.app")),
+            Fix(id: "q3", title: "Restart Zscaler", consequence: "", kind: .restartBrowser("/Applications/Zscaler/Zscaler.app")),
+            Fix(id: "q4", title: "Quit Huddle", consequence: "", kind: .quitApp("/Applications/Huddle.app"))]).fixes.map(\.id).sorted()
+        let quitsOK = quits == ["q2", "q4"]
         review.append(("protected-list-cards-offer-nothing", offered.isEmpty && own.contains("stop") && own.contains("cooler")
-                       && ownOnBattery.contains("pausejob") && quitOK,
-                       offered.isEmpty ? "none offered; your own tool: \(own.joined(separator: ", ")), on battery: \(ownOnBattery.joined(separator: ", ")); force quit Mail \(forceQuits(mail)), GlobalProtect \(forceQuits(gp))"
+                       && ownOnBattery.contains("pausejob") && quitOK && quitsOK,
+                       offered.isEmpty ? "none offered; your own tool: \(own.joined(separator: ", ")), on battery: \(ownOnBattery.joined(separator: ", ")); force quit Mail \(forceQuits(mail)), GlobalProtect \(forceQuits(gp)); quits kept \(quits)"
                                        : offered.joined(separator: "; ")))
 
         // 3. the CPU limiter never holds one: launchd and this selftest are left out of a group, and a member that
@@ -111,8 +148,25 @@ extension Fixture {
             let running = Proc.bsd(a)?.stopped == false
             limiter.removeAll()
             end(loop)
-            review.append(("protected-list-limiter-leaves-them-out", onSet == [a] && onUpdate == [a] && letOut.isEmpty && running,
-                           "on set \(onSet.sorted()), on update \(onUpdate.sorted()), once protected \(letOut.sorted()), running \(running)"))
+            // without an update: within the next measure, about a second
+            var leftAlone = false
+            if let loop2 = busyLoop() {
+                let b = loop2.processIdentifier
+                let l2 = CPULimiter()
+                l2.set("v", pids: [b], trust: nil, root: b, level: .barely)
+                usleep(300_000)
+                l2.protects = { $0 == b }
+                usleep(1_600_000)
+                leftAlone = (l2.snapshot["v"]?.pids ?? []).isEmpty && Proc.bsd(b)?.stopped == false
+                l2.removeAll()
+                end(loop2)
+            }
+            let fresh = CPULimiter()
+            fresh.set("u", pids: [1, getpid()], trust: nil, root: getpid(), level: .slow)
+            let noGroup = fresh.snapshot["u"] == nil
+            fresh.removeAll()
+            review.append(("protected-list-limiter-leaves-them-out", onSet == [a] && onUpdate == [a] && letOut.isEmpty && running && noGroup && leftAlone,
+                           "on set \(onSet.sorted()), on update \(onUpdate.sorted()), once protected \(letOut.sorted()), running \(running), no group of only protected ones \(noGroup), left within a second \(leftAlone)"))
         } else {
             review.append(("protected-list-limiter-leaves-them-out", false, "could not start a busy loop"))
         }
@@ -144,20 +198,37 @@ extension Fixture {
             actions.append(("pause", refused(w.pauseJob(card(sp)), .macOS) && Proc.bsd(sp)?.stopped == false))
             actions.append(("stop", refused(w.stop(card(sp)), .macOS) && s.isRunning))
             actions.append(("stop and delete", refused(w.stopAndTrash(card(sp), paths: [], launchItem: nil), .macOS) && s.isRunning))
+            actions.append(("force quit macOS's service", refused(w.forceQuit(card(sp)), .macOS) && s.isRunning))
             w.protects = { Protected.reason(pid: $0) }
             end(s)
         } else {
             actions.append(("pause and stop", false))
         }
-        // force quit: refused for security software, allowed for an app of macOS's you opened (a sleeper stands in)
+        // force quit: refused for security software, allowed for anything not on the list (a sleeper stands in for both);
+        // for macOS's own, only its apps, as the Apple menu's Force Quit allows
         var quit = (refused: false, allowed: false)
         if let s = sleeper(), let t = sleeper() {
             usleep(200_000)
-            w.protects = { $0 == s.processIdentifier ? .security("GlobalProtect") : $0 == t.processIdentifier ? .macOS : Protected.reason(pid: $0) }
+            w.protects = { $0 == s.processIdentifier ? .security("GlobalProtect") : Protected.reason(pid: $0) }
             quit.refused = refused(w.forceQuit(card(s.processIdentifier)), .security("GlobalProtect")) && s.isRunning
             quit.allowed = { if case .done = w.forceQuit(card(t.processIdentifier)) { return true }; return false }()
             w.protects = { Protected.reason(pid: $0) }
             end(s); end(t)
+        }
+        let quitRule = Protected.allowsForceQuit(.macOS, path: "/System/Applications/Mail.app/Contents/MacOS/Mail")
+            && Protected.allowsForceQuit(.macOS, path: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder")
+            && !Protected.allowsForceQuit(.macOS, path: "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock")
+            && !Protected.allowsForceQuit(.macOS, path: "/usr/libexec/nsurlsessiond") && !Protected.allowsForceQuit(.security("GlobalProtect"), path: "/Applications/GlobalProtect.app/Contents/MacOS/GlobalProtect")
+        // limit on something already slowed that has since joined the list: refused, and no group made
+        var limitHeld = false
+        if let s = sleeper() {
+            usleep(200_000)
+            let lw = Watcher()
+            _ = lw.setCooler(card(s.processIdentifier), on: true)
+            lw.protects = { $0 == s.processIdentifier ? .macOS : Protected.reason(pid: $0) }
+            limitHeld = refused(lw.limit(card(s.processIdentifier), level: .slow), .macOS) && lw.limiter.isEmpty
+            _ = lw.setCooler(card(s.processIdentifier), on: false)
+            end(s)
         }
         // Always cooler's + button: security software, macOS's own apps, and Cool Head can't have a rule; other apps can
         let suite = "coolhead.selftest.\(UUID().uuidString)"
@@ -168,7 +239,8 @@ extension Fixture {
         let rules = CoolerRules.all.count
         Trust.defaults = saved
         UserDefaults.standard.removePersistentDomain(forName: suite)
-        let all = actions + [("force quit security software", quit.refused), ("force quit macOS's app", quit.allowed),
+        let all = actions + [("force quit security software", quit.refused), ("force quit your own", quit.allowed), ("force quit rule", quitRule),
+                             ("limit on something slowed, now protected", limitHeld),
                              ("+ security software", !plus.security), ("+ macOS's app", !plus.macOS), ("+ another app", plus.app && rules == 1)]
         review.append(("protected-list-actions-refused", all.allSatisfy(\.1) && w.cooled.isEmpty && w.pausedJobs.isEmpty,
                        all.map { "\($0.0) \($0.1 ? "as expected" : "NOT as expected")" }.joined(separator: ", ")))
@@ -203,14 +275,27 @@ extension Fixture {
             usleep(400_000)
             let parts = (slowed: (Proc.schedulingPriority(p1) ?? 0) > 4, paused: Proc.bsd(p2)?.stopped == false,
                          ruled: (Proc.schedulingPriority(p3) ?? 0) > 4, lists: w.cooled.isEmpty && w.pausedJobs.isEmpty)
-            let released = parts.slowed && parts.paused && parts.ruled && parts.lists
+            let noted = w.notices.count == 3 && w.notices.allSatisfy { $0.hasSuffix(Protected.Reason.macOS.why + ".") }
+            let released = parts.slowed && parts.paused && parts.ruled && parts.lists && noted
+            // a program that can't be read for a moment stays held: it was yours when Cool Head took it on
+            var unknownKept = false
+            if let s4 = sleeper() {
+                usleep(200_000)
+                let p4 = s4.processIdentifier
+                _ = w.setCooler(card(p4), on: true)
+                w.protects = { $0 == p4 ? .unknown : nil }
+                w.releaseProtected()
+                unknownKept = w.cooled.values.contains { $0.pid == p4 } && (Proc.schedulingPriority(p4) ?? 99) <= 4
+                _ = w.setCooler(card(p4), on: false)
+                end(s4)
+            }
             if let key { CoolerRules.remove(key) }
             Trust.defaults = saved
             UserDefaults.standard.removePersistentDomain(forName: suite)
             w.resumeAllPaused(why: "selftest")
             [s1, s2, s3].forEach { end($0) }
-            review.append(("protected-list-lets-go", slowed && paused && ruled && released,
-                           "slowed \(slowed), paused \(paused), under a rule \(ruled) (\(key ?? "no key")); once protected, all let go \(released) (\(parts))"))
+            review.append(("protected-list-lets-go", slowed && paused && ruled && released && unknownKept,
+                           "slowed \(slowed), paused \(paused), under a rule \(ruled) (\(key ?? "no key")); once protected, all let go \(released) (\(parts), noted \(noted)); unreadable for a moment, kept \(unknownKept)"))
         } else {
             review.append(("protected-list-lets-go", false, "could not start the sleepers"))
         }

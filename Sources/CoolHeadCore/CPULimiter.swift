@@ -39,7 +39,8 @@ public final class CPULimiter {
     private var cycle: DispatchSourceTimer?
     private var measure: DispatchSourceTimer?
     private var ticks = 0
-    /// Whether a process must never be limited (Protected.reason). The selftest swaps in its own.
+    /// Whether a process must never be limited (Protected.reason). One that can't be read for a moment leaves its
+    /// group until it can be, when the next update brings it back. The selftest swaps in its own.
     var protects: (pid_t) -> Bool = { Protected.reason(pid: $0) != nil }
 
     public init() {}
@@ -63,6 +64,8 @@ public final class CPULimiter {
     public func set(_ key: String, pids: Set<pid_t>, trust: String?, root: pid_t, level: CPUCap.Level) {
         guard level != .full else { remove(key); return }
         let pids = pids.filter { !protects($0) }
+        // nothing left to limit: no group, so nothing reports a limit that isn't there
+        guard !pids.isEmpty else { remove(key); return }
         queue.sync {
             var g = groups[key] ?? Group(pids: pids, trust: trust, root: root, level: level)
             let gone = g.pids.subtracting(pids)
@@ -147,7 +150,12 @@ public final class CPULimiter {
         var changed = false
         for (key, var g) in groups {
             var cpu: [pid_t: Double] = [:]
-            for p in g.pids { if let u = Proc.usage(p) { cpu[p] = u.cpuSeconds } }
+            // one that has joined the protected list since the last update (it started another program, or its number
+            // went to another process) leaves at once, carrying on, rather than at the next sample
+            for p in g.pids {
+                if protects(p) { kill(p, SIGCONT); continue }
+                if let u = Proc.usage(p) { cpu[p] = u.cpuSeconds }
+            }
             // a process that's gone leaves the group; a group with none left is done
             if Set(cpu.keys) != g.pids { changed = true }
             g.pids = Set(cpu.keys)
