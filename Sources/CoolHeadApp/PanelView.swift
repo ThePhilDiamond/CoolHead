@@ -713,6 +713,13 @@ struct CardView: View {
         // steps open under it) is still said once memory clears (Watcher.memoryNote)
         if live.causeKey == "memory" { watcher.memoryNote = "You chose \(fix.title)." }
         let id = fix.id
+        // never quit or restart security software or Cool Head itself (Protected): cards leave such options out, so
+        // this only guards against one that doesn't
+        if let r = Protected.refusesQuit(fix.kind) {
+            // the option's title would name the app, which the log keeps out (see Protected.Reason.why)
+            watcher.log("Quit pressed for \(live.reportSubject): not done, \(r.why)", about: live.cause)
+            show(.failed(r.why)); return
+        }
         switch fix.kind {
         case .pauseJob:
             show(watcher.pauseJob(live))

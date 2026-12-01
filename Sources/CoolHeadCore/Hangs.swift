@@ -124,18 +124,16 @@ public enum Hang {
 
     static func body(_ kind: Kind, _ e: Evidence, stuckFor: TimeInterval, who: String, waiting: [String], volumes: [String],
                      terminal: String?, now: Date) -> Card {
-        let protected = SecuritySoftware.product(path: e.path, name: e.name) != nil
-        let macOS = e.script == nil && (e.path.map(CaseReport.isMacOS) ?? true)
         let appMain = e.appBundle != nil && e.script == nil && e.browserPart == nil
             && (e.path?.contains(".app/Contents/MacOS/") ?? false)
         let waits = [waitingWords(waiting)].compactMap { $0 }
         // who started it is in Nerdy stuff (Evidence's lines), so the card keeps to what it holds and what waits on it
         let holds = e.memoryBytes >= 10_000_000 ? "It still holds \(Fmt.bytes(e.memoryBytes)) of memory and any files it has open."
                                                 : "It still holds its memory and any files it has open."
-        let stop: Fix? = e.mine && !macOS && !appMain && !protected
+        let stop: Fix? = Protected.offersActions(e) && !appMain
             ? Fix(id: "stop", title: "Stop it", consequence: CardTemplate.says("This ends it before it finishes.", .unsaved), kind: .stop)
             : nil
-        let forceQuit: Fix? = appMain && e.mine && !protected
+        let forceQuit: Fix? = appMain && Protected.offersQuit(e)
             ? Fix(id: "forcequit", title: "Force quit \(who)", consequence: CardTemplate.says("This works like Force Quit in the Apple menu.", .unsaved), kind: .forceQuit)
             : nil
 

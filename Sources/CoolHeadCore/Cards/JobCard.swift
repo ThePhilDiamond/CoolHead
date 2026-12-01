@@ -79,7 +79,7 @@ enum JobCard: ProcessCard {
         // on battery, with Save Battery When Unplugged on: a heavy job (a script or command-line tool, never an app)
         // can be frozen until the Mac is plugged in. Nothing is lost, unlike stopping it, which is recommended only
         // when a job has stalled.
-        let pausable = e.mine && (e.script != nil || (e.appBundle == nil && !(e.path.map(CaseReport.isMacOS) ?? true)))
+        let pausable = Protected.offersActions(e) && (e.script != nil || e.appBundle == nil)
         // only the really hungry or long-running while the battery is healthy; any steady load once it's under half
         let hungry = (e.coresNow >= 2 && s.busyFor >= 600) || (e.coresNow >= 1 && s.busyFor >= 1800)
         let drains = s.onBattery && pausable && s.state != .stalled && e.coresNow >= 1 && s.busyFor >= 600

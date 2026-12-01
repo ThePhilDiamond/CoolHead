@@ -202,11 +202,12 @@ extension Evidence {
     /// The script a language runtime is running, if any: "build.py" for `python build.py index`.
     public var script: String? { Evidence.script(path: path, name: name, args: args) }
 
-    /// Whether a program is a language runtime that runs scripts (Python, Node, a shell, and the like).
+    /// Whether a program is a language runtime that runs scripts (Python, Node, a shell, and the like): its program's
+    /// name is the runtime's, alone or with a version (python3, python3.12, perl5.34). By the whole name, not its start:
+    /// by its start, macOS's sharingd and sharedfilelistd read as shells (review of the protected list, 1 December 2026).
     public static func isRuntime(path: String?, name: String) -> Bool {
-        let runtimes = ["python", "Python", "node", "ruby", "perl", "bash", "sh", "zsh", "deno", "bun", "php"]
-        let exe = (path.map { ($0 as NSString).lastPathComponent }) ?? name
-        return runtimes.contains(where: { exe.lowercased().hasPrefix($0.lowercased()) })
+        let exe = ((path.map { ($0 as NSString).lastPathComponent }) ?? name).lowercased()
+        return exe.range(of: #"^(python|node|ruby|perl|bash|sh|zsh|deno|bun|php)[0-9.]*$"#, options: .regularExpression) != nil
     }
 
     public static func script(path: String?, name: String, args: [String]) -> String? {
