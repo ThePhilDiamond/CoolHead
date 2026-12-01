@@ -1,0 +1,1 @@
+- `coolhead overhead`, which watches Cool Head's own CPU, memory, and graphics-chip use for 5 minutes and prints each figure beside its limit: with the panel closed, under 2% of one core on average and under 8% in any one minute, and no use of the graphics chip; and under 150 MB of memory. Each CPU limit is a share of one core, so it means the same on every Mac.

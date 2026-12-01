@@ -117,6 +117,7 @@ The app includes `coolhead`, a command-line tool that prints the same cards as t
 | `coolhead hardware` | The drive, battery, crash restarts, and ports |
 | `coolhead network` | How the Mac is connected; add `--test` to run Apple's network test |
 | `coolhead history` | What used the most energy in the past week, and why the Mac woke |
+| `coolhead overhead` | Cool Head's own CPU, memory, and graphics-chip use over 5 minutes, each beside its limit |
 
 **`<name or PID>`** stands for the process you're asking about. Type its name as Activity Monitor shows it, or its PID (the number in Activity Monitor's PID column), in place of `<name or PID>`, without the angle brackets:
 

@@ -60,7 +60,7 @@ Write for someone who has never opened Terminal. Every step names where it happe
 - **Big is not broken.** Never suggest stopping a job just because it is big or long. Stopping is for stalled jobs, and the card must say what it would cost.
 - **Say "can't tell" when you can't.** A plain admission beats a guess.
 - **Everything stays on the Mac.** No network calls, no analytics. The exceptions are ones the user presses: Look it up, which sends the process name only, and Test my network's Start test, which runs Apple's network test against Apple's servers.
-- **Light on the Mac.** Keep Cool Head's own CPU use under 0.5% of the Mac on average; check it in Activity Monitor.
+- **Light on the Mac.** Keep within Cool Head's own limits, written once in `Sources/CoolHeadCore/Overhead.swift`: with the panel closed, under 2% of one core on average and under 8% in any one minute, and no use of the graphics chip; under 150 MB of memory at its highest; and the app and the extension together under 50 MB. To check, run `coolhead overhead` while your build of Cool Head runs: it watches for 5 minutes and prints each figure beside its limit.
 - **No administrator password.** Everything Cool Head reads is readable by the signed-in user.
 - **License-clean dependencies.** MIT, BSD, Apache-2.0, and similar only. No GPL, AGPL, or LGPL code linked into what ships, because it would stop Cool Head from being offered under a commercial license. The project has no dependencies today. Anything taken from another project, even a list or an approach, is credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with its license.
 - **Comments explain why**, especially for kernel calls (`proc_pidinfo`, `proc_pid_rusage`) and IOKit keys.

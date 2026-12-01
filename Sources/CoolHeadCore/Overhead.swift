@@ -1,0 +1,252 @@
+import CoreGraphics
+import Darwin
+import Foundation
+
+/// Cool Head's own limits on the Mac it runs on (approved 1 December 2026), and the watch that checks a running Cool Head
+/// against them. DESIGN.md and CONTRIBUTING.md cite these; `coolhead overhead` runs the watch.
+///
+/// Each CPU limit is a share of one core, so it means the same on every Mac: the same work is a larger share of a Mac with
+/// few cores (an Intel MacBook Air has 4 threads), but the same share of one core. Before they were set, the installed
+/// 0.22.0 on an 8-core M2, under heavy load with the panel closed, used 1.34% of one core over an hour, about 4% in its
+/// busiest minute, 71 MB of memory at most, and no graphics-chip time; the limits leave room for the work Cool Head is
+/// being built to do. CPU and the graphics chip are judged with the panel closed; the panel's own limit comes once it has
+/// been measured in the running app.
+public enum Overhead {
+    /// CPU on average with the panel closed, as a share of one core.
+    public static let averageCPU = 0.02
+    /// CPU in any one minute with the panel closed, as a share of one core.
+    public static let minuteCPU = 0.08
+    /// Memory at its highest (the physical footprint, what Activity Monitor calls Memory), in MB as Activity Monitor and
+    /// the panel count them: 1,048,576 bytes.
+    public static let memoryBytes: UInt64 = 150 * 1_048_576
+    /// Graphics-chip time with the panel closed: none.
+    public static let gpuNanoseconds: UInt64 = 0
+    /// The app and Cool Head for Chrome together, in MB as Finder counts them: a million bytes.
+    public static let sizeBytes: UInt64 = 50_000_000
+
+    /// How often a watch reads Cool Head's figures, and how often between readings it looks for an open window, in seconds.
+    public static let every: Double = 5
+    public static let look: Double = 1
+    /// A minute, as the busiest minute counts it: readings every 5 seconds can land a little under 60 seconds apart.
+    static let minute: Double = 60 - 0.5
+
+    // MARK: finding Cool Head
+
+    /// Where each of Cool Head's programs sits in its app: the app, the `coolhead` command, and the helper Chrome starts for
+    /// Cool Head for Chrome. All three are Cool Head's code running on the Mac, so all three count.
+    static let app = "/Contents/MacOS/Cool Head"
+    static let parts = [app, "/Contents/MacOS/coolhead", "/Contents/Helpers/coolhead-chrome-host"]
+
+    /// The app a program belongs to, if it is one of Cool Head's: "/Applications/Cool Head.app".
+    public static func bundle(of path: String) -> String? {
+        for part in parts where path.hasSuffix(part) {
+            let b = String(path.dropLast(part.count))
+            if b.hasSuffix(".app") { return b }
+        }
+        return nil
+    }
+
+    /// A path with its links followed, as the kernel reports a running program's path ("/tmp" is "/private/tmp").
+    public static func real(_ path: String) -> String {
+        guard let r = realpath(path, nil) else { return path }
+        defer { free(r) }
+        return String(cString: r)
+    }
+
+    /// Every running program of Cool Head's, by the app it belongs to, leaving out the process that asks (the watch itself).
+    public static func running(except me: pid_t = getpid()) -> [String: [pid_t]] {
+        var out: [String: [pid_t]] = [:]
+        for pid in Proc.allPIDs() where pid != me {
+            if let p = Proc.path(pid), let b = bundle(of: p) { out[b, default: []].append(pid) }
+        }
+        return out
+    }
+
+    /// The apps, of those running programs, whose app itself is running (not only its Chrome helper or command).
+    public static func apps(_ running: [String: [pid_t]]) -> [String] {
+        running.filter { b, pids in pids.contains { Proc.path($0) == b + app } }.keys.sorted()
+    }
+
+    // MARK: one reading
+
+    /// One of Cool Head's processes at one moment.
+    public struct Part {
+        public let pid: pid_t
+        public let started: Date
+        public let cpuSeconds: Double
+        public let footprint: UInt64
+        public let peakFootprint: UInt64
+        /// Graphics-chip time since it started, in nanoseconds; nil when this Mac does not say how much each program uses.
+        public let gpu: UInt64?
+        /// The app itself, rather than its Chrome helper or command.
+        public let isApp: Bool
+
+        public init(pid: pid_t, started: Date, cpuSeconds: Double, footprint: UInt64, peakFootprint: UInt64, gpu: UInt64?, isApp: Bool) {
+            self.pid = pid; self.started = started; self.cpuSeconds = cpuSeconds; self.footprint = footprint
+            self.peakFootprint = peakFootprint; self.gpu = gpu; self.isApp = isApp
+        }
+    }
+
+    /// The figures of the given app's running programs. Graphics-chip times come from one reading for every process (see
+    /// GPU.times): a Mac whose graphics driver publishes them always has some (macOS draws the screen), so none at all
+    /// means this Mac does not say.
+    public static func read(app bundle: String, pids: [pid_t], gpuTimes: [pid_t: UInt64]) -> [Part] {
+        pids.compactMap { pid in
+            guard let u = Proc.usage(pid), let b = Proc.bsd(pid) else { return nil }
+            return Part(pid: pid, started: b.start, cpuSeconds: u.cpuSeconds, footprint: u.footprint, peakFootprint: u.peakFootprint,
+                        gpu: gpuTimes.isEmpty ? nil : gpuTimes[pid] ?? 0, isApp: Proc.path(pid) == bundle + app)
+        }
+    }
+
+    /// Whether any of these processes has a window on screen: for the app, its panel (its status item belongs to macOS,
+    /// so it is not counted), or a window opened from it, such as About. Reading the list of windows needs no permission;
+    /// only their names would, and they are not read.
+    public static func windowOpen(_ pids: Set<pid_t>) -> Bool {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.contains { ($0[kCGWindowOwnerPID as String] as? Int32).map(pids.contains) ?? false }
+    }
+
+    // MARK: the watch
+
+    /// Cool Head's figures over a while: what it used between each reading and the next, whether a window was open during
+    /// it, and its memory. CPU and graphics-chip time are counted for the panel closed and open apart.
+    public struct Watch {
+        /// One stretch between two readings.
+        public struct Stretch: Equatable {
+            public let seconds: Double
+            public let cpu: Double
+            public let gpu: UInt64
+            /// A window of Cool Head's was seen open at some point in it (at either reading, or a look between).
+            public let open: Bool
+        }
+
+        public private(set) var stretches: [Stretch] = []
+        public private(set) var readings = 0
+        /// Memory now (all Cool Head's processes together), and the highest it has been: the sum of each process's highest
+        /// since it started, the most it can have been at once.
+        public private(set) var footprint: UInt64 = 0
+        public private(set) var peak: UInt64 = 0
+        /// False once a reading came from a Mac that does not say how much of its graphics chip each program uses.
+        public private(set) var gpuRead = true
+        public private(set) var appAtEnd = false
+        /// Every app process seen: more than one means Cool Head quit and opened again while watched.
+        public private(set) var appPIDs: Set<pid_t> = []
+        public private(set) var otherPIDs: Set<pid_t> = []
+        var last: [pid_t: Part] = [:]
+        var lastTime: Double?
+        var lastWall: Date?
+
+        public init() {}
+
+        /// Adds a reading taken `time` seconds into the watch (on a clock that only moves forward) at `wall`, the time of
+        /// day; `open` says whether a window was seen open since the reading before.
+        public mutating func add(_ parts: [Part], time: Double, wall: Date, open: Bool) {
+            var cpu = 0.0, gpu: UInt64 = 0
+            for p in parts {
+                if let before = last[p.pid], before.started == p.started {
+                    cpu += max(0, p.cpuSeconds - before.cpuSeconds)
+                    // a connection to the chip that closes takes its time with it (see GPU.share), so a fall counts as none
+                    if let a = before.gpu, let b = p.gpu, b > a { gpu += b - a }
+                } else if let w = lastWall, p.started >= w {
+                    // started since the reading before: everything it used was used while watched
+                    cpu += p.cpuSeconds
+                    gpu += p.gpu ?? 0
+                }
+                if p.gpu == nil { gpuRead = false }
+                if p.isApp { appPIDs.insert(p.pid) } else { otherPIDs.insert(p.pid) }
+            }
+            if let t = lastTime { stretches.append(Stretch(seconds: max(0, time - t), cpu: cpu, gpu: gpu, open: open)) }
+            readings += 1
+            footprint = parts.reduce(0) { $0 + $1.footprint }
+            peak = max(peak, parts.reduce(0) { $0 + $1.peakFootprint })
+            appAtEnd = parts.contains(where: \.isApp)
+            last = Dictionary(parts.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+            lastTime = time
+            lastWall = wall
+        }
+
+        func total(open: Bool) -> (seconds: Double, cpu: Double, gpu: UInt64) {
+            stretches.filter { $0.open == open }.reduce((0, 0, 0)) { ($0.0 + $1.seconds, $0.1 + $1.cpu, $0.2 + $1.gpu) }
+        }
+
+        public var seconds: Double { stretches.reduce(0) { $0 + $1.seconds } }
+        /// Seconds watched with the panel closed, and open.
+        public var closedSeconds: Double { total(open: false).seconds }
+        public var openSeconds: Double { total(open: true).seconds }
+        /// CPU on average with the panel closed, and open, as a share of one core; nil when it was never so.
+        public var averageClosed: Double? { let t = total(open: false); return t.seconds > 0 ? t.cpu / t.seconds : nil }
+        public var averageOpen: Double? { let t = total(open: true); return t.seconds > 0 ? t.cpu / t.seconds : nil }
+        public var gpuClosed: UInt64 { total(open: false).gpu }
+        public var gpuOpen: UInt64 { total(open: true).gpu }
+
+        /// The busiest minute with the panel closed, as a share of one core: of every run of stretches with the panel
+        /// closed throughout, starting at each reading and lasting a minute or just over, the highest; nil when the panel
+        /// was never closed for a minute together.
+        public var busiestMinute: Double? {
+            var best: Double?
+            for i in stretches.indices {
+                var s = 0.0, c = 0.0
+                for st in stretches[i...] {
+                    if st.open { break }
+                    s += st.seconds; c += st.cpu
+                    if s >= Overhead.minute { best = max(best ?? 0, c / s); break }
+                }
+            }
+            return best
+        }
+
+        /// Why the figures cannot be judged against the limits, if they cannot.
+        public var unjudged: String? {
+            if appPIDs.isEmpty { return "Cool Head was not running." }
+            if !appAtEnd { return "Cool Head quit while it was watched." }
+            if appPIDs.count > 1 { return "Cool Head quit and opened again while it was watched." }
+            if seconds < Overhead.minute { return "It was watched for under a minute." }
+            if busiestMinute == nil { return "Its panel was never closed for a whole minute, and the limits are for the panel closed." }
+            return nil
+        }
+
+        /// Each limit the figures are past, in a line; none when every one is kept (or the figures cannot be judged).
+        public var over: [String] {
+            var out: [String] = []
+            if let a = averageClosed, a >= Overhead.averageCPU {
+                out.append("CPU on average: \(pct(a)) of one core, at or over the limit of \(limit(Overhead.averageCPU)).")
+            }
+            if let m = busiestMinute, m >= Overhead.minuteCPU {
+                out.append("CPU in its busiest minute: \(pct(m)) of one core, at or over the limit of \(limit(Overhead.minuteCPU)).")
+            }
+            if peak >= Overhead.memoryBytes {
+                out.append("Memory at its highest: \(Fmt.bytes(peak)), at or over the limit of \(Fmt.bytes(Overhead.memoryBytes)).")
+            }
+            if gpuRead, gpuClosed > Overhead.gpuNanoseconds {
+                out.append("Graphics chip with the panel closed: \(ms(gpuClosed)), and the limit is none.")
+            }
+            return out
+        }
+
+        /// What was measured, in lines, each beside its limit.
+        public var lines: [String] {
+            var out: [String] = []
+            let watched = "\(Fmt.duration(seconds)) watched"
+                + (openSeconds > 0 ? ", \(Fmt.duration(openSeconds)) of it with a window open (its panel, mostly)" : "")
+            out.append(watched)
+            out.append("CPU on average, panel closed: " + (averageClosed.map { "\(pct($0)) of one core" } ?? "not measured")
+                       + " (limit \(limit(Overhead.averageCPU)))")
+            out.append("CPU in its busiest minute, panel closed: " + (busiestMinute.map { "\(pct($0)) of one core" } ?? "not measured: closed for under a minute together")
+                       + " (limit \(limit(Overhead.minuteCPU)))")
+            if let o = averageOpen { out.append("CPU on average, a window open: \(pct(o)) of one core (no limit yet)") }
+            out.append("Memory: \(Fmt.bytes(footprint)) now, \(Fmt.bytes(peak)) at its highest since it started (limit \(Fmt.bytes(Overhead.memoryBytes)))")
+            if gpuRead {
+                out.append("Graphics chip, panel closed: \(gpuClosed == 0 ? "none" : ms(gpuClosed)) (limit: none)")
+                if openSeconds > 0 { out.append("Graphics chip, a window open: \(gpuOpen == 0 ? "none" : ms(gpuOpen)) (no limit yet)") }
+            } else {
+                out.append("Graphics chip: cannot tell, since this Mac does not say how much of it each program uses")
+            }
+            return out
+        }
+
+        /// A measured share, to a hundredth of a percent ("1.34%"), and a limit as it was set ("2%").
+        func pct(_ share: Double) -> String { String(format: "%.2f%%", share * 100) }
+        func limit(_ share: Double) -> String { String(format: "%g%%", share * 100) }
+        func ms(_ ns: UInt64) -> String { ns < 100_000 ? "under 0.1 ms of its time" : String(format: "%.1f ms of its time", Double(ns) / 1e6) }
+    }
+}
