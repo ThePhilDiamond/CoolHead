@@ -309,6 +309,7 @@ struct TriageList: View {
     /// Working as expected, opened; screenshots open it (COOLHEAD_SNAPSHOT_OPEN=expected). Folded again each time the
     /// panel opens, as the cards are.
     @State private var expectedOpen = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_OPEN"] == "expected"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -325,15 +326,18 @@ struct TriageList: View {
     var placed: [String] { [plan.lead?.id].compactMap { $0 } + plan.rows.map(\.id) }
     func hold() { PanelFocus.shared.hold(lead: plan.lead?.id, rows: plan.rows.map(\.id), in: watcher.panelSession) }
 
-    /// Anything else to act on. "No rush" beside the heading only while none of it is red, which can't wait.
+    /// Anything else to act on. "No rush" beside the heading only while none of it is red, which can't wait; with one
+    /// red, the heading says how many are serious instead, in words as well as by the rows' red marks.
     var rows: some View {
         let shape = RoundedRectangle(cornerRadius: 12)
-        let red = plan.rows.contains { $0.serious || $0.safety }
+        let redCount = plan.rows.filter { $0.serious || $0.safety }.count
+        let red = redCount > 0
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 5) {
                 Image(systemName: "list.bullet").accessibilityHidden(true)
                 Text(plan.lead == nil ? "TO DO" : "ALSO WORTH DOING").fontWeight(.bold).tracking(0.5)
-                if plan.lead != nil, !red { Text("no rush").foregroundStyle(Ink.muted) }
+                if red { Text(redCount == 1 ? "1 is serious" : "\(redCount) are serious").foregroundStyle(Ink.alertText) }
+                else if plan.lead != nil { Text("no rush").foregroundStyle(Ink.muted) }
             }
             .font(.caption).foregroundStyle(Ink.text)
             .padding(.horizontal, 10).padding(.top, 9)
@@ -353,7 +357,7 @@ struct TriageList: View {
     var expected: some View {
         let shape = RoundedRectangle(cornerRadius: 12)
         return VStack(alignment: .leading, spacing: 0) {
-            Button { withAnimation(.easeOut(duration: 0.15)) { expectedOpen.toggle() } } label: {
+            Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { expectedOpen.toggle() } } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle").accessibilityHidden(true)
                     Text(Triage.expectedLine(plan.expected.count))
@@ -537,6 +541,7 @@ struct CardView: View {
     var copies: String? = nil
     /// A row opened past its face to the whole card (Explore fixes); folded again when the row closes.
     @State private var more = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var focus = PanelFocus.shared
     var open: Bool { focus.open == live.id }
     /// The option group that's open, one at a time; the recommendation is always shown.
@@ -787,7 +792,7 @@ struct CardView: View {
         // in blue like the label that opened it, apart from Nerdy stuff by a line and space, so the two
         // aren't mistaken for each other; close together and styled alike, they were hard to click apart
         Divider().padding(.top, 4)
-        Disclosure(title: "Show less", open: true) { close() }
+        Disclosure(title: "Show less", open: true, about: live.card.headline) { close() }
     }
 
     /// On its own, as cards always were: the headline, opening to the whole card.
@@ -802,7 +807,7 @@ struct CardView: View {
                 // click anywhere on the card opens it and another closes it; this label says so in words with an arrow
                 // pointing the way it opens, and is itself a button for the keyboard and VoiceOver.
                 let watch = live.needsLook || (live.heatCause && !watcher.isCooled(live))
-                Disclosure(title: watch ? "Explore fixes" : "Learn more", open: open) { toggle() }
+                Disclosure(title: watch ? "Explore fixes" : "Learn more", open: open, about: live.card.headline) { toggle() }
             }
             if open { details(close: toggle) }
         }
@@ -837,7 +842,7 @@ struct CardView: View {
             } else {
                 if note != nil, !card.fixes.contains(where: { $0.id == noteFor }) { noteView }
                 if let rec = card.recommended { row(rec, compact: true) }
-                if canOpen { Disclosure(title: "More fixes", open: false) { toggle() } }
+                if canOpen { Disclosure(title: "More fixes", open: false, about: live.card.headline) { toggle() } }
             }
         }
         .padding(12)
@@ -863,17 +868,20 @@ struct CardView: View {
     var rowForm: some View {
         let task = rowTask
         let headline = verbose ? live.card.verboseHeadline : live.card.headline
+        // red (as bad as its cause gets) or a safety matter: marked in red, and said first to VoiceOver
+        let red = live.serious || live.safety
+        let line = open ? headline : task?.title ?? headline
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Button { toggle() } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: task?.symbol(cooled: watcher.isCooled(live)) ?? "exclamationmark.circle")
-                            .foregroundStyle(Ink.muted).frame(width: 16)
+                        Image(systemName: red ? "exclamationmark.triangle.fill" : task?.symbol(cooled: watcher.isCooled(live)) ?? "exclamationmark.circle")
+                            .foregroundStyle(red ? Ink.alertText : Ink.muted).frame(width: 16)
                             .accessibilityHidden(true)
                         // folded, what to do with what it's about under it; open, what it's about, with what to do
                         // on the option under it, so the action isn't said twice
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(open ? headline : task?.title ?? headline).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                            Text(line).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                             if task != nil, !open {
                                 Text(headline).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                             }
@@ -883,6 +891,9 @@ struct CardView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // what to do, then what it's about, as two sentences; who does it in the hint
+                .accessibilityLabel((red ? "Serious. " : "") + (task != nil && !open ? "\(line). \(headline)" : line))
+                .accessibilityHint(task.map { $0.doer == .coolHead ? "Cool Head does it in one click." : "You do it, and Cool Head shows how." } ?? "")
                 .accessibilityValue(open ? "Open" : "Closed")
                 if open { clockMenu }
                 if canOpen {
@@ -896,11 +907,11 @@ struct CardView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     trustLine
                     if more {
-                        details(close: { withAnimation(.easeOut(duration: 0.15)) { more = false } })
+                        details(close: { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { more = false } })
                     } else {
                         if note != nil, !shown.fixes.contains(where: { $0.id == noteFor }) { noteView }
                         if let task { row(task, compact: true) }
-                        Disclosure(title: "Explore fixes", open: false) { withAnimation(.easeOut(duration: 0.15)) { more = true } }
+                        Disclosure(title: "Explore fixes", open: false, about: headline) { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { more = true } }
                     }
                 }
                 .padding(.leading, 24)
@@ -914,21 +925,25 @@ struct CardView: View {
     /// A line in Working as expected (Triage.Plan.expected): what it's about, opening to the whole card. `copies` says
     /// when it stands for several copies of one program.
     var quietForm: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let words = VStack(alignment: .leading, spacing: 2) {
+            Text(verbose ? live.card.verboseHeadline : live.card.headline).font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            if let copies { Text(copies).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true) }
+        }
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Button { toggle() } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbose ? live.card.verboseHeadline : live.card.headline).font(.callout)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if let copies { Text(copies).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true) }
-                        }
-                        Spacer(minLength: 0)
+                // nothing to open (no options, no explanation): words, not a button that does nothing
+                if canOpen {
+                    Button { toggle() } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) { words; Spacer(minLength: 0) }
+                            .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityValue(open ? "Open" : "Closed")
+                } else {
+                    words.accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(canOpen ? (open ? "Open" : "Closed") : "")
                 if open { clockMenu }
                 if canOpen {
                     Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Ink.accentText)
@@ -1702,18 +1717,23 @@ enum Verbose {
 struct Disclosure: View {
     let title: String
     let open: Bool
+    /// What it opens, for VoiceOver ("More fixes: Apps and programs are using…"), since several cards each have one
+    /// and the words alone don't say which.
+    var about: String? = nil
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Text(title)
                 Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption.weight(.bold))
+                    .accessibilityHidden(true)
             }
             .font(.callout.weight(.semibold))
             .foregroundStyle(Ink.accentText)          // a link, so always Cool Head blue, never a status color
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(about.map { "\(title): \($0)" } ?? title)
         .accessibilityValue(open ? "Open" : "Closed")
         .frame(maxWidth: .infinity)          // centered under the card's text
     }
@@ -1791,6 +1811,14 @@ struct HoverHighlight: ViewModifier {
 }
 
 extension View { func hoverHighlight(_ on: Bool) -> some View { modifier(HoverHighlight(on: on)) } }
+
+extension View {
+    /// A label for VoiceOver when `only` is true; otherwise the label the view already has. `only` must not change
+    /// while the view is shown: the two are different views, so a change would lose its state and the keyboard's place.
+    @ViewBuilder func accessibilityLabel(only: Bool, _ words: String) -> some View {
+        if only { accessibilityLabel(words) } else { self }
+    }
+}
 
 /// Something Cool Head is holding back, with its undo: a job running cooler or paused until the Mac is plugged in, a
 /// sync app paused, Chrome's memory limit.
@@ -2854,10 +2882,11 @@ struct FixRow: View {
     }
 
     /// What a screen reader says after the option's name: its tag, Caution, what it does, and why it's recommended.
+    /// Compact, what it does is its own line under the tile, so the hint leaves it out.
     var hint: String {
         var parts: [String] = [fix.impact + "."]
         if fix.caution { parts.append("Caution.") }
-        parts.append(Fmt.plain(line))
+        if !compact { parts.append(Fmt.plain(line)) }
         if recommended, let w = why { parts.append(w) }
         return parts.joined(separator: " ")
     }
@@ -2946,11 +2975,16 @@ struct FixRow: View {
                 } label: { tileLabel }
                 .buttonStyle(OptionStyle(recommended: recommended, yours: fix.doer == .you))
                 .accessibilityHint(hint)
-                // compact: what it does, under the tile, in the panel's muted words; the tag and why it's recommended
-                // are inside the card (More fixes), and VoiceOver still hears them in the hint
+                // compact: its name, with Caution in it, so VoiceOver says it even with hints turned off, and while it
+                // asks for its second click, what that click costs; set on `compact`, which never changes while it's
+                // shown, so the button keeps its identity, and the keyboard's place, as it arms
+                .accessibilityLabel(only: compact, guarded && armed ? "\(warning) Click again to \(title.prefix(1).lowercased() + title.dropFirst())."
+                                                    : fix.caution ? "\(title), caution" : title)
+                // compact: what it does, under the tile, in the panel's muted words, read by VoiceOver as its own
+                // line (the hint leaves it out then); the tag and why it's recommended are inside the card (More fixes)
                 if compact, !(guarded && armed), !line.isEmpty {
                     Text(ui: line)
-                        .accessibilityHidden(true)          // the button's hint says it
+                        .accessibilityLabel(Fmt.plain(line))
                         .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 if choosing && isSyncPause {
