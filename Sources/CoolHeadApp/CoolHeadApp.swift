@@ -613,7 +613,9 @@ enum Snapshot {
                 _ = Watcher.shared.pauseJob(c)
             }
             for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
-                let host = NSHostingView(rootView: PanelView(watcher: Watcher.shared).background(.background))
+                // (COOLHEAD_SNAPSHOT_CLEAR=1: nothing behind the panel, so a render can be laid over a picture of the glass)
+                let clear = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CLEAR"] != nil
+                let host = NSHostingView(rootView: PanelView(watcher: Watcher.shared).background(clear ? AnyShapeStyle(Color.clear) : AnyShapeStyle(.background)))
                 host.appearance = NSAppearance(named: look)
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless,
                                       backing: .buffered, defer: false)

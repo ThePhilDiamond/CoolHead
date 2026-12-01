@@ -2809,8 +2809,11 @@ struct IconButton: View {
 /// A denser frost behind the top and bottom bars: the window's own color, part see-through, under the level's wash. The
 /// panel's frost alone turns mid-gray over a bright desktop, where gray text on it measured about 3:1.
 enum BarFrost {
-    // at 75%, gray text on it measured 5:1 in dark over a bright desktop, where 60% gave 4.3:1
-    static let bar = Color(nsColor: .windowBackgroundColor).opacity(0.75)
+    /// The top and bottom bars: a light wash of the window color over the panel's glass, so the whole panel reads as one
+    /// sheet of glass, the bars set apart by their level tint and the dividers. At 75% the bars hid the glass; on an
+    /// earlier measurement, gray text measured 5:1 at 75% in dark mode over a bright desktop, and 4.3:1 at 60%. The
+    /// text on the bars is full strength or nearly (Ink.text, Ink.muted at 82%), which carries most of its own contrast.
+    static let bar = Color(nsColor: .windowBackgroundColor).opacity(0.2)
 }
 
 /// Text and surface colors chosen for contrast in both light and dark, instead of macOS's paler secondary greys.

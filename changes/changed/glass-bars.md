@@ -1,0 +1,1 @@
+- The top and bottom bars of the panel are glass now, like the rest of it, with only a light wash of color, so the whole panel reads as one piece.
