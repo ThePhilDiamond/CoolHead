@@ -29,7 +29,7 @@ struct BatteryView: View {
                 let v = BatteryPage.verdict(b)
                 HStack(alignment: .top, spacing: 9) {
                     Image(systemName: ["checkmark.circle.fill", "minus.circle.fill", "exclamationmark.triangle.fill"][min(v.level, 2)])
-                        .font(.title3).foregroundStyle(NetworkView.ink(v.level))
+                        .font(.title3).levelInk(v.level, filled: true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(v.title).font(.callout.weight(.semibold))
                         Text(v.meaning).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
@@ -41,7 +41,7 @@ struct BatteryView: View {
                 }
                 let s = BatteryPage.status(b)
                 HStack(spacing: 8) {
-                    Image(systemName: s.symbol).foregroundStyle(s.level > 0 ? NetworkView.ink(s.level) : Ink.text)
+                    Image(systemName: s.symbol).levelInk(s.level, otherwise: s.level > 0 ? nil : Ink.text)
                     Text(s.text)
                     Spacer()
                     if let d = s.detail { Text(d).font(.caption).foregroundStyle(Ink.muted).multilineTextAlignment(.trailing) }
@@ -89,7 +89,7 @@ struct FigureTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                Image(systemName: t.symbol).font(.caption.weight(.semibold)).foregroundStyle(NetworkView.ink(t.level))
+                Image(systemName: t.symbol).font(.caption.weight(.semibold)).levelInk(t.level)
                 Text(t.value).font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.6)
             }

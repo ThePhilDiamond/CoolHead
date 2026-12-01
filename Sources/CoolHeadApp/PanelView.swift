@@ -2858,11 +2858,10 @@ enum Ink {
     /// 5.6:1 on a tile's gray, and 4.6:1 on the ice of Managed by Cool Head (the earlier #A15C00 was 4.3:1 on a tile and
     /// 3.5:1 on the ice, review of 1 December 2026).
     static let warnText = dynamic(0x8A4B00, 0xFFB04D)
-    /// Green and gold words and symbols on the panel, for the fine and fair levels (NetworkView.ink): light #1A6E2E and
-    /// #866200, 4.6:1 or more even on a tile's gray, where macOS's green and yellow measured 2.2:1 and 1.5:1 on white,
-    /// too faint to make out a symbol's detail; dark, macOS's own (#30D158, #FFD60A), 5.5:1 or more on the card.
+    /// Green words and symbols on the panel, for the fine level (NetworkView.ink): light #1A6E2E, 5.3:1 or more even on
+    /// a tile's gray, where macOS's green measured 2.2:1 on white; dark, macOS's own #30D158, 5.5:1 or more on the card.
+    /// The fair level has no text color: it's shown dark on a yellow badge (LevelInk).
     static let goodText = dynamic(0x1A6E2E, 0x30D158)
-    static let fairText = dynamic(0x866200, 0xFFD60A)
     static let tint = dynamic(0xD1E1F6, 0x1A3759)
     static let tintHover = dynamic(0xC2D7F3, 0x20416A)
     static let tintPressed = dynamic(0xB0CBEF, 0x274C7A)

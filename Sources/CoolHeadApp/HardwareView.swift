@@ -70,7 +70,7 @@ struct HardwareView: View {
                 let v = HardwarePage.verdict(r)
                 HStack(alignment: .top, spacing: 9) {
                     Image(systemName: ["checkmark.circle.fill", "minus.circle.fill", "exclamationmark.triangle.fill"][min(v.level, 2)])
-                        .font(.title3).foregroundStyle(NetworkView.ink(v.level))
+                        .font(.title3).levelInk(v.level, filled: true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(v.title).font(.callout.weight(.semibold))
                         Text(v.meaning).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
@@ -132,7 +132,7 @@ struct HardwareView: View {
             // settings, for now; low space points to the Cleaner
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Image(systemName: "internaldrive").foregroundStyle(space.low ? NetworkView.ink(1) : Ink.text).frame(width: 18)
+                    Image(systemName: "internaldrive").levelInk(1, otherwise: space.low ? nil : Ink.text).frame(width: 18)
                     Text("Storage").font(.callout.weight(.semibold))
                     Spacer()
                     Text(space.text)
@@ -171,10 +171,10 @@ struct HardwareView: View {
     func part(_ p: HardwarePage.Part) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: p.symbol).foregroundStyle(NetworkView.ink(p.level)).frame(width: 18)
+                Image(systemName: p.symbol).levelInk(p.level).frame(width: 18)
                 Text(p.name).font(.callout.weight(.semibold))
                 Spacer()
-                Text(p.value).foregroundStyle(p.level > 0 ? NetworkView.ink(p.level) : Ink.text)
+                Text(p.value).levelInk(p.level, otherwise: p.level > 0 ? nil : Ink.text, word: true)
             }
             if !p.tiles.isEmpty { HStack(spacing: 8) { ForEach(p.tiles, id: \.symbol) { FigureTile(t: $0) } } }
             if !p.lines.isEmpty {
