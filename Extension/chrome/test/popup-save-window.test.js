@@ -53,6 +53,8 @@ test('pressed: a bar and the count in the button\'s place, focus there, the fiel
   assert.ok(root.querySelector('progress'), 'a bar');
   assert.equal(focused(), 'window-saving', 'focus waits where the button was');
   assert.equal(field().attrs.readonly, '', 'the field holds still');
+  assert.equal(key('close-dialog').attrs['aria-label'], W.CLOSE_DIALOG_SAVING, 'the X says it closes, not cancels');
+  assert.equal(root.querySelector('.savedas').attrs['aria-live'], undefined, 'the line is not read again while the popup says what happens');
   await flush();
   assert.equal(say.textContent, W.windowsSaving(3), 'said aloud');
   const sent = saves().length;
@@ -79,6 +81,7 @@ test('saved: a tick and what was saved, the line says the folder\'s name as save
   assert.ok(key('window-open'), 'back on the list, Save this window ready again');
   await click('window-open');
   assert.ok(key('window-save'), 'and a new save can start');
+  assert.equal(field().value, '', 'with the words cleared: they named the window just saved');
 });
 
 test('a save that fails brings Save and close back, with why, and focus on it; the line is a preview again', async () => {
@@ -92,6 +95,8 @@ test('a save that fails brings Save and close back, with why, and focus on it; t
   assert.equal(key('window-said')?.textContent, W.WINDOWS_FAILED);
   assert.equal(line(), W.windowsWillSaveAs('Trip planning · 3 tabs · 1 December 2026'));
   assert.equal(field().attrs.readonly, undefined, 'the field can change again');
+  assert.equal(key('close-dialog').attrs['aria-label'], W.CLOSE_DIALOG, 'the X cancels again');
+  assert.equal(root.querySelector('.savedas').attrs['aria-live'], 'polite', 'the line is live again');
 });
 
 test('a worker that throws: the button comes back with the failure said, not left saving forever', async () => {
@@ -113,6 +118,7 @@ test('the dialog closed while saving opens again still saving, and a press then 
   assert.equal(field(), null);
   await click('window-open');
   assert.equal(status(), W.windowsSaving(3), 'still saving');
+  assert.equal(focused(), 'window-saving', 'focus on what the save is doing, not the held field');
   assert.equal(key('window-save'), null);
   const sent = saves().length;
   field().fire('keydown', { key: 'Enter', isComposing: false, target: field() });
@@ -140,4 +146,37 @@ test('a press while Chrome asks about bookmarks does nothing: one question, and 
     assert.equal(saves().length, sent + 1, 'one save');
     await letGo({ said: W.WINDOWS_FAILED, saved: false });
   } finally { chrome.permissions.request = real; }
+});
+
+test('a save that fails after the dialog was closed opens it again, with why and focus on Save and close', async () => {
+  await dialog();
+  H.hold = [];
+  await press();
+  await click('close-dialog');
+  await click('tools');
+  assert.equal(field(), null);
+  await letGo({ said: W.WINDOWS_FAILED, saved: false });
+  assert.ok(field(), 'the dialog is open again, over Saved windows');
+  assert.equal(key('window-said')?.textContent, W.WINDOWS_FAILED);
+  assert.equal(focused(), 'window-save');
+});
+
+test('a change in Chrome while saving does not redraw the dialog; the save\'s own steps do', async () => {
+  await dialog();
+  H.hold = [];
+  await press();
+  const views = () => H.sent.filter((m) => m.type === 'view').length;
+  const before = views();
+  H.storageChanged();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(views(), before, 'no refresh while saving');
+  await letGo({ said: W.WINDOWS_FAILED, saved: false });
+  H.storageChanged();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(views() > before, 'and refreshes again after');
+});
+
+test('with nothing to count, saving says no number', async () => {
+  assert.equal(W.windowsSaving(0), 'Saving…');
+  assert.equal(W.windowsSaving(1), 'Saving 1 tab…');
 });

@@ -33,6 +33,7 @@ globalThis.chrome.bookmarks = {
     kids.splice(p.index ?? kids.length, 0, id);
     return node(id);
   },
+  update: async (id, p) => { Object.assign(marks.get(id), p); return node(id); },
 };
 // Chrome's populate: the window's tabs with it
 const lastFocused = globalThis.chrome.windows.getLastFocused;
@@ -57,6 +58,7 @@ test('Save answers saved, with the folder\'s name, while the window is still ope
   assert.equal(r.saved, true);
   assert.equal(r.said, Words.windowsSaved(3));
   assert.match(r.name, /^Trip planning · 3 tabs · \d+ [A-Z][a-z]+ \d{4}$/);
+  assert.equal(r.folder, undefined, 'the folder\'s details stay in the worker');
   assert.equal(await folders(), 1);
   assert.ok(await open(win), 'still open when the answer comes');
   await W.advance(SAVED_CLOSE_MS - 1);
@@ -129,4 +131,65 @@ test('a window the person closed meanwhile: nothing more is closed, and no new w
   await chrome.windows.remove(win);
   await W.advance(SAVED_CLOSE_MS); await flush();
   assert.deepEqual(await chrome.windows.getAll({}), [], 'no window opened for it');
+});
+
+const urlsIn = async () => { const id = (await CH.store.load()).windowsFolderId; const f = marks.get(marks.get(id).children[0]); return { title: f.title, urls: f.children.map((c) => marks.get(c).url) }; };
+
+test('a tab opened in the moment before the window closes goes into the folder, and its count follows; then it closes', async () => {
+  const win = windowOf(2);
+  const r = await CH.act({ action: 'saveWindow', words: 'Late tab' });
+  assert.match(r.name, /^Late tab · 2 tabs · /);
+  W.tab({ windowId: win, url: 'https://late.example.com/form' });
+  W.tab({ windowId: win, url: 'chrome://newtab/' });
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  const f = await urlsIn();
+  assert.equal(f.urls.length, 3, 'the late page added, a new tab page not');
+  assert.equal(f.urls[2], 'https://late.example.com/form');
+  assert.match(f.title, /^Late tab · 3 tabs · /);
+  assert.ok(!(await open(win)), 'closed, with nothing lost');
+});
+
+test('a tab the folder already holds twice is not added again; a page moved to in a tab is', async () => {
+  const win = nextWin++;
+  W.win(win, 'normal', true);
+  const a = W.tab({ windowId: win, active: true, url: 'https://same.example/' });
+  W.tab({ windowId: win, url: 'https://same.example/' });
+  await CH.act({ action: 'saveWindow', words: 'Twice' });
+  a.url = 'https://moved.example/';
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  assert.deepEqual((await urlsIn()).urls, ['https://same.example/', 'https://same.example/', 'https://moved.example/']);
+  assert.ok(!(await open(win)));
+});
+
+test('a late tab that cannot be added keeps the window open, so nothing is lost', async () => {
+  const win = windowOf(1);
+  await CH.act({ action: 'saveWindow', words: 'Cannot add' });
+  W.tab({ windowId: win, url: 'https://late.example.com/2' });
+  B.drop = true;
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  B.drop = false;
+  assert.ok(await open(win), 'left open');
+  await chrome.windows.remove(win);
+});
+
+test('the window\'s tabs that cannot be read keep it open', async () => {
+  const win = windowOf(1);
+  await CH.act({ action: 'saveWindow', words: 'Unread' });
+  const real = chrome.tabs.query;
+  chrome.tabs.query = async (q) => { if (q.windowId === win) throw new Error('no'); return real(q); };
+  try { await W.advance(SAVED_CLOSE_MS); await flush(); } finally { chrome.tabs.query = real; }
+  assert.ok(await open(win), 'left open');
+  await chrome.windows.remove(win);
+});
+
+test('a list of windows Chrome fails to give is not taken for a window closed: it still closes, with a new window first', async () => {
+  for (const w of await chrome.windows.getAll({})) await chrome.windows.remove(w.id);
+  const win = windowOf(1);
+  await CH.act({ action: 'saveWindow', words: 'No list' });
+  const real = chrome.windows.getAll;
+  chrome.windows.getAll = async () => { throw new Error('no'); };
+  try { await W.advance(SAVED_CLOSE_MS); await flush(); } finally { chrome.windows.getAll = real; }
+  const left = await chrome.windows.getAll({});
+  assert.ok(!left.some((w) => w.id === win), 'closed');
+  assert.equal(left.length, 1, 'a new window opened first, since none could be counted');
 });

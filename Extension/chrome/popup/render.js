@@ -455,10 +455,11 @@ function windowsScreen(view, ui, on) {
     onclick: (e) => { if (pressedOutside && e.target === e.currentTarget) on.closeDialog(); pressedOutside = false; } },
     h('section', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'win-dlg-h', 'aria-describedby': 'win-dlg-p' },
       h('div', { class: 'screenhead' }, h('h2', { id: 'win-dlg-h', text: W.SAVE_DIALOG_TITLE }),
-        h('button', { class: 'iconbtn', 'aria-label': W.CLOSE_DIALOG, title: W.CLOSE_DIALOG, 'data-key': 'close-dialog', onclick: on.closeDialog }, icon('x'))),
+        h('button', { class: 'iconbtn', 'aria-label': busy ? W.CLOSE_DIALOG_SAVING : W.CLOSE_DIALOG, title: busy ? W.CLOSE_DIALOG_SAVING : W.CLOSE_DIALOG, 'data-key': 'close-dialog', onclick: on.closeDialog }, icon('x'))),
       h('p', { class: 'lede', id: 'win-dlg-p', text: W.SAVE_DIALOG_LEDE }),
       h('label', { class: 'field' }, W.WINDOWS_DESCRIBE, input),
-      h('p', { class: 'savedas', 'aria-live': 'polite', text: savedNow ? W.windowsSavedAs(ui.windowSaved.name || name) : W.windowsWillSaveAs(name) }),
+      // live while typing; not while saving, when the popup says what happened itself
+      h('p', { class: 'savedas', 'aria-live': busy ? null : 'polite', text: savedNow ? W.windowsSavedAs(ui.windowSaved.name || name) : W.windowsWillSaveAs(name) }),
       risky ? h('div', { class: 'warn', id: 'win-risky' }, icon('warn'), h('span', { text: W.windowsRisky(w.risky) })) : null,
       // why the last Save didn't close the window; already said aloud, so not a live region itself
       ui.windowSaid ? h('div', { class: 'warn', 'data-key': 'window-said' }, icon('warn'), h('span', { text: ui.windowSaid })) : null,

@@ -576,6 +576,7 @@ export const SAVE_DIALOG_TITLE = 'Save this window';
 export const SAVE_DIALOG_LEDE = 'Its tabs go into a bookmark folder, and the window closes.';
 export const SAVE_DIALOG_WHY = "Its tabs go into a bookmark folder, so you can open them again later, here or with Chrome's own Open all in new window.";
 export const CLOSE_DIALOG = 'Cancel';
+export const CLOSE_DIALOG_SAVING = 'Close; the save goes on';   // the X while saving, which no longer cancels
 export const WINDOWS_DESCRIBE = 'Describe it (optional)';
 export const WINDOWS_DESCRIBE_HINT = 'Trip planning';
 export const windowFolderName = (words, n, day) => `${words} · ${n} ${n === 1 ? 'tab' : 'tabs'} · ${day}`;
@@ -602,7 +603,7 @@ export const windowsRisky = (titles) => `${titles.length === 1 ? 'A tab has' : `
 export const WINDOWS_NOTHING = 'This window has no pages to save.';
 export const WINDOWS_FAILED = "Not every tab could be saved, so the window stays open.";
 // in Save and close's place while the folder is written, then once it is, just before the window closes
-export const windowsSaving = (n) => `Saving ${n} ${n === 1 ? 'tab' : 'tabs'}…`;
+export const windowsSaving = (n) => (n ? `Saving ${n} ${n === 1 ? 'tab' : 'tabs'}…` : 'Saving…');   // no count from an old view of nothing
 export const windowsSaved = (n) => `Saved ${n} ${n === 1 ? 'tab' : 'tabs'}. Closing the window.`;
 export const WINDOWS_SAVING_ALREADY = 'That window is already being saved.';
 export const windowsReopened = (n) => `Reopened ${n} ${n === 1 ? 'tab' : 'tabs'}, asleep until you click them.`;

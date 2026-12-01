@@ -834,8 +834,9 @@ async function saveWindow(m) {
   try {
     const r = await saveNow(win, m, s, now);
     closing = r.saved;
-    if (closing) setTimeout(() => closeSaved(win.id).catch(oops).finally(() => saving.delete(win.id)), SAVED_CLOSE_MS);
-    return r;
+    if (closing) setTimeout(() => closeSaved(win.id, r.folder).catch(oops).finally(() => saving.delete(win.id)), SAVED_CLOSE_MS);
+    const { folder, ...answer } = r;
+    return answer;
   } finally {
     if (!closing) saving.delete(win.id);
   }
@@ -860,14 +861,39 @@ async function saveNow(win, m, s, now) {
   }
   await store.change((st) => ({ savedWindows: [...(st.savedWindows || []), { id: folder.id, savedAt: now }] }));
   log('windows', `Saved a window of ${pages.length} tabs as a bookmark folder`);
-  return { said: W.windowsSaved(pages.length), saved: true, name: folder.title };
+  return { said: W.windowsSaved(pages.length), saved: true, name: folder.title,
+    folder: { id: folder.id, urls: pages.map((p) => p.url), words, at: now } };
 }
 
-// Closes a saved window, opening a new one first if it was the last, so Chrome doesn't quit.
-async function closeSaved(id) {
-  const normal = await chrome.windows.getAll({ windowTypes: ['normal'] }).catch(() => []);
-  if (!normal.some((w) => w.id === id)) return;
-  if (normal.length <= 1) await chrome.windows.create({ focused: true }).catch(() => {});
+// Closes a saved window, opening a new one first if it was the last, so Chrome doesn't quit. A tab opened, or a page
+// moved to, in the moment since the folder was written goes into the folder first, so closing loses nothing; if it
+// can't, the window stays open. `saved` is the folder: { id, urls, words, at }.
+async function closeSaved(id, saved) {
+  // a failed call is not an empty answer: only a window missing from a real answer was closed by the person
+  const normal = await chrome.windows.getAll({ windowTypes: ['normal'] }).catch(() => null);
+  if (normal && !normal.some((w) => w.id === id)) return;
+  const tabs = await tabsNow({ windowId: id }).catch(() => null);
+  if (!tabs) { log('windows', 'Could not read the saved window\'s tabs, so it stays open'); return; }
+  const left = [...saved.urls];
+  const extra = [];
+  for (const t of tabs.sort((a, b) => a.index - b.index)) {
+    const url = t.url || t.pendingUrl;
+    if (!savable(url)) continue;
+    const at = left.indexOf(url);
+    if (at >= 0) left.splice(at, 1);
+    else extra.push({ url, title: t.title || host(url) });
+  }
+  if (extra.length) {
+    try {
+      for (const p of extra) await chrome.bookmarks.create({ parentId: saved.id, title: p.title, url: p.url });
+    } catch {
+      log('windows', `Could not add ${extra.length} tabs opened after saving, so the window stays open`);
+      return;
+    }
+    await chrome.bookmarks.update(saved.id, { title: folderTitle(saved.words, saved.urls.length + extra.length, saved.at) }).catch(() => {});
+    log('windows', `Added ${extra.length} tabs opened after saving to its folder`);
+  }
+  if (!normal || normal.length <= 1) await chrome.windows.create({ focused: true }).catch(() => {});
   await chrome.windows.remove(id).catch(() => {});
   log('windows', 'Closed the saved window');
 }

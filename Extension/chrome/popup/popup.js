@@ -238,7 +238,8 @@ const on = {
     ui.windowRisky = false;
     ui.windowSaid = null;
     draw();
-    root.querySelector('[data-key="window-words"]')?.focus();
+    // while a save goes on, focus goes to what it says, not to a field that can't change
+    root.querySelector(`[data-key="${ui.windowSaving ? 'window-saving' : 'window-words'}"]`)?.focus();
   },
   closeDialog() {
     if (!ui.saveDialog) return;
@@ -296,14 +297,17 @@ const on = {
         if (ui.windowSaving !== 'saved') return;
         ui.windowSaving = null;
         ui.windowSaved = null;
+        ui.windowWords = '';   // they named the window just saved, not the next one
         if (ui.saveDialog) on.closeDialog(); else draw();
         refresh().catch(console.error);
       }, SAVED_GONE_MS);
       return;
     }
     // Not saved: Save and close comes back, with why in the dialog. A tab found risky only now (the view was a moment
-    // old) asks as the first press does, so the next press saves.
+    // old) asks as the first press does, so the next press saves. Closed meanwhile, the dialog opens again to say why,
+    // since the window is still open and nothing was saved.
     ui.windowSaving = null;
+    if (r.said && !ui.saveDialog) { ui.screen = 'windows'; ui.confirmWindow = null; ui.saveDialog = true; }
     if (ui.saveDialog && r.said) {
       if (!ui.windowRisky && r.view.windows.risky.length) ui.windowRisky = true;
       else ui.windowSaid = r.said;
@@ -471,6 +475,8 @@ document.addEventListener('scroll', () => { scrolledAt = Date.now(); }, { captur
 function soon() {
   clearTimeout(pending);
   pending = setTimeout(() => {
+    // not while a window is being saved: the dialog draws each step itself, and a redraw would have it read again
+    if (ui.windowSaving) return;
     if (Date.now() - scrolledAt < 400) { soon(); return; }
     // Not while the group name is being typed: a redraw would move the caret and break input methods.
     // nor while a saved window's words are being typed

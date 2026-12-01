@@ -46,7 +46,7 @@ export const H = { view: null, hold: null, sent: [] };
 globalThis.chrome = {
   runtime: { sendMessage: (m) => { H.sent.push(m); if (m.type === 'view') return Promise.resolve(H.view); if (m.type === 'start') return Promise.resolve(H.start); if (m.type === 'act' && m.action === 'theme') return Promise.resolve(null);
     if (m.type === 'act') { if (H.hold) return new Promise((res) => { H.hold.push(() => res(H.reply(m))); }); return Promise.resolve(H.reply(m)); } return Promise.resolve(null); } },
-  storage: { onChanged: ev() }, tabs: { onUpdated: ev(), onRemoved: ev(), onCreated: ev(), onActivated: ev(), update: async () => null, create: async () => null },
+  storage: { onChanged: { addListener: (f) => { H.storageChanged = f; } } }, tabs: { onUpdated: ev(), onRemoved: ev(), onCreated: ev(), onActivated: ev(), update: async () => null, create: async () => null },
   windows: { update: async () => null }, permissions: { request: async () => false },
 };
 H.reply = (m) => ({ said: `did ${m.action}`, undo: ['sleepOthers', 'merge'].includes(m.action) ? `token-${m.action}` : undefined, view: H.view });
