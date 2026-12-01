@@ -282,7 +282,7 @@ struct ToolButton: View {
                 .mask {
                     ZStack {
                         Rectangle().padding(-8)
-                        if ring { Orbit.Gaps(still: still).blendMode(.destinationOut) }
+                        if ring { Orbit.gap.blendMode(.destinationOut) }
                         if let badge {
                             Color.clear.overlay(alignment: .topTrailing) {
                                 Image(systemName: badge.symbol).font(.system(size: 9, weight: .bold)).opacity(0)
@@ -295,8 +295,8 @@ struct ToolButton: View {
                     .compositingGroup()
                 }
                 // the far half of the ring behind the globe, fainter; the near half in front of it
-                .background { if ring { Orbit(near: false, still: still, on: on, hovering: hovering, whimsy: whimsy) } }
-                .overlay { if ring { Orbit(near: true, still: still, on: on, hovering: hovering, whimsy: whimsy) } }
+                .background { if ring { Orbit(near: false, still: still, on: on, whimsy: whimsy) } }
+                .overlay { if ring { Orbit(near: true, still: still, on: on, whimsy: whimsy) } }
                 .overlay(alignment: .topTrailing) {
                     if let badge {
                         Image(systemName: badge.symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(badge.color)
@@ -329,9 +329,8 @@ struct ToolButton: View {
 struct Orbit: View {
     let near: Bool
     let still: Bool
-    /// The tool is open: the gaps the dashes cut take the open button's highlight.
+    /// The tool is open: with Whimsy off, the dashes are white on its deep blue.
     var on = false
-    var hovering = false
     /// Whimsy on: the neon rainbow; off, plain dashes (docs/ANIMATION.md).
     let whimsy: Bool
     /// Red, orange, yellow, green, blue, and violet, bright enough to read as neon on both the light and dark bar.
@@ -367,18 +366,11 @@ struct Orbit: View {
         still ? 0 : CGFloat(date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.4) / 0.4 * 5.5)
     }
 
-    /// The near half's dashes, wider, in step with the drawn ones: what is cut out of the icon so each dash crosses the
-    /// globe's lines with a thin gap round it, showing whatever is behind the button.
-    struct Gaps: View {
-        let still: Bool
-        var body: some View {
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { t in
-                Ellipse().trim(from: 0, to: 0.5)
-                    .stroke(Color.black, style: StrokeStyle(lineWidth: 3.9, lineCap: .round, dash: [2.5, 3], dashPhase: Orbit.phase(t.date, still: still)))
-            }
-            .frame(width: 27, height: 8)
-        }
-    }
+    /// What is cut out of the icon where the near half crosses it: a band a little wider than the dashes, so each dash
+    /// crosses the globe's lines with a thin gap round it, showing whatever is behind the button. The dashes overlap
+    /// along it, so it is one still band, the same at every moment of the dashes' movement.
+    static var gap: some View { Ellipse().trim(from: 0, to: 0.5).stroke(Color.black, style: StrokeStyle(lineWidth: 3.9, lineCap: .round))
+        .frame(width: 27, height: 8) }
 }
 
 /// The apps and jobs you trust, as a standard macOS list: select one and press − to stop trusting it, or + to choose an
