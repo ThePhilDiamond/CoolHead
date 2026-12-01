@@ -192,6 +192,45 @@ extension Fixture {
         let keptLimit = RuleTidy.plan(now: now).limits.isEmpty
         review.append(("rule-tidy-limit-actions", lifted && raisedBefore && keptLimit,
                        "lifted, rule kept \(lifted); raised \(raisedBefore); Keep it puts it away \(keptLimit)"))
+
+        // the watcher dates what a sample saw (a calm trusted card; a limited rule's process running), and its plan for
+        // the panel follows each sample and every change at once: a sample, trust taken away, Keep them, a limit
+        // lifted, changed, or kept, and a rule removed
+        CoolerRules.remove(app)
+        Trust.defaults.removeObject(forKey: RuleTidy.tidiedKey)
+        Trust.add(job, name: "export.py")
+        RuleDates.save(.trusted, [job: .init(added: ago(40))])
+        let v = Watcher()
+        v.noteRulesActed([], [], now)
+        let sampleSeen = v.tidy.unused.map(\.key) == [job]
+        v.keepRules()
+        let keepSeen = v.tidy.unused.isEmpty
+        var trustedCard = calm; trustedCard.trustKey = job
+        v.noteRulesActed([trustedCard], [], now)
+        let dated = RuleDates.stored(.trusted)[job]?.acted == now
+        v.untrust(key: job)
+        let untrustSeen = v.tidy.all.isEmpty
+        CoolerRules.add(app, name: "Huddle"); CoolerRules.setLevel(app, .barely)
+        v.noteRulesActed([], [Watcher.Ruled(pid: 1, start: now, key: app)], now)
+        let ranDated = RuleDates.stored(.cooler)[app]?.ran == [RuleDates.day(now)]
+        func raise() { for d in 0..<8 { RuleDates.limitSeen(ran: [app], held: [app], now: back(7 - d)) }; v.refreshTidy(now) }
+        raise()
+        let raisedSeen = v.tidy.limits.count == 1
+        v.liftLimit(rule: app)
+        let liftSeen = v.tidy.limits.isEmpty
+        CoolerRules.setLevel(app, .barely); raise()
+        _ = v.setLimit(Watcher.CooledItem(key: "x", pid: 0, start: nil, name: "Huddle", reportSubject: "", since: now, before: nil, after: nil,
+                                          rule: app, trustKey: app), level: .slow)
+        let changeSeen = v.tidy.limits.isEmpty
+        CoolerRules.setLevel(app, .barely); raise()
+        v.keepLimit(rule: app)
+        let keepItSeen = v.tidy.limits.isEmpty
+        v.removeRule(key: app)
+        let removeSeen = v.tidy.all.isEmpty
+        let current = [("a sample", sampleSeen), ("Keep them", keepSeen), ("trust taken away", untrustSeen), ("a limit raised", raisedSeen),
+                       ("lifted", liftSeen), ("changed", changeSeen), ("kept", keepItSeen), ("a rule removed", removeSeen)]
+        review.append(("rule-tidy-watcher-current", dated && ranDated && current.allSatisfy(\.1),
+                       "dated a calm card \(dated); dated a limited rule running \(ranDated); stale after: \(current.filter { !$0.1 }.map(\.0))"))
         return review
     }
 }

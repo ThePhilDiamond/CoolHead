@@ -129,20 +129,28 @@ struct RuleTidyCard: View {
             if plan.all.isEmpty {
                 Text("You have no Trusted or Always cooler rules now.").font(.callout).foregroundStyle(Ink.muted)
             }
-            ForEach(plan.all) { r in row(r, RuleTidy.dates(r, now: now)) }
+            ForEach(plan.all) { r in row(r, RuleTidy.dates(r, now: now), below: true) }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
     }
 
-    /// A rule, with the symbol its list has under Trusted, its name, and what's said about it.
-    func row(_ r: RuleTidy.Rule, _ about: String) -> some View {
+    /// A rule, with the symbol its list has under Trusted, its name, and what's said about it: beside the name, or
+    /// (`below`, for the longer line of dates) under it.
+    func row(_ r: RuleTidy.Rule, _ about: String, below: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: r.list == .trusted ? "checkmark.shield" : "tortoise").foregroundStyle(Ink.muted).frame(width: 16)
-                .accessibilityHidden(true)
-            Text(r.name).font(.callout.weight(.medium)).lineLimit(1)
-            Text(about).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+            Image(systemName: r.list == .trusted ? "checkmark.shield" : "tortoise").imageScale(.small).foregroundStyle(Ink.muted)
+                .frame(width: 22).accessibilityHidden(true)
+            if below {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(r.name).font(.callout.weight(.medium)).lineLimit(1)
+                    Text(about).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Text(r.name).font(.callout.weight(.medium)).lineLimit(1)
+                Text(about).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)

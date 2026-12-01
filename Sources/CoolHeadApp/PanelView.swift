@@ -214,6 +214,7 @@ struct PanelView: View {
     /// this Mac's rules: COOLHEAD_SNAPSHOT_TIDY=1 shows a made-up one (=open with See all rules open, =tidied as after
     /// Tidy was pressed).
     var tidy: (plan: RuleTidy.Plan, notes: [String: String], madeUp: Bool)? {
+        guard !watcher.firstLook else { return nil }
         let notes = tidyNotes.notes(in: watcher.panelSession)
         if let made = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_TIDY"] {
             var p = Fixture.tidyScene(Date())
@@ -222,7 +223,7 @@ struct PanelView: View {
             p.unused = []
             return (p, ["unused": RuleTidy.tidied(names)], true)
         }
-        guard !watcher.firstLook, !PanelView.limitedSnapshot else { return nil }
+        guard !PanelView.limitedSnapshot else { return nil }
         let p = watcher.tidy
         return p.isEmpty && notes.isEmpty ? nil : (p, notes, false)
     }
