@@ -1,0 +1,237 @@
+import Darwin
+import Foundation
+
+/// "Run <app>'s tools cooler": the busy programs an app started outside its own bundle (a session's builds and tests, a
+/// shell's commands) at background priority, so the rest of the Mac stays quick; the app itself, its own helpers, and
+/// the idle programs it started (a shell waiting for you, an editor) stay as they are.
+///
+/// Lifetime, one record per app, kept here and not with single processes run cooler (`Watcher.cooled`), so nothing
+/// that judges those by process number (rules, the protected list, "its app sped it up") mistakes the app for one:
+/// - Set when the option is pressed: the busy programs the card measured, each through `Watcher.setBackground`, which
+///   refuses one on the protected list; each one slowed is recorded with when it started.
+/// - Each sample: a program under the app that becomes busy is slowed and recorded too; what a slowed program starts
+///   inherits the slower speed from it (macOS passes it on), so a build's compiles follow without a sample.
+/// - Released, each recorded program still running and everything it started now back to full speed, except one held
+///   by something else (its own Run it cooler, or a rule): when you press Speed up, when the app quits (its programs
+///   outlive it with no app above them), when Cool Head quits, and when Cool Head starts after a crash. Saved as it
+///   changes, so that last case has something to release.
+/// - Read by the watcher's queue (which apps to leave off the card, each sample) and the main thread (the panel, the
+///   buttons), so every access takes the lock.
+public final class ToolsCooler: @unchecked Sendable {
+    public struct Group: Codable, Equatable {
+        public let app: Int32
+        /// When the app started, so a process number reused by another app is never taken for it.
+        public let appStart: Double
+        public let name: String
+        public let bundle: String
+        public let since: Date
+        /// Each program running cooler for this app, by number, with when it started: the ones Cool Head slowed, and the
+        /// ones they started, which inherited it (recorded each sample, so one whose parent ends isn't lost).
+        public var slowed: [Int32: Double]
+        /// Tools macOS or the protected list wouldn't let Cool Head slow: not tried again.
+        public var refused: [Int32: Double] = [:]
+        /// Being set back to full speed (Speed up, or the app quitting): no tool joins, and each sample tries again to set
+        /// back what macOS kept slow, so a release is never undone by the next sample.
+        public var releasing = false
+
+        public init(app: Int32, appStart: Double, name: String, bundle: String, since: Date, slowed: [Int32: Double]) {
+            self.app = app; self.appStart = appStart; self.name = name; self.bundle = bundle; self.since = since; self.slowed = slowed
+        }
+        /// A record saved before `refused` and `releasing` existed still reads.
+        public init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            app = try c.decode(Int32.self, forKey: .app); appStart = try c.decode(Double.self, forKey: .appStart)
+            name = try c.decode(String.self, forKey: .name); bundle = try c.decode(String.self, forKey: .bundle)
+            since = try c.decode(Date.self, forKey: .since); slowed = try c.decode([Int32: Double].self, forKey: .slowed)
+            refused = try c.decodeIfPresent([Int32: Double].self, forKey: .refused) ?? [:]
+            releasing = try c.decodeIfPresent(Bool.self, forKey: .releasing) ?? false
+        }
+    }
+
+    public static let shared = ToolsCooler(defaults: .standard)
+    static let key = "toolsRunCooler"
+    private let lock = NSLock()
+    private let defaults: UserDefaults?
+    private var groups: [Int32: Group] = [:]
+    /// Why the saved record couldn't be read or written, for the log; nil when all is well.
+    public private(set) var problem: String?
+
+    /// `defaults`: where the record is saved; nil keeps it in memory (the selftest's own).
+    public init(defaults: UserDefaults?) {
+        self.defaults = defaults
+        guard let data = defaults?.data(forKey: Self.key) else { return }
+        do { groups = try JSONDecoder().decode([Int32: Group].self, from: data) }
+        catch { problem = "the saved list of tools running cooler could not be read (\(error.localizedDescription))" }
+    }
+
+    public var all: [Group] { lock.lock(); defer { lock.unlock() }; return Array(groups.values).sorted { $0.since < $1.since } }
+    /// Apps whose tools run cooler now, so the card doesn't offer it again.
+    public var apps: Set<pid_t> { lock.lock(); defer { lock.unlock() }; return Set(groups.keys) }
+
+    /// Under the lock.
+    private func save() {
+        guard let defaults else { return }
+        if groups.isEmpty { defaults.removeObject(forKey: Self.key); return }
+        do { defaults.set(try JSONEncoder().encode(groups), forKey: Self.key) }
+        catch { problem = "the list of tools running cooler could not be saved (\(error.localizedDescription))" }
+    }
+
+    // MARK: - What counts
+
+    /// Whether a program is part of the app itself: inside its bundle, or inside another copy of a bundle of the same
+    /// name (Chrome runs from a copy it makes while it updates; /Applications/Safari.app is a link to macOS's copy).
+    public static func isInside(_ path: String?, bundle: String) -> Bool {
+        guard let path else { return false }
+        return path.hasPrefix(bundle + "/") || path.contains("/" + (bundle as NSString).lastPathComponent + "/Contents/")
+    }
+
+    /// When a process started, as seconds since 1970; nil when it has gone.
+    static func start(_ p: pid_t) -> Double? { Proc.bsd(p)?.start.timeIntervalSince1970 }
+
+    /// Whether `p` is one of the app's tools: yours, under the app, and not part of it.
+    static func isTool(_ p: pid_t, app: pid_t, bundle: String, parent: [pid_t: pid_t]) -> Bool {
+        guard p != app, let b = Proc.bsd(p), b.uid == getuid(), !isInside(Proc.path(p), bundle: bundle) else { return false }
+        var q = parent[p] ?? b.ppid, hops = 0
+        while q > 1, q != app, hops < 64 { q = parent[q] ?? Proc.bsd(q)?.ppid ?? 0; hops += 1 }
+        return q == app
+    }
+
+    static func parents(_ pids: [pid_t]? = nil) -> [pid_t: pid_t] {
+        (pids ?? Proc.allPIDs()).reduce(into: [pid_t: pid_t]()) { m, p in if let b = Proc.bsd(p) { m[p] = b.ppid } }
+    }
+
+    /// Everything started, at any depth, by these programs.
+    static func descendants(of roots: Set<pid_t>, parent: [pid_t: pid_t]) -> Set<pid_t> {
+        var out = Set<pid_t>(), frontier = roots
+        while !frontier.isEmpty {
+            let next = Set(parent.filter { frontier.contains($0.value) && !out.contains($0.key) && !roots.contains($0.key) }.keys)
+            out.formUnion(next); frontier = next
+        }
+        return out
+    }
+
+    // MARK: - Acting
+
+    static func same(_ p: Int32, _ st: Double) -> Bool { start(p).map { abs($0 - st) < 1 } ?? false }
+
+    /// Whether the app has quit: its process is gone (or another took its number). A moment's failed read isn't a quit.
+    static func gone(_ g: Group) -> Bool {
+        if let s = start(g.app) { return abs(s - g.appStart) >= 1 }
+        return kill(g.app, 0) != 0 && errno == ESRCH
+    }
+
+    /// Slows the app's busy tools (`members`, the programs the card measured), each through `set` (Watcher.setBackground,
+    /// which refuses the protected list): how many were slowed, of how many tools there were.
+    public func slow(app: pid_t, name: String, bundle: String, members: [pid_t], set: (pid_t, Bool) -> Bool) -> (slowed: Int, of: Int) {
+        guard let appStart = Self.start(app) else { return (0, 0) }
+        let parent = Self.parents()
+        let tools = members.filter { Self.isTool($0, app: app, bundle: bundle, parent: parent) }
+        var done: [Int32: Double] = [:], refused: [Int32: Double] = [:]
+        for p in tools { guard let s = Self.start(p) else { continue }; if set(p, true) { done[p] = s } else { refused[p] = s } }
+        guard !done.isEmpty else { return (0, tools.count) }
+        lock.lock()
+        var g = groups[app] ?? Group(app: app, appStart: appStart, name: name, bundle: bundle, since: Date(), slowed: [:])
+        g.slowed.merge(done) { new, _ in new }
+        g.refused.merge(refused) { new, _ in new }
+        groups[app] = g
+        save()
+        lock.unlock()
+        return (done.count, tools.count)
+    }
+
+    /// Each sample, on the watcher's queue: what a recorded tool started (it inherited the slower speed) is recorded, so
+    /// it isn't lost when its parent ends; a program under the app that became busy (`busy`) is slowed and recorded, or,
+    /// if refused, remembered and not tried again; one that ended is forgotten; an app that quit has its tools released.
+    /// What to tell you. `beforeRelock`: for the selftest, to release in the middle of a sample.
+    public func keepUp(busy: [pid_t], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t> = []) -> [String] {
+        keepUp(busy: busy, set: set, heldElsewhere: heldElsewhere, beforeRelock: nil)
+    }
+    /// The same, with `beforeRelock` for the selftest: to release in the middle of a sample.
+    func keepUp(busy: [pid_t], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, beforeRelock: (() -> Void)?) -> [String] {
+        let current = all
+        guard !current.isEmpty else { return [] }
+        let parent = Self.parents()
+        var notes: [String] = []
+        for g in current {
+            let quit = Self.gone(g)
+            // the app quit, or a release macOS partly refused: set back again, and add nothing; the quit is said once, the
+            // first time
+            if quit || g.releasing {
+                let r = release(app: g.app, set: set, heldElsewhere: heldElsewhere, parent: parent)
+                if quit, !g.releasing, let r {
+                    notes.append("\(g.name) quit, so the tools it started are back to full speed." + (r.failed > 0 ? " macOS kept \(r.failed) slow for now." : ""))
+                }
+                continue
+            }
+            let alive = Set(g.slowed.filter { Self.same($0.key, $0.value) }.keys)
+            var inherited: [Int32: Double] = [:], add: [Int32: Double] = [:], refused: [Int32: Double] = [:]
+            for p in Self.descendants(of: alive, parent: parent) where g.slowed[p] == nil && (Proc.schedulingPriority(p) ?? 99) <= 4 {
+                if let st = Self.start(p) { inherited[p] = st }
+            }
+            for p in busy where g.slowed[p] == nil && inherited[p] == nil && g.refused[p] == nil && (Proc.schedulingPriority(p) ?? 0) > 4
+                && Self.isTool(p, app: g.app, bundle: g.bundle, parent: parent) {
+                guard let st = Self.start(p) else { continue }
+                if set(p, true) { add[p] = st } else { refused[p] = st }
+            }
+            beforeRelock?()
+            lock.lock()
+            guard var now = groups[g.app], !now.releasing else {
+                // released while this sample ran: what it just slowed goes back too, so nothing is left slowed unlisted
+                lock.unlock()
+                for p in add.keys { _ = set(p, false) }
+                continue
+            }
+            let kept = now.slowed.filter { Self.same($0.key, $0.value) }.merging(inherited.merging(add) { a, _ in a }) { a, _ in a }
+            let keptRefused = now.refused.filter { Self.same($0.key, $0.value) }.merging(refused) { a, _ in a }
+            if kept != now.slowed || keptRefused != now.refused {
+                now.slowed = kept; now.refused = keptRefused
+                groups[g.app] = now
+                save()
+            }
+            lock.unlock()
+        }
+        return notes
+    }
+
+    /// Back to full speed: each program in the record still running (the same one: its start time matches) and what it
+    /// started that runs at background priority now (it inherited it), except what `heldElsewhere` names (its own Run it
+    /// cooler, or a rule). Set back first; the record keeps only what macOS wouldn't set back, and goes when that's
+    /// nothing. How many were set back, and how many macOS kept slow; nil when there was no record.
+    @discardableResult
+    public func release(app: pid_t, set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t> = [], parent given: [pid_t: pid_t]? = nil) -> (back: Int, failed: Int)? {
+        // marked first, under the lock, so a sample running now adds nothing it would then miss
+        lock.lock()
+        groups[app]?.releasing = true
+        let found = groups[app]
+        if found != nil { save() }
+        lock.unlock()
+        guard let g = found else { return nil }
+        let parent = given ?? Self.parents()
+        let alive = Set(g.slowed.filter { Self.same($0.key, $0.value) }.keys)
+        let started = Self.descendants(of: alive, parent: parent).filter { (Proc.schedulingPriority($0) ?? 99) <= 4 }
+        var back = 0, failed: [Int32: Double] = [:]
+        for p in alive.union(started).subtracting(heldElsewhere) {
+            if set(p, false) { back += 1 } else if let st = Self.start(p) { failed[p] = st }
+        }
+        lock.lock()
+        if failed.isEmpty { groups.removeValue(forKey: app) }
+        else if var now = groups[app] { now.slowed = failed; groups[app] = now }
+        save()
+        lock.unlock()
+        return (back, failed.count)
+    }
+
+    /// Every app's tools back to full speed: when Cool Head quits, and when it starts after a crash left a record. How
+    /// many programs were set back.
+    @discardableResult
+    public func releaseAll(set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t> = []) -> (back: Int, failed: Int) {
+        let parent = Self.parents()
+        return all.reduce((0, 0)) { t, g in
+            let r = release(app: g.app, set: set, heldElsewhere: heldElsewhere, parent: parent)
+            return (t.0 + (r?.back ?? 0), t.1 + (r?.failed ?? 0))
+        }
+    }
+
+    /// How many of the app's recorded tools are still running, for the line at the top of the panel.
+    public func running(_ g: Group) -> Int { g.slowed.filter { p, st in Self.start(p).map { abs($0 - st) < 1 } ?? false }.count }
+}

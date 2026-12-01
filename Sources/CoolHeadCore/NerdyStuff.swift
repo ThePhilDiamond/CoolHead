@@ -261,10 +261,12 @@ public struct NerdyStuff {
     }
 
     /// Warm with no single cause, with the busiest programs, by cores, as name and cores.
-    public static func warm(_ s: MacState, card c: Card, busiest: [(String, Double)], load: Double? = nil, now: Date, log: [Watcher.LogEntry] = [], key: String = "") -> NerdyStuff {
-        // the chip's load decides which form the card takes (see Watcher.warmCard), so its figure is shown beside the rule
-        let rule = load.map { l in "Chip load in about the last 30 seconds: \(Int((l * 100).rounded()))%. From \(Int(ChipLoad.medium * 100))%, the card says many programs together keep the chip busy; under it, that nothing works hard." }
-        var n = facts([], source: .thermal, verdict: ["Warm with no single cause: macOS says warm or hotter, and no program busy for more than a minute, and no fast charging, explains it."] + [rule].compactMap { $0 },
+    public static func warm(_ s: MacState, card c: Card, busiest: [(String, Double)], now: Date, log: [Watcher.LogEntry] = [], key: String = "") -> NerdyStuff {
+        // the chip's load and the tasks ready to run decide which form the card takes (see Watcher.warmLive), so their
+        // figures are shown beside the rules
+        let rule = s.chipLoad.map { l in "Chip load in about the last 30 seconds: \(Int((l * 100).rounded()))%. From \(Int(ChipLoad.medium * 100))%, the card says many programs together keep the chip busy; under it, that nothing works hard." }
+        let queue = s.readyNow.map { r in "Tasks ready to run in about the last 10 seconds: \(String(format: "%.1f", r)), on \(s.cores) cores. From \(Int(ChipLoad.heavy * 100))% chip load with at least twice as many tasks as cores, the card says everything is slower." }
+        var n = facts([], source: .thermal, verdict: ["Warm with no single cause: macOS says warm or hotter, and no program busy for more than a minute, and no fast charging, explains it."] + [rule, queue].compactMap { $0 },
                       card: c, before: mac(s, [.heat, .pressure, .moved, .battery, .power], at: now), log: log, key: key)
         if !busiest.isEmpty { n.lists.append(List("Busiest, by cores (\(Source.coolHead.rawValue))", busiest.map { String(format: "%.2f  %@", $0.1, $0.0) })) }
         return n

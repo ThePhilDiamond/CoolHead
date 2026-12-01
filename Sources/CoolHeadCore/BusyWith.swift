@@ -29,7 +29,10 @@ public enum BusyWith: Equatable {
     public struct Sample: Equatable {
         public var at: Date
         public var bytesIn: [pid_t: Double]
-        public init(at: Date, bytesIn: [pid_t: Double]) { self.at = at; self.bytesIn = bytesIn }
+        /// False when nettop couldn't be run, so nothing is known: not the same as a quiet network, which reads fine
+        /// with nothing coming in.
+        public var read = true
+        public init(at: Date, bytesIn: [pid_t: Double], read: Bool = true) { self.at = at; self.bytesIn = bytesIn; self.read = read }
     }
 
     // MARK: Deciding
@@ -147,12 +150,15 @@ public enum BusyWith: Equatable {
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return Sample(at: now, bytesIn: [:]) }
+        guard (try? p.run()) != nil else { return Sample(at: now, bytesIn: [:], read: false) }
         // it takes about a second; one that hangs is stopped
         DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if p.isRunning { p.terminate() } }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        return Sample(at: now, bytesIn: bytesIn(nettop: String(decoding: data, as: UTF8.self)))
+        // read only when nettop ran to the end and printed its table (a quiet network still prints the header): one that
+        // failed, was stopped, or printed nothing gives no reading, not a quiet one
+        let read = p.terminationReason == .exit && p.terminationStatus == 0 && !data.isEmpty
+        return Sample(at: now, bytesIn: bytesIn(nettop: String(decoding: data, as: UTF8.self)), read: read)
     }
 
     /// The second block of nettop's CSV ("name.pid,bytes_in,bytes_out,"): what came in during that second, by process.

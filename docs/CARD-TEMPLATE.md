@@ -37,6 +37,7 @@ One sentence each, from a closed list; no card writes its own. A card whose read
 | Verdict | Means |
 |---|---|
 | This is normal. | expected; nothing to do |
+| Everything on your Mac is slower. | many programs together keep the chip fully busy, with at least twice as many tasks ready to run as it has cores |
 | This is normal after an update. | expected work after a macOS update |
 | This is normal wear. | a battery or drive wearing as expected |
 | This is longer than usual. | expected work, running past its usual length |

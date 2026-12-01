@@ -103,7 +103,8 @@ extension Fixture {
                 .mayFail, .needsService, .normalWear, .batteryDrains, .letItCool,
                 .finishAt(today), .finishAt(day(1).addingTimeInterval(20 * 60)), .finishAt(day(3).addingTimeInterval(3 * 3600 + 29 * 60)),
                 .almostDone, .almostFull,
-                .almostFullAt(today), .almostFullAt(day(1).addingTimeInterval(20 * 60)), .almostFullAt(day(3).addingTimeInterval(3 * 3600 + 29 * 60))]
+                .almostFullAt(today), .almostFullAt(day(1).addingTimeInterval(20 * 60)), .almostFullAt(day(3).addingTimeInterval(3 * 3600 + 29 * 60)),
+                .everythingSlower]
     }
 
     static func verdictPosition(_ v: CardTemplate.Verdict) -> Int {
@@ -133,6 +134,7 @@ extension Fixture {
         case .almostDone: return 22
         case .almostFull: return 23
         case .almostFullAt: return 24
+        case .everythingSlower: return 25
         }
     }
 
@@ -266,8 +268,8 @@ extension Fixture {
             && verdictProblems(["It is stuck.", "Stuck.", "One two three four five six seven eight nine.", "One two three four five six seven eight nine ten."]) == ["verdict Stuck. (1 words)", "verdict One two three four five six seven eight nine ten. (10 words)"]
             && verdictProblems(["Seven words lead the headline on this card.", "\(thirteen) twelve thirteen fourteen."], leading: true) == ["verdict \(thirteen) twelve thirteen fourteen. (15 words)"]
             && everyVerdict(now).filter(leads).count == 2
-            // 25 verdicts: a new one adds its place in verdictPosition, in everyVerdict, and here
-            && Array(Set(everyVerdict(now).map(verdictPosition))).sorted() == Array(0...24) && Set(everyVerdict(now).map(\.sentence)).count == 29
+            // 26 verdicts: a new one adds its place in verdictPosition, in everyVerdict, and here
+            && Array(Set(everyVerdict(now).map(verdictPosition))).sorted() == Array(0...25) && Set(everyVerdict(now).map(\.sentence)).count == 30
         let headReader = ("headline-reader", measureOK, measureOK ? "14 words pass and 15 fail; a verdict of 4 passes and 11 fails, and passes when it leads; a leading verdict of 15 fails" : "the count is wrong on made-up headlines")
         // headline-length: every card's headline, and every verdict, used by a sample or not
         // each sweep with a made-up headline of 15 words, a verdict of 1, and a leading verdict of 15, which must be found

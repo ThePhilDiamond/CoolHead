@@ -182,6 +182,15 @@ public final class Watcher {
         public let after: Int?
         /// The every-time rule (CoolerRules) slowing it, or nil when it was slowed just this once.
         public var rule: String? = nil
+        /// For an app's tools run cooler together (Run <app>'s tools cooler): where the app is installed. `pid` is then
+        /// the app's, which stays at full speed; its tools are every program under it outside this folder, now and
+        /// later (see ToolsCooler). Nil for one process. Only the panel's own lines carry it: an app's tools are kept in
+        /// ToolsCooler, never in `cooled`.
+        public var toolsOf: String? = nil
+        /// For an app's tools: how many of those Cool Head slowed are still running, and whether they're being set back
+        /// (macOS kept some slow, and Cool Head keeps trying).
+        public var toolsRunning = 0
+        public var toolsReleasing = false
         /// What identifies it for trusting and for rules (Trust.key), so a rule added later can take it over.
         public var trustKey: String? = nil
         /// The CPU limit on it (see CPUCap), or nil when it's only running cooler.
@@ -267,6 +276,9 @@ public final class Watcher {
     @ObservationIgnored public let cardRecord = CardRecord()
     /// Process numbers of the jobs Cool Head paused itself, copied for the sampling queue: those aren't hangs.
     @ObservationIgnored private var ownPauses: Set<pid_t> = []
+    /// What's running cooler, as the main thread last published it, for the watcher's queue to read: `cooled` itself is
+    /// changed on the main thread (by the panel's buttons) and can't be read from the queue while it is.
+    @ObservationIgnored private var cooledSeen: [String: CooledItem] = [:]
     /// Bytes coming in, by process, from the last 30 seconds of nettop readings (see BusyWith). Read once a tick, and
     /// only while a card offers Pause until you plug in.
     @ObservationIgnored private var downloadSamples: [BusyWith.Sample] = []
@@ -459,6 +471,20 @@ public final class Watcher {
     public func start() {
         guard timer == nil else { return }
         resumeAllPaused(why: "Cool Head started")
+        // tools left running cooler by a Cool Head that crashed or was force quit: back to full speed, since nothing
+        // else would ever undo it (and what they start inherits it)
+        if let problem = ToolsCooler.shared.problem {
+            log("Tools running cooler: \(problem)")
+            notices.append("Cool Head could not read its list of the tools it slowed, so any still slowed stay that way until they finish.")
+        }
+        if !ToolsCooler.shared.all.isEmpty {
+            let r = ToolsCooler.shared.releaseAll(set: { setBackground($0, $1) })
+            log("Tools left running cooler from before: \(r.back) set back to full speed, \(r.failed) kept slow by macOS")
+            if r.back > 0 || r.failed > 0 {
+                notices.append("Cool Head stopped before it could set the tools it slowed back to full speed. It has set back \(r.back) now"
+                               + (r.failed > 0 ? ", and macOS kept \(r.failed) slow for now; Cool Head keeps trying." : "."))
+            }
+        }
         CPULimiter.recover()
         // which app is in front, for every-time rules: an app with one is back to full speed the moment you switch to it
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
@@ -656,6 +682,14 @@ public final class Watcher {
 
     /// "Back to full speed" from a pinned item.
     public func restore(_ item: CooledItem) -> Outcome {
+        if item.toolsOf != nil {
+            let r = ToolsCooler.shared.release(app: item.pid, set: { setBackground($0, $1) }, heldElsewhere: heldElsewhere)
+            toolsVersion += 1
+            log("\(item.reportSubject) back to full speed: " + (r.map { "\($0.back) set back, \($0.failed) kept slow by macOS" } ?? "no record"))
+            guard let r else { return .done("\(item.name) were already back to full speed.") }
+            if r.failed > 0 { return .failed("macOS kept \(r.failed) of them slow for now; Cool Head keeps trying every few seconds") }
+            return .done("\(item.name) are back to full speed.")
+        }
         var c = LiveCard(id: "pinned", pid: item.pid, start: item.start,
                          card: Card(state: .working, headline: "", explanation: "", fixes: []), details: [], reportSubject: item.reportSubject)
         c.displaySubject = item.name
@@ -812,10 +846,59 @@ public final class Watcher {
 
     // MARK: - Every time
 
+    /// Run an app's tools cooler (see ToolsCooler): the busy programs it started that the card measured (`members`),
+    /// each through `setBackground`, so one on the protected list is left alone. Says how many, and how many were left.
+    public func setCoolerGroup(app: pid_t, members: [pid_t]) -> Outcome {
+        guard let a = NSRunningApplication(processIdentifier: app), let bundle = a.bundleURL?.path else {
+            log("Run its tools cooler pressed: the app had already gone"); return .gone
+        }
+        let name = a.localizedName ?? ((bundle as NSString).lastPathComponent as NSString).deletingPathExtension
+        let r = ToolsCooler.shared.slow(app: app, name: name, bundle: bundle, members: members) { setBackground($0, $1) }
+        log("Run \(name)'s tools cooler pressed: \(r.slowed) of \(r.of) slowed")
+        if let problem = ToolsCooler.shared.problem { log("Tools running cooler: \(problem)") }
+        toolsVersion += 1
+        guard r.slowed > 0 else {
+            return .failed(r.of == 0 ? "Cool Head found none of \(name)'s busy programs to slow; they may have just finished"
+                                     : "macOS or Cool Head's list of what it leaves alone kept \(name)'s tools at full speed")
+        }
+        let left = r.of - r.slowed
+        return .done("Slowing \(name)'s busy tools to keep your Mac quick. They are still working, just more slowly, and so is what they start."
+                     + (left > 0 ? " Cool Head left \(left == 1 ? "one" : "\(left)") alone, since it may not slow \(left == 1 ? "it" : "them")." : "")
+                     + " Speed them up any time from the top of this panel.")
+    }
+
+    /// Changes when an app's tools start or stop running cooler, so the panel's list redraws (ToolsCooler isn't observed).
+    public private(set) var toolsVersion = 0
+
+    /// The apps whose tools run cooler, as lines for the top of the panel: each with the app's number, its tools'
+    /// bundle, and how many of them are still running.
+    public var toolsItems: [CooledItem] {
+        _ = toolsVersion
+        return ToolsCooler.shared.all.map { g in
+            var c = CooledItem(key: "tools-\(g.app)", pid: g.app, start: Date(timeIntervalSince1970: g.appStart), name: "\(g.name)'s tools",
+                               reportSubject: "\(g.name)'s tools", since: g.since, before: nil, after: nil)
+            c.toolsOf = g.bundle
+            c.toolsRunning = ToolsCooler.shared.running(g)
+            c.toolsReleasing = g.releasing
+            return c
+        }
+    }
+
+    /// Every app's tools back to full speed (Cool Head quitting), except programs held by something else.
+    public func toolsBackToFullSpeed(why: String) {
+        guard !ToolsCooler.shared.all.isEmpty else { return }
+        log("Tools running cooler back to full speed: \(why)")
+        ToolsCooler.shared.releaseAll(set: { setBackground($0, $1) }, heldElsewhere: heldElsewhere)
+        toolsVersion += 1
+    }
+
+    /// Every program held by something other than an app's tools: its own Run it cooler, or a rule (on the main thread).
+    var heldElsewhere: Set<pid_t> { Set(cooled.values.map(\.pid)) }
+
     /// Background priority on or off for one process, as rules and anything slowing several processes at once use it.
     /// It never slows one on the protected list (Protected), process by process, so a rule, or a group of processes,
     /// can't slow one by mistake; full speed is always allowed.
-    private func setBackground(_ pid: pid_t, _ on: Bool) -> Bool {
+    func setBackground(_ pid: pid_t, _ on: Bool) -> Bool {
         if on, protects(pid) != nil { return false }
         return setpriority(4 /* PRIO_DARWIN_PROCESS */, id_t(pid), on ? 0x1000 /* PRIO_DARWIN_BG */ : 0) == 0
     }
@@ -1088,6 +1171,7 @@ public final class Watcher {
         }
         var state = MacState.read()
         state.chipLoad = ChipLoad.shared.value(now: now)
+        state.readyNow = ReadyQueue.shared.sample(now: now)
         // for screenshots: COOLHEAD_SNAPSHOT_WARM shows the Mac as warm, so a card shows what it recommends then
         if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_WARM"] != nil { state.thermal = "fair" }
         // for screenshots and tests: COOLHEAD_TEST_MEMORY shows memory as tight, so the memory card and its options show
@@ -1112,6 +1196,10 @@ public final class Watcher {
         // the first sample measures no usage, but memory and heat are read at once: their cards show now, with no "nothing
         // is working hard" (explained: true), which can't be known yet
         guard dt > 0 else { publish(state, macCards(state, now: now, explained: true), own: 0, ruled: ruled, look: look); return }
+        // an app's tools running cooler: newly busy ones join, and an app that quit has its tools released (ToolsCooler)
+        let toolNotes = ToolsCooler.shared.keepUp(busy: tracks.filter { $0.key != me && $0.value.cores >= 0.5 }.map(\.key),
+                                                  set: { setBackground($0, $1) }, heldElsewhere: Set(cooledSeen.values.map(\.pid)))
+        if !toolNotes.isEmpty { DispatchQueue.main.async { [self] in notices += toolNotes; toolsVersion += 1 } }
 
         let warm = state.thermal != "nominal"
         // suspects: using half a core or half the graphics chip, for over a minute
@@ -1124,7 +1212,7 @@ public final class Watcher {
                 // your own busy work already at background priority: Run it cooler would do nothing (see RunCooler); not
                 // read once Cool Head has slowed it, so "Back to full speed" stays
                 var e = e
-                if e.mine, e.coresNow >= 0.5, cooled["\(pid)-\(e.start?.timeIntervalSince1970 ?? 0)"] == nil { e.atBackgroundPriority = backgroundPriority(pid, now) }
+                if e.mine, e.coresNow >= 0.5, cooledSeen["\(pid)-\(e.start?.timeIntervalSince1970 ?? 0)"] == nil { e.atBackgroundPriority = backgroundPriority(pid, now) }
                 return (pid, tr, e)
             }
         }
@@ -1184,7 +1272,7 @@ public final class Watcher {
             if let k = Trust.key(e), CoolerRules.contains(k) { c = c.underRule(app: CoolerRules.isApp(k)) }
             // running cooler wasn't enough: still using a core or more a few minutes after, so the limit is offered; once
             // limited and still adding to the heat, the card says where it is and recommends the next level down
-            if let item = cooled["\(pid)-\(e.start?.timeIntervalSince1970 ?? 0)"], item.rule == nil {
+            if let item = cooledSeen["\(pid)-\(e.start?.timeIntervalSince1970 ?? 0)"], item.rule == nil {
                 c = c.runningCooler(subject: Card.subject(e), app: e.appBundle != nil, since: item.since, level: item.capLevel,
                                     cores: e.coresNow, now: now, neverLimited: CPUCap.neverLimited(e))
             }
@@ -1316,8 +1404,82 @@ public final class Watcher {
         public let started: Bool
         /// One of macOS's own programs, with no app above it ("nehelper, a part of macOS").
         public let macOS: Bool
+        /// The app's number and where it is installed, for an option that acts on it; nil for a program with no app.
+        public var app: (pid: pid_t, bundle: String)? = nil
+        /// Most of its work is programs it started outside its own bundle (builds and tests in Terminal, a session's
+        /// tools), rather than the app and its own helpers: those can run cooler, and the app stays as it is.
+        public var tools = false
+        /// The app in front, which you are using: never offered a quit.
+        public var front = false
+        /// Playing sound or downloading (see BusyWith): never offered a quit.
+        public var busyWith = false
+        /// A web browser: tabs, not the whole app, are the first thing to offer.
+        public var browser = false
+        /// Its processes, for what it is doing now (sound, downloads); not part of what makes two groups the same.
+        public var members: Set<pid_t> = []
         public init(name: String, cores: Double, started: Bool = false, macOS: Bool = false) {
             self.name = name; self.cores = cores; self.started = started; self.macOS = macOS
+        }
+        public static func == (a: BusyGroup, b: BusyGroup) -> Bool {
+            a.name == b.name && a.cores == b.cores && a.started == b.started && a.macOS == b.macOS && a.app?.pid == b.app?.pid
+                && a.app?.bundle == b.app?.bundle && a.tools == b.tools && a.front == b.front && a.busyWith == b.busyWith && a.browser == b.browser
+        }
+        /// What Cool Head can do for this group, or nil when nothing useful (a part of macOS, the app you are using).
+        /// `chromeLinked`: Cool Head for Chrome is linked, so Chrome's tabs can be put to sleep from here.
+        func option(chromeLinked: Bool) -> Fix? {
+            guard !macOS, let a = app else { return nil }
+            // the protected list (Protected): never security software or Cool Head, whatever the option; a macOS app
+            // (Terminal) may have its tools slowed, each tool checked on its own when it's set (Watcher.setBackground)
+            let protected = Protected.reason(appPath: a.bundle)
+            if let r = protected, r != .macOS { return nil }
+            if tools {
+                return Fix(id: "cooler-\(a.pid)", title: "Run \(name)'s tools cooler",
+                           consequence: "This slows the busy programs it started, and what they start, so the rest of your Mac stays quick. You can undo this.",
+                           kind: .coolerGroup(a.pid, members.sorted()))
+            }
+            if browser && front {
+                switch name {
+                case "Google Chrome" where chromeLinked:
+                    return Fix(id: "sleep", title: "Sleep Chrome tabs you are not looking at",
+                               consequence: "This keeps them in the tab bar, and each reloads when you click it. Tabs playing sound stay awake.",
+                               kind: .chromeCompanion("sleepHidden"))
+                case "Google Chrome", "Brave Browser":
+                    let page = name == "Brave Browser" ? "brave://settings/system" : "chrome://settings/performance"
+                    return Fix(id: "saver", title: "Turn on Memory Saver in \(name == "Brave Browser" ? "Brave" : "Chrome")",
+                               consequence: "This opens its settings. With Memory Saver on, tabs you do not use sleep, and reload when you click them.",
+                               kind: .openPage(a.bundle, page))
+                case "Microsoft Edge":
+                    return Fix(id: "saver", title: "Turn on sleeping tabs in Edge",
+                               consequence: "This opens its settings. With sleeping tabs on, tabs you do not use sleep, and reload when you click them.",
+                               kind: .openPage(a.bundle, "edge://settings/system"))
+                default: return nil
+                }
+            }
+            guard !front, !busyWith else { return nil }
+            // a macOS app quits only if it's one you open (Safari, Mail, Finder), as the Apple menu's Force Quit lists them
+            guard Protected.allowsForceQuit(protected, path: a.bundle + "/Contents/MacOS/" + name) else { return nil }
+            var quit = Fix(id: "quit-\(a.pid)", title: "Quit \(name)",
+                           consequence: browser ? "This closes all its tabs." : CardTemplate.Loss.asksToSave.sentence, kind: .quitApp(a.bundle))
+            if browser { quit = quit.losingWork() }
+            return quit
+        }
+        /// One option for each of the busiest groups that has one, busiest first; the first is recommended when asked.
+        /// `cooledApps`: apps whose tools already run cooler, so theirs isn't offered again (the top of the panel undoes it).
+        public static func options(_ groups: [BusyGroup], chromeLinked: Bool, recommendFirst: Bool, cooledApps: Set<pid_t> = []) -> [Fix] {
+            var out = groups.prefix(3).filter { g in !(g.tools && g.app.map { cooledApps.contains($0.pid) } ?? false) }
+                .compactMap { $0.option(chromeLinked: chromeLinked) }
+            if recommendFirst, !out.isEmpty { out[0].recommended = true }
+            return out
+        }
+        /// The names the card shows: the two in its explanation, and each with an option among the three it looks at.
+        static func shown(_ groups: [BusyGroup], chromeLinked: Bool) -> [String] {
+            var seen = Set<String>()
+            return (groups.prefix(2).map(\.name) + groups.prefix(3).filter { $0.option(chromeLinked: chromeLinked) != nil }.map(\.name))
+                .filter { seen.insert($0).inserted }
+        }
+        /// For the effect line: a part of macOS among the two named, which Cool Head leaves alone.
+        static func leftAlone(_ groups: [BusyGroup]) -> String? {
+            groups.prefix(2).first(where: \.macOS).map { "\($0.name) is a part of macOS, so Cool Head leaves it alone." }
         }
         /// Who it is: "Claude, with the programs it started," or "nehelper, a part of macOS,".
         var who: String { started ? "\(name), with the programs it started," : macOS ? "\(name), a part of macOS," : name }
@@ -1339,16 +1501,36 @@ public final class Watcher {
     /// - Medium or Heavy: many programs together keep the chip busy, each too briefly or too lightly for a card of its
     ///   own. `together` names the busiest groups. A cause of heat, so the title counts it and the snowflake melts.
     /// Its own function, so the selftest checks the same card the panel shows.
-    static func warmCard(busiest: (String, Double)?, memoryFull: Bool, together: [BusyGroup]? = nil, now: Date) -> Card {
+    static func warmCard(busiest: (String, Double)?, memoryFull: Bool, together: [BusyGroup]? = nil, queue: (ready: Double, cores: Int)? = nil,
+                         chromeLinked: Bool = false, cooledApps: Set<pid_t> = [], now: Date) -> Card {
         let memory = memoryFull ? "Apps and programs also use almost all of its memory, so your Mac moves data between memory and storage, which adds work and some heat." : nil
+        // more asked of the chip than it can do: programs wait their turn, so the advice is to find the biggest, not wait
+        if let together, let q = queue {
+            var card = Card(state: .working,
+                        CardTemplate("Your Mac", .words("is warm, and many programs together keep its chip fully busy"), .everythingSlower,
+                                     evidence: [BusyGroup.sentence(together),
+                                                "About \(Int(q.ready.rounded())) tasks are ready to run, more than twice what the chip can run at once, so each waits its turn."].compactMap { $0 },
+                                     effect: [memory ?? BusyGroup.leftAlone(together) ?? "None works hard for long enough to have a card of its own, but together they ask more than the chip can do."]),
+                        // one option per busy group, the busiest's recommended; Activity Monitor when none has one
+                        fixes: BusyGroup.options(together, chromeLinked: chromeLinked, recommendFirst: true, cooledApps: cooledApps)
+                            + [Fix.openApp("busy", "See what's busy", bundle: Fix.activityMonitor,
+                                           steps: "Click % CPU to put the busiest first. Quit what you do not need now, or let it finish first.",
+                                           recommended: BusyGroup.options(together, chromeLinked: chromeLinked, recommendFirst: false, cooledApps: cooledApps).isEmpty),
+                               Card.wait(until: nil, now: now, recommended: false)])
+            card.names = BusyGroup.shown(together, chromeLinked: chromeLinked)
+            return card
+        }
         if let together {
-            return Card(state: .working,
+            var card = Card(state: .working,
                         CardTemplate("Your Mac", .words("is warm, and many programs together keep its chip busy"), .normal,
                                      evidence: [BusyGroup.sentence(together), memory].compactMap { $0 },
-                                     effect: ["None works hard for long enough to have a card of its own, and the heat eases as they finish."]),
-                        fixes: [Card.wait(until: nil, now: now, recommended: true),
-                                Fix.openApp("busy", "See what's busy", bundle: Fix.activityMonitor,
-                                            steps: "Click % CPU to put the busiest first. Quit what you do not need.")])
+                                     effect: [BusyGroup.leftAlone(together) ?? "None works hard for long enough to have a card of its own, and the heat eases as they finish."]),
+                        fixes: [Card.wait(until: nil, now: now, recommended: true)]
+                            + BusyGroup.options(together, chromeLinked: chromeLinked, recommendFirst: false, cooledApps: cooledApps)
+                            + [Fix.openApp("busy", "See what's busy", bundle: Fix.activityMonitor,
+                                           steps: "Click % CPU to put the busiest first. Quit what you do not need.")])
+            card.names = BusyGroup.shown(together, chromeLinked: chromeLinked)
+            return card
         }
         return Card(state: .working,
              CardTemplate("Your Mac", .words("is warm, but nothing works hard right now"), .letItCool,
@@ -1362,9 +1544,17 @@ public final class Watcher {
 
     /// The warm card as the panel shows it, from the chip's load (`MacState.chipLoad`). A cause of heat only in its busy
     /// form. With no load reading there is no warm card (see `macCards`), so it never guesses the load is light.
-    static func warmLive(load: Double, together: [BusyGroup], busiest: (String, Double)?, memoryFull: Bool, now: Date) -> LiveCard {
-        let busy = load >= ChipLoad.medium
-        var lc = LiveCard(id: "heat", pid: nil, card: warmCard(busiest: busiest, memoryFull: memoryFull, together: busy ? together : nil, now: now),
+    /// Everything it judges comes from one tick's state: the chip's load (`chipLoad`), tasks ready now (`readyNow`), the
+    /// cores, and memory. With the dial at Heavy and at least twice as many tasks ready as cores, programs wait their
+    /// turn: the card says everything is slower and recommends finding the biggest, rather than "This is normal" and
+    /// waiting. Nil with no load reading, so it never guesses the load is light.
+    static func warmLive(_ s: MacState, together: [BusyGroup], busiest: (String, Double)?, chromeLinked: Bool = false,
+                         cooledApps: Set<pid_t> = [], now: Date) -> LiveCard? {
+        guard let load = s.chipLoad else { return nil }
+        let busy = load >= ChipLoad.medium, memoryFull = s.memoryLevel != nil
+        let queue = queued(load: load, ready: s.readyNow, cores: s.cores) ? s.readyNow.map { (ready: $0, cores: s.cores) } : nil
+        var lc = LiveCard(id: "heat", pid: nil, card: warmCard(busiest: busiest, memoryFull: memoryFull, together: busy ? together : nil,
+                                                              queue: queue, chromeLinked: chromeLinked, cooledApps: cooledApps, now: now),
                           details: [], reportSubject: busy ? "warm from many programs together" : "warm with no single cause")
         lc.heatCause = busy
         lc.aboutTheMac = true
@@ -1379,6 +1569,25 @@ public final class Watcher {
         var cores: Double
         var app: (pid: pid_t, name: String)?
         var macOS = false
+        /// Where the app is installed, and where this program is: a program outside its app's bundle is one of the
+        /// app's tools (see `BusyGroup.tools`). Without the app's bundle, every program other than the app counts.
+        var bundle: String? = nil
+        var path: String? = nil
+    }
+
+    /// Whether an app (with everything under it) is playing sound or downloading, so it isn't offered a quit. When
+    /// downloads couldn't be read at all (nettop failed), it counts as downloading: a quit is never offered on a guess. A
+    /// quiet network reads fine, with nothing coming in.
+    static func busyWith(_ all: Set<pid_t>, playing: Set<pid_t>?, soundOpen: Set<pid_t>, incoming: BusyWith.Sample) -> Bool {
+        BusyWith.playingSound(group: all, playing: playing, soundOpen: soundOpen)
+            || !incoming.read || BusyWith.rate(group: all, in: incoming) >= BusyWith.downloadRate
+    }
+
+    /// Whether programs wait their turn for the chip: the Chip load dial at Heavy, and at least twice as many tasks ready to
+    /// run as the chip has cores, so each gets about half the time it asks for or less.
+    static func queued(load: Double, ready: Double?, cores: Int) -> Bool {
+        guard let ready, ready.isFinite, cores > 0 else { return false }
+        return load >= ChipLoad.heavy && ready >= 2 * Double(cores)
     }
 
     /// What's busy, grouped by the app you use that started it: each program with every program it started, up to the
@@ -1387,10 +1596,10 @@ public final class Watcher {
     static func busyGroups(_ tracks: [pid_t: Track], me: pid_t) -> [BusyGroup] {
         busyGroups(tracks.compactMap { pid, t -> BusyProgram? in
             guard pid != me, t.cores >= 0.05 else { return nil }
-            var p = pid, hops = 0, app: (pid_t, String)? = nil
+            var p = pid, hops = 0, app: (pid_t, String)? = nil, bundle: String? = nil
             while p > 1, hops < 32 {
                 if let a = NSRunningApplication(processIdentifier: p), a.activationPolicy == .regular {
-                    if let name = a.localizedName ?? Proc.bsd(p)?.name { app = (p, name) }
+                    if let name = a.localizedName ?? Proc.bsd(p)?.name { app = (p, name); bundle = a.bundleURL?.path }
                     break
                 }
                 guard let b = Proc.bsd(p) else { break }
@@ -1399,21 +1608,33 @@ public final class Watcher {
             // a program with no path or name has exited since it was measured: left out, never "A program"
             let path = Proc.path(pid)
             guard let name = path.map({ ($0 as NSString).lastPathComponent }) ?? Proc.bsd(pid)?.name else { return nil }
-            return BusyProgram(pid: pid, name: name, cores: t.cores, app: app, macOS: path.map(CaseReport.isMacOS) ?? false)
-        })
+            return BusyProgram(pid: pid, name: name, cores: t.cores, app: app, macOS: path.map(CaseReport.isMacOS) ?? false, bundle: bundle, path: path)
+        }, front: NSWorkspace.shared.frontmostApplication?.processIdentifier)
     }
     /// The grouping itself, from programs already traced to their apps (for the selftest: no live processes).
-    static func busyGroups(_ programs: [BusyProgram]) -> [BusyGroup] {
-        var sums: [pid_t: BusyGroup] = [:]
+    /// `front`: the app in front, which is never offered a quit.
+    static func busyGroups(_ programs: [BusyProgram], front: pid_t? = nil) -> [BusyGroup] {
+        var sums: [pid_t: (group: BusyGroup, outside: Double)] = [:]
         for p in programs {
             if let a = p.app {
+                // one of the app's tools: a program it started outside its own bundle (its own helpers are the app)
+                let outside = p.pid != a.pid && !(p.bundle.map { b in ToolsCooler.isInside(p.path, bundle: b) } ?? false)
                 let was = sums[a.pid]
-                sums[a.pid] = BusyGroup(name: a.name, cores: (was?.cores ?? 0) + p.cores, started: (was?.started ?? false) || p.pid != a.pid)
+                var g = BusyGroup(name: a.name, cores: (was?.group.cores ?? 0) + p.cores, started: (was?.group.started ?? false) || outside)
+                if let b = p.bundle ?? was?.group.app?.bundle { g.app = (a.pid, b) }
+                g.members = (was?.group.members ?? []).union([p.pid])
+                g.browser = MemoryAdvice.browsers.contains(a.name)
+                g.front = a.pid == front
+                sums[a.pid] = (g, (was?.outside ?? 0) + (outside ? p.cores : 0))
             } else {
-                sums[p.pid] = BusyGroup(name: p.name, cores: p.cores, macOS: p.macOS)
+                var g = BusyGroup(name: p.name, cores: p.cores, macOS: p.macOS)
+                g.members = [p.pid]
+                sums[p.pid] = (g, 0)
             }
         }
-        return sums.values.filter { $0.cores >= 0.25 }.sorted { $0.cores != $1.cores ? $0.cores > $1.cores : $0.name < $1.name }
+        // most of its work is tools: they can run cooler while the app stays as it is
+        return sums.values.map { s in var g = s.group; g.tools = g.app != nil && s.outside > 0 && s.outside * 2 >= g.cores; return g }
+            .filter { $0.cores >= 0.25 }.sorted { $0.cores != $1.cores ? $0.cores > $1.cores : $0.name < $1.name }
     }
 
     /// Cards about the Mac as a whole, which no single process explains.
@@ -1432,16 +1653,35 @@ public final class Watcher {
         // warm, and no busy process or charging to point to: say so, and what explains it, by the chip's load (the dial's
         // own number, from this same state): nothing works hard, or many programs together keep it busy. Not before the
         // load is read (the first 10 seconds, or the first tick after sleep), rather than guess it
-        if warm && !explained && !fastCharging, let load = s.chipLoad {
+        if warm && !explained && !fastCharging {
             let me = getpid()
             let top = tracks.filter { $0.key != me && $0.value.cores >= 0.25 }.max { $0.value.cores < $1.value.cores }
             let busiest = top.flatMap { t in Proc.path(t.key).map { (($0 as NSString).lastPathComponent, t.value.cores) } }
-            var lc = Watcher.warmLive(load: load, together: Watcher.busyGroups(tracks, me: me), busiest: busiest,
-                                      memoryFull: s.memoryLevel != nil, now: now)
-            let busyList = tracks.filter { $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
-                .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
-            lc.nerdy = NerdyStuff.warm(s, card: lc.card, busiest: busyList, load: load, now: now, log: activity, key: lc.cause)
-            out.append(lc)
+            // what each group that could be offered Quit is doing now, which the grouping can't see: sound, or a download
+            // (see BusyWith). Downloads are read (about a second) only when there is such a group, and judged on that
+            // fresh reading, so a download that just started still counts
+            var groups = Watcher.busyGroups(tracks, me: me)
+            if groups.prefix(3).contains(where: { $0.app != nil && !$0.tools && !$0.front && !$0.macOS }) {
+                let playing = BusyWith.playingNow(), soundOpen = playing == nil ? BusyWith.soundOpenNow() : []
+                let incoming = BusyWith.readDownloads(now: now)
+                downloadSamples = BusyWith.remember(incoming, in: downloadSamples)
+                // the app and everything under it, quiet helpers included (a download or sound often runs in one), not
+                // just the busy programs the group was measured by; no reading at all (nettop failed) counts as unknown,
+                // so no quit is offered on a guess
+                let parent = ToolsCooler.parents()
+                for i in groups.indices {
+                    let all = groups[i].app.map { Set([$0.pid]).union(ToolsCooler.descendants(of: [$0.pid], parent: parent)) } ?? groups[i].members
+                    groups[i].busyWith = Watcher.busyWith(all, playing: playing, soundOpen: soundOpen, incoming: incoming)
+                }
+            }
+            let cooledApps = ToolsCooler.shared.apps
+            if var lc = Watcher.warmLive(s, together: groups, busiest: busiest, chromeLinked: !ChromeLinkServer.shared.summary.reports.isEmpty,
+                                         cooledApps: cooledApps, now: now) {
+                let busyList = tracks.filter { $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
+                    .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
+                lc.nerdy = NerdyStuff.warm(s, card: lc.card, busiest: busyList, now: now, log: activity, key: lc.cause)
+                out.append(lc)
+            }
         }
         // every 5 minutes, each open app's memory (with its helpers) and windows, so a leak can be told from work
         if leaks.due(now) {
@@ -1567,7 +1807,8 @@ public final class Watcher {
             applyLook(look)
             overhead = own
             let pausedPIDs = Set(pausedJobs.map(\.pid))
-            queue.async { [self] in ownPauses = pausedPIDs }
+            let cooledNow = cooled
+            queue.async { [self] in ownPauses = pausedPIDs; cooledSeen = cooledNow }
             refreshChromeLimit()
             refreshHeldBack()
             snoozed = snoozed.filter { $0.value.until > now }
