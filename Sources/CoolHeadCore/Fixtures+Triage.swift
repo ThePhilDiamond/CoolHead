@@ -84,9 +84,44 @@ extension Fixture {
                            "tie \(tie ?? "none"); b red: lead \(red.lead?.id ?? "none"), rows \(ids(red.rows))"))
             // while the panel is open, the card at the top stays there when a more serious one comes
             let stays = Triage.plan([a, b], cooled: never, held: ["a"], heldLead: "a")
-            review.append(("triage-held-lead", stays.lead?.id == "a" && ids(stays.rows) == "b" && stays.toActOn == 2,
-                           "held a at the top, b red: lead \(stays.lead?.id ?? "none"), rows \(ids(stays.rows)), to act on \(stays.toActOn)"))
+            // once the card held at the top has gone, a held row stays a row (moving would lose its note), and a card
+            // not yet placed can take the top
+            let gone = Triage.plan([a, b], cooled: never, held: ["a", "b", "x"], heldLead: "x")
+            let c = LiveCard.sample("c", oneClicks[oneClicks.startIndex].1)
+            let fresh = Triage.plan([a, b, c], cooled: never, held: ["a", "b", "x"], heldLead: "x")
+            review.append(("triage-held-lead", stays.lead?.id == "a" && ids(stays.rows) == "b" && stays.toActOn == 2
+                           && gone.lead == nil && ids(gone.rows) == "b,a" && fresh.lead?.id == "c",
+                           "held a at the top, b red: lead \(stays.lead?.id ?? "none"), rows \(ids(stays.rows)), to act on \(stays.toActOn); "
+                           + "top gone: lead \(gone.lead?.id ?? "none"), rows \(ids(gone.rows)); with c new: lead \(fresh.lead?.id ?? "none")"))
         } else { review.append(("triage-serious-leads", false, "fewer than two samples with a one-click recommendation")) }
+
+        // a card whose own verdict says something is wrong is to act on, whatever its state ("It probably forgot to
+        // stop.", "The battery drains while plugged in."), unless it's trusted; a calm verdict ("This is normal.",
+        // "Let it cool.") is not, on its own
+        let all = Wording.samples()
+        let hidden = all.filter { Triage.saysAProblem($0.1) && Triage.plan([LiveCard.sample($0.0, $0.1)], cooled: never).toActOn == 0 }.map(\.0)
+        let problems = all.filter { Triage.saysAProblem($0.1) && $0.1.state != .stalled }
+        let calmOnes = all.filter { $0.1.template?.verdict != nil && !Triage.saysAProblem($0.1) }
+        let calmNoFlag = calmOnes.filter { s in
+            let c = LiveCard.sample(s.0, s.1)
+            return !c.needsLook && Triage.plan([c], cooled: never).toActOn == 0
+        }
+        var trustedLine = "no sample says a problem in a calm state"
+        var trustedOK = false
+        if let p = problems.first(where: { $0.1.state != .unknown }) {
+            var t = LiveCard.sample(p.0, p.1); t.trusted = true
+            trustedOK = Triage.plan([t], cooled: never).toActOn == 0 && Triage.plan([LiveCard.sample(p.0, p.1)], cooled: never).toActOn == 1
+            trustedLine = "\(p.0) (\(p.1.state.rawValue)): trusted \(Triage.plan([t], cooled: never).toActOn), not \(Triage.plan([LiveCard.sample(p.0, p.1)], cooled: never).toActOn)"
+        }
+        // named, so a verdict put on the wrong side of the list is caught: more than usual is to act on, normal is not
+        func acts(_ name: String) -> Bool? {
+            all.first { $0.0 == name }.map { Triage.plan([LiveCard.sample($0.0, $0.1)], cooled: never).toActOn == 1 }
+        }
+        let named = ["windowserver-old-electron": true, "power-night-wakes": true, "power-night-upkeep": true, "time-machine-build": false]
+        let wrong = named.filter { acts($0.key) != $0.value }.map(\.key).sorted()
+        review.append(("triage-verdicts", hidden.isEmpty && !problems.isEmpty && !calmNoFlag.isEmpty && trustedOK && wrong.isEmpty,
+                       "\(problems.count) samples say a problem outside a stuck state, hidden: \(hidden.isEmpty ? "none" : hidden.prefix(5).joined(separator: ", ")); "
+                       + "\(calmNoFlag.count) of \(calmOnes.count) calm verdicts working as expected; \(trustedLine); named samples placed wrongly: \(wrong.isEmpty ? "none" : wrong.joined(separator: ", "))"))
 
         // Run it cooler, once it runs cooler, is no lead: its option reads Back to full speed there
         if let s = Wording.samples().first(where: { $0.1.recommended?.kind == .cooler && $0.1.state == .unknown }) {
@@ -125,6 +160,12 @@ extension Fixture {
                        && Triage.copies([scene[0], scene[1]]) == "One of 2 copies of swift-frontend running now; the other one looks the same.",
                        "mixed: expected \(mixed.expected.map { ids($0) }), rows \(ids(mixed.rows)); grouped though apart: \(wrongly.isEmpty ? "none" : wrongly.joined(separator: ", ")); "
                        + "just started: \(starting.cardID ?? "no kind") \(starting.state.rawValue) against \(base.cardID ?? "no kind") \(base.state.rawValue)"))
+
+        // a card that needs a look (busy with no explanation) is to act on even when it carries no verdict to say so
+        let unexplained = LiveCard(id: "pid-30", pid: 30, card: Card(state: .unknown, headline: "Something is busy.", explanation: "", fixes: []), details: [])
+        review.append(("triage-needs-a-look", unexplained.needsLook && !Triage.saysAProblem(unexplained.card)
+                       && Triage.plan([unexplained], cooled: never).toActOn == 1,
+                       "needs a look \(unexplained.needsLook), verdict says a problem \(Triage.saysAProblem(unexplained.card)), to act on \(Triage.plan([unexplained], cooled: never).toActOn)"))
 
         // a red card, or a safety matter, is to act on even when its job is going as it should
         var red = copy(20, base), hot = copy(21, base)

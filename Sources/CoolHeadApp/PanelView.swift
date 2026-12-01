@@ -113,22 +113,21 @@ struct PanelView: View {
                         CleanerView(close: { tools.cleaner = false })
                     } else if watcher.showReport {
                         ProblemView(watcher: watcher)
-                    } else if watcher.firstLook {
-                        // what's already known shows at once (tight memory, say), with the first look under it
-                        TriageList(plan: plan, watcher: watcher)
-                        TermsFooter(cards: shownCards.map(\.card))
-                        if !lakeShown { FirstLookView(judging: watcher.firstLookJudging) }
-                    } else if shownCards.isEmpty && !watcher.syncPauses.contains(where: { $0.until <= Date() }) {
+                    } else if !watcher.firstLook && shownCards.isEmpty && !watcher.syncPauses.contains(where: { $0.until <= Date() }) {
                         // memory cleared while its card was open here: said in place of "Nothing needs a look."
                         if let m = memoryCleared { MemoryClearedLine(cleared: m) }
                         // the lake says it; with the lake turned off, these words do
                         else if !lakeShown { Text("Nothing needs a look.").foregroundStyle(Ink.muted) }
                     } else {
-                        // with other cards still showing, the line sits above them
-                        if let m = memoryCleared { MemoryClearedLine(cleared: m) }
-                        // what to do first, then the rest to act on, then what's working as expected (see Triage)
+                        // with other cards still showing, the line sits above them (not during the first look)
+                        if !watcher.firstLook, let m = memoryCleared { MemoryClearedLine(cleared: m) }
+                        // what to do first, then the rest to act on, then what's working as expected (see Triage); in
+                        // one place for the first look and after, so the cards keep what a press did as the first
+                        // look ends
                         TriageList(plan: plan, watcher: watcher)
                         TermsFooter(cards: shownCards.map(\.card))
+                        // what's already known shows at once (tight memory, say), with the first look under it
+                        if watcher.firstLook && !lakeShown { FirstLookView(judging: watcher.firstLookJudging) }
                     }
                 }
                 .padding(16)
@@ -313,18 +312,21 @@ struct TriageList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let lead = plan.lead { CardView(live: lead, watcher: watcher, style: .lead) }
+            // keyed by the card, so another card taking the top never inherits this one's note, presses, or dialog
+            if let lead = plan.lead { CardView(live: lead, watcher: watcher, style: .lead).id(lead.id) }
             if !plan.rows.isEmpty { rows }
             if !plan.expected.isEmpty { expected }
         }
         // what's at the top and in the rows keeps its place until the panel closes (see PanelFocus.held)
         .onAppear { hold() }
         .onChange(of: placed) { hold() }
+        .onChange(of: present) { hold() }
     }
 
-    /// The cards at the top and in the rows, the top one first.
+    /// The cards at the top and in the rows, the top one first; and every card shown.
     var placed: [String] { [plan.lead?.id].compactMap { $0 } + plan.rows.map(\.id) }
-    func hold() { PanelFocus.shared.hold(lead: plan.lead?.id, rows: plan.rows.map(\.id), in: watcher.panelSession) }
+    var present: Set<String> { Set(placed + plan.expected.flatMap { $0.map(\.id) }) }
+    func hold() { PanelFocus.shared.hold(lead: plan.lead?.id, rows: plan.rows.map(\.id), present: present, in: watcher.panelSession) }
 
     /// Anything else to act on. "No rush" beside the heading only while none of it is red, which can't wait; with one
     /// red, the heading says how many are serious instead, in words as well as by the rows' red marks.
@@ -373,7 +375,8 @@ struct TriageList: View {
             .accessibilityValue(expectedOpen ? "Open" : "Closed")
             if expectedOpen {
                 VStack(alignment: .leading, spacing: 10) {
-                    // each program's first card stands for its copies
+                    // each program's first card stands for its copies, keyed by that card: if it ends, the next copy's
+                    // line starts afresh (closed), rather than inherit another process's presses
                     ForEach(plan.expected.compactMap { g in g.first.map { (first: $0, group: g) } }, id: \.first.id) { g in
                         CardView(live: g.first, watcher: watcher, style: .quiet, copies: Triage.copies(g.group))
                     }
@@ -432,10 +435,12 @@ final class PanelFocus: ObservableObject {
     private var heldTop: String? = nil
     func held(in session: Int) -> (ids: Set<String>, lead: String?) { heldIn == session ? (heldIDs, heldTop) : ([], nil) }
     /// Records what's at the top and in the rows now. A held top card that's still shown is at the top already (the
-    /// layout puts it there), so the top differs from it only once it's gone: then the top is whatever is there now.
-    func hold(lead: String?, rows: [String], in session: Int) {
+    /// layout puts it there), so the top differs from it only once it's gone: then the top is whatever is there now. A
+    /// card that has left the panel (`present`: every card shown) is let go, so if it comes back (set aside for a while,
+    /// say), the rules place it afresh.
+    func hold(lead: String?, rows: [String], present: Set<String>, in session: Int) {
         if heldIn != session { heldIn = session; heldIDs = []; heldTop = nil }
-        heldIDs.formUnion([lead].compactMap { $0 } + rows)
+        heldIDs = heldIDs.intersection(present).union([lead].compactMap { $0 } + rows)
         heldTop = lead
     }
     /// Which card a screenshot opens: the first shown, or, with COOLHEAD_SNAPSHOT_OPEN=row or expected, the first row
@@ -535,8 +540,8 @@ struct GroupBar<Lead: View, Content: View>: View {
 struct CardView: View {
     let live: LiveCard
     let watcher: Watcher
-    /// How it's drawn: on its own, as the action at the top, as a row, or as a line in Working as expected (see `Style`).
-    var style: Style = .card
+    /// How it's drawn: as the action at the top, as a row, or as a line in Working as expected (see `Style`).
+    let style: Style
     /// In Working as expected, for a card standing for several copies of one program (Triage.copies).
     var copies: String? = nil
     /// A row opened past its face to the whole card (Explore fixes); folded again when the row closes.
@@ -647,15 +652,14 @@ struct CardView: View {
         noteFor = "cooler"; noteFailed = false; acted = true; presetGone()
     }
 
-    /// How the card is drawn (see Triage): on its own, as the one action at the top of the panel, as a row under it, or as
-    /// a line in Working as expected. Every form opens to the same card, and its options run through `act`, so a press
-    /// works the same wherever it's made.
-    enum Style { case card, lead, row, quiet }
+    /// How the card is drawn (see Triage): as the one action at the top of the panel, as a row under it, or as a line in
+    /// Working as expected. Every form opens to the same card, and its options run through `act`, so a press works the
+    /// same wherever it's made.
+    enum Style { case lead, row, quiet }
 
     var content: some View {
         Group {
             switch style {
-            case .card: cardForm
             case .lead: leadForm
             case .row: rowForm
             case .quiet: quietForm
@@ -795,32 +799,6 @@ struct CardView: View {
         Disclosure(title: "Show less", open: true, about: live.card.headline) { close() }
     }
 
-    /// On its own, as cards always were: the headline, opening to the whole card.
-    var cardForm: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            headlineRow
-            trustLine
-            if canOpen && !open {
-                // a warning offers fixes; a calm card only explains, with options if you want them anyway. Worth
-                // watching (stuck, unexplained, or a cause of heat you can act on) says Explore fixes. Both are in Cool
-                // Head blue, like every link: orange means "watch out", and the headline already says that. A
-                // click anywhere on the card opens it and another closes it; this label says so in words with an arrow
-                // pointing the way it opens, and is itself a button for the keyboard and VoiceOver.
-                let watch = live.needsLook || (live.heatCause && !watcher.isCooled(live))
-                Disclosure(title: watch ? "Explore fixes" : "Learn more", open: open, about: live.card.headline) { toggle() }
-            }
-            if open { details(close: toggle) }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(RoundedRectangle(cornerRadius: 10))
-        .onTapGesture { toggle() }
-        .onAppear { snapshotOpen() }
-        .hoverHighlight(canOpen)
-        .background(Ink.card, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
-    }
-
     /// The one action at the top (Triage.Plan.lead): what it's about, then its recommendation on its face, with what it
     /// does under it; More fixes opens the whole card in its place. Once the option is done the next recommendation
     /// takes its place, as inside the card (see `Card.after`).
@@ -831,7 +809,10 @@ struct CardView: View {
             HStack(spacing: 5) {
                 Image(systemName: "bolt.fill").accessibilityHidden(true)
                 Text("DO THIS FIRST").fontWeight(.bold).tracking(0.5)
-                Text(card.recommended?.doer == .you ? "the step that helps most now" : "the one click that helps most now").foregroundStyle(Ink.muted)
+                // once nothing is left to recommend (its option done), no claim about one
+                if let r = card.recommended {
+                    Text(r.doer == .you ? "the step that helps most now" : "the one click that helps most now").foregroundStyle(Ink.muted)
+                }
             }
             .font(.caption).foregroundStyle(Ink.text)
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
@@ -840,7 +821,7 @@ struct CardView: View {
             if open {
                 details(close: toggle)
             } else {
-                if note != nil, !card.fixes.contains(where: { $0.id == noteFor }) { noteView }
+                if note != nil, noteFor != card.recommended?.id { noteView }   // a press not on the button below: its note here
                 if let rec = card.recommended { row(rec, compact: true) }
                 if canOpen { Disclosure(title: "More fixes", open: false, about: live.card.headline) { toggle() } }
             }
@@ -903,13 +884,15 @@ struct CardView: View {
                         .accessibilityHidden(true)
                 }
             }
+            // folded, what the last press did still shows, so a note is never out of sight
+            if !open, note != nil { noteView.padding(.leading, 24) }
             if open {
                 VStack(alignment: .leading, spacing: 10) {
                     trustLine
                     if more {
                         details(close: { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { more = false } })
                     } else {
-                        if note != nil, !shown.fixes.contains(where: { $0.id == noteFor }) { noteView }
+                        if note != nil, noteFor != task?.id { noteView }   // a press not on the button below: its note here
                         if let task { row(task, compact: true) }
                         Disclosure(title: "Explore fixes", open: false, about: headline) { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { more = true } }
                     }

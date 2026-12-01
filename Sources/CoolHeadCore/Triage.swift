@@ -5,10 +5,11 @@ import Foundation
 /// working as expected, folded into one line. The header counts what there is to act on, and the bar back to the cards
 /// (shown while a tool is open) names the action rather than counting recommendations.
 ///
-/// A card is to act on when it needs a look (stuck, or busy with no explanation), is red, or adds heat that isn't
-/// already being eased: the same cards the snowflake and the header count. A card that only recommends waiting, or
-/// something to try with nothing wrong (a warm Mac with nothing working hard: "Give it air"), is working as expected,
-/// so the bar never calls someone back for something with nothing to press.
+/// A card is to act on when it needs a look (stuck, or busy with no explanation), is red, adds heat that isn't already
+/// being eased, or says something is wrong in its own verdict ("It probably forgot to stop.", "The battery drains
+/// while plugged in."; see `saysAProblem`). A card whose verdict says all is as it should be ("This is normal.",
+/// "Let it cool."), and only recommends something to try (a warm Mac with nothing working hard: "Give it air"), is
+/// working as expected, so the bar never calls someone back for something with nothing to press.
 public enum Triage {
     /// The cards, laid out: `lead` is the one action at the top, `rows` the rest to act on, most serious first, and
     /// `expected` everything else, grouped by program, so several copies of one program doing the same are one line.
@@ -23,7 +24,23 @@ public enum Triage {
     /// Whether a card is to act on (stuck cards need a look too). `cooled`: it already runs cooler, so the heat it adds
     /// is being eased.
     public static func toActOn(_ c: LiveCard, cooled: Bool) -> Bool {
-        c.needsLook || c.serious || c.safety || (c.heatCause && !cooled)
+        c.needsLook || c.serious || c.safety || (c.heatCause && !cooled) || (!c.trusted && saysAProblem(c.card))
+    }
+
+    /// Whether the card's own verdict says something is wrong, as the card was written (CardTemplate.Verdict): a fact
+    /// it carries, not a guess from its words. A trusted card stays calm whatever it says, as Trust promises (see
+    /// `toActOn`); a card written without a verdict is judged by the other rules alone.
+    public static func saysAProblem(_ card: Card) -> Bool {
+        guard let v = card.template?.verdict else { return false }
+        // every verdict listed, with no default, so a new one has to say which it is
+        switch v {
+        case .normal, .normalAfterUpdate, .notBusyNow, .normalWear, .letItCool, .finishAt, .almostDone, .waitAFewMinutes:
+            return false
+        case .everythingSlower, .waitsForYou, .probablyHarmful, .probablyForgot, .longerThanUsual, .moreThanUsual,
+             .probablyStuck, .stuck, .notResponding, .stillAddsHeat, .lowOnMemory, .veryLowOnMemory, .probablyLeaks,
+             .mayFail, .needsService, .batteryDrains, .almostFull, .almostFullAt:
+            return true
+        }
     }
 
     /// The option the top of the panel would press for this card: its recommendation, when Cool Head does it in one
@@ -55,7 +72,9 @@ public enum Triage {
         func up(_ c: LiveCard) -> Bool { toActOn(c, cooled: cooled(c)) || held.contains(c.id) }
         let act = cards.enumerated().filter { up($0.element) }
             .sorted { ($1.element.severity, $0.offset) < ($0.element.severity, $1.offset) }.map(\.element)
-        let lead = act.first { $0.id == heldLead } ?? act.first { oneClick($0, cooled: cooled($0)) != nil }
+        // once the card held at the top has gone, a held row stays a row (moving it would lose its note), and the top
+        // goes to a card not yet placed, if any
+        let lead = act.first { $0.id == heldLead } ?? act.first { oneClick($0, cooled: cooled($0)) != nil && !held.contains($0.id) }
         var groups: [[LiveCard]] = []
         var at: [String: Int] = [:]
         for c in cards where !up(c) {
