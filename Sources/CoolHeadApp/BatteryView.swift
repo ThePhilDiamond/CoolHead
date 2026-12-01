@@ -105,24 +105,50 @@ struct FigureTile: View {
 /// gray unless its window belongs to the app in front, and the panel never makes Cool Head the app in front (it opens
 /// without taking focus from what you're using), so the system switch looks off when it's on, with no fill. Every
 /// switch in the panel uses this one.
+///
+/// It is a button, so the keyboard reaches it as it reaches every other button in the panel: with keyboard navigation
+/// on (System Settings, Keyboard), Tab moves to it and Space switches it. Off, its track has an edge in `Ink.tintEdge`,
+/// 3:1 or more on the panel's cards in light and dark; on, the accent fill is its edge (4.7:1 or more). When the keyboard
+/// is on it, a ring in the accent goes around the track. The row is at least 24 points tall, the smallest target the
+/// brand allows, and the knob doesn't slide when Reduce Motion is on.
 struct PanelSwitch: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        let on = configuration.isOn
-        HStack(alignment: .center, spacing: 10) {
-            configuration.label
-            Spacer(minLength: 8)
-            Capsule()
-                .fill(on ? Ink.accent : Color.primary.opacity(0.2))
-                .frame(width: 32, height: 18)
-                .overlay(alignment: on ? .trailing : .leading) {
-                    Circle().fill(Color.white).shadow(color: .black.opacity(0.25), radius: 0.5, y: 0.5).padding(2)
+    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration) }
+
+    /// The button's own look: the row as drawn, with nothing dimmed while it's pressed, as before it was a button.
+    struct Bare: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label }
+    }
+
+    struct Row: View {
+        let configuration: Configuration
+        @FocusState private var focused: Bool
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            let on = configuration.isOn
+            Button { configuration.isOn.toggle() } label: {
+                HStack(alignment: .center, spacing: 10) {
+                    configuration.label
+                    Spacer(minLength: 8)
+                    Capsule()
+                        .fill(on ? Ink.accent : Color.primary.opacity(0.2))
+                        .overlay { if !on { Capsule().strokeBorder(Ink.tintEdge, lineWidth: 1) } }
+                        .frame(width: 32, height: 18)
+                        .overlay(alignment: on ? .trailing : .leading) {
+                            Circle().fill(Color.white).shadow(color: .black.opacity(0.25), radius: 0.5, y: 0.5).padding(2)
+                        }
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: on)
+                        // the keyboard's ring, in Cool Head blue as on every Mac, drawn here in place of the system's
+                        .overlay { Capsule().strokeBorder(Ink.accent, lineWidth: 2).padding(-4).opacity(focused ? 1 : 0) }
                 }
-                .animation(.easeOut(duration: 0.12), value: on)
+                .frame(minHeight: 24)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(Bare())
+            .focused($focused)
+            .focusEffectDisabled()
+            .accessibilityAddTraits(.isToggle)
+            .accessibilityValue(on ? "On" : "Off")
         }
-        .contentShape(Rectangle())
-        .onTapGesture { configuration.isOn.toggle() }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityValue(on ? "On" : "Off")
     }
 }

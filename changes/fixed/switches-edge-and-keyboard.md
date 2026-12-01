@@ -1,0 +1,1 @@
+- The panel's switches have a clear edge when they're off, in light and dark, and the keyboard reaches them: with Keyboard navigation on in System Settings, Tab moves to a switch, a blue ring shows it, and Space turns it on or off. VoiceOver calls each one a switch and says whether it's on or off.

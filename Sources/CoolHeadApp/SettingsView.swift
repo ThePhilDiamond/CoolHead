@@ -183,6 +183,10 @@ struct SettingSwitch: View {
         // Cool Head's own switch, filled when on whether or not Cool Head is the app in front, like every other switch
         // in the panel; macOS's own switch turns gray whenever another app is in front
         .toggleStyle(PanelSwitch())
+        // VoiceOver says the setting's name, then whether it's on; the line under it comes after, as a hint, since some
+        // begin "Off:" and would read as the switch's state
+        .accessibilityLabel(title)
+        .accessibilityHint(detail ?? "")
     }
 }
 
