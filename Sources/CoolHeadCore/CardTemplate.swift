@@ -120,6 +120,8 @@ public struct CardTemplate: Equatable {
     public enum Verdict: Equatable {
         /// Expected; nothing to do.
         case normal
+        /// Programs wait their turn for the chip: at least twice as many tasks ready to run as it has cores.
+        case everythingSlower
         /// Expected work after a macOS update.
         case normalAfterUpdate
         /// It was busy, and is not now.
@@ -173,6 +175,7 @@ public struct CardTemplate: Equatable {
         public var sentence: String {
             switch self {
             case .normal: return "This is normal."
+            case .everythingSlower: return "Everything on your Mac is slower."
             case .normalAfterUpdate: return "This is normal after an update."
             case .notBusyNow: return "It is not busy now."
             case .waitsForYou: return "It waits for you."

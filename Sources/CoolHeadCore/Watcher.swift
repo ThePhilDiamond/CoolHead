@@ -1088,6 +1088,7 @@ public final class Watcher {
         }
         var state = MacState.read()
         state.chipLoad = ChipLoad.shared.value(now: now)
+        state.readyNow = ReadyQueue.shared.sample(now: now)
         // for screenshots: COOLHEAD_SNAPSHOT_WARM shows the Mac as warm, so a card shows what it recommends then
         if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_WARM"] != nil { state.thermal = "fair" }
         // for screenshots and tests: COOLHEAD_TEST_MEMORY shows memory as tight, so the memory card and its options show
@@ -1339,8 +1340,20 @@ public final class Watcher {
     /// - Medium or Heavy: many programs together keep the chip busy, each too briefly or too lightly for a card of its
     ///   own. `together` names the busiest groups. A cause of heat, so the title counts it and the snowflake melts.
     /// Its own function, so the selftest checks the same card the panel shows.
-    static func warmCard(busiest: (String, Double)?, memoryFull: Bool, together: [BusyGroup]? = nil, now: Date) -> Card {
+    static func warmCard(busiest: (String, Double)?, memoryFull: Bool, together: [BusyGroup]? = nil, queue: (ready: Double, cores: Int)? = nil,
+                         now: Date) -> Card {
         let memory = memoryFull ? "Apps and programs also use almost all of its memory, so your Mac moves data between memory and storage, which adds work and some heat." : nil
+        // more asked of the chip than it can do: programs wait their turn, so the advice is to find the biggest, not wait
+        if let together, let q = queue {
+            return Card(state: .working,
+                        CardTemplate("Your Mac", .words("is warm, and many programs together keep its chip fully busy"), .everythingSlower,
+                                     evidence: [BusyGroup.sentence(together),
+                                                "About \(Int(q.ready.rounded())) tasks are ready to run, more than twice what the chip can run at once, so each waits its turn."].compactMap { $0 },
+                                     effect: [memory ?? "None works hard for long enough to have a card of its own, but together they ask more than the chip can do."]),
+                        fixes: [Fix.openApp("busy", "See what's busy", bundle: Fix.activityMonitor,
+                                            steps: "Click % CPU to put the busiest first. Quit what you do not need now, or let it finish first.", recommended: true),
+                                Card.wait(until: nil, now: now, recommended: false)])
+        }
         if let together {
             return Card(state: .working,
                         CardTemplate("Your Mac", .words("is warm, and many programs together keep its chip busy"), .normal,
@@ -1362,9 +1375,16 @@ public final class Watcher {
 
     /// The warm card as the panel shows it, from the chip's load (`MacState.chipLoad`). A cause of heat only in its busy
     /// form. With no load reading there is no warm card (see `macCards`), so it never guesses the load is light.
-    static func warmLive(load: Double, together: [BusyGroup], busiest: (String, Double)?, memoryFull: Bool, now: Date) -> LiveCard {
-        let busy = load >= ChipLoad.medium
-        var lc = LiveCard(id: "heat", pid: nil, card: warmCard(busiest: busiest, memoryFull: memoryFull, together: busy ? together : nil, now: now),
+    /// Everything it judges comes from one tick's state: the chip's load (`chipLoad`), tasks ready now (`readyNow`), the
+    /// cores, and memory. With the dial at Heavy and at least twice as many tasks ready as cores, programs wait their
+    /// turn: the card says everything is slower and recommends finding the biggest, rather than "This is normal" and
+    /// waiting. Nil with no load reading, so it never guesses the load is light.
+    static func warmLive(_ s: MacState, together: [BusyGroup], busiest: (String, Double)?, now: Date) -> LiveCard? {
+        guard let load = s.chipLoad else { return nil }
+        let busy = load >= ChipLoad.medium, memoryFull = s.memoryLevel != nil
+        let queue = queued(load: load, ready: s.readyNow, cores: s.cores) ? s.readyNow.map { (ready: $0, cores: s.cores) } : nil
+        var lc = LiveCard(id: "heat", pid: nil, card: warmCard(busiest: busiest, memoryFull: memoryFull, together: busy ? together : nil,
+                                                              queue: queue, now: now),
                           details: [], reportSubject: busy ? "warm from many programs together" : "warm with no single cause")
         lc.heatCause = busy
         lc.aboutTheMac = true
@@ -1379,6 +1399,13 @@ public final class Watcher {
         var cores: Double
         var app: (pid: pid_t, name: String)?
         var macOS = false
+    }
+
+    /// Whether programs wait their turn for the chip: the Chip load dial at Heavy, and at least twice as many tasks ready to
+    /// run as the chip has cores, so each gets about half the time it asks for or less.
+    static func queued(load: Double, ready: Double?, cores: Int) -> Bool {
+        guard let ready, ready.isFinite, cores > 0 else { return false }
+        return load >= ChipLoad.heavy && ready >= 2 * Double(cores)
     }
 
     /// What's busy, grouped by the app you use that started it: each program with every program it started, up to the
@@ -1432,16 +1459,16 @@ public final class Watcher {
         // warm, and no busy process or charging to point to: say so, and what explains it, by the chip's load (the dial's
         // own number, from this same state): nothing works hard, or many programs together keep it busy. Not before the
         // load is read (the first 10 seconds, or the first tick after sleep), rather than guess it
-        if warm && !explained && !fastCharging, let load = s.chipLoad {
+        if warm && !explained && !fastCharging {
             let me = getpid()
             let top = tracks.filter { $0.key != me && $0.value.cores >= 0.25 }.max { $0.value.cores < $1.value.cores }
             let busiest = top.flatMap { t in Proc.path(t.key).map { (($0 as NSString).lastPathComponent, t.value.cores) } }
-            var lc = Watcher.warmLive(load: load, together: Watcher.busyGroups(tracks, me: me), busiest: busiest,
-                                      memoryFull: s.memoryLevel != nil, now: now)
-            let busyList = tracks.filter { $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
-                .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
-            lc.nerdy = NerdyStuff.warm(s, card: lc.card, busiest: busyList, load: load, now: now, log: activity, key: lc.cause)
-            out.append(lc)
+            if var lc = Watcher.warmLive(s, together: Watcher.busyGroups(tracks, me: me), busiest: busiest, now: now) {
+                let busyList = tracks.filter { $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
+                    .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
+                lc.nerdy = NerdyStuff.warm(s, card: lc.card, busiest: busyList, now: now, log: activity, key: lc.cause)
+                out.append(lc)
+            }
         }
         // every 5 minutes, each open app's memory (with its helpers) and windows, so a leak can be told from work
         if leaks.due(now) {

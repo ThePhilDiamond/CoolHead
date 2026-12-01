@@ -1,4 +1,5 @@
 - The top of the panel no longer contradicts itself on a warm Mac.
   - Chip temp turns yellow when the title says Running warm, and red when it says Running hot. The Hardware page's temperature tiles follow the same colors, and expect a battery to be warm while it charges.
   - When no single program has a card, the card about the heat now reads the same chip load as the Chip load dial. It says nothing works hard only while the dial says Light. From Medium up, it says many programs together keep the chip busy and names the two busiest, each with the programs it started.
+  - When programs queue for the chip, with twice as many ready to run as it has cores, that card says everything on your Mac is slower, gives the numbers, and recommends seeing what's busy in Activity Monitor rather than waiting.
   - The card that says nothing works hard no longer counts as something adding to the heat, so the title no longer counts it as needing a look or as a job running.

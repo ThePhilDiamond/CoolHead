@@ -58,6 +58,7 @@ enum GoldenRanking {
     disguise-protection-off · disguise · unknown · → protect · protect, reinstall, share
     warm-calm · - · working · → air · air
     warm-together · - · working · → none · busy
+    warm-saturated · - · working · → busy · busy
     memory-leaking-app · - · unknown · → reopen · reopen, quit2
     memory-ollama-model · - · unknown · → unload · unload, quit2, lookup
     memory-low-disk-xcode · - · unknown · → builddata · builddata, quit, disk

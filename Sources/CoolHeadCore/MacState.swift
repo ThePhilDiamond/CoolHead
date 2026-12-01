@@ -29,6 +29,10 @@ public struct MacState {
     public var swappedOutMB: Double?
     public var memoryGB = 0.0
     public var cores = 0
+    /// Tasks ready to run, on average over about the last 10 seconds (see ReadyQueue), set by the watcher each tick with
+    /// the chip's load: above the number of cores, some wait their turn for the chip, so everything runs slower. Nil
+    /// before the second tick, after a gap, or where it can't be read.
+    public var readyNow: Double?
     public var performanceCores = 0
     public var efficiencyCores = 0
 

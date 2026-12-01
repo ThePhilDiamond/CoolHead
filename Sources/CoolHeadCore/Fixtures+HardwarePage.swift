@@ -270,21 +270,62 @@ extension Fixture {
         let dialCases = [HardwarePage.heat(chipC: 70, thermal: "fair", batteryC: 42, charging: true)?.level, HardwarePage.heat(chipC: 70, thermal: "nominal", batteryC: 42, charging: true)?.level]
         review.append(("hardware-tiles-match-dial", tileCases == [[0, 0, 0], [1, 0, 0], [2, 1, 1], [2, 2, 0]] && dialCases == [1, 0], "tiles \(tileCases), dial \(dialCases)"))
 
-        // warm with no card of its own: the card follows the chip's load, the dial's own reading. Light (or not read yet):
-        // nothing works hard, calm, not a cause of heat, so the title doesn't count it and the header doesn't say
-        // something adds heat. From Medium: many programs together, a cause of heat. Never counted as a job.
+        // warm with no card of its own: the card follows the chip's load, the dial's own number, from the same state as the
+        // watcher passes it. No reading yet: no card, rather than guess light. Light: nothing works hard, calm, not a cause
+        // of heat, so the title doesn't count it and the header doesn't say something adds heat. From Medium: many
+        // programs together, a cause of heat. Never counted as a job.
+        func state(_ load: Double?, ready: Double? = nil, cores: Int = 8, memory: String? = nil) -> MacState {
+            var m = MacState(); m.thermal = "fair"; m.chipLoad = load; m.readyNow = ready; m.cores = cores; m.memoryPressure = memory ?? "normal"; return m
+        }
         let groups = [Watcher.BusyGroup(name: "Terminal", cores: 2.9, started: true), Watcher.BusyGroup(name: "nehelper", cores: 0.6, macOS: true)]
-        let loads = [0.0, 0.2, 0.49, 0.5, 0.86]
-        let warmCards = loads.map { Watcher.warmLive(load: $0, together: groups, busiest: nil, memoryFull: false, now: now) }
+        let noReading = Watcher.warmLive(state(nil), together: groups, busiest: nil, now: now) == nil
+        let warmCards = [0.0, 0.2, 0.49, 0.5, 0.86].compactMap { Watcher.warmLive(state($0), together: groups, busiest: nil, now: now) }
         let forms = warmCards.map { $0.card.headline.contains("many programs together") ? "together" : $0.card.headline.contains("nothing works hard") ? "calm" : "?" }
         let causes = warmCards.map(\.heatCause), macWide = warmCards.allSatisfy(\.aboutTheMac)
         let watcher = Watcher()
         let headers = [warmCards[1], warmCards[4]].map { HardwarePage.running(thermal: "fair", signs: watcher.signs([$0]), fans: nil) }
-        let w1 = forms == ["calm", "calm", "calm", "together", "together"] && causes == [false, false, false, true, true] && macWide
+        let w1 = noReading && forms == ["calm", "calm", "calm", "together", "together"] && causes == [false, false, false, true, true] && macWide
             && headers[0].meaning == "Warm, but at full speed." && headers[0].icon == 0
             && headers[1].meaning == "Your Mac is warm, and something running is adding to the heat." && headers[1].icon == 1
             && warmCards[4].card.explanation.contains("Terminal, with the programs it started, uses about 3 cores, and nehelper, a part of macOS, uses about 60% of one core.")
-        review.append(("warm-card-follows-load", w1, "forms \(forms), causes \(causes), headers \(headers.map { "\($0.icon) \($0.meaning)" })"))
+        review.append(("warm-card-follows-load", w1, "no reading gives none \(noReading), forms \(forms), causes \(causes), headers \(headers.map { "\($0.icon) \($0.meaning)" })"))
+
+        // programs waiting their turn: only with the dial at Heavy and at least twice as many tasks ready now as cores, all
+        // from the state the watcher passes; then the card says everything is slower, gives the queue without repeating a
+        // figure (a group using all 8 cores beside an 8-core chip), and recommends See what's busy rather than waiting
+        let queues = [(0.79, 65.7), (0.97, 65.7), (0.97, 15.9), (0.97, 16.0), (0.97, nil), (0.97, Double.infinity)].map { Watcher.queued(load: $0.0, ready: $0.1, cores: 8) }
+        let filling = [Watcher.BusyGroup(name: "Claude", cores: 7.8, started: true), Watcher.BusyGroup(name: "Brave Browser", cores: 0.4, started: true)]
+        let fullCard = Watcher.warmLive(state(0.97, ready: 65.7), together: filling, busiest: nil, now: now)
+        let notQueued = Watcher.warmLive(state(0.97, ready: 12), together: filling, busiest: nil, now: now)?.card.headline.hasSuffix("This is normal.") ?? false
+        let withMemory = Watcher.warmLive(state(0.97, ready: 65.7, memory: "warning"), together: filling, busiest: nil, now: now)
+        let full = fullCard?.card
+        let w2 = queues == [false, true, false, true, false, false] && !Watcher.queued(load: 0.97, ready: 65.7, cores: 0) && notQueued
+            && full?.headline == "Your Mac is warm, and many programs together keep its chip fully busy. Everything on your Mac is slower."
+            && (full?.explanation.contains("Claude, with the programs it started, uses about 8 cores, and Brave Browser, with the programs it started, uses about 40% of one core. About 66 tasks are ready to run, more than twice what the chip can run at once, so each waits its turn.") ?? false)
+            && full?.fixes.first { $0.recommended }?.id == "busy" && (fullCard?.heatCause ?? false)
+            && (withMemory?.card.explanation.contains("almost all of its memory") ?? false)
+        review.append(("warm-card-queue", w2, "queued \(queues); \(full?.headline ?? "none") \(full?.explanation ?? "")"))
+
+        // tasks ready now, from macOS's one-minute average, which it updates every 5 seconds: steady work reads as itself,
+        // a burst's height is gone within a tick of its end though the average still reads high, no figure on the first
+        // reading or after a gap past a minute, and this Mac's own reading works
+        func kernel(_ steps: [(seconds: Int, tasks: Double)]) -> [(at: Double, average: Double)] {
+            var avg = 0.0, t = 0, out: [(Double, Double)] = []
+            let f = exp(-5.0 / 60)
+            for st in steps { for _ in 0..<(st.seconds / 5) { avg = avg * f + st.tasks * (1 - f); t += 5; out.append((Double(t), avg)) } }
+            return out
+        }
+        let run = kernel([(120, 8), (60, 66), (60, 8)])
+        let rq = ReadyQueue()
+        var seen: [Double: Double] = [:]
+        for (at, average) in run where Int(at) % 10 == 0 { if let n = rq.add(average: average, now: t0.addingTimeInterval(at)) { seen[at] = n } }
+        let steady = seen[120] ?? -1, burst = seen[180] ?? -1, after = seen[200] ?? -1
+        let averageAfter = run.first { $0.at == 200 }?.average ?? 0
+        let rq2 = ReadyQueue()
+        let first = rq2.add(average: 10, now: t0) == nil, gap = rq2.add(average: 10, now: t0.addingTimeInterval(3600)) == nil
+        let thisMac = ReadyQueue(); _ = thisMac.sample(now: t0); let mine = thisMac.sample(now: t0.addingTimeInterval(10))
+        let rq1 = abs(steady - 8) < 0.01 && abs(burst - 66) < 0.01 && abs(after - 8) < 0.01 && averageAfter >= 16 && first && gap && (mine.map { $0 >= 0 } ?? false)
+        review.append(("ready-now", rq1, "steady \(String(format: "%.2f", steady)), burst \(String(format: "%.2f", burst)), 20 s after it \(String(format: "%.2f", after)) while the average reads \(String(format: "%.1f", averageAfter)), first \(first), gap \(gap), this Mac \(mine.map { String(format: "%.1f", $0) } ?? "nil")"))
 
         // what's busy, by the app that started it: an app with its children summed and said to have started them, an app
         // on its own not, a program of macOS's named as such, under a quarter of a core left out, busiest first; the
@@ -322,9 +363,14 @@ extension Fixture {
                         Watcher.BusyGroup(name: "Google Chrome", cores: 0.4, started: true)]
         var mac = MacState(); mac.thermal = "fair"; mac.memoryPressure = "normal"
         let busiest = [("Terminal", 0.4), ("bash", 0.38), ("nehelper", 0.3), ("mds_stores", 0.2)]
-        return [("warm-calm", 0.18), ("warm-together", 0.86)].map { id, load in
-            var lc = Watcher.warmLive(load: load, together: together, busiest: busiest[0], memoryFull: false, now: now)
-            lc.nerdy = NerdyStuff.warm(mac, card: lc.card, busiest: busiest, load: load, now: now)
+        let filling = [Watcher.BusyGroup(name: "Claude", cores: 6.2, started: true), Watcher.BusyGroup(name: "Brave Browser", cores: 1.2, started: true),
+                       Watcher.BusyGroup(name: "nehelper", cores: 0.5, macOS: true)]
+        let forms: [(String, Double, [Watcher.BusyGroup], Double?)] = [("warm-calm", 0.18, together, nil), ("warm-together", 0.86, together, 6.0),
+                                                                       ("warm-saturated", 0.97, filling, 65.7)]
+        return forms.compactMap { id, load, groups, ready in
+            var m = mac; m.chipLoad = load; m.readyNow = ready; m.cores = 8
+            guard var lc = Watcher.warmLive(m, together: groups, busiest: busiest[0], now: now) else { return nil }
+            lc.nerdy = NerdyStuff.warm(m, card: lc.card, busiest: busiest, now: now)
             return (id, lc)
         }
     }
