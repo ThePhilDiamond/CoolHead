@@ -180,7 +180,7 @@ public enum BrowserRestart {
     /// belonging to `owner` (see `setOwner`). Returns its path.
     public static func makeTestApp(in folder: URL, program: String, id: String, owner: pid_t = getpid()) throws -> String {
         let fm = FileManager.default
-        let app = folder.appendingPathComponent("Restart Test.app")
+        let app = testApp(in: folder)
         try? fm.removeItem(at: app)
         try? fm.removeItem(at: folder.appendingPathComponent("launches.txt"))
         try? fm.removeItem(at: folder.appendingPathComponent("refuse-quit"))
@@ -193,5 +193,83 @@ public enum BrowserRestart {
         let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         try data.write(to: app.appendingPathComponent("Contents/Info.plist"))
         return app.path
+    }
+
+    /// Where `makeTestApp` builds the selftest's app in `folder`.
+    public static func testApp(in folder: URL) -> URL { folder.appendingPathComponent("Restart Test.app") }
+
+    /// macOS's tool for its list of apps (LaunchServices).
+    static let lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+    /// What lsregister -u answered.
+    public enum Unlisting: Equatable {
+        /// The app was on macOS's list of apps and was taken off.
+        case removed
+        /// It wasn't on the list, or lsregister couldn't name it (with nothing at the path, it takes nothing off).
+        case notListed
+        /// lsregister couldn't be run, or took over 10 seconds: nothing is known.
+        case couldNotAsk
+    }
+
+    /// Takes the app at `path` off macOS's list of apps, with lsregister -u. The app must still be at `path`. While a
+    /// copy of it runs, macOS puts it back on the list, whatever lsregister answered (see `removeTestApp`).
+    @discardableResult
+    public static func unregister(_ path: String) -> Unlisting {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: lsregister)
+        p.arguments = ["-u", path]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return .couldNotAsk }
+        let deadline = Date().addingTimeInterval(10)
+        while p.isRunning && Date() < deadline { usleep(20_000) }
+        if p.isRunning { p.terminate(); return .couldNotAsk }
+        return p.terminationStatus == 0 ? .removed : .notListed
+    }
+
+    /// What `removeTestApp` found.
+    public struct Removal {
+        /// The app was on macOS's list of apps and was taken off.
+        public var off = false
+        /// How often it was back on the list while it was watched, and taken off again.
+        public var cameBack = 0
+        /// How often lsregister couldn't be asked.
+        public var couldNotAsk = 0
+        /// Seconds it was watched after it was first taken off: at least `watch`, for an app that was there.
+        public var watched: TimeInterval = 0
+    }
+
+    /// How long `removeTestApp` watches for the app to come back on macOS's list, once it has taken it off.
+    public static let watch: TimeInterval = 4
+
+    /// Deletes `folder` and the selftest's app in it, taking the app off macOS's list of apps first. Every copy of the
+    /// app must have been ended. macOS adds an app to that list when it is opened and keeps it there after the app is
+    /// deleted, and it can be taken off only while the app is still there to name (30 November 2026: the list had 1,775
+    /// of these apps, one for each selftest run, 1,774 of them long deleted). A copy ended just before can put the app
+    /// back on the list once, up to 2 seconds after it was taken off (30 November 2026: 3 of 12 tries, at 0.25, 1 and 2
+    /// seconds; none came back twice): so it is watched for `watch` seconds after it is first taken off, and taken off
+    /// again each time it is back. Call on the main thread. `off` is false for an app never opened, or never built.
+    @discardableResult
+    public static func removeTestApp(in folder: URL) -> Removal {
+        let fm = FileManager.default
+        let app = testApp(in: folder).path
+        var r = Removal()
+        func ask(_ again: Bool) {
+            switch unregister(app) {
+            case .removed: r.off = true; if again { r.cameBack += 1 }
+            case .notListed: break
+            case .couldNotAsk: r.couldNotAsk += 1
+            }
+        }
+        if fm.fileExists(atPath: app) {
+            let first = Date(), until = first.addingTimeInterval(watch)
+            ask(false)
+            while Date() < until {
+                RunLoop.current.run(until: min(Date().addingTimeInterval(0.25), until))
+                ask(true)
+            }
+            r.watched = Date().timeIntervalSince(first)
+        }
+        try? fm.removeItem(at: folder)
+        return r
     }
 }
