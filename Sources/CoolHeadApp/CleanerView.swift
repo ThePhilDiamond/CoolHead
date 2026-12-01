@@ -48,7 +48,7 @@ struct CleanerView: View {
                 let v = Cleaner.verdict(finds)
                 HStack(alignment: .top, spacing: 9) {
                     Image(systemName: finds.isEmpty ? "checkmark.circle.fill" : "sparkles")
-                        .font(.title3).foregroundStyle(finds.isEmpty ? Color.green : Ink.accent)
+                        .font(.title3).foregroundStyle(finds.isEmpty ? Ink.goodText : Ink.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(v.title).font(.callout.weight(.semibold))
                         Text(v.meaning).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)

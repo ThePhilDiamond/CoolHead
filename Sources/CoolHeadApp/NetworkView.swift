@@ -273,7 +273,7 @@ struct NetworkView: View {
                 statusText("ellipsis.circle", Ink.muted, "Checking your connection…", "Nothing is sent until you start the test.")
             case .ready where tester.setup?.selfAssigned == true:
                 // the one reading that means the Mac can't go online at all, so it takes the top line
-                statusText("exclamationmark.triangle.fill", Color.red, "The router did not give this Mac an address",
+                statusText("exclamationmark.triangle.fill", Ink.alertText, "The router did not give this Mac an address",
                            "So it cannot go online. Turn Wi-Fi off and on, or restart the router.")
             case .ready:
                 let busy = tester.setup?.talkers.filter { $0.bytesPerSecond >= NetworkCheck.talkerFloor }.prefix(2) ?? []
@@ -664,7 +664,7 @@ struct NetworkView: View {
             switch kind {
             // no promise that advice will come: a fine verdict can name slow uploads or a weak signal and bring none
             case .waiting: return ("lightbulb", Ink.muted, "Any advice from the test will appear here.")
-            case .goodNews: return ("checkmark.seal.fill", Color.green, "Good news: the test found nothing to improve.")
+            case .goodNews: return ("checkmark.seal.fill", Ink.goodText, "Good news: the test found nothing to improve.")
             case .noAdvice: return ("info.circle", Ink.muted, "No advice for this result.")
             }
         }()
