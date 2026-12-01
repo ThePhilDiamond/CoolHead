@@ -480,14 +480,9 @@ extension Fixture {
             let stillListed = s2.all.count == 1
             let allowed = s2.release(app: a, set: set)
             let grandchildAfter = pri(grandchild)
-            // a release in the middle of a sample: the busy program that sample slows goes back at once
-            let s3 = ToolsCooler(defaults: nil)
-            _ = s3.slow(app: a, name: "Race", bundle: "/nonexistent.app", members: [grandchild].compactMap { $0 }, set: set)
             w2.protects = { Protected.reason(pid: $0) }
             _ = w2.setBackground(other ?? 0, false)
-            _ = s3.keepUp(busy: [other].compactMap { $0 }, set: set, heldElsewhere: [], beforeRelock: { _ = s3.release(app: a, set: set) })
-            usleep(200_000)
-            let raceOK = pri(other) > 4 && s3.all.isEmpty
+            var raceOK = false
             // a release macOS partly refuses: what it set back stays back (the next sample adds nothing, though that tool is
             // busy), the record says it's going back, and the next sample sets back the rest
             // (its own stand-in app, with two tools)
@@ -505,6 +500,12 @@ extension Fixture {
                 let notes4 = s4.keepUp(busy: pair, set: refuseFirst)          // the second tool is busy, yet isn't slowed again
                 let secondStaysBack = pri(pair.last) > 4, firstStillSlow = pri(pair.first) <= 4
                 let notes4b = s4.keepUp(busy: pair, set: set)                  // now allowed: the rest goes back, the record goes
+                // a release in the middle of a sample: the second tool, which that sample slows as it turns busy, goes
+                // back at once, so nothing is left slowed unlisted
+                let s5 = ToolsCooler(defaults: nil)
+                let slowed5 = s5.slow(app: a4, name: "Race", bundle: "/nonexistent.app", members: Array(pair.prefix(1)), set: set)
+                _ = s5.keepUp(busy: Array(pair.suffix(1)), set: set, heldElsewhere: [], beforeRelock: { _ = s5.release(app: a4, set: set) })
+                raceOK = slowed5.slowed == 1 && pri(pair.first) > 4 && pri(pair.last) > 4 && s5.all.isEmpty
                 partlyOK = pair.count == 2 && slowed4.slowed == 2 && partly?.back == 1 && partly?.failed == 1 && releasingNow
                     && secondStaysBack && firstStillSlow && pri(pair.first) > 4 && s4.all.isEmpty && notes4.isEmpty && notes4b.isEmpty
                 for p in pair { kill(p, SIGTERM) }
