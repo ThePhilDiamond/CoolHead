@@ -39,6 +39,9 @@ globalThis.chrome.bookmarks = {
 const lastFocused = globalThis.chrome.windows.getLastFocused;
 globalThis.chrome.windows.getLastFocused = async (q) => { const w = await lastFocused(q); return w && q?.populate ? { ...w, tabs: await chrome.tabs.query({ windowId: w.id }) } : w; };
 
+// what the worker tells the popup
+const told = [];
+globalThis.chrome.runtime.sendMessage = async (m) => { told.push(m); };
 const CH = await loadWorker(W);
 const folders = async () => { const id = (await CH.store.load()).windowsFolderId; return id ? marks.get(id).children.length : 0; };
 const open = async (id) => (await chrome.windows.getAll({})).some((w) => w.id === id);
@@ -59,6 +62,7 @@ test('Save answers saved, with the folder\'s name, while the window is still ope
   assert.equal(r.said, Words.windowsSaved(3));
   assert.match(r.name, /^Trip planning · 3 tabs · \d+ [A-Z][a-z]+ \d{4}$/);
   assert.equal(r.folder, undefined, 'the folder\'s details stay in the worker');
+  assert.equal(r.windowId, win, 'the window it will close, so only its popup hears if it stays open');
   assert.equal(await folders(), 1);
   assert.ok(await open(win), 'still open when the answer comes');
   await W.advance(SAVED_CLOSE_MS - 1);
@@ -169,6 +173,46 @@ test('a late tab that cannot be added keeps the window open, so nothing is lost'
   await W.advance(SAVED_CLOSE_MS); await flush();
   B.drop = false;
   assert.ok(await open(win), 'left open');
+  assert.deepEqual(told.at(-1), { type: 'windowStayed', windowId: win, said: Words.WINDOWS_STAYED }, 'and the popup told why');
+  await chrome.windows.remove(win);
+});
+
+test('two late tabs, the second not added: the folder\'s count says the one that was, and the window stays open', async () => {
+  const win = windowOf(1);
+  await CH.act({ action: 'saveWindow', words: 'Partial' });
+  W.tab({ windowId: win, url: 'https://late.example.com/a' });
+  W.tab({ windowId: win, url: 'https://late.example.com/b' });
+  const create = chrome.bookmarks.create;
+  let n = 0;
+  chrome.bookmarks.create = async (p) => { if (p.url && ++n === 2) throw new Error('refused'); return create(p); };
+  try { await W.advance(SAVED_CLOSE_MS); await flush(); } finally { chrome.bookmarks.create = create; }
+  const f = await urlsIn();
+  assert.equal(f.urls.length, 2);
+  assert.match(f.title, /^Partial · 2 tabs · /);
+  assert.ok(await open(win));
+  assert.equal(told.at(-1).said, Words.WINDOWS_STAYED);
+  await chrome.windows.remove(win);
+});
+
+test('the folder\'s count that cannot be changed does not keep the window open: its pages are all saved', async () => {
+  const win = windowOf(1);
+  await CH.act({ action: 'saveWindow', words: 'No rename' });
+  W.tab({ windowId: win, url: 'https://late.example.com/c' });
+  const update = chrome.bookmarks.update;
+  chrome.bookmarks.update = async () => { throw new Error('no'); };
+  try { await W.advance(SAVED_CLOSE_MS); await flush(); } finally { chrome.bookmarks.update = update; }
+  assert.equal((await urlsIn()).urls.length, 2);
+  assert.ok(!(await open(win)));
+});
+
+test('a folder removed by hand in the moment before closing keeps the window open, and the popup is told', async () => {
+  const win = windowOf(2);
+  await CH.act({ action: 'saveWindow', words: 'Removed' });
+  const parent = marks.get((await CH.store.load()).windowsFolderId);
+  marks.delete(parent.children.shift());
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  assert.ok(await open(win), 'nothing would hold its tabs');
+  assert.deepEqual(told.at(-1), { type: 'windowStayed', windowId: win, said: Words.WINDOWS_STAYED_GONE });
   await chrome.windows.remove(win);
 });
 
@@ -179,6 +223,7 @@ test('the window\'s tabs that cannot be read keep it open', async () => {
   chrome.tabs.query = async (q) => { if (q.windowId === win) throw new Error('no'); return real(q); };
   try { await W.advance(SAVED_CLOSE_MS); await flush(); } finally { chrome.tabs.query = real; }
   assert.ok(await open(win), 'left open');
+  assert.equal(told.at(-1).said, Words.WINDOWS_STAYED_UNREAD);
   await chrome.windows.remove(win);
 });
 

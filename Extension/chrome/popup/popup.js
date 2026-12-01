@@ -43,6 +43,9 @@ const ui = {
   // name }, shown once saved.
   windowSaving: null,
   windowSaved: null,
+  // why a save didn't go through, when it failed after the person had left Saved windows: shown, and cleared, when
+  // the dialog next opens, rather than pulling them away from what they were doing
+  windowSaidLater: null,
 };
 const BOOKMARKS = { permissions: ['bookmarks'] };
 let view = null;
@@ -139,6 +142,25 @@ async function openSafe() {
 
 // A tool in the bottom bar: pressing the open one again goes back home, as in Cool Head. Focus stays on the tool.
 // The save dialog belongs to Saved windows: any change of screen leaves it closed, with nothing it said kept.
+// A save that didn't go through, or a window that stays open after all: Save and close comes back, with why in the
+// dialog and focus on it. A tab found risky only now (the view was a moment old) asks as the first press does, so the
+// next press saves. With the dialog closed but Saved windows still open, the dialog opens again to say why, since the
+// window is still open; on another tool, why waits for the dialog's next opening.
+function notSaved(said, riskyNow) {
+  ui.windowSaving = null;
+  ui.windowSaved = null;
+  if (said && !ui.saveDialog) {
+    if (ui.screen === 'windows') { ui.confirmWindow = null; ui.saveDialog = true; }
+    else ui.windowSaidLater = said;
+  }
+  if (ui.saveDialog && said) {
+    if (riskyNow && !ui.windowRisky) ui.windowRisky = true;
+    else ui.windowSaid = said;
+  }
+  draw();
+  if (ui.saveDialog) root.querySelector('[data-key="window-save"]')?.focus();
+}
+
 function dropDialog() {
   ui.saveDialog = false;
   ui.windowRisky = false;
@@ -236,7 +258,8 @@ const on = {
     ui.saveDialog = true;
     ui.confirmWindow = null;
     ui.windowRisky = false;
-    ui.windowSaid = null;
+    ui.windowSaid = ui.windowSaidLater;
+    ui.windowSaidLater = null;
     draw();
     // while a save goes on, focus goes to what it says, not to a field that can't change
     root.querySelector(`[data-key="${ui.windowSaving ? 'window-saving' : 'window-words'}"]`)?.focus();
@@ -291,7 +314,7 @@ const on = {
     // in another window outlives it, and goes back to the list after a while.
     if (r.saved) {
       ui.windowSaving = 'saved';
-      ui.windowSaved = { said: r.said, name: r.name };
+      ui.windowSaved = { said: r.said, name: r.name, windowId: r.windowId };
       draw();
       setTimeout(() => {
         if (ui.windowSaving !== 'saved') return;
@@ -303,17 +326,7 @@ const on = {
       }, SAVED_GONE_MS);
       return;
     }
-    // Not saved: Save and close comes back, with why in the dialog. A tab found risky only now (the view was a moment
-    // old) asks as the first press does, so the next press saves. Closed meanwhile, the dialog opens again to say why,
-    // since the window is still open and nothing was saved.
-    ui.windowSaving = null;
-    if (r.said && !ui.saveDialog) { ui.screen = 'windows'; ui.confirmWindow = null; ui.saveDialog = true; }
-    if (ui.saveDialog && r.said) {
-      if (!ui.windowRisky && r.view.windows.risky.length) ui.windowRisky = true;
-      else ui.windowSaid = r.said;
-    }
-    draw();
-    if (ui.saveDialog) root.querySelector('[data-key="window-save"]')?.focus();
+    notSaved(r.said, r.view.windows.risky.length > 0);
   },
   // Asking in a row; Cancel puts focus back on the button that asked.
   askWindow(id, action) {
@@ -475,8 +488,8 @@ document.addEventListener('scroll', () => { scrolledAt = Date.now(); }, { captur
 function soon() {
   clearTimeout(pending);
   pending = setTimeout(() => {
-    // not while a window is being saved: the dialog draws each step itself, and a redraw would have it read again
-    if (ui.windowSaving) return;
+    // not while the dialog shows a save: it draws each step itself, and a redraw would have it read again
+    if (ui.windowSaving && ui.saveDialog) return;
     if (Date.now() - scrolledAt < 400) { soon(); return; }
     // Not while the group name is being typed: a redraw would move the caret and break input methods.
     // nor while a saved window's words are being typed
@@ -488,6 +501,15 @@ function soon() {
   }, 200);
 }
 chrome.storage.onChanged.addListener(soon);
+
+// The worker said a saved window stays open after all (its folder removed meanwhile, a late tab not added): this
+// popup, which said the window would close, says why instead.
+chrome.runtime.onMessage.addListener((m) => {
+  if (m?.type !== 'windowStayed' || ui.windowSaving !== 'saved' || ui.windowSaved?.windowId !== m.windowId) return;
+  announce(m.said);
+  notSaved(m.said, false);
+  refresh().catch(console.error);
+});
 
 // Escape closes the save dialog, back to the tool, rather than the whole popup; Tab stays inside the dialog, since
 // what is under it is inert.

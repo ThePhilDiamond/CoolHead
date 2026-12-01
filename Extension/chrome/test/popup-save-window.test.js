@@ -71,6 +71,7 @@ test('saved: a tick and what was saved, the line says the folder\'s name as save
   assert.equal(line(), W.windowsSavedAs(SAVED.name), 'past tense, with the name the worker gave the folder');
   assert.equal(key('window-save'), null, 'no button to press again');
   assert.equal(focused(), 'window-saving');
+  assert.equal(key('close-dialog').attrs['aria-label'], W.CLOSE_DIALOG_DONE, 'the X only closes now');
   await flush();
   assert.equal(say.textContent, W.windowsSaved(2));
   // a popup in another window outlives the closing: after SAVED_GONE_MS it goes back to the list
@@ -148,17 +149,35 @@ test('a press while Chrome asks about bookmarks does nothing: one question, and 
   } finally { chrome.permissions.request = real; }
 });
 
-test('a save that fails after the dialog was closed opens it again, with why and focus on Save and close', async () => {
+test('a save that fails after the dialog was closed, still on Saved windows, opens it again with why and focus on Save and close', async () => {
+  await dialog();
+  H.hold = [];
+  await press();
+  await click('close-dialog');
+  assert.equal(field(), null);
+  await letGo({ said: W.WINDOWS_FAILED, saved: false });
+  assert.ok(field(), 'the dialog is open again');
+  assert.equal(key('window-said')?.textContent, W.WINDOWS_FAILED);
+  assert.equal(focused(), 'window-save');
+  assert.equal(key('window-save').attrs['aria-describedby'], 'win-said', 'the reason is read with the button');
+});
+
+test('on another tool when a save fails: the person stays there, hears why, and sees it when the dialog next opens', async () => {
   await dialog();
   H.hold = [];
   await press();
   await click('close-dialog');
   await click('tools');
-  assert.equal(field(), null);
   await letGo({ said: W.WINDOWS_FAILED, saved: false });
-  assert.ok(field(), 'the dialog is open again, over Saved windows');
-  assert.equal(key('window-said')?.textContent, W.WINDOWS_FAILED);
-  assert.equal(focused(), 'window-save');
+  assert.equal(key('window-open'), null, 'still on Tools');
+  await flush();
+  assert.equal(say.textContent, W.WINDOWS_FAILED, 'said aloud');
+  await click('windows');
+  await click('window-open');
+  assert.equal(key('window-said')?.textContent, W.WINDOWS_FAILED, 'shown on opening the dialog');
+  await click('close-dialog');
+  await click('window-open');
+  assert.equal(key('window-said'), null, 'once');
 });
 
 test('a change in Chrome while saving does not redraw the dialog; the save\'s own steps do', async () => {
@@ -169,14 +188,41 @@ test('a change in Chrome while saving does not redraw the dialog; the save\'s ow
   const before = views();
   H.storageChanged();
   await new Promise((r) => setTimeout(r, 300));
-  assert.equal(views(), before, 'no refresh while saving');
+  assert.equal(views(), before, 'no refresh while the dialog shows the save');
+  await click('close-dialog');
+  H.storageChanged();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(views() > before, 'with the dialog closed, the list keeps up');
+  const after = views();
+  await click('window-open');
   await letGo({ said: W.WINDOWS_FAILED, saved: false });
   H.storageChanged();
   await new Promise((r) => setTimeout(r, 300));
-  assert.ok(views() > before, 'and refreshes again after');
+  assert.ok(views() > after, 'and refreshes again after');
 });
 
 test('with nothing to count, saving says no number', async () => {
   assert.equal(W.windowsSaving(0), 'Saving…');
   assert.equal(W.windowsSaving(1), 'Saving 1 tab…');
+});
+
+test('the worker says the window stays open after all: Save and close comes back with why; a message about another window is not for this popup', async () => {
+  await dialog();
+  H.hold = [];
+  await press();
+  await letGo({ ...SAVED, windowId: 7 });
+  assert.equal(status(), W.windowsSaved(2));
+  H.onMessage({ type: 'windowStayed', windowId: 8, said: W.WINDOWS_STAYED });
+  await flush();
+  assert.equal(status(), W.windowsSaved(2), 'another window\'s message changes nothing here');
+  H.onMessage({ type: 'windowStayed', windowId: 7, said: W.WINDOWS_STAYED_GONE });
+  await flush();
+  assert.equal(status(), null);
+  assert.equal(key('window-said')?.textContent, W.WINDOWS_STAYED_GONE);
+  assert.equal(focused(), 'window-save');
+  assert.equal(say.textContent, W.WINDOWS_STAYED_GONE, 'said aloud');
+  // the timer for a popup that outlives its window finds nothing to clear
+  for (const t of timers.filter((x) => x.live && x.ms === 3 * SAVED_CLOSE_MS)) { t.live = false; t.fn(); }
+  await flush();
+  assert.equal(key('window-said')?.textContent, W.WINDOWS_STAYED_GONE, 'still showing why');
 });

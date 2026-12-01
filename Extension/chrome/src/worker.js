@@ -836,7 +836,7 @@ async function saveWindow(m) {
     closing = r.saved;
     if (closing) setTimeout(() => closeSaved(win.id, r.folder).catch(oops).finally(() => saving.delete(win.id)), SAVED_CLOSE_MS);
     const { folder, ...answer } = r;
-    return answer;
+    return closing ? { ...answer, windowId: win.id } : answer;
   } finally {
     if (!closing) saving.delete(win.id);
   }
@@ -866,14 +866,21 @@ async function saveNow(win, m, s, now) {
 }
 
 // Closes a saved window, opening a new one first if it was the last, so Chrome doesn't quit. A tab opened, or a page
-// moved to, in the moment since the folder was written goes into the folder first, so closing loses nothing; if it
-// can't, the window stays open. `saved` is the folder: { id, urls, words, at }.
+// moved to, in the moment since the folder was written goes into the folder first, so closing loses nothing. When it
+// can't close safely (the folder was removed meanwhile, a page can't be added, or Chrome can't say what the window
+// holds), the window stays open, and the popup, which said it would close, is told why. `saved` is the folder:
+// { id, urls, words, at }.
 async function closeSaved(id, saved) {
+  const stay = (why, said) => {
+    log('windows', why);
+    chrome.runtime.sendMessage({ type: 'windowStayed', windowId: id, said }).catch(() => {});
+  };
   // a failed call is not an empty answer: only a window missing from a real answer was closed by the person
   const normal = await chrome.windows.getAll({ windowTypes: ['normal'] }).catch(() => null);
   if (normal && !normal.some((w) => w.id === id)) return;
+  if (!(await chrome.bookmarks.getChildren(saved.id).catch(() => null))) return stay('The saved window\'s folder was removed, so it stays open', W.WINDOWS_STAYED_GONE);
   const tabs = await tabsNow({ windowId: id }).catch(() => null);
-  if (!tabs) { log('windows', 'Could not read the saved window\'s tabs, so it stays open'); return; }
+  if (!tabs) return stay('Could not read the saved window\'s tabs, so it stays open', W.WINDOWS_STAYED_UNREAD);
   const left = [...saved.urls];
   const extra = [];
   for (const t of tabs.sort((a, b) => a.index - b.index)) {
@@ -883,16 +890,17 @@ async function closeSaved(id, saved) {
     if (at >= 0) left.splice(at, 1);
     else extra.push({ url, title: t.title || host(url) });
   }
-  if (extra.length) {
-    try {
-      for (const p of extra) await chrome.bookmarks.create({ parentId: saved.id, title: p.title, url: p.url });
-    } catch {
-      log('windows', `Could not add ${extra.length} tabs opened after saving, so the window stays open`);
-      return;
-    }
-    await chrome.bookmarks.update(saved.id, { title: folderTitle(saved.words, saved.urls.length + extra.length, saved.at) }).catch(() => {});
-    log('windows', `Added ${extra.length} tabs opened after saving to its folder`);
+  let added = 0;
+  for (const p of extra) {
+    if (!(await chrome.bookmarks.create({ parentId: saved.id, title: p.title, url: p.url }).catch(() => null))) break;
+    added++;
   }
+  // the folder's count follows what is in it, even when not every late tab could be added
+  if (added) {
+    const ok = await chrome.bookmarks.update(saved.id, { title: folderTitle(saved.words, saved.urls.length + added, saved.at) }).then(() => true, () => false);
+    log('windows', `Added ${added} tabs opened after saving to its folder${ok ? '' : ', but could not change the count in its name'}`);
+  }
+  if (added < extra.length) return stay(`Could not add ${extra.length - added} tabs opened after saving, so the window stays open`, W.WINDOWS_STAYED);
   if (!normal || normal.length <= 1) await chrome.windows.create({ focused: true }).catch(() => {});
   await chrome.windows.remove(id).catch(() => {});
   log('windows', 'Closed the saved window');

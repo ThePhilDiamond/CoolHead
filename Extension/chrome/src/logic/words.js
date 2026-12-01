@@ -577,6 +577,7 @@ export const SAVE_DIALOG_LEDE = 'Its tabs go into a bookmark folder, and the win
 export const SAVE_DIALOG_WHY = "Its tabs go into a bookmark folder, so you can open them again later, here or with Chrome's own Open all in new window.";
 export const CLOSE_DIALOG = 'Cancel';
 export const CLOSE_DIALOG_SAVING = 'Close; the save goes on';   // the X while saving, which no longer cancels
+export const CLOSE_DIALOG_DONE = 'Close';   // the X once saved, just before the window closes
 export const WINDOWS_DESCRIBE = 'Describe it (optional)';
 export const WINDOWS_DESCRIBE_HINT = 'Trip planning';
 export const windowFolderName = (words, n, day) => `${words} · ${n} ${n === 1 ? 'tab' : 'tabs'} · ${day}`;
@@ -606,6 +607,10 @@ export const WINDOWS_FAILED = "Not every tab could be saved, so the window stays
 export const windowsSaving = (n) => (n ? `Saving ${n} ${n === 1 ? 'tab' : 'tabs'}…` : 'Saving…');   // no count from an old view of nothing
 export const windowsSaved = (n) => `Saved ${n} ${n === 1 ? 'tab' : 'tabs'}. Closing the window.`;
 export const WINDOWS_SAVING_ALREADY = 'That window is already being saved.';
+// saved, but the window can't close as it said it would
+export const WINDOWS_STAYED = 'Its folder is saved, but a tab opened since could not be added to it, so the window stays open.';
+export const WINDOWS_STAYED_UNREAD = 'Its folder is saved, but Chrome did not say what the window holds now, so it stays open.';
+export const WINDOWS_STAYED_GONE = 'Its folder was removed, so the window stays open.';
 export const windowsReopened = (n) => `Reopened ${n} ${n === 1 ? 'tab' : 'tabs'}, asleep until you click them.`;
 export const WINDOWS_REOPEN_FAILED = "Not every tab could be reopened, so the folder stays in your bookmarks.";
 export const WINDOWS_REMOVED = 'Removed the folder.';
