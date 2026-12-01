@@ -223,6 +223,7 @@ struct RunningStrip: View {
     /// who doesn't know or care what the figures mean gets less clutter.
     nonisolated static let gaugesKey = "showGauges"
     @AppStorage(RunningStrip.gaugesKey) private var showGauges = false
+    @AppStorage(Whimsy.key) private var whimsy = false
 
     var snapshot: String? { ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_RUNNING"] }
     /// In a screenshot, made-up heat (never this Mac's own); nil means this Mac's.
@@ -336,12 +337,40 @@ struct RunningStrip: View {
         .onDisappear { load.stop() }
     }
 
+    /// A top dial: the drawn dial with Whimsy on, plain words with it off (docs/ANIMATION.md); one reading for VoiceOver.
+    func gauge(_ g: HardwarePage.Gauge) -> some View {
+        Group { if whimsy { dial(g) } else { plainWords(g) } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(g.spoken)
+        .help(HardwarePage.help(g))
+    }
+
+    /// Whimsy off: the part's icon in gray where the dial was, then a dot in the level's color with the word or
+    /// temperature, then the label; centered in the dial's own room, laid out hidden under it, so turning Whimsy on or off
+    /// never changes the row's height.
+    func plainWords(_ g: HardwarePage.Gauge) -> some View {
+        // the dial sets the room; the words sit over it and never change it
+        dial(g).hidden().overlay { plainStack(g) }
+    }
+
+    func plainStack(_ g: HardwarePage.Gauge) -> some View {
+        VStack(spacing: 3) {
+            if let s = Whimsy.plainSymbol(g) { Image(systemName: s).font(.system(size: 18, weight: .regular)).foregroundStyle(Ink.muted).frame(height: 21) }
+            HStack(spacing: 5) {
+                LevelMark(level: g.level)
+                Text(g.text).font(.system(size: 14, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(Ink.text).lineLimit(1).fixedSize()
+            }
+            Text(g.label).font(.subheadline).foregroundStyle(Ink.muted).fixedSize()
+        }
+    }
+
     /// A dial, like a car's temperature gauge: green, yellow, and red zones over the top half, the zone for its level
     /// full strength and the others faint, each with a border in its own color so all three stay distinct; the needle
     /// in the middle of the zone (the zone is the step: no position inside it is claimed, see HardwarePage.Gauge); the
     /// word or temperature under it, and the label under that. Where the needle points carries the level without color.
     /// Before the first reading, no needle and "…".
-    func gauge(_ g: HardwarePage.Gauge) -> some View {
+    func dial(_ g: HardwarePage.Gauge) -> some View {
         let rOut: CGFloat = 23, rIn: CGFloat = 11, needle: CGFloat = 17, center = CGPoint(x: 23, y: 27)
         func band(_ i: Int) -> Path {
             Path { p in
@@ -377,9 +406,6 @@ struct RunningStrip: View {
             }
             .font(.subheadline).foregroundStyle(Ink.muted).fixedSize()           // grey, like every label: the dial's color carries the level
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(g.spoken)
-        .help(HardwarePage.help(g))
     }
 }
 

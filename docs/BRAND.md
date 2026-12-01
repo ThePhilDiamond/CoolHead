@@ -45,6 +45,10 @@ The system font everywhere, so each feels native: SF Pro on the Mac (SwiftUI's d
 - Chrome's toolbar, for Cool Head for Chrome, has the menu bar's two styles and a third of its own, the Blue tile, for people who want more contrast: the app icon, a white snowflake on a Cool Head blue tile with its pale drops and puddle, and the Status badge's green circle, yellow triangle, or red octagon, outlined in near-black. On a dark toolbar the tile has a rim of the lighter blue, #4A9EFF, so its edge shows (Extension/chrome/src/logic/toolbar-icon.js).
 - Inside the app: SF Symbols, in the text color or Cool Head blue. Two arrows in a circle mean Cool Head and its Chrome extension are working together, wherever that shows.
 
+## Motion
+
+Every animation follows [ANIMATION.md](ANIMATION.md): status motion (a test running, a box waiting, the snowflake melting) always shows; charming drawings (the lake, the frost, the dials, the confetti) show only with Whimsy on, and each has a plain version for Whimsy off. Reduce motion holds all of them still.
+
 ## Voice
 
 - Every card aims to make it easy to see what's happening and decide what to do, in simple, literal English that a person who learned English as a second language reads correctly the first time: the fewest words that keep it clear, and the same words and shapes for the same things on every card (26 November 2026).
