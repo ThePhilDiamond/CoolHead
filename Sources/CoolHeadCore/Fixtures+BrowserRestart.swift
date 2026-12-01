@@ -13,6 +13,10 @@ extension Fixture {
     /// Every copy it opens is ended once each check is over, however the check went, and the next check says whether
     /// any was left; the app also ends itself once this run has gone (see BrowserRestart.runTestApp). 26 November 2026:
     /// a copy opened with --restore-last-session on 17 November was still running, its folder long gone.
+    ///
+    /// Opening the app puts it on macOS's list of apps, so it is taken off that list before its folder is deleted, on
+    /// every path (see withTestApp), and the last checks say whether it was, after this run and after one that gives up
+    /// part way. 30 November 2026: the list had 1,775 of these apps, one for each selftest run.
     static func browserRestartChecks(_ now: Date) -> [(String, Bool, String)] {
         guard let program = Bundle.main.executablePath, (program as NSString).lastPathComponent == "coolhead" else { return [] }
         let env = ProcessInfo.processInfo.environment["COOLHEAD_SELFTEST_DIR"]
@@ -21,13 +25,95 @@ extension Fixture {
         // refuse-quit, and quit the app under the other (16 November 2026: 3 of 6 failed with two at once, "declining
         // to quit" finding it restarted)
         let folder = base.appendingPathComponent("run-\(getpid())", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
         let id = BrowserRestart.testAppID(run: getpid())
-        guard let app = try? BrowserRestart.makeTestApp(in: folder, program: program, id: id) else {
+        let afterRun = TestAppEnd()
+        guard var out = withTestApp(in: folder, id: id, program: program, end: afterRun, { app, exec in
+            restartChecks(app: app, exec: exec, folder: folder, id: id)
+        }) else {
             return [("restart-browser-really-works", false, "could not build the test app")]
         }
-        let exec = realPath(app + "/Contents/MacOS/restarttest")
+        let runListed = stillListed(appIn: folder)
+        out.append(("restart-test-app-off-the-list", afterRun.off && afterRun.watchedLongEnough && afterRun.deleted && runListed == false,
+                    "taken off macOS's list of apps \(afterRun.off), watched \(afterRun.watchNote), then deleted \(afterRun.deleted); still on the list afterward \(runListed.map(String.init) ?? "unknown, lsregister could not be asked")"))
+        // a check that gives up part way, its app open: the app is still taken off the list and deleted
+        struct GaveUp: Error {}
+        let gaveUpFolder = base.appendingPathComponent("run-\(getpid())-gave-up", isDirectory: true)
+        let gaveUp = TestAppEnd()
+        var opened = false
+        _ = try? withTestApp(in: gaveUpFolder, id: id + "-gave-up", program: program, end: gaveUp) { app, exec in
+            opened = openNewCopy(app, exec)
+            throw GaveUp()
+        }
+        let listed = stillListed(appIn: gaveUpFolder)
+        out.append(("restart-test-app-off-the-list-when-a-check-gives-up",
+                    opened && gaveUp.leftOpen == 0 && gaveUp.off && gaveUp.watchedLongEnough && gaveUp.deleted && listed == false,
+                    "opened \(opened); copies left open \(gaveUp.leftOpen); taken off macOS's list of apps \(gaveUp.off), watched \(gaveUp.watchNote), then deleted \(gaveUp.deleted); still on the list afterward \(listed.map(String.init) ?? "unknown, lsregister could not be asked")"))
+        return out
+    }
+
+    /// What `withTestApp` did with the app once its work was over.
+    final class TestAppEnd {
+        var leftOpen = -1, off = false, deleted = false, removal = BrowserRestart.Removal()
+        /// Watched for `BrowserRestart.watch` seconds once taken off, with lsregister answering every time.
+        var watchedLongEnough: Bool { removal.watched >= BrowserRestart.watch && removal.couldNotAsk == 0 }
+        var watchNote: String {
+            String(format: "for %.1f seconds", removal.watched) + ", back on the list \(removal.cameBack) times"
+                + (removal.couldNotAsk > 0 ? ", lsregister could not be asked \(removal.couldNotAsk) times" : "")
+        }
+    }
+
+    /// Builds the selftest's app in `folder`, with identifier `id`, and runs `work` with its path and its program's real
+    /// path; nil if it couldn't be built. However `work` ends, a check that gives up part way included, every copy of the
+    /// app is then ended, the app taken off macOS's list of apps while it is still there to name, and `folder` deleted;
+    /// `end` says how that went.
+    static func withTestApp<T>(in folder: URL, id: String, program: String, end: TestAppEnd = TestAppEnd(),
+                               _ work: (_ app: String, _ exec: String) throws -> T) rethrows -> T? {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var exec: String?
+        defer {
+            if let exec { endAll(running: exec); end.leftOpen = processes(running: exec).count }
+            end.removal = BrowserRestart.removeTestApp(in: folder)
+            end.off = end.removal.off
+            end.deleted = !FileManager.default.fileExists(atPath: folder.path)
+        }
+        guard let app = try? BrowserRestart.makeTestApp(in: folder, program: program, id: id) else { return nil }
+        let real = realPath(app + "/Contents/MacOS/restarttest")
+        exec = real
+        return try work(app, real)
+    }
+
+    /// Whether macOS's list of apps still has the selftest's app in `folder`, though the app has been deleted. Asking
+    /// macOS for apps by identifier doesn't show one deleted, and reading the whole list (lsregister -dump) takes 9
+    /// seconds on a Mac with many apps; but lsregister -u, given a folder at the app's path, succeeds only if the list
+    /// has an app there, and takes it off. So it is asked with an empty folder there for a moment: an app still on the
+    /// list is found and taken off, and nothing is left either way. Asked once no copy runs (see `withTestApp`); nil if
+    /// lsregister couldn't be asked.
+    static func stillListed(appIn folder: URL) -> Bool? {
+        let fm = FileManager.default
+        let app = BrowserRestart.testApp(in: folder)
+        let made = !fm.fileExists(atPath: folder.path)
+        try? fm.createDirectory(at: app, withIntermediateDirectories: true)
+        defer { if made { try? fm.removeItem(at: folder) } }
+        switch BrowserRestart.unregister(app.path) {
+        case .removed: return true
+        case .notListed: return false
+        case .couldNotAsk: return nil
+        }
+    }
+
+    /// Opens a new copy of the app at `app` and waits up to 10 seconds for its program, `exec`, to run. A new copy:
+    /// macOS, asked to open an app with an identifier it lists as running, brings that copy forward and opens nothing
+    /// (16 November 2026), and it can still list a copy just ended.
+    static func openNewCopy(_ app: String, _ exec: String) -> Bool {
+        let config = NSWorkspace.OpenConfiguration(); config.activates = false; config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app), configuration: config) { _, _ in }
+        let end = Date().addingTimeInterval(10)
+        while processes(running: exec).isEmpty { if Date() > end { return false }; RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        return true
+    }
+
+    /// This run's checks, on its app at `app`, whose program is `exec`, in `folder`.
+    static func restartChecks(app: String, exec: String, folder: URL, id: String) -> [(String, Bool, String)] {
         // each check, then every copy it left ended; how many were still there afterward
         func ended<T>(_ check: () -> T) -> (T, left: Int) {
             let r = check()
@@ -39,19 +125,12 @@ extension Fixture {
             while !ok() { if Date() > end { return false }; RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
             return true
         }
-        // opened as a new copy: macOS, asked to open an app with an identifier it lists as running, brings that copy
-        // forward and opens nothing (16 November 2026), and it can still list a copy just ended
-        func open() -> Bool {
-            let config = NSWorkspace.OpenConfiguration(); config.activates = false; config.createsNewApplicationInstance = true
-            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app), configuration: config) { _, _ in }
-            return until(10) { !processes(running: exec).isEmpty }
-        }
         let refuse = folder.appendingPathComponent("refuse-quit")
         let (restart, afterRestart) = ended { restartTest(app: app, folder: folder, id: id) }
         // a check that gives up while the app is open and declining to quit, as one that failed part way would: still
         // declining when it is ended
         FileManager.default.createFile(atPath: refuse.path, contents: nil)
-        let (declining, afterDeclining) = ended { open() }
+        let (declining, afterDeclining) = ended { openNewCopy(app, exec) }
         try? FileManager.default.removeItem(at: refuse)
         // the app ends by itself once the run it belongs to has gone, as when the selftest is stopped part way: here it
         // belongs to a sleeper, which is ended
@@ -60,7 +139,7 @@ extension Fixture {
         let ((selfOpened, selfEnded), afterSelf) = ended { () -> (Bool, Bool) in
             guard (try? sleeper.run()) != nil, BrowserRestart.setOwner(sleeper.processIdentifier, in: folder) else { return (false, false) }
             defer { BrowserRestart.setOwner(getpid(), in: folder) }
-            let opened = open()
+            let opened = openNewCopy(app, exec)
             end(sleeper)
             return (opened, opened && until(5) { processes(running: exec).isEmpty })
         }
