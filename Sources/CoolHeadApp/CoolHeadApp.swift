@@ -12,7 +12,20 @@ struct CoolHeadApp: App {
 
     // The menu bar item is AppKit's NSStatusItem (in AppDelegate), not SwiftUI's MenuBarExtra,
     // because only the status item can tell a left-click (the panel) from a right-click (a small menu).
-    var body: some Scene { Settings { EmptyView() } }
+    // SwiftUI needs a scene, so an empty Settings one stands in; Cool Head's settings are a page in the panel. macOS 27
+    // opened that empty window at launch, so it never opens at launch (macOS 15 and later; macOS 14 never opened it),
+    // and Settings… (Command-comma) opens the panel's Settings page instead.
+    var body: some Scene {
+        if #available(macOS 15, *) {
+            Settings { EmptyView() }
+                .defaultLaunchBehavior(.suppressed)
+                .commands {
+                    CommandGroup(replacing: .appSettings) {
+                        Button("Settings…") { delegate.openSettings() }.keyboardShortcut(",")
+                    }
+                }
+        }
+    }
 }
 
 @MainActor
