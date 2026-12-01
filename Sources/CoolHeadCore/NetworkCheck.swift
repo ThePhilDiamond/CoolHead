@@ -482,22 +482,54 @@ public enum NetworkCheck {
         return whereSaid(w, s.vpn).detail + (vpn.level == 1 ? " " + vpn.detail : "")
     }
 
+    /// `whereSeen` for a task: stopping the task stops the request under way, and any after it, as Stop does the test,
+    /// so a stopped test leaves no request running for up to 16 seconds after it.
+    public static func askWhereSeen(_ s: Setup) async -> Where {
+        let stopper = Stopper()
+        return await withTaskCancellationHandler {
+            await _Concurrency.Task.detached { whereSeen(s, stopper: stopper) }.value   // (Task here is the everyday task type)
+        } onCancel: {
+            stopper.stop()
+        }
+    }
+
+    /// Stops a run of requests: the one under way, and any asked to start after. Shared between the thread the requests
+    /// run on and the one that stops them.
+    public final class Stopper: @unchecked Sendable {
+        private let state = Locked((stopped: false, process: Process?.none))
+        public init() {}
+        public func stop() {
+            state.with { s in
+                s.stopped = true
+                if let p = s.process, p.isRunning { p.terminate() }
+            }
+        }
+        /// Starts `p` unless stopped; false when stopped, or when it couldn't start.
+        func start(_ p: Process) -> Bool {
+            state.with { s in
+                guard !s.stopped, (try? p.run()) != nil else { return false }
+                s.process = p
+                return true
+            }
+        }
+    }
+
     /// Asks Cloudflare's trace page where the Mac's traffic comes from, through `/usr/bin/curl` by its full path with
     /// fixed arguments, then, when a VPN carries websites' traffic, asks again bound to the Wi-Fi or cable. Takes up to
-    /// about 16 seconds, so call it off the main thread.
-    public static func whereSeen(_ s: Setup) -> Where {
+    /// about 16 seconds, so call it off the main thread (or `askWhereSeen` from a task).
+    public static func whereSeen(_ s: Setup, stopper: Stopper? = nil) -> Where {
         // with a VPN, both requests use IPv4, so the two addresses compare like with like (a VPN that lets IPv6 go
         // around it is told apart on the Mac, without a request)
         let compare = s.vpn?.carriesWebsites == true ? s.physical : nil
-        guard let through = fetchTrace(interface: nil, ipv4: compare != nil).flatMap(trace) else { return .failed }
+        guard let through = fetchTrace(interface: nil, ipv4: compare != nil, stopper: stopper).flatMap(trace) else { return .failed }
         guard let physical = compare else { return .seen(through, around: .notAsked) }
-        guard let direct = fetchTrace(interface: physical, ipv4: true) else { return .seen(through, around: .blocked) }
+        guard let direct = fetchTrace(interface: physical, ipv4: true, stopper: stopper) else { return .seen(through, around: .blocked) }
         guard let seen = trace(direct) else { return .seen(through, around: .blocked) }
         return .seen(through, around: seen.address == through.address ? .same : .other(seen))
     }
 
     /// The trace page's text, or nil when it couldn't be fetched (in 8 seconds, over HTTPS only).
-    static func fetchTrace(interface: String?, ipv4: Bool) -> String? {
+    static func fetchTrace(interface: String?, ipv4: Bool, stopper: Stopper? = nil) -> String? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
         p.arguments = ["--silent", "--max-time", "8", "--proto", "=https", "--max-filesize", "10000"]
@@ -505,7 +537,7 @@ public enum NetworkCheck {
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
+        guard stopper.map({ $0.start(p) }) ?? ((try? p.run()) != nil) else { return nil }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         return p.terminationStatus == 0 ? String(decoding: data.prefix(10_000), as: UTF8.self) : nil
@@ -578,9 +610,11 @@ public enum NetworkCheck {
     }
 
     /// The download speed HD video needs (Netflix, 1080p: 5 Mbps).
-    static let hdVideoMbps = 5.0
+    public static let hdVideoMbps = 5.0
+    /// What a video call sends (Zoom, 1080p), the upload the top line calls slow below.
+    public static let callUploadMbps = 3.8
     /// What 4K video needs (Netflix), the 4K video task's speed.
-    static let uhdVideoMbps = 15.0
+    public static let uhdVideoMbps = 15.0
 
     /// The result in one plain sentence: what the connection is fine for, then only what isn't and what it affects, at
     /// most two things, so it reads as "everything is good except..." and gives only the key facts.
@@ -588,11 +622,11 @@ public enum NetworkCheck {
         // 4K video too slow is said only when it's all there is: otherwise "Fine for browsing and HD video" already
         // leaves 4K out, and the line keeps to the problems that matter more
         let all = problems(r, link)
-        let problems = all.count > 1 ? all.filter { $0 != tooSlowFor4K } : all
-        if problems.isEmpty { return "Fast enough for everything, from 4K video to calls and games." }
+        let named = all.count > 1 ? all.filter { $0 != tooSlowFor4K } : all
+        if named.isEmpty { return "Fast enough for everything, from 4K video to calls and games." }
         let phrase = ["Web": "browsing", "HD video": "HD video", "4K video": "4K video", "Video calls": "video calls", "Games": "games"]
         let fine = tasks.filter { fit($0, r) == .fine }.compactMap { phrase[$0.name] }
-        let issues = problems.prefix(2).joined(separator: ", and ")
+        let issues = named.prefix(2).joined(separator: ", and ")
         guard !fine.isEmpty else { return issues.prefix(1).uppercased() + issues.dropFirst() + "." }
         let good = Fmt.list(fine)
         return "Fine for \(good), but \(issues)."
@@ -607,7 +641,7 @@ public enum NetworkCheck {
         if case .wifi(let w) = link, w.rssi <= weakSignal { problems.append("the Wi-Fi signal is weak") }
         if r.download < hdVideoMbps * 1_000_000 { problems.append("downloads are slow") }
         else if r.download < uhdVideoMbps * 1_000_000 { problems.append(tooSlowFor4K) }
-        if r.upload < 3.8e6 { problems.append("uploads are slow, so video calls may break up") }
+        if r.upload < callUploadMbps * 1_000_000 { problems.append("uploads are slow, so video calls may break up") }
         if r.rpm <= poorRPM { problems.append("the delay is long, so calls and games may lag") }
         else if r.rpm < goodRPM { problems.append("the delay grows while the connection is busy") }
         return problems
@@ -615,8 +649,7 @@ public enum NetworkCheck {
 
     /// The test found nothing to improve: the top line names nothing that isn't fine, the signal's tile is strong, and
     /// website names can be looked up. It's about the connection's speed and health: the privacy tiles, about who sees
-    /// what, can still show a VPN that doesn't hide the address. Fixes come only with a fair or poor verdict, so a fine verdict with slow uploads
-    /// or a weaker signal has no fixes and still isn't good news.
+    /// what, can still show a VPN that doesn't hide the address.
     public static func nothingToImprove(_ r: Result, _ s: Setup) -> Bool {
         problems(r, s.link).isEmpty && signalLevel(s.link) == 0 && s.dns != .none
     }
@@ -635,7 +668,7 @@ public enum NetworkCheck {
         Task(name: "Web", symbol: "globe", down: 1, up: 0, needsResponsive: false),
         Task(name: "HD video", symbol: "play.rectangle", down: hdVideoMbps, up: 0, needsResponsive: false),
         Task(name: "4K video", symbol: "4k.tv", down: uhdVideoMbps, up: 0, needsResponsive: false),
-        Task(name: "Video calls", symbol: "video", down: 3.0, up: 3.8, needsResponsive: true),
+        Task(name: "Video calls", symbol: "video", down: 3.0, up: callUploadMbps, needsResponsive: true),
         Task(name: "Games", symbol: "gamecontroller", down: 4, up: 0, needsResponsive: true),
     ]
 
@@ -654,12 +687,16 @@ public enum NetworkCheck {
     /// What to do about it, only when the test found a problem and only for causes that apply, most useful first; each
     /// is an option the person carries out, with Cool Head taking them to the place. Nothing here ever turns off a VPN
     /// or security software itself. With nothing wrong, there is nothing to offer (an option to fix a fine network would
-    /// do harm).
+    /// do harm). A fine verdict that still names something (a signal that isn't strong, slow uploads, downloads too slow
+    /// for 4K video) gets the advice for just that, so the page never names a problem and offers nothing for it.
     public static func fixes(_ r: Result, _ s: Setup) -> [Fix] {
-        guard verdict(.done(r)).level > 0 else { return [] }
+        let fineVerdict = verdict(.done(r)).level == 0
+        guard !fineVerdict || !nothingToImprove(r, s) else { return [] }
+        // what a fine verdict's top line can name about speed: uploads too slow for calls, downloads too slow for 4K
+        let slowSpeeds = r.upload < callUploadMbps * 1_000_000 || r.download < uhdVideoMbps * 1_000_000
         var out: [Fix] = []
         // 1. something on this Mac filling the connection
-        if let t = s.talkers.first(where: { $0.bytesPerSecond >= 1_000_000 }), let b = t.bundle {
+        if !fineVerdict || slowSpeeds, let t = s.talkers.first(where: { $0.bytesPerSecond >= 1_000_000 }), let b = t.bundle {
             if let sync = SyncApps.app(bundle: b) {
                 out.append(Fix(id: "net-pause-sync", title: "Pause \(sync) for a while",
                                consequence: "It was using \(rate(t.bytesPerSecond)). Syncing waits until you resume; nothing is lost.",
@@ -669,14 +706,16 @@ public enum NetworkCheck {
                                     steps: "It was using \(rate(t.bytesPerSecond)). Pause or finish its download, then test again."))
             }
         }
-        // 2. a weak Wi-Fi signal
-        if case .wifi(let w) = s.link, w.rssi <= weakSignal {
-            out.append(.guide("net-signal", "Get a stronger Wi-Fi signal", "The signal is weak (\(w.rssi) dBm).",
+        // 2. a Wi-Fi signal that isn't strong, as its tile shows it: fair or weak; Apple's Wireless Diagnostics for weak
+        if case .wifi(let w) = s.link, signalLevel(s.link) > 0 {
+            out.append(.guide("net-signal", "Get a stronger Wi-Fi signal", "The signal is \(signalLevel(s.link) == 1 ? "fair" : "weak") (\(w.rssi) dBm).",
                               steps: ["Move closer to the router, or away from walls, metal, and microwaves.",
                                       "Use a cable if you can: it's steadier than Wi-Fi.",
                                       "Test again."]))
-            out.append(.openApp("net-diagnostics", "Ask Apple's Wireless Diagnostics", bundle: wirelessDiagnostics,
-                                steps: "It checks your Wi-Fi and suggests fixes, and does not change any settings."))
+            if signalLevel(s.link) == 2 {
+                out.append(.openApp("net-diagnostics", "Ask Apple's Wireless Diagnostics", bundle: wirelessDiagnostics,
+                                    steps: "It checks your Wi-Fi and suggests fixes, and does not change any settings."))
+            }
         }
         // 3. slow to respond under load: the router's queue (bufferbloat); the fix is its Smart Queue setting
         if r.rpm < goodRPM {
@@ -699,17 +738,29 @@ public enum NetworkCheck {
                            consequence: "If it's on (\(Fmt.path("Apple Account", "iCloud", "Private Relay"))), turn it off and test again. One tester found it cut responsiveness on two of three Macs.",
                            kind: .openPage(systemSettings, "x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings")))
         }
-        if s.vpn?.carriesWebsites == true {
+        // a VPN or a proxy slows a connection that is slow; with a fine verdict, they aren't what the top line names
+        if !fineVerdict, s.vpn?.carriesWebsites == true {
             out.append(.guide("net-vpn", "Test without the VPN", "Only if your work allows it.",
                               steps: ["Disconnect the VPN from its menu bar icon.", "Test again.", "Reconnect it."]))
         }
-        if s.proxy || s.autoProxy {
+        if !fineVerdict, s.proxy || s.autoProxy {
             out.append(Fix(id: "net-proxy", title: "Check the proxy setting",
                            consequence: "In \(Fmt.path("Network", "Details", "Proxies")). Turn it off only if you know you do not need it.",
                            kind: .openPage(systemSettings, "x-apple.systempreferences:com.apple.Network-Settings.extension")))
         }
-        // 6. slow, with a good signal or a cable: the line itself
-        if r.download < hdVideoMbps * 1_000_000 {
+        // 6. uploads too slow for a video call: what's uploading on this Mac, then the plan's upload speed, which on many
+        // plans is far below the download speed (so comparing a fast download with the plan wouldn't help)
+        if r.upload < callUploadMbps * 1_000_000 {
+            let up = r.upload / 1_000_000 < 10 ? String(format: "%.1f", r.upload / 1_000_000) : grouped(Int((r.upload / 1_000_000).rounded()))
+            out.append(.guide("net-uploads", "Check what's uploading",
+                              "Video calls need about \(String(format: "%.1f", callUploadMbps)) Mbps up; this test measured \(up) Mbps.",
+                              steps: ["Pause a backup or photo upload (Time Machine, iCloud Photos, Google Photos, or Dropbox), then test again.",
+                                      "Look up your plan's upload speed on your bill or your provider's site: many plans upload far slower than they download.",
+                                      "Still below your plan? Restart the router, then call your provider."]))
+        }
+        // 7. slow downloads, with a good signal or a cable: the line itself (with a fine verdict, downloads too slow for
+        // 4K video are the line too); only for slow downloads, as comparing a fast one with the plan wouldn't help
+        if r.download < hdVideoMbps * 1_000_000 || (fineVerdict && r.download < uhdVideoMbps * 1_000_000) {
             out.append(.guide("net-provider", "Compare with what you pay for", "Your plan's speed is on your bill or your provider's site.",
                               steps: ["Restart the router (everyone's connection drops for a minute or two).", "Test again.",
                                       "Still far below your plan? Call your provider."]))

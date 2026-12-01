@@ -94,11 +94,14 @@ final class NetworkTester: ObservableObject {
             let s = await Task.detached { NetworkCheck.readSetup() }.value
             guard !Task.isCancelled else { return }
             setup = s
-            async let place = Task.detached { NetworkCheck.whereSeen(s) }.value
+            // stopped with the test: Stop, or a new start, ends the request under way
+            async let place = NetworkCheck.askWhereSeen(s)
             let outcome = await NetworkCheck.run()
             guard !Task.isCancelled else { return }
-            seen = await place
+            // taken, then checked: a lookup stopped by Stop answers "Cloudflare did not answer", which mustn't be shown
+            let answer = await place
             guard !Task.isCancelled else { return }
+            seen = answer
             phase = .done(outcome)
             finished = Date()
             unseen = !shown
@@ -125,6 +128,7 @@ final class NetworkTester: ObservableObject {
         finished = nil
         held = nil
         previous = []
+        height = 0          // the page reports its own when it next appears; none carried over from before
         phase = .reading
     }
 
@@ -161,14 +165,21 @@ struct NetworkView: View {
     @State private var note: String?
     @State private var allFixes = false
     @State private var signalNumbers = false
+    /// When the button row's button was pressed without the mouse (the keyboard, VoiceOver), focus moves to each button
+    /// that takes its place (Stop, then Test again when the result arrives), so the person doesn't lose their place when
+    /// the pressed button goes. Set by a press; cleared by the next press with the mouse, and with the page.
+    @State private var refocus = false
+    @AccessibilityFocusState private var rowA11yFocus: Bool
+    @FocusState private var rowKeyFocus: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Label("Test my network", systemImage: "network").font(.body.weight(.semibold))
+                Label("Test my network", systemImage: "network").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button { tester.close() } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
-                    .buttonStyle(.plain).foregroundStyle(Ink.muted).accessibilityLabel("Close")
+                    .buttonStyle(.plain).foregroundStyle(Ink.muted).accessibilityLabel("Close Test my network")
             }
             // one layout from the moment it opens, the same in every state: placeholders that turn into the data, so
             // the page never grows or shrinks as it goes, since a page that jumps is jarring. When a result arrives, advice
@@ -183,7 +194,7 @@ struct NetworkView: View {
             if let s = tester.setup, s.proxy || s.autoProxy {
                 HStack(spacing: 6) { chip("Proxy", "arrow.triangle.branch") }
             }
-            meter(result)
+            meter(result, failed: { if case .done(.failed) = tester.phase { return true }; return false }())
             taskRow(result)
             privacy
             actionRow
@@ -193,7 +204,7 @@ struct NetworkView: View {
             // own none: `case .none` on the optional matched a missing reading, so this never showed
             if tester.setup?.dns == NetworkCheck.DNS.none {
                 Label("No server is set to look up website names, so sites will not load by name.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundStyle(Ink.alertText).fixedSize(horizontal: false, vertical: true)
             }
             advice(result)
         }
@@ -207,6 +218,30 @@ struct NetworkView: View {
         .background(Ink.card, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tester.height = $0 }
+        // the result said aloud as it arrives, for VoiceOver: everything on the page changes at once, without a sound
+        .onChange(of: tester.phase) { _, phase in
+            if refocus {
+                // cleared first, so setting them again is a change even if they were still set from the button that went
+                rowA11yFocus = false; rowKeyFocus = false
+                DispatchQueue.main.async { rowA11yFocus = true; rowKeyFocus = true }
+            }
+            guard case .done(let outcome) = phase else { return }
+            // high priority, so the focus moving to Test again doesn't cut it off
+            var said = AttributedString(NetworkView.announcement(outcome, advice: tester.advice, setup: tester.setup))
+            said.accessibilitySpeechAnnouncementPriority = .high
+            AccessibilityNotification.Announcement(said).post()
+        }
+    }
+
+    /// What VoiceOver says as a result arrives: the answer, then the advice or the good news.
+    static func announcement(_ outcome: NetworkCheck.Outcome, advice: [Fix], setup: NetworkCheck.Setup?) -> String {
+        let v = NetworkCheck.verdict(outcome)
+        // a test that couldn't finish says so, and why
+        guard case .done(let r) = outcome else { return v.title + ". " + v.meaning }
+        let said = "Test finished. " + v.title + "."
+        if let first = advice.first { return said + " Advice: " + first.title + (advice.count > 1 ? ", and \(advice.count - 1) more." : ".") }
+        if let s = setup, NetworkCheck.nothingToImprove(r, s) { return said + " Good news: the test found nothing to improve." }
+        return said
     }
 
     // MARK: pieces
@@ -263,11 +298,16 @@ struct NetworkView: View {
 
     /// "2:41pm on 19 November 2026": always with the date.
     static func stamp(_ d: Date) -> String {
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = Calendar.current.component(.minute, from: d) == 0 ? "ha" : "h:mma"
-        let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.dateFormat = "d MMMM yyyy"
-        return "\(f.string(from: d).lowercased()) on \(day.string(from: d))"
+        let f = Calendar.autoupdatingCurrent.component(.minute, from: d) == 0 ? stampHour : stampMinutes
+        return "\(f.string(from: d).lowercased()) on \(stampDay.string(from: d))"
     }
+    // made once: the button row draws its hidden Test again row, with a time, every time the page is drawn
+    private static func formatter(_ format: String) -> DateFormatter {
+        // in the Mac's time zone as it is now, not as it was when Cool Head started (it runs for weeks, and travels)
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .autoupdatingCurrent; f.dateFormat = format
+        return f
+    }
+    private static let stampHour = formatter("ha"), stampMinutes = formatter("h:mma"), stampDay = formatter("d MMMM yyyy")
 
     func statusText(_ symbol: String, _ tint: Color, _ title: String, _ meaning: String) -> some View {
         HStack(alignment: .top, spacing: 9) {
@@ -285,25 +325,46 @@ struct NetworkView: View {
     @ViewBuilder var signalTile: some View {
         if tester.phase == .reading || tester.setup == nil {
             tileFrame {
-                TimelineView(.periodic(from: .now, by: 0.35)) { t in
-                    let step = Int(t.date.timeIntervalSinceReferenceDate / 0.35) % 4
-                    Image(systemName: "wifi", variableValue: Double(step) / 3).font(.title3).foregroundStyle(Ink.muted)
+                if still {
+                    // with Reduce motion, two bars, still, and no timer
+                    Image(systemName: "wifi", variableValue: 2.0 / 3).font(.title3).foregroundStyle(Ink.muted)
+                } else {
+                    TimelineView(.periodic(from: .now, by: 0.35)) { t in
+                        let step = Int(t.date.timeIntervalSinceReferenceDate / 0.35) % 4
+                        Image(systemName: "wifi", variableValue: Double(step) / 3).font(.title3).foregroundStyle(Ink.muted)
+                    }
                 }
             } unit: { Text("signal") }
         } else if let s = tester.setup {
             let sig = NetworkView.signal(s.link)
-            // a click shows the numbers in the same space, and another shows the word again
-            tileFrame {
+            let shownNow: String = signalNumbers ? sig.numbers + ", " + sig.channel : sig.word
+            let face = tileFrame {
                 HStack(spacing: 5) {
                     Image(systemName: sig.symbol, variableValue: sig.strength).font(.title3).foregroundStyle(NetworkView.color(sig.level))
                     Text(signalNumbers ? sig.numbers : sig.word).font(.system(.callout, design: .rounded).weight(.semibold))
                         .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
                 }
             } unit: { Text(signalNumbers ? sig.channel : sig.unit) }
-            .contentShape(Rectangle())
-            .onTapGesture { signalNumbers.toggle() }
-            .help(sig.detail + (signalNumbers ? ". Click for the word." : ". Click for the numbers."))
-            .accessibilityAddTraits(.isButton)
+            if case .wifi = s.link {
+                // a click shows the numbers in the same space, and another shows the word again: a button, so the keyboard
+                // and VoiceOver can press it too, and it says what it now shows
+                Button {
+                    signalNumbers.toggle()
+                    let now: String = signalNumbers ? sig.numbers + ", " + sig.channel : sig.word
+                    AccessibilityNotification.Announcement(now).post()
+                } label: { face.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .help(sig.detail + (signalNumbers ? ". Click for the word." : ". Click for the numbers."))
+                .accessibilityLabel("Wi-Fi signal")
+                .accessibilityValue(shownNow + ". " + sig.detail)
+                .accessibilityHint(signalNumbers ? "Shows the word" : "Shows the numbers")
+            } else {
+                // a cable, or another link, has no numbers to show, so the tile is just a reading
+                face.help(sig.detail)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Connection")
+                    .accessibilityValue(sig.word + ". " + sig.detail)
+            }
         }
     }
 
@@ -326,8 +387,8 @@ struct NetworkView: View {
 
     /// Download, upload and the wait when busy: dashes before a test, dashes moving while it runs, then the figures.
     @ViewBuilder func speedTiles(_ r: NetworkCheck.Result?) -> some View {
-        let downLevel = r.map { $0.download < 5e6 ? 2 : $0.download < 15e6 ? 1 : 0 } ?? 0          // HD and 4K video
-        let upLevel = r.map { $0.upload < 1e6 ? 2 : $0.upload < 3.8e6 ? 1 : 0 } ?? 0               // video calls
+        let downLevel = r.map { $0.download < NetworkCheck.hdVideoMbps * 1e6 ? 2 : $0.download < NetworkCheck.uhdVideoMbps * 1e6 ? 1 : 0 } ?? 0          // HD and 4K video
+        let upLevel = r.map { $0.upload < 1e6 ? 2 : $0.upload < NetworkCheck.callUploadMbps * 1e6 ? 1 : 0 } ?? 0               // video calls
         let waitLevel = r.map { $0.rpm <= NetworkCheck.poorRPM ? 2 : $0.rpm < NetworkCheck.goodRPM ? 1 : 0 } ?? 0
         // plain labels under each figure, with its unit small beside it, so the figures aren't jargon to a lay person;
         // "Delay" rather than "latency", as it's what people notice
@@ -353,6 +414,10 @@ struct NetworkView: View {
                 }
             }
         } unit: { Text(label) }
+        // one item for VoiceOver, its name then its reading, as the privacy tiles
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(value.map { $0 + " " + unit } ?? (testing ? "Measuring" : "Not yet known"))
     }
 
     /// The symbol on every speed and privacy tile, in points: a little bigger than before, so the icons read clearly.
@@ -375,30 +440,30 @@ struct NetworkView: View {
         // every state's row under the one shown, hidden, so the row is as tall as the tallest of them whatever it shows,
         // and pressing its button, or a result arriving, never moves the page
         return ZStack(alignment: .leading) {
-            ForEach(ActionRow.allCases.filter { $0 != shown }, id: \.self) { actionRow($0).hidden().accessibilityHidden(true) }
-            actionRow(shown)
+            ForEach(ActionRow.allCases.filter { $0 != shown }, id: \.self) { rowContent($0, live: false).hidden().accessibilityHidden(true) }
+            rowContent(shown, live: true)
         }
         .frame(minHeight: 32)
     }
 
     enum ActionRow: CaseIterable { case start, stop, again }
 
-    @ViewBuilder func actionRow(_ row: ActionRow) -> some View {
+    @ViewBuilder func rowContent(_ row: ActionRow, live: Bool) -> some View {
         HStack(spacing: 10) {
             switch row {
             case .start:
-                Button("Start test") { tester.start() }.panelButton(prominent: true).controlSize(.small)
-                    .disabled(tester.phase == .reading)
+                rowFocus(Button("Start test") { press { tester.start() } }.panelButton(prominent: true).controlSize(.small)
+                    .disabled(tester.phase == .reading), live: live)
                 if tester.setup?.mayBeMetered == true {
-                    Label(NetworkCheck.meteredNote, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.orange)
+                    Label(NetworkCheck.meteredNote, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Ink.warnText)
                 } else {
                     Text(NetworkCheck.dataNote).foregroundStyle(Ink.muted)
                 }
             case .stop:
-                Button("Stop") { tester.stop() }.panelButton()
+                rowFocus(Button("Stop") { press { tester.stop() } }.panelButton(), live: live)
                 Text("Stops the test. Or look elsewhere: it carries on, and its results wait here.").foregroundStyle(Ink.muted)
             case .again:
-                Button("Test again") { note = nil; allFixes = false; tester.start() }.panelButton()
+                rowFocus(Button("Test again") { press { note = nil; allFixes = false; tester.start() } }.panelButton(), live: live)
                 // when, beside the button and in bold, to read out on a call later; results are kept 30 minutes. The
                 // time stands on its own, not in the explaining text, so it's easy to see. Before a result, the row
                 // keeps room for the longest time there is
@@ -413,12 +478,31 @@ struct NetworkView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// Carries out a press of the button row's button, unless it's the second click of a double click (see Clicks).
+    func press(_ action: () -> Void) {
+        // the event behind this press, if it is one: a VoiceOver press comes with no event of its own, and the last one
+        // handled may be an old click, so only an event from the last moment counts
+        let event = NSApp.currentEvent.flatMap { ProcessInfo.processInfo.systemUptime - $0.timestamp < 0.3 ? $0 : nil }
+        let mouse = event.map { [.leftMouseDown, .leftMouseUp].contains($0.type) } ?? false
+        let repeated = event.map { $0.type == .keyDown && $0.isARepeat } ?? false
+        guard Clicks.counts(clickCount: mouse ? event?.clickCount : nil, keyRepeat: repeated) else { return }
+        // focus follows the row's button from a press without the mouse until the next press with it, through the
+        // result arriving too
+        refocus = !mouse
+        action()
+    }
+
+    /// The shown row's button takes focus after a press without the mouse; the hidden rows' buttons never do.
+    @ViewBuilder func rowFocus<B: View>(_ button: B, live: Bool) -> some View {
+        if live { button.accessibilityFocused($rowA11yFocus).focused($rowKeyFocus) } else { button }
+    }
+
     /// A time as long as `stamp` writes, for the room the row keeps before a result (the line has room to spare).
     static let longestStamp = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 9, day: 30, hour: 12, minute: 59)) ?? Date()
 
     /// Responsiveness on the draft's scale, Poor, Fair and Good, with a marker where this connection sits (none before a
     /// test, so the scale is there from the start).
-    func meter(_ r: NetworkCheck.Result?) -> some View {
+    func meter(_ r: NetworkCheck.Result?, failed: Bool = false) -> some View {
         // a log scale from 30 to 10,000 RPM, so the three bands each get room
         func x(_ rpm: Double) -> Double { min(1, max(0, (log10(rpm) - log10(30)) / (log10(10_000) - log10(30)))) }
         let poorEnd = x(Double(NetworkCheck.poorRPM)), fairEnd = x(Double(NetworkCheck.goodRPM))
@@ -440,13 +524,18 @@ struct NetworkView: View {
                 }
             }
             .frame(height: 11)
+            .accessibilityElement()
+            .accessibilityLabel("Responsiveness")
+            .accessibilityValue(r.map { $0.rpm <= NetworkCheck.poorRPM ? "Poor" : $0.rpm < NetworkCheck.goodRPM ? "Fair" : "Good" } ?? "Not measured")
             HStack {
                 Text("Poor").frame(maxWidth: .infinity, alignment: .leading)
                 Text("Fair").frame(maxWidth: .infinity, alignment: .center)
                 Text("Good").frame(maxWidth: .infinity, alignment: .trailing)
             }
             .font(.caption2).foregroundStyle(Ink.muted)
-            Text("Responsiveness: " + (r.map { "\(NetworkCheck.grouped($0.rpm)) round trips a minute while busy" } ?? "after the test"))
+            .accessibilityHidden(true)      // the meter says its band
+            Text("Responsiveness: " + (r.map { "\(NetworkCheck.grouped($0.rpm)) round trips a minute while busy" }
+                                      ?? (failed ? "not measured, since the test could not finish" : "after the test")))
                 .font(.caption2).foregroundStyle(Ink.muted)
         }
     }
@@ -462,12 +551,14 @@ struct NetworkView: View {
         let seen = tester.seen.map { NetworkCheck.whereSaid($0, s?.vpn) }
         let noServer = s?.dns == NetworkCheck.DNS.none
         return VStack(alignment: .leading, spacing: 5) {
-            Text("PRIVACY").font(.caption.weight(.bold)).tracking(0.5).foregroundStyle(Ink.muted)
+            Text("Privacy").textCase(.uppercase).font(.caption.weight(.bold)).tracking(0.5).foregroundStyle(Ink.muted).accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 privacyTile(vpn?.level == 0 ? "lock.shield.fill" : "lock.shield", vpn?.level ?? -1, vpn?.value, "VPN", waiting: s == nil)
                     .help(s.map { $0.vpn.map(NetworkCheck.vpnLine) ?? "No VPN is connected." } ?? "")
                 // no server to look names up is an error, not a level: the tile says it in red, as the line below does
-                privacyTile("text.magnifyingglass", noServer ? 2 : -1, dns?.value, "Site lookup (DNS)", waiting: s == nil, error: noServer)
+                // and a warning shape, so it isn't said by color alone
+                privacyTile(noServer ? "exclamationmark.triangle.fill" : "text.magnifyingglass", noServer ? 2 : -1, dns?.value, "Site lookup (DNS)",
+                            waiting: s == nil, error: noServer)
                     .help(s.map(NetworkCheck.dnsLine) ?? "")
                 privacyTile("globe", seen?.level ?? -1, seen?.value, "Sites see you in", waiting: testing && seen == nil)
                     .help(seen?.detail ?? "")
@@ -491,7 +582,7 @@ struct NetworkView: View {
                     .foregroundStyle(value == nil || level < 0 ? Ink.muted : NetworkView.color(level))
                 if let value {
                     Text(value).font(.system(.callout, design: .rounded).weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                        .foregroundStyle(error ? Color.red : Ink.text)
+                        .foregroundStyle(error ? Ink.alertText : Ink.text)
                 } else if waiting {
                     DashWave()
                 } else {
@@ -499,6 +590,10 @@ struct NetworkView: View {
                 }
             }
         } unit: { Text(label) }
+        // one item for VoiceOver, its name then its reading, and the problem when there is one
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue((value ?? (waiting ? "Measuring" : "Not yet known")) + (error ? ", a problem" : ""))
     }
 
     func chip(_ words: String, _ symbol: String) -> some View {
@@ -510,7 +605,7 @@ struct NetworkView: View {
     /// Everyday tasks, each with a tick, a "laggy" mark or a cross.
     func taskRow(_ r: NetworkCheck.Result?) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("GOOD FOR").font(.caption.weight(.bold)).tracking(0.5).foregroundStyle(Ink.muted)
+            Text("Good for").textCase(.uppercase).font(.caption.weight(.bold)).tracking(0.5).foregroundStyle(Ink.muted).accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
                 ForEach(NetworkCheck.tasks, id: \.name) { t in
                     let f = r.map { NetworkCheck.fit(t, $0) }
@@ -526,7 +621,7 @@ struct NetworkView: View {
                         }
                         Text(t.name).font(.caption2).lineLimit(1)
                         Text(f.map { $0 == .fine ? "Fine" : $0 == .laggy ? "Laggy" : "Too slow" } ?? "–").font(.caption2.weight(.semibold))
-                            .foregroundStyle(f == nil || f == .fine ? Ink.muted : Color.orange)
+                            .foregroundStyle(f == nil || f == .fine ? Ink.muted : Ink.warnText)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -593,17 +688,28 @@ struct NetworkView: View {
         }
     }
 
-    /// The last test's advice while Test again runs: in place, faded, pulsing, and not clickable until the new result.
+    /// The last test's advice while Test again runs: in place, faded, and not clickable until the new result, with the
+    /// box behind it pulsing. The words fade only as far as they stay easy to read; the pulse is on the box, not on
+    /// them, so they don't dip in and out, and with Reduce motion they don't sit at half strength.
     func paused(_ fixes: [Fix]) -> some View {
         fixList(fixes).disabled(true).allowsHitTesting(false)
-            .modifier(Pulse(on: true))
+            .opacity(NetworkView.pausedText)
+            .background { RoundedRectangle(cornerRadius: 12).fill(Ink.accent.opacity(0.14)).modifier(Pulse(on: true)) }
             .overlay(alignment: .topTrailing) {
                 Text("Paused for the test").font(.caption2.weight(.semibold)).foregroundStyle(Ink.muted)
                     .padding(.horizontal, 7).padding(.vertical, 3)
                     .background(Ink.card, in: Capsule()).overlay(Capsule().strokeBorder(Ink.edge, lineWidth: 1))
                     .padding(.top, 6).padding(.trailing, 28)       // clear of the group's arrow
             }
+            // one item for VoiceOver: what it is first, not a list of dimmed buttons
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Advice from the last test, unavailable while the new test runs"
+                                + (fixes.first.map { ": " + $0.title } ?? "")
+                                + (fixes.count > 1 ? ", and \(fixes.count - 1) more" : ""))
     }
+
+    /// How strong the paused advice's words stay: faded, and its muted lines still 4.5:1 or more on the card.
+    static let pausedText = 0.85
 
     /// The fixes, only when something is wrong, each as an option like a card's.
     @ViewBuilder func fixList(_ fixes: [Fix]) -> some View {
@@ -654,16 +760,25 @@ struct NetworkView: View {
 
 /// Dashes moving across a tile while the test runs, in place of the figure it's measuring: light, and no images.
 struct DashWave: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        // a step every 0.3 seconds: slow enough to read as calm
-        TimelineView(.periodic(from: .now, by: 0.3)) { t in
-            let step = Int(t.date.timeIntervalSinceReferenceDate / 0.3) % 4
-            HStack(spacing: 3) {
-                ForEach(0..<4, id: \.self) { i in
-                    Capsule().fill(Ink.muted.opacity(i == step ? 0.9 : 0.3)).frame(width: 7, height: 3)
-                }
+        // a step every 0.3 seconds: slow enough to read as calm; with Reduce motion, still, and no timer
+        VStack {
+            if still {
+                dashes(1)
+            } else {
+                TimelineView(.periodic(from: .now, by: 0.3)) { t in dashes(Int(t.date.timeIntervalSinceReferenceDate / 0.3) % 4) }
             }
         }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Measuring")
+    }
+
+    func dashes(_ step: Int) -> some View {
+        HStack(spacing: 3) {
+            ForEach(0..<4, id: \.self) { i in
+                Capsule().fill(Ink.muted.opacity(i == step ? 0.9 : 0.3)).frame(width: 7, height: 3)
+            }
+        }
     }
 }

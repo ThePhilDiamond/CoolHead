@@ -42,8 +42,8 @@ extension Fixture {
         review.append(("network-summary", summed, sums.joined(separator: " | ")))
 
         // good news only when the connection shows nothing that isn't fine: the top line names nothing, the signal's tile
-        // is strong, and website names can be looked up (the privacy tiles are about who sees what, not the connection). A fine verdict with slow uploads, or a weaker signal, has no fixes
-        // (they come with a fair or poor verdict) but isn't good news
+        // is strong, and website names can be looked up (the privacy tiles are about who sees what, not the connection);
+        // a fine verdict with slow uploads, or a weaker signal, isn't good news
         func setup(_ l: N.Link, dns: N.DNS = .router) -> N.Setup { N.Setup(link: l, dns: dns) }
         func wifi(_ rssi: Int) -> N.Link { .wifi(.init(rssi: rssi, noise: -92, rate: 864, channel: 44, band: "5 GHz")) }
         let g1 = N.nothingToImprove(res(300, 40, 1500), setup(strong)) && N.nothingToImprove(res(300, 40, 1500), setup(.cable))
@@ -58,21 +58,52 @@ extension Fixture {
         let bands = [0.5, 2, 3.5, 4.5, 6, 10, 14.9, 15, 300].flatMap { d in [0.5, 2, 3.7, 3.8, 40].flatMap { u in [200, 300, 301, 999, 1000, 2000].map { res(d, u, $0) } } }
         let honest = links.allSatisfy { l in bands.allSatisfy { r in
             !N.nothingToImprove(r, setup(l)) || (N.tasks.allSatisfy { N.fit($0, r) == .fine } && N.signalLevel(l) == 0) } }
-        let g3 = N.fixes(res(50, 10, 2000), N.Setup(link: weakLink)).isEmpty && N.fixes(res(300, 2, 1500), N.Setup(link: strong)).isEmpty
-        review.append(("network-good-news", g1 && g2 && g3 && honest, "all clear \(g1), named problems \(g2), with no fixes \(g3), every task fine and signal strong \(honest)"))
+        // and whatever isn't good news brings advice for what it names, even with a fine verdict: a weaker signal, slow
+        // uploads, downloads too slow for 4K video; so the page never names a problem and offers nothing for it
+        let fairSignal = N.fixes(res(300, 40, 1500), setup(wifi(-70)))
+        let g3 = N.fixes(res(50, 10, 2000), setup(weakLink)).map(\.id) == ["net-signal", "net-diagnostics"]
+            && fairSignal.map(\.id) == ["net-signal"] && fairSignal.first?.consequence.contains("fair") == true
+            && N.fixes(res(300, 2, 1500), setup(strong)).map(\.id) == ["net-uploads"]
+            && N.fixes(res(300, 2, 1500), setup(strong)).first?.consequence == "Video calls need about 3.8 Mbps up; this test measured 2.0 Mbps."
+            && N.fixes(res(10, 2, 1500), setup(strong)).map(\.id) == ["net-uploads", "net-provider"]
+            && N.fixes(res(10, 20, 1500), setup(strong)).map(\.id) == ["net-provider"]
+            && N.fixes(res(300, 40, 1500), setup(strong)).isEmpty
+            && N.fixes(res(300, 40, 1500), N.Setup(link: wifi(-80), proxy: true)).map(\.id) == ["net-signal", "net-diagnostics"]
+            && N.fixes(res(300, 2, 1500), N.Setup(link: strong, talkers: [.init(name: "Dropbox", bytesPerSecond: 2_000_000, bundle: "/Applications/Dropbox.app")])).map(\.id) == ["net-pause-sync", "net-uploads"]
+        let advised = links.filter { $0 != .none }.allSatisfy { l in bands.allSatisfy { r in N.fixes(r, setup(l)).isEmpty == N.nothingToImprove(r, setup(l)) } }
+        review.append(("network-good-news", g1 && g2 && g3 && honest && advised,
+                       "all clear \(g1), named problems \(g2), advice for each \(g3), every task fine and signal strong \(honest), advice exactly when not good news \(advised)"))
 
         // fixes appear only when something is wrong, only for causes that apply, the busiest app first; a fine network
-        // gets none (offering to fix it would do harm), and a VPN is never turned off by Cool Head
+        // gets none (offering to fix it would do harm), a fine verdict with a weak signal gets only the signal's advice,
+        // and a VPN is never turned off by Cool Head
         let busySync = N.Setup(link: .wifi(.init(rssi: -80, noise: -90, rate: 100, channel: 36, band: "5 GHz")), awdlOn: true, vpn: .init(),
                                talkers: [.init(name: "Dropbox", bytesPerSecond: 2_000_000, bundle: "/Applications/Dropbox.app")])
         let f1 = N.fixes(res(50, 10, 200), busySync).map(\.id)
         let f2 = N.fixes(res(500, 40, 2400), busySync)
-        let f3 = N.fixes(res(500, 40, 2400), N.Setup(link: .cable)).isEmpty && N.fixes(res(3, 1, 2400), N.Setup(link: .cable)).map(\.id) == ["net-provider"]
-        let fx = f1 == ["net-pause-sync", "net-signal", "net-diagnostics", "net-smart-queue", "net-airdrop", "net-private-relay", "net-vpn", "net-provider"].filter { f1.contains($0) }
-            && f1.first == "net-pause-sync" && f1.contains("net-airdrop") && f1.contains("net-vpn") && f2.isEmpty && f3
+        let f3 = N.fixes(res(500, 40, 2400), N.Setup(link: .cable)).isEmpty && N.fixes(res(3, 1, 2400), N.Setup(link: .cable)).map(\.id) == ["net-uploads", "net-provider"]
+        let fx = f1 == ["net-pause-sync", "net-signal", "net-diagnostics", "net-smart-queue", "net-airdrop", "net-private-relay", "net-vpn", "net-uploads", "net-provider"].filter { f1.contains($0) }
+            && f1.first == "net-pause-sync" && f1.contains("net-airdrop") && f1.contains("net-vpn") && f2.map(\.id) == ["net-signal", "net-diagnostics"] && f3
             && N.fixes(res(50, 10, 200), busySync).first?.recommended == true
             && N.fixes(res(50, 10, 200), busySync).allSatisfy { $0.doer == .you }
-        review.append(("network-fixes", fx, "poor, weak, busy: \(f1); fine: \(f2.count) options; cable \(f3)"))
+        // a double click on the button row presses one button, not the one that takes its place: its second click (and a
+        // third) doesn't count; a single click, and a press without a click (keyboard, VoiceOver), always does
+        let clicks = [nil, 1, 2, 3].map { Clicks.counts(clickCount: $0) } + [Clicks.counts(clickCount: nil, keyRepeat: true)]
+        review.append(("network-double-click", clicks == [true, true, false, false, false], "no click, 1, 2, and 3 clicks, a held key: \(clicks)"))
+
+        // the where-seen lookup stops when asked: a request under way ends at once, and none starts after
+        let stopper = N.Stopper()
+        let sleeper = Process(); sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep"); sleeper.arguments = ["20"]
+        let began = Date(), started = stopper.start(sleeper)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { stopper.stop() }
+        sleeper.waitUntilExit()
+        let tookStop = Date().timeIntervalSince(began)
+        let after = Process(); after.executableURL = URL(fileURLWithPath: "/bin/sleep"); after.arguments = ["20"]
+        let refused = !stopper.start(after) && !after.isRunning
+        review.append(("network-stop-lookup", started && tookStop < 5 && refused,
+                       "started \(started), stopped after \(String(format: "%.1f", tookStop)) s, refused after a stop \(refused)"))
+
+        review.append(("network-fixes", fx, "poor, weak, busy: \(f1); fine but weak: \(f2.map(\.id)); cable \(f3)"))
 
         // the facts: weak Wi-Fi is Apple's -75 dBm line; AWDL is mentioned, hedged, only when it is on and the router
         // is off its channels; Private Relay (one tester) only when responsiveness isn't good; names never appear,
