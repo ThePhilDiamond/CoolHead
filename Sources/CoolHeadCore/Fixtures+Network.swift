@@ -63,11 +63,13 @@ extension Fixture {
         let fairSignal = N.fixes(res(300, 40, 1500), setup(wifi(-70)))
         let g3 = N.fixes(res(50, 10, 2000), setup(weakLink)).map(\.id) == ["net-signal", "net-diagnostics"]
             && fairSignal.map(\.id) == ["net-signal"] && fairSignal.first?.consequence.contains("fair") == true
-            && N.fixes(res(300, 2, 1500), setup(strong)).map(\.id) == ["net-provider"]
+            && N.fixes(res(300, 2, 1500), setup(strong)).map(\.id) == ["net-uploads"]
+            && N.fixes(res(300, 2, 1500), setup(strong)).first?.consequence == "Video calls need about 3.8 Mbps up; this test measured 2.0 Mbps."
+            && N.fixes(res(10, 2, 1500), setup(strong)).map(\.id) == ["net-uploads", "net-provider"]
             && N.fixes(res(10, 20, 1500), setup(strong)).map(\.id) == ["net-provider"]
             && N.fixes(res(300, 40, 1500), setup(strong)).isEmpty
             && N.fixes(res(300, 40, 1500), N.Setup(link: wifi(-80), proxy: true)).map(\.id) == ["net-signal", "net-diagnostics"]
-            && N.fixes(res(300, 2, 1500), N.Setup(link: strong, talkers: [.init(name: "Dropbox", bytesPerSecond: 2_000_000, bundle: "/Applications/Dropbox.app")])).map(\.id) == ["net-pause-sync", "net-provider"]
+            && N.fixes(res(300, 2, 1500), N.Setup(link: strong, talkers: [.init(name: "Dropbox", bytesPerSecond: 2_000_000, bundle: "/Applications/Dropbox.app")])).map(\.id) == ["net-pause-sync", "net-uploads"]
         let advised = links.filter { $0 != .none }.allSatisfy { l in bands.allSatisfy { r in N.fixes(r, setup(l)).isEmpty == N.nothingToImprove(r, setup(l)) } }
         review.append(("network-good-news", g1 && g2 && g3 && honest && advised,
                        "all clear \(g1), named problems \(g2), advice for each \(g3), every task fine and signal strong \(honest), advice exactly when not good news \(advised)"))
@@ -79,8 +81,8 @@ extension Fixture {
                                talkers: [.init(name: "Dropbox", bytesPerSecond: 2_000_000, bundle: "/Applications/Dropbox.app")])
         let f1 = N.fixes(res(50, 10, 200), busySync).map(\.id)
         let f2 = N.fixes(res(500, 40, 2400), busySync)
-        let f3 = N.fixes(res(500, 40, 2400), N.Setup(link: .cable)).isEmpty && N.fixes(res(3, 1, 2400), N.Setup(link: .cable)).map(\.id) == ["net-provider"]
-        let fx = f1 == ["net-pause-sync", "net-signal", "net-diagnostics", "net-smart-queue", "net-airdrop", "net-private-relay", "net-vpn", "net-provider"].filter { f1.contains($0) }
+        let f3 = N.fixes(res(500, 40, 2400), N.Setup(link: .cable)).isEmpty && N.fixes(res(3, 1, 2400), N.Setup(link: .cable)).map(\.id) == ["net-uploads", "net-provider"]
+        let fx = f1 == ["net-pause-sync", "net-signal", "net-diagnostics", "net-smart-queue", "net-airdrop", "net-private-relay", "net-vpn", "net-uploads", "net-provider"].filter { f1.contains($0) }
             && f1.first == "net-pause-sync" && f1.contains("net-airdrop") && f1.contains("net-vpn") && f2.map(\.id) == ["net-signal", "net-diagnostics"] && f3
             && N.fixes(res(50, 10, 200), busySync).first?.recommended == true
             && N.fixes(res(50, 10, 200), busySync).allSatisfy { $0.doer == .you }

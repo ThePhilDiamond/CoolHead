@@ -748,9 +748,19 @@ public enum NetworkCheck {
                            consequence: "In \(Fmt.path("Network", "Details", "Proxies")). Turn it off only if you know you do not need it.",
                            kind: .openPage(systemSettings, "x-apple.systempreferences:com.apple.Network-Settings.extension")))
         }
-        // 6. slow, with a good signal or a cable: the line itself (with a fine verdict, uploads too slow for calls or
-        // downloads too slow for 4K video are the line too)
-        if r.download < hdVideoMbps * 1_000_000 || (fineVerdict && slowSpeeds) {
+        // 6. uploads too slow for a video call: what's uploading on this Mac, then the plan's upload speed, which on many
+        // plans is far below the download speed (so comparing a fast download with the plan wouldn't help)
+        if r.upload < callUploadMbps * 1_000_000 {
+            let up = r.upload / 1_000_000 < 10 ? String(format: "%.1f", r.upload / 1_000_000) : grouped(Int((r.upload / 1_000_000).rounded()))
+            out.append(.guide("net-uploads", "Check what's uploading",
+                              "Video calls need about \(String(format: "%.1f", callUploadMbps)) Mbps up; this test measured \(up) Mbps.",
+                              steps: ["Pause a backup or photo upload (Time Machine, iCloud Photos, Google Photos, or Dropbox), then test again.",
+                                      "Look up your plan's upload speed on your bill or your provider's site: many plans upload far slower than they download.",
+                                      "Still below your plan? Restart the router, then call your provider."]))
+        }
+        // 7. slow downloads, with a good signal or a cable: the line itself (with a fine verdict, downloads too slow for
+        // 4K video are the line too); only for slow downloads, as comparing a fast one with the plan wouldn't help
+        if r.download < hdVideoMbps * 1_000_000 || (fineVerdict && r.download < uhdVideoMbps * 1_000_000) {
             out.append(.guide("net-provider", "Compare with what you pay for", "Your plan's speed is on your bill or your provider's site.",
                               steps: ["Restart the router (everyone's connection drops for a minute or two).", "Test again.",
                                       "Still far below your plan? Call your provider."]))
