@@ -319,7 +319,7 @@ extension Fixture {
         func kindOf(_ f: Fix?) -> String {
             guard let f else { return "none" }
             switch f.kind {
-            case .coolerGroup(let p): return "cooler \(p)"
+            case .coolerGroup(let p, _): return "cooler \(p)"
             case .quitApp(let b): return "quit \((b as NSString).lastPathComponent)" + (f.cautionOverride == true ? " losing" : "")
             case .chromeCompanion(let a): return "link \(a)"
             case .openPage(_, let page): return "page \(page)"
@@ -369,56 +369,92 @@ extension Fixture {
             && byName["Xcode"].map { !$0.tools && $0.started && !$0.front && !$0.browser } == true
         review.append(("busy-group-kinds", o2, bg.map { "\($0.name) tools \($0.tools) started \($0.started) front \($0.front) browser \($0.browser)" }.joined(separator: "; ")))
 
-        // live, on this selftest's own processes: an outer shell stands for the app; the tools under it are slowed, a
-        // program inside the "bundle" is skipped but what it starts is not, one started later inherits the slower
-        // speed, and back to full speed sets every one still running, the inherited ones too
+        // ToolsCooler, live, on this selftest's own processes: an outer shell stands for the app (its "bundle" a folder it
+        // isn't in). It starts a busy tool (a shell that later starts a program of its own) and an idle one. Slowing the
+        // busy one leaves the idle one and the stand-in app alone; what the busy one starts later inherits it; one on the
+        // protected list is refused and counted; a program that becomes busy is slowed on the next sample; Speed up
+        // sets back what was slowed and what it started, except one held by something else; the app quitting releases
+        // the tools that outlive it; and a record saved before a crash is released at the next start.
         let dir = NSTemporaryDirectory() + "coolhead-test-tools-\(getpid())"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let go = dir + "/go", go2 = dir + "/go2"
+        let go = dir + "/go"
         let outer = Process()
         outer.executableURL = URL(fileURLWithPath: "/bin/sh")
-        // the outer shell, standing in for the app, later starts a tool of its own, which inherits nothing: each sample
-        // slows it (keepToolsCool)
-        outer.arguments = ["-c", "/bin/sh -c 'while [ ! -f \(go) ]; do /bin/sleep 0.1; done; /usr/bin/tail -f /dev/null & wait' & while [ ! -f \(go2) ]; do /bin/sleep 0.1; done; /usr/bin/tail -f /dev/null & wait"]
-        var t1 = "not run"
+        outer.arguments = ["-c", "/bin/sh -c 'while [ ! -f \(go) ]; do /bin/sleep 0.1; done; /usr/bin/tail -f /dev/null & wait' & /usr/bin/tail -f /dev/null & /usr/bin/tail -f /dev/null & wait"]
+        func pri(_ p: pid_t?) -> Int { p.flatMap(Proc.schedulingPriority) ?? -1 }
+        var liveNote = "could not start the test shell", liveOK = false
         if (try? outer.run()) != nil {
             let o = outer.processIdentifier
-            usleep(400_000)
-            let watcherT = Watcher()
-            let all = Watcher.tools(under: o, bundle: nil)
-            let first = watcherT.coolTools(under: o, bundle: nil, on: true)
-            // the inner shell is the outer one's child (macOS runs /bin/sh as another shell, so not found by that path)
-            let innerSh = all.first { Proc.bsd($0)?.ppid == o }
-            let innerDir = innerSh.flatMap(Proc.path).map { ($0 as NSString).deletingLastPathComponent }
-            let innerPri = innerSh.flatMap(Proc.schedulingPriority)
+            usleep(500_000)
+            let kids = Proc.children(of: o).filter { Proc.path($0) != "/bin/sleep" }
+            let busyTool = kids.first { Proc.path($0) != "/usr/bin/tail" }          // the inner shell
+            let tails = kids.filter { Proc.path($0) == "/usr/bin/tail" }
+            let idle = tails.first, protectedTool = tails.dropFirst().first
+            let store = ToolsCooler(defaults: nil)
+            let wt = Watcher()
+            wt.protects = { $0 == protectedTool ? .macOS : Protected.reason(pid: $0) }
+            let set: (pid_t, Bool) -> Bool = { wt.setBackground($0, $1) }          // the watcher's own, with its refusals
+            let r = store.slow(app: o, name: "Test", bundle: "/nonexistent.app", members: [busyTool, protectedTool, getpid()].compactMap { $0 }, set: set)   // the selftest itself isn't under the app
             FileManager.default.createFile(atPath: go, contents: nil)
             usleep(600_000)
-            let tail = Watcher.tools(under: o, bundle: nil).first { Proc.path($0) == "/usr/bin/tail" && Proc.bsd($0)?.ppid != o }
-            FileManager.default.createFile(atPath: go2, contents: nil)
-            usleep(600_000)
-            let late = Watcher.tools(under: o, bundle: nil).first { Proc.path($0) == "/usr/bin/tail" && Proc.bsd($0)?.ppid == o }
-            let lateBefore = late.flatMap(Proc.schedulingPriority)
-            var item = Watcher.CooledItem(key: "tools-test", pid: o, start: nil, name: "test", reportSubject: "test", since: Date(), before: nil, after: nil)
-            item.toolsOf = "/nonexistent-bundle"
-            watcherT.keepToolsCool(item)
-            usleep(300_000)
-            let lateAfter = late.flatMap(Proc.schedulingPriority)
-            let tailPri = tail.flatMap(Proc.schedulingPriority)
-            // with the inner shell's folder as the "bundle": the shell is skipped, and the tail it started is still a tool
-            let skippedLive = innerDir.map { Watcher.tools(under: o, bundle: $0) } ?? []
-            let tailOutsideBin = tail.map { skippedLive.contains($0) } ?? false
-            let back = watcherT.coolTools(under: o, bundle: nil, on: false)
-            usleep(300_000)
-            let tailAfter = tail.flatMap(Proc.schedulingPriority), outerPri = Proc.schedulingPriority(o)
-            for p in Watcher.tools(under: o, bundle: nil) { kill(p, SIGTERM) }
-            outer.terminate(); outer.waitUntilExit()
+            let laterChild = busyTool.flatMap { b in Proc.children(of: b).first { Proc.path($0) == "/usr/bin/tail" } }
+            let slowedNow = (pri(busyTool), pri(laterChild), pri(idle), pri(protectedTool), pri(o))
+            // a sample: the idle tail becomes busy, so it joins
+            _ = store.keepUp(busy: [idle].compactMap { $0 }, set: set)
+            let idleAfterSample = pri(idle)
+            // Speed up, with the later child held by something else
+            let back = store.release(app: o, set: set, heldElsewhere: Set([laterChild].compactMap { $0 }))
+            usleep(200_000)
+            let afterUndo = (pri(busyTool), pri(laterChild), pri(idle))
+            // slowed again, then the app quits: its tools outlive it, and the next sample releases them
+            _ = store.slow(app: o, name: "Test", bundle: "/nonexistent.app", members: [busyTool].compactMap { $0 }, set: set)
+            let saved = store.all.count
+            kill(o, SIGKILL); outer.waitUntilExit()
+            usleep(200_000)
+            let orphanedBefore = pri(busyTool)
+            let notes = store.keepUp(busy: [], set: set)
+            let orphanedAfter = pri(busyTool), orphanChildAfter = pri(laterChild)     // what it started is released too
+            // a crash: a record saved in one store is released by a fresh one reading the same place
+            let suite = "com.coolhead.selftest.tools.\(getpid())"
+            let defaults = UserDefaults(suiteName: suite)
+            let before = ToolsCooler(defaults: defaults)
+            let self2 = Process(); self2.executableURL = URL(fileURLWithPath: "/bin/sh")
+            self2.arguments = ["-c", "/usr/bin/tail -f /dev/null & wait"]
+            var crashOK = false
+            if (try? self2.run()) != nil {
+                usleep(300_000)
+                let t = Proc.children(of: self2.processIdentifier).first
+                _ = before.slow(app: self2.processIdentifier, name: "Crash", bundle: "/nonexistent.app", members: [t].compactMap { $0 }, set: set)
+                let slowedBeforeCrash = pri(t)
+                ToolsCooler(defaults: defaults).releaseAll(set: set)
+                usleep(200_000)
+                crashOK = slowedBeforeCrash <= 4 && pri(t) > 4 && ToolsCooler(defaults: defaults).all.isEmpty
+                if let t { kill(t, SIGTERM) }
+                self2.terminate(); self2.waitUntilExit()
+            }
+            defaults?.removePersistentDomain(forName: suite)
+            for p in [busyTool, laterChild, idle, protectedTool].compactMap({ $0 }) { kill(p, SIGTERM) }
             try? FileManager.default.removeItem(atPath: dir)
-            let ok = innerSh != nil && !skippedLive.contains(innerSh ?? 0) && first.set >= 1 && (innerPri ?? 99) <= 4 && (tailPri ?? 99) <= 4
-                && tailOutsideBin && (lateBefore ?? 0) > 4 && (lateAfter ?? 99) <= 4 && back.set >= 1 && (tailAfter ?? 0) > 4 && (outerPri ?? 0) > 4
-            t1 = ok ? "pass" : "fail"
-            review.append(("tools-run-cooler-live", ok, "set \(first.set) of \(first.of); inner sh \(innerPri.map(String.init) ?? "nil"); tail started later \(tailPri.map(String.init) ?? "nil"), outside /bin \(tailOutsideBin); a later tool the stand-in started \(lateBefore.map(String.init) ?? "nil") then \(lateAfter.map(String.init) ?? "nil") after a sample; back \(back.set) of \(back.of), tail then \(tailAfter.map(String.init) ?? "nil"); the stand-in app \(outerPri.map(String.init) ?? "nil")"))
+            liveOK = r.slowed == 1 && r.of == 2 && slowedNow.0 <= 4 && slowedNow.1 <= 4 && slowedNow.2 > 4 && slowedNow.3 > 4 && slowedNow.4 > 4
+                && idleAfterSample <= 4 && back == 2 && afterUndo.0 > 4 && afterUndo.1 <= 4 && afterUndo.2 > 4
+                && saved == 1 && orphanedBefore <= 4 && orphanedAfter > 4 && orphanChildAfter > 4 && notes == ["Test quit, so the tools it started are back to full speed."]
+                && store.all.isEmpty && crashOK
+            liveNote = "slowed \(r.slowed) of \(r.of); busy \(slowedNow.0), its later child \(slowedNow.1), idle \(slowedNow.2), protected \(slowedNow.3), app \(slowedNow.4); idle after it turned busy \(idleAfterSample); Speed up set \(back.map(String.init) ?? "nil"): busy \(afterUndo.0), held child \(afterUndo.1), idle \(afterUndo.2); after the app quit \(orphanedBefore) then \(orphanedAfter), what it started \(orphanChildAfter) (\(notes)); after a crash \(crashOK)"
         }
-        if t1 == "not run" { review.append(("tools-run-cooler-live", false, "could not start the test shell")) }
+        review.append(("tools-run-cooler-live", liveOK, liveNote))
+        // what counts as part of the app: its bundle, or another copy of a bundle of the same name (Chrome's update copy)
+        let inside = [ToolsCooler.isInside("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", bundle: "/Applications/Google Chrome.app"),
+                      ToolsCooler.isInside("/private/var/folders/x/X/com.google.Chrome.code_sign_clone/code_sign_clone.abc/Google Chrome.app/Contents/MacOS/Google Chrome", bundle: "/Applications/Google Chrome.app"),
+                      ToolsCooler.isInside("/usr/bin/clang", bundle: "/Applications/Xcode.app"), ToolsCooler.isInside(nil, bundle: "/Applications/Xcode.app")]
+        // no quit for an app playing sound or downloading, through any of its programs, or when downloads couldn't be read
+        let at = Date()
+        func sample(_ b: [pid_t: Double]) -> BusyWith.Sample { BusyWith.Sample(at: at, bytesIn: b) }
+        let quiet = sample([999: 50])
+        let blocked = [Watcher.busyWith([1, 2], playing: [2], soundOpen: [], incoming: quiet), Watcher.busyWith([1, 2], playing: nil, soundOpen: [1], incoming: quiet),
+                       Watcher.busyWith([1, 2], playing: [], soundOpen: [], incoming: sample([2: 200_000])),
+                       Watcher.busyWith([1, 2], playing: [], soundOpen: [], incoming: sample([:])), Watcher.busyWith([1, 2], playing: [], soundOpen: [], incoming: quiet)]
+        review.append(("quit-held-back", blocked == [true, true, true, true, false], "\(blocked)"))
+        review.append(("tools-inside-the-app", inside == [true, true, false, false], "\(inside)"))
 
         // tasks ready now, from macOS's one-minute average, which it updates every 5 seconds: steady work reads as itself,
         // a burst's height is gone within a tick of its end though the average still reads high, no figure on the first

@@ -46,7 +46,7 @@ public struct Fix: Identifiable {
         case wait(Date)          // hide the card until then; it comes back if the cause is still there
         case stop                // SIGTERM, after asking; only the user's own processes
         case cooler              // background priority: slower CPU and disk access, less heat
-        case coolerGroup(Int32)  // the same for the programs this app started, and those they start after; undone for every one still running
+        case coolerGroup(Int32, [Int32])  // background priority for the busy programs this app started (its number, then theirs), and what they start; see ToolsCooler
         case cpuCap(CPUCap.Offer)   // stopped and continued many times a second to hold it to a fixed share of one core: a fifth, a half, or one whole (see CPUCap.Level)
         case lookUp(String)      // a web search for this process name only
         case quitApp(String)     // a normal quit of the app at this bundle path, so it can ask to save
