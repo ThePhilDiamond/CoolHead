@@ -549,7 +549,7 @@ struct CardView: View {
             if let t = live.trustNote {
                 Label(t, systemImage: live.trusted ? "checkmark.shield" : "exclamationmark.shield")
                     .font(.caption)
-                    .foregroundStyle(live.trusted ? Ink.muted : Color.orange)
+                    .foregroundStyle(live.trusted ? Ink.muted : Ink.warnText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if canOpen && !open {
@@ -675,7 +675,7 @@ struct CardView: View {
                 Text(ui: n).fixedSize(horizontal: false, vertical: true)
             }
             .font(.callout.weight(.medium))
-            .foregroundStyle(noteFailed ? Color.orange : noteInfo ? Ink.text : Color.green)
+            .foregroundStyle(noteFailed ? Ink.warnText : noteInfo ? Ink.text : Ink.goodText)
             // after Run it cooler worked: the offer to do it every time, for something that can have a rule
             // after Run it cooler, or after a limit: Every time, which then carries the limit's level too
             if !noteFailed, noteFor == "cooler" || noteFor == "cpucap", (watcher.isCooled(live) && live.trustKey != nil) || EveryTimeOffer.snapshot {
@@ -1005,7 +1005,7 @@ struct ProblemView: View {
                 .overlay(alignment: .trailing) {
                     let n = draft.summary.count, limit = ProblemReport.summaryLimit
                     Text("\(n)/\(limit)").font(.caption2).monospacedDigit()
-                        .foregroundStyle(n >= limit ? Color.orange : Ink.muted)
+                        .foregroundStyle(n >= limit ? Ink.warnText : Ink.muted)
                         .padding(.trailing, 8)
                         .accessibilityLabel("\(n) of \(limit) characters")
                 }
@@ -1319,7 +1319,7 @@ struct UpdateBanner: View {
         case .installing, .checking, .upToDate:
             EmptyView()          // the Settings page, beside the version, says these
         case .failed(let why):
-            Label(why, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(Color.orange).fixedSize(horizontal: false, vertical: true)
+            Label(why, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(Ink.warnText).fixedSize(horizontal: false, vertical: true)
         case .idle:
             EmptyView()
         }
@@ -1907,7 +1907,7 @@ struct FrozenLine: View {
                         .help(item.undo.title)
                 }
             }
-            .foregroundStyle(item.due ? Color.orange : Ink.text)
+            .foregroundStyle(item.due ? Ink.warnText : Ink.text)
             // every word in full-strength ink, over the lighter glass (25 November 2026: hard to read over the frost)
             Text(item.detail).font(.caption).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
             keep
@@ -1923,7 +1923,7 @@ struct FrozenLine: View {
                 }
                 .padding(.vertical, 2)
             }
-            if let f = failed { Text(f).font(.caption).foregroundStyle(Color.orange).fixedSize(horizontal: false, vertical: true) }
+            if let f = failed { Text(f).font(.caption).foregroundStyle(Ink.warnText).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(.horizontal, inset).padding(.top, 8 + top).padding(.bottom, 8 + bottom)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2534,7 +2534,7 @@ struct FixRow: View {
     /// The option's picture, in line with its name: white on the filled tile, red where it's risky, else blue.
     var iconView: some View {
         Image(systemName: icon).font(.callout.weight(.semibold))
-            .foregroundStyle(recommended && fix.doer == .coolHead ? Ink.onFill : ends ? Color.red : Ink.accent)
+            .foregroundStyle(recommended && fix.doer == .coolHead ? Ink.onFill : ends ? Ink.alertText : Ink.accent)
     }
 
     func capBody(_ o: CPUCap.Offer) -> some View {
@@ -2853,10 +2853,15 @@ enum Ink {
     /// and on a tile in each, where the system red measured 3.4:1 and 3.7:1. Icons can keep the system red (3:1 is
     /// enough for a shape).
     static let alertText = dynamic(0xC62828, 0xFF8A80)
-    /// Orange words on the panel, for a warning said in text ("Too slow", a metered connection): light #A15C00 and dark
-    /// #FFB04D, 4.5:1 or more on the card, where the system orange is about 2:1 in light. On a tile's gray, light measures
-    /// about 4.3:1: darken it before using it there.
-    static let warnText = dynamic(0xA15C00, 0xFFB04D)
+    /// Orange words on the panel, for a warning said in text ("Too slow", a metered connection, a reminder that's due):
+    /// light #8A4B00 and dark #FFB04D, where the system orange is about 2:1 in light. Light measures 6.3:1 on the card,
+    /// 5.6:1 on a tile's gray, and 4.6:1 on the ice of Managed by Cool Head (the earlier #A15C00 was 4.3:1 on a tile and
+    /// 3.5:1 on the ice, review of 1 December 2026).
+    static let warnText = dynamic(0x8A4B00, 0xFFB04D)
+    /// Green words and symbols on the panel, for the fine level (NetworkView.ink): light #1A6E2E, 5.3:1 or more even on
+    /// a tile's gray, where macOS's green measured 2.2:1 on white; dark, macOS's own #30D158, 5.5:1 or more on the card.
+    /// The fair level has no text color: it's shown dark on a yellow badge (LevelInk).
+    static let goodText = dynamic(0x1A6E2E, 0x30D158)
     static let tint = dynamic(0xD1E1F6, 0x1A3759)
     static let tintHover = dynamic(0xC2D7F3, 0x20416A)
     static let tintPressed = dynamic(0xB0CBEF, 0x274C7A)

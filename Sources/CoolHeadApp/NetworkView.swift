@@ -246,8 +246,16 @@ struct NetworkView: View {
 
     // MARK: pieces
 
-    // poor is red, as at the menu bar's worst level
+    // poor is red, as at the menu bar's worst level. For fills (bars, a dial's bands), where the shape carries the level;
+    // words and symbols take `ink`, since macOS's yellow is too faint to read on the light panel.
     static func color(_ level: Int) -> Color { [Color.green, .yellow, .red][min(max(level, 0), 2)] }
+    /// The fine and poor levels for words and symbols: deeper in light, readable on the card and a tile's gray (see
+    /// Ink.goodText). The fair level has no color of its own for words or symbols: any yellow dark enough to read reads
+    /// as brown, so it's shown on a yellow badge instead (`levelInk`).
+    static func ink(_ level: Int) -> Color { level >= 2 ? Ink.alertText : Ink.goodText }
+    /// A level in words for VoiceOver, after a tile's figure (", fair"), since the tile shows it by color or a badge;
+    /// nothing for a tile with no level.
+    static func levelWords(_ level: Int) -> String { (0...2).contains(level) ? ", " + ["good", "fair", "poor"][level] : "" }
     /// A result's mark, in the top line and on the Network tool when results wait: good, fair, or poor.
     static func mark(_ level: Int) -> String { ["checkmark.circle.fill", "minus.circle.fill", "exclamationmark.triangle.fill"][min(max(level, 0), 2)] }
 
@@ -270,7 +278,7 @@ struct NetworkView: View {
                 statusText("ellipsis.circle", Ink.muted, "Checking your connection…", "Nothing is sent until you start the test.")
             case .ready where tester.setup?.selfAssigned == true:
                 // the one reading that means the Mac can't go online at all, so it takes the top line
-                statusText("exclamationmark.triangle.fill", Color.red, "The router did not give this Mac an address",
+                statusText("exclamationmark.triangle.fill", Ink.alertText, "The router did not give this Mac an address",
                            "So it cannot go online. Turn Wi-Fi off and on, or restart the router.")
             case .ready:
                 let busy = tester.setup?.talkers.filter { $0.bytesPerSecond >= NetworkCheck.talkerFloor }.prefix(2) ?? []
@@ -291,7 +299,7 @@ struct NetworkView: View {
                     return NetworkCheck.summary(r, s.link) + (v.level == 0 ? " If the Mac feels slow, look at the Mac." : "")
                 }()
                 // when, with the date, so it can be read out on a call later (kept 30 minutes)
-                statusText(NetworkView.mark(v.level), NetworkView.color(v.level), v.title, meaning)
+                statusText(NetworkView.mark(v.level), Ink.text, v.title, meaning, level: v.level)
             }
         }
     }
@@ -309,9 +317,9 @@ struct NetworkView: View {
     }
     private static let stampHour = formatter("ha"), stampMinutes = formatter("h:mma"), stampDay = formatter("d MMMM yyyy")
 
-    func statusText(_ symbol: String, _ tint: Color, _ title: String, _ meaning: String) -> some View {
+    func statusText(_ symbol: String, _ tint: Color, _ title: String, _ meaning: String, level: Int? = nil) -> some View {
         HStack(alignment: .top, spacing: 9) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(tint)
+            Image(systemName: symbol).font(.title3).levelInk(level ?? -1, otherwise: level == nil ? tint : nil, filled: true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.callout.weight(.semibold))
                 Text(meaning).font(.callout).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
@@ -340,7 +348,7 @@ struct NetworkView: View {
             let shownNow: String = signalNumbers ? sig.numbers + ", " + sig.channel : sig.word
             let face = tileFrame {
                 HStack(spacing: 5) {
-                    Image(systemName: sig.symbol, variableValue: sig.strength).font(.title3).foregroundStyle(NetworkView.color(sig.level))
+                    Image(systemName: sig.symbol, variableValue: sig.strength).font(.title3).levelInk(sig.level)
                     Text(signalNumbers ? sig.numbers : sig.word).font(.system(.callout, design: .rounded).weight(.semibold))
                         .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
                 }
@@ -401,7 +409,7 @@ struct NetworkView: View {
         tileFrame {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Image(systemName: symbol).font(.system(size: NetworkView.tileIcon, weight: .semibold))
-                    .foregroundStyle(value == nil ? Ink.muted : NetworkView.color(level))
+                    .levelInk(level, otherwise: value == nil ? Ink.muted : nil)
                 if let value {
                     // the figure gives way before its unit does, so "Mbps" is never cut off
                     Text(value).font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
@@ -417,7 +425,7 @@ struct NetworkView: View {
         // one item for VoiceOver, its name then its reading, as the privacy tiles
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue(value.map { $0 + " " + unit } ?? (testing ? "Measuring" : "Not yet known"))
+        .accessibilityValue(value.map { $0 + " " + unit + NetworkView.levelWords(level) } ?? (testing ? "Measuring" : "Not yet known"))
     }
 
     /// The symbol on every speed and privacy tile, in points: a little bigger than before, so the icons read clearly.
@@ -579,7 +587,7 @@ struct NetworkView: View {
         tileFrame {
             HStack(spacing: 5) {
                 Image(systemName: symbol).font(.system(size: NetworkView.tileIcon, weight: .semibold))
-                    .foregroundStyle(value == nil || level < 0 ? Ink.muted : NetworkView.color(level))
+                    .levelInk(level, otherwise: value == nil || level < 0 ? Ink.muted : nil)
                 if let value {
                     Text(value).font(.system(.callout, design: .rounded).weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
                         .foregroundStyle(error ? Ink.alertText : Ink.text)
@@ -593,7 +601,7 @@ struct NetworkView: View {
         // one item for VoiceOver, its name then its reading, and the problem when there is one
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue((value ?? (waiting ? "Measuring" : "Not yet known")) + (error ? ", a problem" : ""))
+        .accessibilityValue((value.map { $0 + NetworkView.levelWords(level) } ?? (waiting ? "Measuring" : "Not yet known")) + (error ? ", a problem" : ""))
     }
 
     func chip(_ words: String, _ symbol: String) -> some View {
@@ -615,7 +623,7 @@ struct NetworkView: View {
                                 .foregroundStyle(f == nil ? Ink.muted : Ink.text)
                             if let f {
                                 Image(systemName: f == .fine ? "checkmark.circle.fill" : f == .laggy ? "exclamationmark.circle.fill" : "xmark.circle.fill")
-                                    .font(.system(size: 10)).foregroundStyle(f == .fine ? Color.green : f == .laggy ? .yellow : .orange)
+                                    .font(.system(size: 10)).levelInk(f == .laggy ? 1 : 0, otherwise: f == .fine ? Ink.goodText : f == .laggy ? nil : Ink.warnText, filled: true)
                                     .background(Circle().fill(Ink.card)).offset(x: 4, y: 3)
                             }
                         }
@@ -661,7 +669,7 @@ struct NetworkView: View {
             switch kind {
             // no promise that advice will come: a fine verdict can name slow uploads or a weak signal and bring none
             case .waiting: return ("lightbulb", Ink.muted, "Any advice from the test will appear here.")
-            case .goodNews: return ("checkmark.seal.fill", Color.green, "Good news: the test found nothing to improve.")
+            case .goodNews: return ("checkmark.seal.fill", Ink.goodText, "Good news: the test found nothing to improve.")
             case .noAdvice: return ("info.circle", Ink.muted, "No advice for this result.")
             }
         }()
@@ -780,5 +788,39 @@ struct DashWave: View {
                 Capsule().fill(Ink.muted.opacity(i == step ? 0.9 : 0.3)).frame(width: 7, height: 3)
             }
         }
+    }
+}
+
+/// A level's symbol or word: fine and poor in their color (NetworkView.ink); fair on Cool Head's yellow, with the symbol
+/// or word in near-black, as road signs and macOS's own warning symbol put black on yellow (10.7:1, where a yellow
+/// symbol on the light panel measured 1.5:1, and any yellow deep enough to read read as brown; chosen over white on
+/// yellow, 1.7:1, and amber, 1 December 2026). A symbol sits on a small rounded badge, a word on a pill, and a symbol
+/// that's already a filled circle (`filled`) has its circle in yellow and its mark in near-black. `otherwise`: the color
+/// to use instead, where the level isn't shown.
+struct LevelInk: ViewModifier {
+    let level: Int
+    let otherwise: Color?
+    let word: Bool
+    let filled: Bool
+    static let onYellow = Color(red: 0.1, green: 0.09, blue: 0.05)
+    static let yellow = Color(nsColor: Badge.color(.warning))
+    func body(content: Content) -> some View {
+        if let otherwise {
+            content.foregroundStyle(otherwise)
+        } else if level == 1 && filled {
+            content.symbolRenderingMode(.palette).foregroundStyle(LevelInk.onYellow, LevelInk.yellow)
+        } else if level == 1 {
+            content.foregroundStyle(LevelInk.onYellow)
+                .padding(.horizontal, word ? 7 : 1.5).padding(.vertical, word ? 1 : 1.5)
+                .background(RoundedRectangle(cornerRadius: word ? 9 : 5).fill(LevelInk.yellow))
+        } else {
+            content.foregroundStyle(NetworkView.ink(level))
+        }
+    }
+}
+
+extension View {
+    func levelInk(_ level: Int, otherwise: Color? = nil, word: Bool = false, filled: Bool = false) -> some View {
+        modifier(LevelInk(level: level, otherwise: otherwise, word: word, filled: filled))
     }
 }

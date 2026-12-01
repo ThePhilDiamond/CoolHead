@@ -40,7 +40,7 @@ struct CleanerView: View {
                     .buttonStyle(.plain).foregroundStyle(Ink.muted).accessibilityLabel("Close")
             }
             if CleanerView.snapshot {
-                Text("Made-up finds, not this Mac's").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                Text("Made-up finds, not this Mac's").font(.caption.weight(.semibold)).foregroundStyle(Ink.warnText)
             }
             if model.scanning && !CleanerView.snapshot {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Looking…").foregroundStyle(Ink.muted) }
@@ -48,7 +48,7 @@ struct CleanerView: View {
                 let v = Cleaner.verdict(finds)
                 HStack(alignment: .top, spacing: 9) {
                     Image(systemName: finds.isEmpty ? "checkmark.circle.fill" : "sparkles")
-                        .font(.title3).foregroundStyle(finds.isEmpty ? Color.green : Ink.accent)
+                        .font(.title3).foregroundStyle(finds.isEmpty ? Ink.goodText : Ink.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(v.title).font(.callout.weight(.semibold))
                         Text(v.meaning).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
