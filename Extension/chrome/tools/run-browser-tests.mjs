@@ -546,8 +546,10 @@ const B = [
     const before = await w('coolHead.viewFor()');
     assert.equal(before.windows.tabsHere, 3);
     const r = await act(w, { action: 'saveWindow', words: 'Test trip' });
-    assert.match(r.said, /Saved 3 tabs as "Test trip"/);
+    assert.equal(r.said, 'Saved 3 tabs. Closing the window.');
     assert.equal(r.saved, true);
+    assert.match(r.name, /^Test trip · 3 tabs · /);
+    assert.ok((await w('chrome.windows.getAll()')).some((x) => x.id === win), 'still open as the answer comes, so the dialog shows it saved');
     await waitFor('the window to close', async () => ((await w('chrome.windows.getAll()')).some((x) => x.id === win) ? null : true));
     const view = await w('coolHead.viewFor()');
     assert.equal(view.windows.saved.length, 1);

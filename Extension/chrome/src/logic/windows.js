@@ -6,6 +6,9 @@ import { windowFolderName } from './words.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+// How long the save dialog shows a window saved before the window closes, so the person sees it worked.
+export const SAVED_CLOSE_MS = 2000;   // long enough to read, or hear, "Saved 12 tabs. Closing the window."
+
 // "24 November 2026", the way dates read everywhere else in Cool Head.
 export function dayText(at) {
   const d = new Date(at);

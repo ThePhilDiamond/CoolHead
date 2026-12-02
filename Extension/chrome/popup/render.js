@@ -435,7 +435,12 @@ function windowsScreen(view, ui, on) {
   const w = view.windows;
   const words = (ui.windowWords ?? '').trim();
   const name = W.windowFolderName(words || w.defaultWords, w.tabsHere, w.day);
-  const input = h('input', { type: 'text', maxlength: '40', value: ui.windowWords ?? '', placeholder: W.WINDOWS_DESCRIBE_HINT,
+  // Save and close pressed: the field holds still, and the button's place says what is happening
+  const busy = ui.windowSaving === 'saving' || ui.windowSaving === 'saved';
+  const savedNow = ui.windowSaving === 'saved' && ui.windowSaved;
+  // the X cancels until Save and close is pressed; after, it only closes the dialog
+  const closeName = ui.windowSaving === 'saving' ? W.CLOSE_DIALOG_SAVING : savedNow ? W.CLOSE_DIALOG_DONE : W.CLOSE_DIALOG;
+  const input = h('input', { type: 'text', maxlength: '40', value: ui.windowWords ?? '', placeholder: W.WINDOWS_DESCRIBE_HINT, readonly: busy,
     'data-key': 'window-words', oninput: (e) => on.windowWords(e.target.value),
     onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) on.saveWindow(e.target.value); } });
   const risky = ui.windowRisky && w.risky.length;
@@ -452,15 +457,22 @@ function windowsScreen(view, ui, on) {
     onclick: (e) => { if (pressedOutside && e.target === e.currentTarget) on.closeDialog(); pressedOutside = false; } },
     h('section', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'win-dlg-h', 'aria-describedby': 'win-dlg-p' },
       h('div', { class: 'screenhead' }, h('h2', { id: 'win-dlg-h', text: W.SAVE_DIALOG_TITLE }),
-        h('button', { class: 'iconbtn', 'aria-label': W.CLOSE_DIALOG, title: W.CLOSE_DIALOG, 'data-key': 'close-dialog', onclick: on.closeDialog }, icon('x'))),
+        h('button', { class: 'iconbtn', 'aria-label': closeName, title: closeName, 'data-key': 'close-dialog', onclick: on.closeDialog }, icon('x'))),
       h('p', { class: 'lede', id: 'win-dlg-p', text: W.SAVE_DIALOG_LEDE }),
       h('label', { class: 'field' }, W.WINDOWS_DESCRIBE, input),
-      h('p', { class: 'savedas', 'aria-live': 'polite', text: W.windowsSavedAs(name) }),
+      // live while typing; not while saving, when the popup says what happened itself
+      h('p', { class: 'savedas', 'aria-live': busy ? null : 'polite', text: savedNow ? W.windowsSavedAs(ui.windowSaved.name || name) : W.windowsWillSaveAs(name) }),
       risky ? h('div', { class: 'warn', id: 'win-risky' }, icon('warn'), h('span', { text: W.windowsRisky(w.risky) })) : null,
       // why the last Save didn't close the window; already said aloud, so not a live region itself
-      ui.windowSaid ? h('div', { class: 'warn', 'data-key': 'window-said' }, icon('warn'), h('span', { text: ui.windowSaid })) : null,
-      h('button', { class: 'btn primary wide', 'data-key': 'window-save', 'aria-describedby': risky ? 'win-risky' : null,
-        onclick: () => on.saveWindow(input.value) }, risky ? W.WINDOWS_SAVE_ANYWAY : W.WINDOWS_SAVE),
+      ui.windowSaid ? h('div', { class: 'warn', id: 'win-said', 'data-key': 'window-said' }, icon('warn'), h('span', { text: ui.windowSaid })) : null,
+      // While saving, a bar and the count in Save and close's place, at its height, so nothing in the dialog moves;
+      // once saved, a tick and what was saved, just before the window closes. Said aloud by the popup, so not a live
+      // region itself; focus waits here, since the button is gone.
+      busy ? h('div', { class: 'saving', tabindex: '-1', 'data-key': 'window-saving' },
+        savedNow ? null : h('progress', { 'aria-hidden': 'true' }),
+        h('p', {}, savedNow ? icon('check') : null, h('span', { text: savedNow ? ui.windowSaved.said : W.windowsSaving(w.tabsHere) })))
+        : h('button', { class: 'btn primary wide', 'data-key': 'window-save', 'aria-describedby': risky ? 'win-risky' : ui.windowSaid ? 'win-said' : null,
+          onclick: () => on.saveWindow(input.value) }, risky ? W.WINDOWS_SAVE_ANYWAY : W.WINDOWS_SAVE),
       h('p', { class: 'note', text: w.granted ? W.WINDOWS_SAVE_NOTE : `${W.WINDOWS_SAVE_NOTE} ${W.WINDOWS_ASKS}` }))) : null;
   const saved = h('section', { class: 'part', 'aria-labelledby': 'win-list-h' },
     h('h3', { class: 'parthead', id: 'win-list-h' }, W.WINDOWS_SAVED, h('span', { class: 'count', text: String(w.saved.length) })));

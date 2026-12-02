@@ -14,7 +14,7 @@ import { rematch, keepRecord, windowOrdinals } from './logic/keep.js';
 import { restPlan, shouldWake, columns, move, withOpenTabs } from './logic/extensions.js';
 import { migrationPlan, suspenders, suspendedAt } from './logic/migrate.js';
 import { heldCounts, siteOf, siteRuleFor, heldReasons, risk } from './logic/reasons.js';
-import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn, mergeSteps, mergeChoices, windowName } from './logic/windows.js';
+import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn, mergeSteps, mergeChoices, windowName, SAVED_CLOSE_MS } from './logic/windows.js';
 import { report, sameReport, reportDue, REPORT_EVERY_MS } from './logic/protocol.js';
 import { buildView, buildStart, contextFrom, asleepCount } from './logic/view.js';
 import { toFold, midnightOf } from './logic/groups.js';
@@ -814,9 +814,13 @@ async function windowsView(tabs, s, now) {
   return { tabsHere: urls.length, defaultWords: defaultWords(urls), day: dayText(now), granted, risky, saved, others };
 }
 
-// Saves every page in the window to a new folder, checks they're all there, and only then closes the window. When
-// it's the only window, a new one opens first, so Chrome stays open.
-// Answers { said, saved }: saved only once the folder holds every page and the window is closing.
+// Windows being saved right now, by window ID, from Save and close until the window has closed or the save has failed:
+// a second press meanwhile, from this popup or another, would write a second folder.
+const saving = new Set();
+
+// Saves every page in the window to a new folder, checks they're all there, and only then closes the window, after
+// SAVED_CLOSE_MS, so the dialog can show it saved first. When it's the only window, a new one opens first, so Chrome
+// stays open. Answers { said, saved, name }: saved only once the folder holds every page, and name is the folder's.
 async function saveWindow(m) {
   const no = (said) => ({ said, saved: false });
   if (!(await hasBookmarks())) return no(W.WINDOWS_ASKS);
@@ -824,6 +828,23 @@ async function saveWindow(m) {
   const now = Date.now();
   const win = await windowToSave();
   if (!win) return no(W.WINDOWS_NOTHING);
+  if (saving.has(win.id)) return no(W.WINDOWS_SAVING_ALREADY);
+  saving.add(win.id);
+  let closing = false;
+  try {
+    const r = await saveNow(win, m, s, now);
+    closing = r.saved;
+    if (closing) setTimeout(() => closeSaved(win.id, r.folder).catch(oops).finally(() => saving.delete(win.id)), SAVED_CLOSE_MS);
+    const { folder, ...answer } = r;
+    return closing ? { ...answer, windowId: win.id } : answer;
+  } finally {
+    if (!closing) saving.delete(win.id);
+  }
+}
+
+// Writes the window's folder; the caller closes the window once the person has seen it saved.
+async function saveNow(win, m, s, now) {
+  const no = (said) => ({ said, saved: false });
   const pages = win.tabs.map((t) => ({ url: t.url || t.pendingUrl, title: t.title })).filter((p) => savable(p.url));
   if (!pages.length) return no(W.WINDOWS_NOTHING);
   const ctx = contextFrom(s, await tabsNow({}), win.id, now);
@@ -839,11 +860,50 @@ async function saveWindow(m) {
     return no(W.WINDOWS_FAILED);
   }
   await store.change((st) => ({ savedWindows: [...(st.savedWindows || []), { id: folder.id, savedAt: now }] }));
-  const normal = await chrome.windows.getAll({ windowTypes: ['normal'] }).catch(() => []);
-  if (normal.length <= 1) await chrome.windows.create({ focused: true }).catch(() => {});
-  await chrome.windows.remove(win.id).catch(() => {});
-  log('windows', `Saved a window of ${pages.length} tabs as a bookmark folder and closed it`);
-  return { said: W.windowsSaved(words, pages.length), saved: true };
+  log('windows', `Saved a window of ${pages.length} tabs as a bookmark folder`);
+  return { said: W.windowsSaved(pages.length), saved: true, name: folder.title,
+    folder: { id: folder.id, urls: pages.map((p) => p.url), words, at: now } };
+}
+
+// Closes a saved window, opening a new one first if it was the last, so Chrome doesn't quit. A tab opened, or a page
+// moved to, in the moment since the folder was written goes into the folder first, so closing loses nothing. When it
+// can't close safely (the folder was removed meanwhile, a page can't be added, or Chrome can't say what the window
+// holds), the window stays open, and the popup, which said it would close, is told why. `saved` is the folder:
+// { id, urls, words, at }.
+async function closeSaved(id, saved) {
+  const stay = (why, said) => {
+    log('windows', why);
+    chrome.runtime.sendMessage({ type: 'windowStayed', windowId: id, said }).catch(() => {});
+  };
+  // a failed call is not an empty answer: only a window missing from a real answer was closed by the person
+  const normal = await chrome.windows.getAll({ windowTypes: ['normal'] }).catch(() => null);
+  if (normal && !normal.some((w) => w.id === id)) return;
+  if (!(await chrome.bookmarks.getChildren(saved.id).catch(() => null))) return stay('The saved window\'s folder was removed, so it stays open', W.WINDOWS_STAYED_GONE);
+  const tabs = await tabsNow({ windowId: id }).catch(() => null);
+  if (!tabs) return stay('Could not read the saved window\'s tabs, so it stays open', W.WINDOWS_STAYED_UNREAD);
+  const left = [...saved.urls];
+  const extra = [];
+  for (const t of tabs.sort((a, b) => a.index - b.index)) {
+    const url = t.url || t.pendingUrl;
+    if (!savable(url)) continue;
+    const at = left.indexOf(url);
+    if (at >= 0) left.splice(at, 1);
+    else extra.push({ url, title: t.title || host(url) });
+  }
+  let added = 0;
+  for (const p of extra) {
+    if (!(await chrome.bookmarks.create({ parentId: saved.id, title: p.title, url: p.url }).catch(() => null))) break;
+    added++;
+  }
+  // the folder's count follows what is in it, even when not every late tab could be added
+  if (added) {
+    const ok = await chrome.bookmarks.update(saved.id, { title: folderTitle(saved.words, saved.urls.length + added, saved.at) }).then(() => true, () => false);
+    log('windows', `Added ${added} tabs opened after saving to its folder${ok ? '' : ', but could not change the count in its name'}`);
+  }
+  if (added < extra.length) return stay(`Could not add ${extra.length - added} tabs opened after saving, so the window stays open`, W.WINDOWS_STAYED);
+  if (!normal || normal.length <= 1) await chrome.windows.create({ focused: true }).catch(() => {});
+  await chrome.windows.remove(id).catch(() => {});
+  log('windows', 'Closed the saved window');
 }
 
 // Opens a saved folder in a new window: its first page in front, the rest asleep until clicked. The folder is

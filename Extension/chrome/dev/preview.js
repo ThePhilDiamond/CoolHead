@@ -149,6 +149,9 @@ if (screen === 'windows-remove') ui.confirmWindow = { id: 'f2', action: 'remove'
 if (screen.startsWith('windows-dialog')) { ui.saveDialog = true; ui.windowWords = 'Trip planning'; }
 if (screen === 'windows-dialog-risky') { view.windows.risky = ['Travel expense form']; ui.windowRisky = true; }
 if (screen === 'windows-dialog-failed') ui.windowSaid = W.WINDOWS_FAILED;
+// Save and close pressed: ?screen=windows-dialog-saving, windows-dialog-saved
+if (screen === 'windows-dialog-saving') ui.windowSaving = 'saving';
+if (screen === 'windows-dialog-saved') { ui.windowSaving = 'saved'; ui.windowSaved = { said: W.windowsSaved(view.windows.tabsHere), name: W.windowFolderName('Trip planning', view.windows.tabsHere, view.windows.day) }; }
 
 // Merge's choice of windows (made-up windows): ?screen=merge opens it under the tools
 view.merge = { others: [{ id: 2, title: 'Team wiki', n: 8 }, { id: 3, title: 'Kitchen renovation ideas', n: 5 }] };
@@ -167,7 +170,8 @@ document.body.dataset.height = String(Math.ceil(root.getBoundingClientRect().bot
 // ?scroll=end, or a number of pixels, or the id of a part to show at the top
 { const m = root.querySelector('main'); const v = q.get('scroll'); if (m && v) m.scrollTop = v === 'end' ? m.scrollHeight : /^\d+$/.test(v) ? Number(v) : (root.querySelector(`#${v}`)?.offsetTop ?? 0) - m.offsetTop; }
 
-if (screen.startsWith('windows-dialog')) { const i = root.querySelector('[data-key="window-words"]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+if (screen.startsWith('windows-dialog') && !ui.windowSaving) { const i = root.querySelector('[data-key="window-words"]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+if (ui.windowSaving) root.querySelector('[data-key="window-saving"]').focus();
 if (screen === 'confirm') root.querySelector(`[data-key="close-${form.id}"]`).focus();
 if (screen === 'protected-ext') {
   const main = root.querySelector('main');
