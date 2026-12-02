@@ -11,7 +11,7 @@ import { NOW } from './helpers.js';
 
 // A 2D context that records each fill and stroke with the color, mode, width, and join it used and the path it drew,
 // and keeps its drawing state, the transform included, as a canvas does across save and restore.
-const FRESH = { fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', globalCompositeOperation: 'source-over', transform: [] };
+const FRESH = { fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', globalCompositeOperation: 'source-over', transform: [], clips: 0 };
 function recorder() {
   const ops = [];
   const state = structuredClone(FRESH);
@@ -22,13 +22,16 @@ function recorder() {
       if (k in t) return t[k];
       if (k === 'ops') return ops;
       if (k === 'stack') return stack;
-      // a shallow copy, as a canvas keeps a gradient fill across save and restore (structuredClone can't copy one)
-      if (k === 'save') return () => stack.push({ ...t, transform: [...t.transform] });
+      // a copy, as a canvas keeps a gradient fill across save and restore (structuredClone can't copy one), with each
+      // transform step copied too, so a step changed in place still shows as a leak
+      if (k === 'save') return () => stack.push({ ...t, transform: t.transform.map((step) => [...step]) });
+      // a clip is part of the drawing state: it lasts until the restore that undoes it
+      if (k === 'clip') return () => { t.clips += 1; path.push('clip'); };
       if (k === 'restore') return () => { if (stack.length) Object.assign(t, stack.pop()); };
       if (k === 'translate' || k === 'scale' || k === 'rotate') return (...a) => { t.transform = [...t.transform, [k, ...a]]; };
       if (k === 'beginPath') return () => { path = []; };
       if (k === 'fill') return () => ops.push({ op: 'fill', color: t.fillStyle, mode: t.globalCompositeOperation, path: [...path] });
-      if (k === 'stroke') return () => ops.push({ op: 'stroke', color: t.strokeStyle, mode: t.globalCompositeOperation, width: t.lineWidth, join: t.lineJoin, path: [...path] });
+      if (k === 'stroke') return () => ops.push({ op: 'stroke', color: t.strokeStyle, mode: t.globalCompositeOperation, width: t.lineWidth, join: t.lineJoin, clips: t.clips, path: [...path] });
       if (k === 'createLinearGradient') return () => ({ addColorStop() {} });
       return () => { path.push(k); };
     },
@@ -214,7 +217,14 @@ test('the drops are deeper on a light toolbar, and the flame gets a dark red edg
     assert.ok(fills(draw(style, level, true)).includes('#59B8FF'), `${style} ${level}: the drops as before on dark`);
   }
   const fire = draw('melting', 'issue', false);
-  const edge = fire.find((o) => o.op === 'stroke' && o.color === FLAME_EDGE_ON_LIGHT);
+  const i = fire.findIndex((o) => o.op === 'stroke' && o.color === FLAME_EDGE_ON_LIGHT);
+  const edge = fire[i];
   assert.ok(edge && edge.path.includes('clip') && edge.join === 'round', 'the flame\'s edge, inside it');
+  assert.equal(edge.width, 2, 'the flame\'s edge, 1 unit inside it, drawn 2 wide with half clipped away');
+  assert.equal(fire[i - 1].op, 'fill', 'the edge comes straight after the flame\'s fill');
+  assert.deepEqual(edge.path.filter((k) => k !== 'clip'), fire[i - 1].path, 'the edge follows the flame\'s own outline');
+  // the clip that keeps the edge inside ends with it: the white flake drawn after it is not clipped to the flame
+  const flake = fire.slice(i + 1).filter((o) => o.op === 'stroke' && o.color === '#FFFFFF');
+  assert.ok(flake.length > 0 && flake.every((o) => o.clips === 0), 'the white flake is drawn unclipped');
   assert.ok(!draw('melting', 'issue', true).some((o) => o.color === FLAME_EDGE_ON_LIGHT), 'no flame edge on dark');
 });
