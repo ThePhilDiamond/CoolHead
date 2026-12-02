@@ -28,6 +28,11 @@ jobs:
         run: .build/release/coolhead selftest
       - name: Package the app
         run: scripts/build-app.sh
+      # the store zip, unsigned: there's no signing key here, and the size doesn't depend on it
+      - name: Package Cool Head for Chrome
+        run: scripts/package-extension.sh
+      - name: Check the app and Cool Head for Chrome together are within their size limit
+        run: .build/release/coolhead size "build/Cool Head.app" build/cool-head-for-chrome-*.zip
       - uses: actions/upload-artifact@v7
         with:
           name: Cool-Head-app
