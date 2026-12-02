@@ -1,0 +1,1 @@
+- On a light menu bar, the menu bar icon is easier to see: each badge has a dark edge in its own color, the flame has a dark red edge, and the drops are a deeper blue. The dark menu bar is unchanged.
