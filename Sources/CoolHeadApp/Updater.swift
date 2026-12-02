@@ -41,6 +41,9 @@ final class Updater {
     /// `quiet`: an automatic check says nothing unless there is an update.
     func check(quiet: Bool) async {
         if case .installing = phase { return }
+        // a task of Cool Head's own, set aside by its watch of itself (see Overhead.Tasks)
+        let task = Overhead.Tasks.shared.begin("Cool Head checked for an update")
+        defer { Overhead.Tasks.shared.end(task) }
         if !quiet { phase = .checking }
         do {
             var req = URLRequest(url: Updater.latestURL)
@@ -80,6 +83,8 @@ final class Updater {
             return
         }
         phase = .installing
+        let task = Overhead.Tasks.shared.begin("Cool Head installed an update")
+        defer { Overhead.Tasks.shared.end(task) }
         do {
             let (zipFile, _) = try await URLSession.shared.download(from: zip)
             let (sigData, _) = try await URLSession.shared.data(from: sig)

@@ -43,7 +43,7 @@ final class HardwareWatch {
         let profile = lastProfile.map { now.timeIntervalSince($0) > 3600 } ?? true
         reading = true
         DispatchQueue.global(qos: .utility).async {
-            var fresh = HardwareReport.read(profile: profile, now: now)
+            var fresh = Overhead.Tasks.shared.during("Cool Head read the hardware report") { HardwareReport.read(profile: profile, now: now) }
             DispatchQueue.main.async {
                 let watch = HardwareWatch.shared
                 // between System Information reads, keep the condition and Maximum Capacity it last gave

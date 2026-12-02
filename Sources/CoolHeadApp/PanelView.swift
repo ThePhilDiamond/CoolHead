@@ -1169,6 +1169,24 @@ struct CardView: View {
                 if noteFor == id { note = n.text; noteFailed = n.failed; acted = !n.failed }
                 if n.failed { Alerts.remind(n.text) }
             }
+        case .restartCoolHead:
+            // Cool Head cannot open itself once it has quit, so a small shell waits for this copy to close, then opens
+            // the app again, as an update does; if it is still open after 30 seconds, nothing is opened, so two never run
+            watcher.log("Restart Cool Head pressed", about: live.cause)
+            let reopen = Process()
+            reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
+            reopen.arguments = ["-c", "i=0; while /bin/kill -0 \"$1\" 2>/dev/null; do i=$((i+1)); [ $i -ge 150 ] && exit 0; sleep 0.2; done; /usr/bin/open \"$0\"",
+                                Bundle.main.bundlePath, String(getpid())]
+            do {
+                try reopen.run()
+                note = "Restarting Cool Head. It opens again in a moment."; noteFailed = false; acted = true
+                NSApp.terminate(nil)
+            } catch {
+                note = "Cool Head could not restart itself. Quit it from this card, then open it again from Applications."; noteFailed = true
+            }
+        case .quitCoolHead:
+            watcher.log("Quit Cool Head pressed", about: live.cause)
+            NSApp.terminate(nil)
         case .share:
             if !sharing { watcher.log("Send this case opened for \(live.reportSubject)", about: live.cause) }
             withAnimation(.easeOut(duration: 0.15)) { sharing.toggle() }

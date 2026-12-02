@@ -123,10 +123,26 @@ public final class Watcher {
     public var showReport = false
     /// Changes each time the panel closes, so it reopens clean: nothing left expanded, no form left open.
     public private(set) var panelSession = 0
-    public func panelClosed() { showReport = false; panelSession += 1; notices = []; panelOpen = false; memoryCleared = nil; memoryNote = nil }
+    public func panelClosed() {
+        showReport = false; panelSession += 1; notices = []; panelOpen = false; memoryCleared = nil; memoryNote = nil
+        if let t = panelTask { Overhead.Tasks.shared.end(t); panelTask = nil }
+    }
     /// Whether the panel is open now, so memory clearing is said only to someone who saw its card go.
     public private(set) var panelOpen = false
-    public func panelOpened() { panelOpen = true }
+    public func panelOpened() {
+        panelOpen = true
+        // the panel open is set aside by Cool Head's watch of itself, like a task: even opened and closed between readings
+        if panelTask == nil { panelTask = Overhead.Tasks.shared.begin("its panel was open") }
+    }
+    /// The panel's mark among Cool Head's tasks while it is open (see Overhead.Tasks); main thread only.
+    @ObservationIgnored private var panelTask: Int?
+
+    /// Cool Head's watch of itself against its own limits (see Overhead.SelfCheck), on the main thread; and its card, set
+    /// only when the card shows or changes, so a calm Cool Head changes nothing the panel watches.
+    @ObservationIgnored public private(set) var selfCheck = Overhead.SelfCheck()
+    public private(set) var selfCard: LiveCard?
+    /// The first look is over (see `noteSample`), on the sampling queue: once over, never again.
+    @ObservationIgnored private var lookOver = false
 
     /// Memory no longer tight after its card was showing in the open panel: when, and the note of the option last used
     /// on the card. Without it the card went with its note, and the panel turned calm without a word, which a test user
@@ -1198,11 +1214,12 @@ public final class Watcher {
         ChipLoad.shared.sample(now: now)            // the chip's load: read here only, and shown by the dial from MacState
         let me = getpid()
         var seen = Set<pid_t>()
-        var own = 0.0
+        var own = 0.0, ownUsage: Proc.Usage?
         var unreadable: [pid_t] = []
         var readable: [pid_t] = []
         for pid in Proc.allPIDs() {
             guard let u = Proc.usage(pid) else { unreadable.append(pid); continue }
+            if pid == me { ownUsage = u }
             seen.insert(pid)
             readable.append(pid)
             var tr = tracks[pid] ?? Track(cpu: u.cpuSeconds, written: u.diskWritten)
@@ -1232,7 +1249,9 @@ public final class Watcher {
         }
         tracks = tracks.filter { seen.contains($0.key) }
         // the graphics chip, for every process whoever owns it (macOS's WindowServer draws the screen as another user)
-        let gpuTimes = GPU.times()
+        let chip = GPU.reading()
+        var gpuTimes: [pid_t: UInt64] = [:]
+        for c in chip.connections.values { gpuTimes[c.pid, default: 0] &+= c.time }
         for pid in Array(tracks.keys) {
             guard var tr = tracks[pid] else { continue }
             if let t = gpuTimes[pid] {
@@ -1272,6 +1291,16 @@ public final class Watcher {
                          BusyWith.recordingNow() ?? [])
         }
         let look = noteSample(dt: dt, busySince: Watcher.busySince(tracks, me: me), now: now)
+        // Cool Head's own figures, for its watch of itself: what set this stretch aside is known here (its tasks, the first
+        // look, a CPU limit it holds); a window open is known on the main thread
+        lookOver = lookOver || look.over
+        if let u = ownUsage {
+            let aside = Overhead.Tasks.shared.take() + (lookOver ? [] : ["Cool Head took its first look after launch"])
+                + (limiter.isEmpty ? [] : ["Cool Head held an app to a CPU limit you set"])
+            let mine = chip.connections.isEmpty || chip.skipped > 0 ? nil : chip.connections.filter { $0.value.pid == me }.mapValues(\.time)
+            let time = Double(ticked) / 1_000_000_000
+            DispatchQueue.main.async { [weak self] in self?.addSelf(time: time, usage: u, gpu: mine, aside: aside) }
+        }
         // the first sample measures no usage, but memory and heat are read at once: their cards show now, with no "nothing
         // is working hard" (explained: true), which can't be known yet
         guard dt > 0 else { publish(state, macCards(state, now: now, explained: true), own: 0, ruled: ruled, look: look); return }
@@ -1892,6 +1921,24 @@ public final class Watcher {
         // can't stretch it
         let minuteUp = now.timeIntervalSince(first) >= Watcher.busyMinute || fullReadings > Int(Watcher.busyMinute / interval) + 1
         return (judging == 0 || minuteUp, judging)
+    }
+
+    /// One reading of Cool Head's own figures into its watch of itself (see Overhead.SelfCheck), on the main thread, where
+    /// its windows are known: the panel is marked as a task, and any other window of its own on screen (Settings, About)
+    /// sets the stretch aside too. The status item's window, which shows the menu bar icon, is not one: it is always there.
+    func addSelf(time: Double, usage u: Proc.Usage, gpu: [UInt64: UInt64]?, aside tasks: [String]) {
+        let window = panelTask == nil && Watcher.windowShown()
+        selfCheck.add(time: time, cpuSeconds: u.cpuSeconds, footprint: u.footprint, gpu: gpu,
+                      aside: tasks + (window ? ["a window of Cool Head's was open"] : []))
+        let card = selfCheck.card()
+        if card != nil || selfCard != nil { selfCard = card }
+    }
+
+    /// Whether a window of this app's is on screen, other than the status item's (at the menu bar's own level); false
+    /// where there is no app, as in the `coolhead` command.
+    static func windowShown() -> Bool {
+        guard let app = NSApp else { return false }
+        return app.windows.contains { $0.isVisible && $0.level != .statusBar }
     }
 
     /// Whether a warm Mac's heat has a cause on screen, so no "nothing is working hard" card: a busy program's card, or,

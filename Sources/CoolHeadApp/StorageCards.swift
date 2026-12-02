@@ -68,7 +68,9 @@ final class StorageReader {
         guard !scanning else { return }
         scanning = true
         DispatchQueue.global(qos: .background).async {
-            let found = StorageWatch.scan(StorageWatch.roots(), chrome: StorageReader.chrome(), app: StorageReader.app)
+            let found = Overhead.Tasks.shared.during("Cool Head measured the folders that fill your disk") {
+                StorageWatch.scan(StorageWatch.roots(), chrome: StorageReader.chrome(), app: StorageReader.app)
+            }
             DispatchQueue.main.async {
                 let r = StorageWatch.shared
                 r.scanning = false

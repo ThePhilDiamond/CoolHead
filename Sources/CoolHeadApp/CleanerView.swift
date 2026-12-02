@@ -379,7 +379,7 @@ final class CleanerModel: ObservableObject {
         guard !scanning, force || scanned.map({ Date().timeIntervalSince($0) > 60 }) ?? true else { return }
         scanning = true
         Task.detached(priority: .utility) {
-            let found = Cleaner.scan(Cleaner.Roots.thisMac())
+            let found = Overhead.Tasks.shared.during("Cleaner looked for files to clean") { Cleaner.scan(Cleaner.Roots.thisMac()) }
             await MainActor.run {
                 let ids = Set(found.map(\.id))
                 self.finds = found + self.chosen.filter { !ids.contains($0.id) && $0.paths.allSatisfy { FileManager.default.fileExists(atPath: $0) } }
