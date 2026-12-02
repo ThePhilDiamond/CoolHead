@@ -3,7 +3,7 @@
 // stored style read back, and anything else drawn and read as the badge style, as before the third style.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawToolbarIcon, ICON_STYLES, iconStyleOf } from '../src/logic/toolbar-icon.js';
+import { drawToolbarIcon, ICON_STYLES, iconStyleOf, BADGE, EDGE_ON_LIGHT, ICE_ON_LIGHT, FLAME_EDGE_ON_LIGHT, EDGE_WIDTH } from '../src/logic/toolbar-icon.js';
 import * as W from '../src/logic/words.js';
 import { buildView } from '../src/logic/view.js';
 import { LOCAL_DEFAULTS, SESSION_DEFAULTS } from '../src/store.js';
@@ -22,7 +22,8 @@ function recorder() {
       if (k in t) return t[k];
       if (k === 'ops') return ops;
       if (k === 'stack') return stack;
-      if (k === 'save') return () => stack.push(structuredClone(t));
+      // a shallow copy, as a canvas keeps a gradient fill across save and restore (structuredClone can't copy one)
+      if (k === 'save') return () => stack.push({ ...t, transform: [...t.transform] });
       if (k === 'restore') return () => { if (stack.length) Object.assign(t, stack.pop()); };
       if (k === 'translate' || k === 'scale' || k === 'rotate') return (...a) => { t.transform = [...t.transform, [k, ...a]]; };
       if (k === 'beginPath') return () => { path = []; };
@@ -152,4 +153,68 @@ test('the popup reads the stored style: the blue tile as stored, anything else a
   assert.equal(read('melting'), 'melting');
   assert.equal(read(undefined), 'badge');
   assert.equal(read('sparkly'), 'badge');
+});
+
+// On a light toolbar: each badge (badge style) keeps its color and gets an edge inside it in a dark shade of that color,
+// the drops are a deeper blue, and the flame (melting style) a dark red edge; a dark toolbar is as before. The colors
+// reach 3:1 on Chrome's light toolbars and are each their badge's own hue, darker.
+const LIGHT_TOOLBARS = ['#FFFFFF', '#F1F3F4'];
+function lum(hex) {
+  const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+}
+const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+function hue(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  if (d === 0) return 0;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
+test('on a light toolbar the colors reach 3:1, and each edge is a darker shade of its own badge', () => {
+  for (const bg of LIGHT_TOOLBARS) {
+    for (const c of [...Object.values(EDGE_ON_LIGHT), ICE_ON_LIGHT, FLAME_EDGE_ON_LIGHT]) {
+      assert.ok(ratio(c, bg) >= 3, `${c} on ${bg}: ${ratio(c, bg).toFixed(2)}:1`);
+    }
+  }
+  for (const level of ['good', 'warning', 'issue']) {
+    const d = Math.abs(hue(EDGE_ON_LIGHT[level]) - hue(BADGE[level]));
+    assert.ok(Math.min(d, 360 - d) <= 15, `${level}: the edge's hue is the badge's`);
+    assert.ok(lum(EDGE_ON_LIGHT[level]) < lum(BADGE[level]), `${level}: the edge is darker than the badge`);
+  }
+});
+
+test('the badge style: on a light toolbar each badge gets its edge inside it; on a dark one the fine edge as before', () => {
+  for (const size of [16, 32]) {
+    for (const level of ['good', 'warning', 'issue']) {
+      const light = draw('badge', level, false, size);
+      const i = light.findIndex((o) => o.op === 'fill' && o.color === BADGE[level]);
+      assert.ok(i >= 0 && SHAPE[level](light[i].path), `${level} ${size}: the badge`);
+      const edge = light[i + 1];
+      assert.equal(edge.op, 'stroke');
+      assert.equal(edge.color, EDGE_ON_LIGHT[level], `${level} ${size}: its edge's color`);
+      assert.equal(edge.width, EDGE_WIDTH * 2, `${level} ${size}: twice the edge, half of it clipped away outside`);
+      assert.equal(edge.join, 'round');
+      assert.ok(edge.path.includes('clip'), `${level} ${size}: clipped to the badge, so the edge stays inside`);
+      assert.ok(SHAPE[level](edge.path.filter((k) => k !== 'clip')), `${level} ${size}: the edge follows the badge's shape`);
+      const dark = draw('badge', level, true, size);
+      const j = dark.findIndex((o) => o.op === 'fill' && o.color === BADGE[level]);
+      assert.equal(dark[j + 1].color, 'rgba(0,0,0,0.45)', `${level} ${size}: a dark toolbar keeps the fine edge`);
+      assert.equal(dark[j + 1].width, 0.6);
+      assert.ok(!dark.some((o) => Object.values(EDGE_ON_LIGHT).includes(o.color)), `${level} ${size}: no light edge on dark`);
+    }
+  }
+});
+
+test('the drops are deeper on a light toolbar, and the flame gets a dark red edge there', () => {
+  for (const [style, level] of [['badge', null], ['badge', 'good'], ['melting', 'warning']]) {
+    assert.ok(fills(draw(style, level, false)).includes(ICE_ON_LIGHT), `${style} ${level}: deeper drops on light`);
+    assert.ok(!fills(draw(style, level, false)).includes('#59B8FF'), `${style} ${level}: not the pale drops on light`);
+    assert.ok(fills(draw(style, level, true)).includes('#59B8FF'), `${style} ${level}: the drops as before on dark`);
+  }
+  const fire = draw('melting', 'issue', false);
+  const edge = fire.find((o) => o.op === 'stroke' && o.color === FLAME_EDGE_ON_LIGHT);
+  assert.ok(edge && edge.path.includes('clip') && edge.join === 'round', 'the flame\'s edge, inside it');
+  assert.ok(!draw('melting', 'issue', true).some((o) => o.color === FLAME_EDGE_ON_LIGHT), 'no flame edge on dark');
 });
