@@ -38,3 +38,12 @@ jobs:
           name: Cool-Head-app
           path: build/Cool Head.app
           retention-days: 14
+      # temporary, never merged: where the app's idle CPU goes (scripts/profile-idle.sh)
+      - name: Profile the app with the panel closed
+        run: scripts/profile-idle.sh
+        timeout-minutes: 8
+      - uses: actions/upload-artifact@v7
+        with:
+          name: idle-profile
+          path: build/idle-profile
+          retention-days: 14
