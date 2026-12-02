@@ -42,3 +42,4 @@ jobs:
       # panel open (scripts/check-overhead.sh)
       - name: Run the app and check it stays within its own limits
         run: scripts/check-overhead.sh
+        timeout-minutes: 10

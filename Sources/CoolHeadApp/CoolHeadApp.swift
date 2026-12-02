@@ -106,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         // for measuring the panel's own load on CI (scripts/check-overhead.sh): open it under the icon at launch and leave
         // it open, as nobody there clicks elsewhere (COOLHEAD_OPEN_PANEL=1)
-        if ProcessInfo.processInfo.environment["COOLHEAD_OPEN_PANEL"] != nil {
+        if ProcessInfo.processInfo.environment["COOLHEAD_OPEN_PANEL"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
         }
         // for testing the whole update path: check and install at launch (COOLHEAD_UPDATE_TEST=1)

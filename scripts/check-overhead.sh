@@ -15,7 +15,15 @@ ID=io.github.thephildiamond.coolhead
 CLOSED=${1:-180}
 OPEN=${2:-90}
 APPPID=""
-stop() { if [ -n "$APPPID" ]; then kill "$APPPID" 2>/dev/null || true; wait "$APPPID" 2>/dev/null || true; fi; }
+# asks the app to quit, and after 5 seconds makes it, so a stuck app can't hold the job
+stop() {
+  [ -n "$APPPID" ] || return 0
+  kill "$APPPID" 2>/dev/null || true
+  i=0
+  while kill -0 "$APPPID" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  kill -9 "$APPPID" 2>/dev/null || true
+  wait "$APPPID" 2>/dev/null || true
+}
 trap stop EXIT
 
 # Starts the app's own program with these settings, as someone who has seen the welcome and this version's news, so
@@ -38,5 +46,11 @@ stop; APPPID=""; sleep 2
 echo "== The panel open with Whimsy on, for $OPEN seconds (no limit yet)"
 defaults write "$ID" whimsy -bool true
 launch COOLHEAD_OPEN_PANEL=1
-.build/release/coolhead overhead --app "$APP" --for "$OPEN" || true
+# its figures only count if the panel really opened, which the watch sees as a window of Cool Head's on screen
+out=$(.build/release/coolhead overhead --app "$APP" --for "$OPEN" || true)
+echo "$out"
+case "$out" in
+  *"with a window open"*) ;;
+  *) echo "The panel did not open, so these are not the panel's figures." >&2; status=1 ;;
+esac
 exit "$status"
