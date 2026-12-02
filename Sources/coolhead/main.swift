@@ -364,7 +364,18 @@ case "overhead":
     for line in watch.verdict { print(line) }
     exit(check && !watch.passes ? 1 : 0)
 case "selftest":
+    // stopped part way (Control-C, a time limit, its terminal closed): end everything the checks started, then stop.
+    // Each child leads a process group of its own, so the terminal's signal never reaches them, and they would run on.
+    // A selftest killed outright (SIGKILL) can't do this; its busy loops still end themselves (Fixture.busyLoop)
+    let stops: [DispatchSourceSignal] = [SIGINT, SIGTERM, SIGHUP].map { sig in
+        signal(sig, SIG_IGN)
+        let s = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+        s.setEventHandler { StartedGroups.shared.endAllNow(); exit(128 + sig) }
+        s.resume()
+        return s
+    }
     let results = Fixture.runAll()
+    stops.forEach { $0.cancel() }
     for (id, ok, note) in results { print("\(ok ? "pass" : "FAIL")  \(id)  \(note)") }
     let failed = results.filter { !$0.1 }.count
     print("\(results.count - failed) of \(results.count) passed")

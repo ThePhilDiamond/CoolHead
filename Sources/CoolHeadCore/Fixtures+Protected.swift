@@ -253,7 +253,8 @@ extension Fixture {
         let scriptFile = folder + "/coolhead-test-sleep.sh"
         try? "sleep 20\n".write(toFile: scriptFile, atomically: true, encoding: .utf8)
         let s3 = Process(); s3.executableURL = URL(fileURLWithPath: "/bin/sh"); s3.arguments = [scriptFile]
-        if let s1 = sleeper(), let s2 = sleeper(), Fixture.start(s3) {
+        let s1o = sleeper(), s2o = sleeper(), s3ok = Fixture.start(s3)
+        if let s1 = s1o, let s2 = s2o, s3ok {
             usleep(200_000)
             let (p1, p2, p3) = (s1.processIdentifier, s2.processIdentifier, s3.processIdentifier)
             let w = Watcher()
@@ -297,6 +298,8 @@ extension Fixture {
             review.append(("protected-list-lets-go", slowed && paused && ruled && released && unknownKept,
                            "slowed \(slowed), paused \(paused), under a rule \(ruled) (\(key ?? "no key")); once protected, all let go \(released) (\(parts), noted \(noted)); unreadable for a moment, kept \(unknownKept)"))
         } else {
+            // whichever did start is ended, not left for the last check
+            ([s1o, s2o].compactMap { $0 } + (s3ok ? [s3] : [])).forEach { end($0) }
             review.append(("protected-list-lets-go", false, "could not start the sleepers"))
         }
         try? FileManager.default.removeItem(atPath: folder)

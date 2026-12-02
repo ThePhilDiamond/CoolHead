@@ -362,7 +362,7 @@ extension Fixture {
             p.arguments = ["5"]
             p.environment = env
             guard Fixture.start(p) else { return (.unread, false) }
-            defer { p.terminate(); p.waitUntilExit() }
+            defer { Fixture.end(p) }
             let pid = p.processIdentifier
             for _ in 0..<200 where Proc.args(pid) != [program, "5"] { usleep(10_000) }
             var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]

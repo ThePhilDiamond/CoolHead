@@ -94,7 +94,11 @@ extension Fixture {
         // the where-seen lookup stops when asked: a request under way ends at once, and none starts after
         let stopper = N.Stopper()
         let sleeper = Process(); sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep"); sleeper.arguments = ["20"]
+        // started by the code it checks, so its output is set aside and its group recorded here, as `Fixture.start` would
+        sleeper.standardOutput = FileHandle.nullDevice; sleeper.standardError = FileHandle.nullDevice
         let began = Date(), started = stopper.start(sleeper)
+        if started { Fixture.track(sleeper) }
+        defer { Fixture.end(sleeper) }
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { stopper.stop() }
         sleeper.waitUntilExit()
         let tookStop = Date().timeIntervalSince(began)
