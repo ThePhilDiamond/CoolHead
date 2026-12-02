@@ -103,8 +103,8 @@ struct WindScene: View {
     /// spin, about the hub), the hub's disc, and the blades' pencil weight.
     static func rotor(height h: Double) -> (blades: [Path], hub: Path, weight: Double) {
         let L = h * WindRule.blade, wide = max(1.6, h * 0.05)
-        let blades = (0..<3).map { b -> Path in
-            let a = Double(b) * 2 * .pi / 3, n = a + .pi / 2
+        let blades = (0..<WindRule.blades).map { b -> Path in
+            let a = Double(b) * 2 * .pi / Double(WindRule.blades), n = a + .pi / 2
             var blade = Path(); blade.move(to: CGPoint(x: wide * 0.5 * cos(n), y: wide * 0.5 * sin(n)))
             blade.addQuadCurve(to: CGPoint(x: L * cos(a), y: L * sin(a)), control: CGPoint(x: L * 0.3 * cos(a) + wide * cos(n), y: L * 0.3 * sin(a) + wide * sin(n)))
             blade.addLine(to: CGPoint(x: -wide * 0.3 * cos(n), y: -wide * 0.3 * sin(n))); blade.closeSubpath()
@@ -159,12 +159,11 @@ struct WindScene: View {
     }
     /// Where curl `i`'s center is at `t` seconds, and how much it shows.
     static func curlCenter(_ i: Int, at t: Double, width W: Double, height H: Double) -> CGPoint {
-        let c = WindRule.curls[i], u = (t / c.period + c.start).truncatingRemainder(dividingBy: 1)
+        let c = WindRule.curls[i], u = WindRule.curlPhase(c, at: t)
         return CGPoint(x: c.across ? u * (W + 60) - 30 : c.x * W + WindRule.curlDrift * c.period * u, y: H * c.y)
     }
     static func curlShows(_ i: Int, at t: Double) -> Double {
-        let c = WindRule.curls[i]
-        return c.across ? 1 : WindRule.fade((t / c.period + c.start).truncatingRemainder(dividingBy: 1))
+        WindRule.curlShows(WindRule.curls[i], at: t)
     }
     /// A bird, its body at the center, its wings up by `flap`.
     static func bird(flap: Double) -> Path {
@@ -174,7 +173,7 @@ struct WindScene: View {
     }
     /// Where bird `i` is at `t` seconds, gliding right and bobbing, and how high its wings are.
     static func birdCenter(_ i: Int, at t: Double, width W: Double, height H: Double) -> CGPoint {
-        let u = (t / WindRule.birdCross + Double(i) * 0.45).truncatingRemainder(dividingBy: 1)
+        let u = WindRule.phase(t, period: WindRule.birdCross, start: Double(i) * 0.45)
         return CGPoint(x: u * (W + 40) - 20, y: H * (0.17 + 0.06 * Double(i)) + 2 * sin(2 * .pi * t / WindRule.birdBob + Double(i)))
     }
     static func flap(_ i: Int, at t: Double) -> Double { 2.5 + 1.5 * sin(2 * .pi * t / WindRule.birdFlap + Double(i) * 2) }
@@ -312,9 +311,9 @@ struct WindScene: View {
         /// over its puffs; far clouds fainter, as if through more air.
         func cloud(_ cl: WindRule.Cloud, at t: Double) {
             let at = WindRule.cloudCenter(cl, at: t, width: W, height: H)
-            var g = c; g.translateBy(x: at.x, y: at.y)
-            g.opacity = WindRule.cloudShows(cl, at: t)
-            WindScene.drawCloud(g, cl, size: WindScene.cloudSize(cl, height: H), k: k)
+            // faded as one picture, as its layer is, not stroke by stroke
+            var g = c; g.opacity = WindRule.cloudShows(cl, at: t)
+            g.drawLayer { l in var l = l; l.translateBy(x: at.x, y: at.y); WindScene.drawCloud(l, cl, size: WindScene.cloudSize(cl, height: H), k: k) }
         }
 
         /// Wind at `t` seconds: the curls and two birds gliding across, in the sky above the mountains.

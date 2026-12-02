@@ -36,40 +36,95 @@ extension Fixture {
         } }
         review.append(("wind-sun-clear", hidden.isEmpty, hidden.isEmpty ? "the sun and the moon clear the mountains and the faded top" : hidden.prefix(3).joined(separator: "; ")))
 
-        // the clouds: each in the sky, its middle under the soft top and its underside above the ridge, wholly inside the
-        // scene's width while it shows; gone (not showing) at the moment it starts over, so it never jumps; and the near
-        // ones, which pass in front of the mountains, larger and faster than the far ones, which pass behind them
+        // the clouds: sound numbers (a period, speed, and size above 0, a start within its period); at least one near and
+        // one far; each in the sky, its middle under the soft top and its underside above the ridge; wholly inside the
+        // scene while fully shown; mostly seen, not hidden behind what it passes (the mountains for a far cloud, the ridge
+        // for a near one), at least half of it over its period, weighted by how much it shows; gone at the moment it
+        // starts over, so it never jumps; and the near ones larger and faster than the far ones
         var cloudy: [String] = []
+        func sound(_ v: Double) -> Bool { v.isFinite && v > 0 }
+        for (i, cl) in WindRule.clouds.enumerated() where !(sound(cl.period) && sound(cl.speed) && sound(cl.width) && sound(cl.y) && cl.start >= 0 && cl.start < 1) {
+            cloudy.append("cloud \(i) has a period, speed, size, or start that is not sound")
+        }
+        let nears = WindRule.clouds.filter(\.near).count, fars = WindRule.clouds.count - nears
+        if nears == 0 || fars == 0 { cloudy.append("\(nears) near and \(fars) far clouds; one of each at least") }
+        func under(_ line: [WindRule.Point], _ x: Double) -> Double {
+            guard let j = line.firstIndex(where: { $0.x >= x }) else { return line.last?.y ?? 0 }
+            if j == 0 { return line[0].y }
+            let a = line[j - 1], b = line[j]; return a.y + (b.y - a.y) * (x - a.x) / max(1e-9, b.x - a.x)
+        }
         for w in [300.0, 383, 460] { for h in WindRule.checkedHeights {
             let ridgeTop = stride(from: 0.0, through: w, by: 2).map { WindRule.crest(.ridge, $0, width: w, height: h) }.min() ?? h
-            for (i, cl) in WindRule.clouds.enumerated() {
-                let half = cl.width * h / 2
-                if cl.y * h < WindRule.fade * h { cloudy.append("\(Int(w))x\(Int(h)) cloud \(i)'s middle in the faded top") }
-                if cl.y * h + half * WindRule.cloudDepth > ridgeTop { cloudy.append("\(Int(w))x\(Int(h)) cloud \(i) below the ridge") }
-                for n in 0..<400 {
-                    let t = Double(n) * cl.period / 400, at = WindRule.cloudCenter(cl, at: t, width: w, height: h)
-                    if WindRule.cloudShows(cl, at: t) > 0.01 && (at.x + half < 0 || at.x - half > w) { cloudy.append("\(Int(w))x\(Int(h)) cloud \(i) shows out of the scene"); break }
+            let peaks = WindRule.mountains(width: w, height: h)
+            for (i, cl) in WindRule.clouds.enumerated() where sound(cl.period) {
+                let half = cl.width * h / 2, rise = half * WindRule.cloudDepth
+                if !(cl.y * h >= WindRule.fade * h) { cloudy.append("\(Int(w))x\(Int(h)) cloud \(i)'s middle in the faded top") }
+                if !(cl.y * h + rise <= ridgeTop) { cloudy.append("\(Int(w))x\(Int(h)) cloud \(i) below the ridge") }
+                var seen = 0.0, weight = 0.0, cut = false
+                for n in 0..<200 {
+                    let t = Double(n) * cl.period / 200, at = WindRule.cloudCenter(cl, at: t, width: w, height: h), o = WindRule.cloudShows(cl, at: t)
+                    if o >= 0.999 && !(at.x - half >= 0 && at.x + half <= w) { cut = true }
+                    // the share of the cloud above what it passes behind, column by column
+                    var above = 0.0
+                    for m in 0...10 {
+                        let x = at.x - half + Double(m) * half / 5, top = at.y - rise, foot = at.y + rise
+                        let edge = cl.near ? WindRule.crest(.ridge, x, width: w, height: h) : under(peaks, x)
+                        above += min(1, max(0, (edge - top) / (foot - top))) / 11
+                    }
+                    seen += o * above; weight += o
                 }
+                if cut { cloudy.append("\(Int(w))x\(Int(h)) cloud \(i) cut by the scene's edge while fully shown") }
+                if !(weight > 0 && seen / weight >= 0.5) { cloudy.append("\(Int(w))x\(Int(h)) cloud \(i) mostly hidden (\(Int((weight > 0 ? seen / weight : 0) * 100))% seen)") }
             }
         } }
-        for (i, cl) in WindRule.clouds.enumerated() {
+        for (i, cl) in WindRule.clouds.enumerated() where sound(cl.period) {
             // just before and just after it starts over, it isn't showing
             let wrap = (1 - cl.start) * cl.period
-            if WindRule.cloudShows(cl, at: wrap - 1e-6) > 1e-4 || WindRule.cloudShows(cl, at: wrap + 1e-6) > 1e-4 { cloudy.append("cloud \(i) jumps while it shows") }
+            if !(WindRule.cloudShows(cl, at: wrap - 1e-6) <= 1e-4 && WindRule.cloudShows(cl, at: wrap + 1e-6) <= 1e-4) { cloudy.append("cloud \(i) jumps while it shows") }
         }
-        for n in WindRule.clouds where n.near { for f in WindRule.clouds where !f.near && (n.width <= f.width || n.speed <= f.speed) { cloudy.append("a near cloud no larger or faster than a far one") } }
-        review.append(("wind-clouds-drift", cloudy.isEmpty, cloudy.isEmpty ? "four clouds in the sky, gathering, drifting, and melting away before they start over; the near ones larger and faster than the far ones" : Array(Set(cloudy)).sorted().prefix(3).joined(separator: "; ")))
+        for (i, n) in WindRule.clouds.enumerated() where n.near { for (j, f) in WindRule.clouds.enumerated() where !f.near && !(n.width > f.width && n.speed > f.speed) { cloudy.append("near cloud \(i) no larger or faster than far cloud \(j)") } }
+        review.append(("wind-clouds-drift", cloudy.isEmpty, cloudy.isEmpty ? "\(WindRule.clouds.count) clouds in the sky (\(nears) near, \(fars) far), each at least half seen, gathering, drifting, and melting away before they start over; the near ones larger and faster than the far ones" : "\(cloudy.count) problem\(cloudy.count == 1 ? "" : "s"): " + cloudy.prefix(3).joined(separator: "; ")))
 
-        // everything that moves repeats every loop once the turbines turn: the blades (three alike, so a third of a
-        // turn), the clouds, the curls, and the birds each on a period that divides it, so nothing ever jumps
+        // everything that moves repeats every loop once the turbines turn: each period divides the loop (the blades' a
+        // turn over the blade count, the clouds', the curls', and the birds'); each cloud and curl is where it was, and
+        // showing as much, a loop later; every blade is on a blade's place a loop later; the fade is straight between
+        // eighths, so the layers' keys at eighths give it exactly; and a curl that stays is gone when it starts over
         var loops: [String] = []
-        func divides(_ p: Double, _ what: String) { let n = WindRule.loop / p; if abs(n - n.rounded()) > 1e-9 || n < 1 { loops.append("\(what) every \(p) s, not a divisor of \(WindRule.loop) s") } }
-        divides(2 * .pi / 3 / WindRule.steady, "the blades' third of a turn")
+        func divides(_ p: Double, _ what: String) { let n = WindRule.loop / p; if !(p.isFinite && p > 0 && n >= 1 && abs(n - n.rounded()) <= 1e-9) { loops.append("\(what) every \(p) s, not a divisor of \(WindRule.loop) s") } }
+        divides(2 * .pi / Double(WindRule.blades) / WindRule.steady, "the blades' turn to the next blade")
         for (i, c) in WindRule.clouds.enumerated() { divides(c.period, "cloud \(i)") }
         for (i, c) in WindRule.curls.enumerated() { divides(c.period, "curl \(i)") }
         divides(WindRule.birdCross, "the birds crossing"); divides(WindRule.birdBob, "the birds bobbing"); divides(WindRule.birdFlap, "the birds flapping")
-        for c in WindRule.curls where !c.across { if WindRule.fade(0) != 0 || WindRule.fade(1) != 0 { loops.append("a curl that stays shows as it starts over") } }
-        review.append(("wind-repeats", loops.isEmpty, loops.isEmpty ? "blades, clouds, curls, and birds all repeat within \(Int(WindRule.loop)) seconds, so the scene never jumps" : loops.prefix(3).joined(separator: "; ")))
+        let turning = WindRule.spinUp + (WindRule.turbines.map(\.delay).max() ?? 0)
+        for n in 0..<120 {
+            let t = turning + Double(n) * 0.37
+            // a loop later, and a loop earlier (a time before the scene's start counts back from it)
+            for d in [WindRule.loop, -WindRule.loop] {
+                for (i, c) in WindRule.clouds.enumerated() {
+                    let a = WindRule.cloudCenter(c, at: t, width: 383, height: 150), b = WindRule.cloudCenter(c, at: t + d, width: 383, height: 150)
+                    if !(abs(a.x - b.x) <= 1e-6 && abs(WindRule.cloudShows(c, at: t) - WindRule.cloudShows(c, at: t + d)) <= 1e-6) { loops.append("cloud \(i) not where it was \(d) s away at \(t) s") }
+                }
+                for (i, c) in WindRule.curls.enumerated() {
+                    let u = WindRule.curlPhase(c, at: t), v = WindRule.curlPhase(c, at: t + d)
+                    if !(min(abs(u - v), abs(abs(u - v) - 1)) <= 1e-6 && abs(WindRule.curlShows(c, at: t) - WindRule.curlShows(c, at: t + d)) <= 1e-6) { loops.append("curl \(i) not where it was \(d) s away at \(t) s") }
+                }
+            }
+            for (i, tb) in WindRule.turbines.enumerated() {
+                let turns = (WindRule.spin(t + WindRule.loop, delay: tb.delay) - WindRule.spin(t, delay: tb.delay)) / (2 * .pi / Double(WindRule.blades))
+                if !(abs(turns - turns.rounded()) <= 1e-6) { loops.append("turbine \(i)'s blades not on a blade's place a loop later at \(t) s") }
+            }
+        }
+        for k in 0..<8 {
+            let a = WindRule.gather(Double(k) / 8), b = WindRule.gather(Double(k + 1) / 8)
+            for q in [0.25, 0.5, 0.75] where !(abs(WindRule.gather((Double(k) + q) / 8) - (a + (b - a) * q)) <= 1e-12) { loops.append("the fade bends between eighths \(k) and \(k + 1), so keys at eighths miss it") }
+        }
+        let stays = WindRule.curls.filter { !$0.across }.count
+        if stays == 0 || stays == WindRule.curls.count { loops.append("\(WindRule.curls.count - stays) crossing and \(stays) staying curls; one of each at least") }
+        for (i, c) in WindRule.curls.enumerated() where !c.across && c.period.isFinite && c.period > 0 {
+            let wrap = (1 - c.start) * c.period
+            if !(WindRule.curlShows(c, at: wrap - 1e-6) <= 1e-4 && WindRule.curlShows(c, at: wrap + 1e-6) <= 1e-4) { loops.append("curl \(i) shows as it starts over") }
+        }
+        review.append(("wind-repeats", loops.isEmpty, loops.isEmpty ? "once the turbines are turning (\(turning) s), blades, clouds, curls, and birds all repeat every \(Int(WindRule.loop)) seconds, so the scene never jumps" : "\(Set(loops).count) problem\(Set(loops).count == 1 ? "" : "s"): " + Array(Set(loops)).sorted().prefix(3).joined(separator: "; ")))
 
         // each turbine is at rest until its delay, then turns ever forward, smoothly, easing up to the steady pace and never
         // past it; all are turning by the time the scene holds still for Reduce motion

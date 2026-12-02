@@ -21,6 +21,8 @@ public enum WindRule {
     /// curls, and the birds each on a period that divides it, so the scene never jumps, and a recording of one loop plays
     /// round without a seam.
     public static let loop = 40.0
+    /// The blades on each turbine, alike, so the rotor looks the same after a third of a turn.
+    public static let blades = 3
     /// The steady turn, in radians a second: one turn every 8 seconds, five in a loop.
     public static let steady = Double.pi / 4
     /// How long a turbine takes from rest to its steady turn.
@@ -140,24 +142,27 @@ public enum WindRule {
     public struct Cloud: Sendable { public let y, width, x, speed, period, start: Double; public let near: Bool }
     public static let clouds = [
         Cloud(y: 0.27, width: 0.20, x: 0.10, speed: 1.0, period: 40, start: 0.15, near: false),
-        Cloud(y: 0.31, width: 0.15, x: 0.56, speed: 0.8, period: 40, start: 0.65, near: false),
+        Cloud(y: 0.25, width: 0.15, x: 0.48, speed: 1.0, period: 40, start: 0.65, near: false),
         Cloud(y: 0.21, width: 0.32, x: 0.34, speed: 2.4, period: 20, start: 0.40, near: true),
         Cloud(y: 0.15, width: 0.46, x: 0.03, speed: 3.6, period: 40, start: 0.85, near: true),
     ]
     /// A cloud's height as a share of its width.
     public static let cloudDepth = 0.42
+    /// How far through a `period` something is at `t` seconds, from 0 up to 1, `start` of the way in at 0 seconds; a
+    /// time before the scene's start counts back from it.
+    public static func phase(_ t: Double, period: Double, start: Double) -> Double { let v = t / period + start; return v - v.rounded(.down) }
     /// How far through its period a cloud is at `t` seconds (0 to 1).
-    public static func cloudPhase(_ c: Cloud, at t: Double) -> Double { (t / c.period + c.start).truncatingRemainder(dividingBy: 1) }
+    public static func cloudPhase(_ c: Cloud, at t: Double) -> Double { phase(t, period: c.period, start: c.start) }
     /// Where cloud `c`'s middle is at `t` seconds, in points.
     public static func cloudCenter(_ c: Cloud, at t: Double, width w: Double, height h: Double) -> Point {
         Point(x: c.x * w + c.speed * c.period * cloudPhase(c, at: t), y: c.y * h)
     }
     /// How much a cloud shows at `t` seconds: it gathers over the first quarter of its period, holds, and melts away
     /// over the last, so it is gone when it starts over.
-    public static func cloudShows(_ c: Cloud, at t: Double) -> Double { fade(cloudPhase(c, at: t)) }
+    public static func cloudShows(_ c: Cloud, at t: Double) -> Double { gather(cloudPhase(c, at: t)) }
     /// Up from 0 over the first quarter, 1 through the middle, down to 0 over the last quarter: straight lines, so
     /// keys at every eighth give it exactly.
-    public static func fade(_ u: Double) -> Double { min(1, max(0, min(u, 1 - u) * 4)) }
+    public static func gather(_ u: Double) -> Double { min(1, max(0, min(u, 1 - u) * 4)) }
 
     /// The wind's curls: how high (a share of the height), where a curl that stays shows (a share of the width), its
     /// period, where it is in its period at the start, and whether it blows right across (in from the left, out at the
@@ -170,8 +175,12 @@ public enum WindRule {
     ]
     /// How fast a curl that stays drifts, in points a second.
     public static let curlDrift = 5.0
+    /// How far through its period curl `c` is at `t` seconds (0 to 1), and how much it shows: a curl blowing across
+    /// always, one that stays gathering and melting away as a cloud does.
+    public static func curlPhase(_ c: Curl, at t: Double) -> Double { phase(t, period: c.period, start: c.start) }
+    public static func curlShows(_ c: Curl, at t: Double) -> Double { c.across ? 1 : gather(curlPhase(c, at: t)) }
     /// The birds' period to cross, to bob once, and to flap once.
-    public static let birdCross = 20.0, birdBob = 4.0, birdFlap = 0.5
+    public static let birdCross = 20.0, birdBob = 4.0, birdFlap = 1.0
 
     /// Pines at the foot of the hills (fractions of the width, a layer, and a seed for their heights).
     public static let pines: [(x: Double, layer: Layer)] = [0.02, 0.06, 0.09, 0.13, 0.84, 0.90, 0.93, 0.97].map { ($0, .frontHills) }
