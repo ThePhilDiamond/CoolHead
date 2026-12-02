@@ -468,11 +468,38 @@ extension Fixture {
         outer.executableURL = URL(fileURLWithPath: "/bin/sh")
         outer.arguments = ["-c", "/bin/sh -c 'while [ ! -f \(go) ]; do /bin/sleep 0.1; done; /usr/bin/tail -f /dev/null & wait' & /usr/bin/tail -f /dev/null & /usr/bin/tail -f /dev/null & wait"]
         func pri(_ p: pid_t?) -> Int { p.flatMap(Proc.schedulingPriority) ?? -1 }
+        // the tail a tool starts once told to go: waited for (up to 3 seconds), never read after a fixed pause, which on a
+        // busy Mac came too soon, found nothing (or the waiting loop's sleep), and failed the check
+        // a stand-in's own children once each runs its program: `tails` tails and `shells` shells (its waiting loop's sleep
+        // not counted). By program, not by count: a child just forked runs the shell until it becomes a tail, so a count
+        // alone took it for the tool's shell. Waited for in the same way; what is there after 3 seconds otherwise, so the
+        // check fails with what it found
+        func kidsOnce(_ parent: pid_t, tails: Int, shells: Int) -> [pid_t] {
+            let deadline = Date().addingTimeInterval(3)
+            var kids: [pid_t] = []
+            repeat {
+                kids = Proc.children(of: parent).filter { Proc.path($0) != "/bin/sleep" }
+                let t = kids.filter { Proc.path($0) == "/usr/bin/tail" }.count
+                if t == tails && kids.count - t == shells { break }
+                usleep(20_000)
+            } while Date() < deadline
+            return kids
+        }
+        func laterTail(of parent: pid_t?) -> pid_t? {
+            guard let parent else { return nil }
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline {
+                if let t = Proc.children(of: parent).first(where: { Proc.path($0) == "/usr/bin/tail" }) { return t }
+                usleep(20_000)
+            }
+            return nil
+        }
         var liveNote = "could not start the test shell", liveOK = false
-        if (try? outer.run()) != nil {
+        if Fixture.start(outer) {
+            // the stand-in app and everything it started, the tools it outlives included, on every path
+            defer { Fixture.end(outer) }
             let o = outer.processIdentifier
-            usleep(500_000)
-            let kids = Proc.children(of: o).filter { Proc.path($0) != "/bin/sleep" }
+            let kids = kidsOnce(o, tails: 2, shells: 1)                                        // the inner shell and two tails
             let busyTool = kids.first { Proc.path($0) != "/usr/bin/tail" }          // the inner shell
             let tails = kids.filter { Proc.path($0) == "/usr/bin/tail" }
             let idle = tails.first, protectedTool = tails.dropFirst().first
@@ -482,8 +509,7 @@ extension Fixture {
             let set: (pid_t, Bool) -> Bool = { wt.setBackground($0, $1) }          // the watcher's own, with its refusals
             let r = store.slow(app: o, name: "Test", bundle: "/nonexistent.app", members: [busyTool, protectedTool, getpid()].compactMap { $0 }, set: set)   // the selftest itself isn't under the app
             FileManager.default.createFile(atPath: go, contents: nil)
-            usleep(600_000)
-            let laterChild = busyTool.flatMap { b in Proc.children(of: b).first { Proc.path($0) == "/usr/bin/tail" } }
+            let laterChild = laterTail(of: busyTool)
             let slowedNow = (pri(busyTool), pri(laterChild), pri(idle), pri(protectedTool), pri(o))
             // a sample: the idle tail becomes busy, so it joins
             _ = store.keepUp(busy: [idle].compactMap { $0 }, set: set)
@@ -507,19 +533,16 @@ extension Fixture {
             let self2 = Process(); self2.executableURL = URL(fileURLWithPath: "/bin/sh")
             self2.arguments = ["-c", "/usr/bin/tail -f /dev/null & wait"]
             var crashOK = false
-            if (try? self2.run()) != nil {
-                usleep(300_000)
-                let t = Proc.children(of: self2.processIdentifier).first
+            if Fixture.start(self2) {
+                defer { Fixture.end(self2) }
+                let t = kidsOnce(self2.processIdentifier, tails: 1, shells: 0).first
                 _ = before.slow(app: self2.processIdentifier, name: "Crash", bundle: "/nonexistent.app", members: [t].compactMap { $0 }, set: set)
                 let slowedBeforeCrash = pri(t)
                 ToolsCooler(defaults: defaults).releaseAll(set: set)
                 usleep(200_000)
                 crashOK = slowedBeforeCrash <= 4 && pri(t) > 4 && ToolsCooler(defaults: defaults).all.isEmpty
-                if let t { kill(t, SIGTERM) }
-                self2.terminate(); self2.waitUntilExit()
             }
             defaults?.removePersistentDomain(forName: suite)
-            for p in [busyTool, laterChild, idle, protectedTool].compactMap({ $0 }) { kill(p, SIGTERM) }
             try? FileManager.default.removeItem(atPath: dir)
             liveOK = r.slowed == 1 && r.of == 2 && slowedNow.0 <= 4 && slowedNow.1 <= 4 && slowedNow.2 > 4 && slowedNow.3 > 4 && slowedNow.4 > 4
                 && idleAfterSample <= 4 && back?.back == 2 && back?.failed == 0 && afterUndo.0 > 4 && afterUndo.1 <= 4 && afterUndo.2 > 4
@@ -539,10 +562,11 @@ extension Fixture {
         let app2 = Process()
         app2.executableURL = URL(fileURLWithPath: "/bin/sh")
         app2.arguments = ["-c", "/bin/sh -c 'while [ ! -f \(go3) ]; do /bin/sleep 0.1; done; /usr/bin/tail -f /dev/null & wait' & /usr/bin/tail -f /dev/null & wait"]
-        if (try? app2.run()) != nil {
+        if Fixture.start(app2) {
+            // the stand-in app and everything it started, its orphaned grandchild included, on every path
+            defer { Fixture.end(app2) }
             let a = app2.processIdentifier
-            usleep(500_000)
-            let kids = Proc.children(of: a).filter { Proc.path($0) != "/bin/sleep" }
+            let kids = kidsOnce(a, tails: 1, shells: 1)                                        // the inner shell and a tail
             let tool = kids.first { Proc.path($0) != "/usr/bin/tail" }, other = kids.first { Proc.path($0) == "/usr/bin/tail" }
             let w2 = Watcher()
             w2.protects = { $0 == other ? .macOS : Protected.reason(pid: $0) }
@@ -551,8 +575,7 @@ extension Fixture {
             let s2 = ToolsCooler(defaults: nil)
             _ = s2.slow(app: a, name: "Edge", bundle: "/nonexistent.app", members: [tool, other].compactMap { $0 }, set: set)
             FileManager.default.createFile(atPath: go3, contents: nil)
-            usleep(600_000)
-            let grandchild = tool.flatMap { t in Proc.children(of: t).first }
+            let grandchild = laterTail(of: tool)
             _ = s2.keepUp(busy: [other].compactMap { $0 }, set: set)                   // records the inherited grandchild
             _ = s2.keepUp(busy: [other].compactMap { $0 }, set: set)
             let refusedTries = other.map { calls[$0] ?? 0 } ?? -1                       // once, in slow; never again
@@ -575,9 +598,9 @@ extension Fixture {
             var partlyOK = false
             let app4 = Process(); app4.executableURL = URL(fileURLWithPath: "/bin/sh")
             app4.arguments = ["-c", "/usr/bin/tail -f /dev/null & /usr/bin/tail -f /dev/null & wait"]
-            if (try? app4.run()) != nil {
-                usleep(400_000)
-                let a4 = app4.processIdentifier, pair = Proc.children(of: a4).sorted()
+            if Fixture.start(app4) {
+                defer { Fixture.end(app4) }
+                let a4 = app4.processIdentifier, pair = kidsOnce(a4, tails: 2, shells: 0).sorted()
                 let s4 = ToolsCooler(defaults: nil)
                 let slowed4 = s4.slow(app: a4, name: "Partly", bundle: "/nonexistent.app", members: pair, set: set)
                 let refuseFirst: (pid_t, Bool) -> Bool = { p, on in p == pair.first && !on ? false : set(p, on) }
@@ -594,8 +617,6 @@ extension Fixture {
                 raceOK = slowed5.slowed == 1 && pri(pair.first) > 4 && pri(pair.last) > 4 && s5.all.isEmpty
                 partlyOK = pair.count == 2 && slowed4.slowed == 2 && partly?.back == 1 && partly?.failed == 1 && releasingNow
                     && secondStaysBack && firstStillSlow && pri(pair.first) > 4 && s4.all.isEmpty && notes4.isEmpty && notes4b.isEmpty
-                for p in pair { kill(p, SIGTERM) }
-                app4.terminate(); app4.waitUntilExit()
             }
             // a saved record that can't be read: dropped, and said why
             let suite2 = "com.coolhead.selftest.tools2.\(getpid())"
@@ -603,8 +624,6 @@ extension Fixture {
             d2?.set(Data("not a record".utf8), forKey: ToolsCooler.key)
             let unreadable = ToolsCooler(defaults: d2).problem != nil
             d2?.removePersistentDomain(forName: suite2)
-            for p in [grandchild, other].compactMap({ $0 }) { kill(p, SIGTERM) }
-            kill(a, SIGTERM); app2.waitUntilExit()
             try? FileManager.default.removeItem(atPath: dir2)
             // a record saved before `refused` and `releasing` existed still reads
             // (a dictionary keyed by number saves as a flat list of key, value, key, value)

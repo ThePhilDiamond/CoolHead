@@ -268,7 +268,7 @@ extension Fixture {
         child.executableURL = URL(fileURLWithPath: "/bin/sleep")
         child.arguments = ["20"]
         var keptDates = false, onceNote = "not started"
-        if (try? child.run()) != nil {
+        if Fixture.start(child) {
             let cpid = child.processIdentifier
             usleep(200_000)
             let once = "program:/Users/x/bin/once-check"

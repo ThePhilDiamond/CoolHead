@@ -56,7 +56,7 @@ extension Fixture {
         let sleeper = Process()
         sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
         sleeper.arguments = ["20"]
-        if (try? sleeper.run()) != nil {
+        if Fixture.start(sleeper) {
             let pid = sleeper.processIdentifier
             usleep(200_000)
             kill(pid, SIGSTOP)
@@ -72,7 +72,7 @@ extension Fixture {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/bin/sleep")
             p.arguments = ["20"]
-            guard (try? p.run()) != nil else { return nil }
+            guard Fixture.start(p) else { return nil }
             usleep(200_000)
             let pid = p.processIdentifier
             return (p, LiveCard(id: "hang-\(pid)", pid: pid, start: Proc.bsd(pid)?.start, card: Card(state: .unknown, headline: "", explanation: "", fixes: []), details: []))

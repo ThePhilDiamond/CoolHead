@@ -165,7 +165,7 @@ extension Fixture {
             process.standardError = errors
             // a host that has gone makes a write fail, rather than end the selftest
             _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-            guard (try? process.run()) != nil else { return nil }
+            guard Fixture.start(process, keepOutput: true) else { return nil }
         }
 
         /// A run let go without `finish` (a check that gave up part way) closes Chrome's side, and the host ends, as it

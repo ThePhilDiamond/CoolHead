@@ -167,7 +167,7 @@ extension Fixture {
         sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
         sign.arguments = ["-s", "-", "-f", touched]
         sign.standardError = FileHandle.nullDevice; sign.standardOutput = FileHandle.nullDevice
-        if (try? sign.run()) != nil, ({ sign.waitUntilExit(); return sign.terminationStatus == 0 })(),
+        if Fixture.start(sign), ({ sign.waitUntilExit(); return sign.terminationStatus == 0 })(),
            let h = FileHandle(forWritingAtPath: touched + "/Contents/Resources/sealed.txt") {
             h.seekToEndOfFile(); h.write(Data("changed\n".utf8)); h.closeFile()
             let sig = Origins.signature(touched + "/Contents/MacOS/Touched")
@@ -351,7 +351,7 @@ extension Fixture {
         func signed() -> Bool {
             let c = Process(); c.executableURL = URL(fileURLWithPath: "/usr/bin/codesign"); c.arguments = ["-s", "-", "-f", sleepCopy]
             c.standardError = FileHandle.nullDevice; c.standardOutput = FileHandle.nullDevice
-            guard (try? c.run()) != nil else { return false }
+            guard Fixture.start(c) else { return false }
             c.waitUntilExit(); return c.terminationStatus == 0
         }
         // what the watcher reads, and whether macOS shows the environment at all: told apart from Proc.job by a plain
@@ -361,8 +361,8 @@ extension Fixture {
             p.executableURL = URL(fileURLWithPath: program)
             p.arguments = ["5"]
             p.environment = env
-            guard (try? p.run()) != nil else { return (.unread, false) }
-            defer { p.terminate(); p.waitUntilExit() }
+            guard Fixture.start(p) else { return (.unread, false) }
+            defer { Fixture.end(p) }
             let pid = p.processIdentifier
             for _ in 0..<200 where Proc.args(pid) != [program, "5"] { usleep(10_000) }
             var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]

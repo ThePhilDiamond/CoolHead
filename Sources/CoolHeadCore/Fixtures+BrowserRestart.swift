@@ -137,7 +137,7 @@ extension Fixture {
         let sleeper = Process()
         sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep"); sleeper.arguments = ["20"]
         let ((selfOpened, selfEnded), afterSelf) = ended { () -> (Bool, Bool) in
-            guard (try? sleeper.run()) != nil, BrowserRestart.setOwner(sleeper.processIdentifier, in: folder) else { return (false, false) }
+            guard Fixture.start(sleeper), BrowserRestart.setOwner(sleeper.processIdentifier, in: folder) else { return (false, false) }
             defer { BrowserRestart.setOwner(getpid(), in: folder) }
             let opened = openNewCopy(app, exec)
             end(sleeper)
