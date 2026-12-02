@@ -212,6 +212,9 @@ struct HardwareView: View {
 /// the tooltips.
 struct RunningStrip: View {
     let watcher: Watcher
+    // the snowflake is drawn in the panel's own look: read here, so a switch of Appearance draws it again in the new one
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     /// The cards on screen, so the snowflake shows the same level as the menu bar icon.
     let cards: [LiveCard]
     /// The panel's status ("1 needs a look", "All calm"), the row's title, and its level, for VoiceOver.
@@ -319,7 +322,8 @@ struct RunningStrip: View {
         // the first look with nothing yet needing a look: a faint snowflake and no green (see Watcher.firstLook)
         let looking = watcher.firstLook && level == .good
         HStack(spacing: 12) {
-            Image(nsImage: Snowflake.image(icon: r.icon, scale: 2.2))
+            Image(nsImage: Snowflake.image(icon: r.icon, scale: 2.2, appearance: NSAppearance(
+                named: AppearanceChoice.drawing(dark: scheme == .dark, highContrast: contrast == .increased))))
                 .opacity(looking ? 0.4 : 1)
                 .accessibilityLabel(looking ? "Taking a first look" : level == .good ? "All good" : level == .warning ? "Needs a look" : "Problem")
             VStack(alignment: .leading, spacing: 2) {
@@ -446,14 +450,12 @@ final class PanelReadings: ObservableObject {
 
 /// The menu bar icon's Melting Snowflake, drawn at any size: 0 whole, 1 melting, 2 in flames.
 enum Snowflake {
-    static func image(icon: Int, scale k: CGFloat) -> NSImage {
+    /// `appearance`: the look of the view it's shown in, so it changes with Appearance (see AppearanceChoice.picture).
+    static func image(icon: Int, scale k: CGFloat, appearance: NSAppearance? = nil) -> NSImage {
         let level: Watcher.Level = icon >= 2 ? .issue : icon == 1 ? .warning : .good
-        let img = NSImage(size: NSSize(width: 20 * k, height: 18 * k), flipped: false) { _ in
+        return AppearanceChoice.picture(size: NSSize(width: 20 * k, height: 18 * k), look: appearance) {
             NSGraphicsContext.current?.cgContext.scaleBy(x: k, y: k)
             MenuIcon.melting(level)
-            return true
         }
-        img.isTemplate = false
-        return img
     }
 }

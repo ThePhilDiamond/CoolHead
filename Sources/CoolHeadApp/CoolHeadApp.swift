@@ -319,17 +319,11 @@ enum MenuIcon {
     /// menu bar, draws in whatever look is current when it draws, which is the menu bar's.
     static func image(level: Watcher.Level, looking: Bool = false, phase: CGFloat = 0, style: String = MenuIcon.style,
                       appearance: NSAppearance? = nil) -> NSImage {
-        let img = NSImage(size: NSSize(width: 20, height: 18), flipped: false) { _ in
-            let draw = {
-                if style == "melting" {
-                    if looking { flake(center: NSPoint(x: 10, y: 9), r: 7.5, color: NSColor.labelColor.withAlphaComponent(0.4)) } else { melting(level) }
-                } else { badged(level, looking: looking, phase: phase) }
-            }
-            if let appearance { appearance.performAsCurrentDrawingAppearance(draw) } else { draw() }
-            return true
+        AppearanceChoice.picture(size: NSSize(width: 20, height: 18), look: appearance) {
+            if style == "melting" {
+                if looking { flake(center: NSPoint(x: 10, y: 9), r: 7.5, color: NSColor.labelColor.withAlphaComponent(0.4)) } else { melting(level) }
+            } else { badged(level, looking: looking, phase: phase) }
         }
-        img.isTemplate = false
-        return img
     }
 
     static let ice = NSColor(srgbRed: 0.35, green: 0.72, blue: 1.0, alpha: 1)
