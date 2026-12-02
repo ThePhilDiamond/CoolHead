@@ -26,13 +26,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # Chrome for Testing at one version, from Google's own store, so a new Chrome never changes the figures by itself;
-      # branded Chrome no longer loads an unpacked extension from the command line. Moved on by hand.
+      # Chrome for Testing at one version, from Google's own store, checked against its recorded checksum, so a new
+      # Chrome never changes the figures by itself and a changed download stops the job; branded Chrome no longer loads
+      # an unpacked extension from the command line. Moved on by hand: the version and its checksum together.
       - name: Get Chrome for Testing
         env:
           CFT_VERSION: 158.0.8127.91
+          CFT_SHA256: 698ca3c5923b1e35eb5dbcb2e7a698b9fb3d68a8dc7cc8d76ad8ca68d652391a
         run: |
           curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/$CFT_VERSION/linux64/chrome-linux64.zip" -o "$RUNNER_TEMP/chrome.zip"
+          echo "$CFT_SHA256  $RUNNER_TEMP/chrome.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP/cft"
           "$RUNNER_TEMP/cft/chrome-linux64/chrome" --version
           echo "CFT=$RUNNER_TEMP/cft/chrome-linux64/chrome" >> "$GITHUB_ENV"
