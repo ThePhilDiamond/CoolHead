@@ -24,6 +24,7 @@ extension Fixture {
             ("aerial-downloads", p("idleassetsd", "/usr/libexec/idleassetsd", mine: false, cores: 0.6), 3 * 3600),
             ("displaylink", p("DisplayLink Manager", "/Applications/DisplayLink Manager.app/Contents/MacOS/DisplayLink Manager", cores: 1.4), 2 * 3600),
             ("local-ai-model", p("ollama", "/Applications/Ollama.app/Contents/Resources/ollama", cores: 0.6, gpu: 0.8), 2 * 3600),
+            ("time-machine", p("backupd", "/System/Library/CoreServices/backupd.bundle/Contents/Resources/backupd", mine: false, cores: 1.2), 4 * 3600),
         ]
     }
 
@@ -83,6 +84,33 @@ extension Fixture {
         let helper = "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)"
         if imagent.appBundle != nil || Evidence.bundle(helper) != "/Applications/Google Chrome.app" { cards.append("bundle: imagent \(imagent.appBundle ?? "none"), Chrome helper \(Evidence.bundle(helper) ?? "none")") }
         review.append(("catalogue-cards", cards.isEmpty, cards.isEmpty ? "\(catalogueExamples(now).count) entries: calm while usual, their advice once longer" : cards.joined(separator: "; ")))
+
+        // Skip this backup: on Time Machine's card while it backs up, usual or long, after the build-folder fix when there
+        // is one; never recommended, since a backup is normal; not once it's quiet, and on no other entry
+        let tm = catalogueExamples(now).first { $0.id == "time-machine" }!.evidence
+        func skip(_ c: Card) -> Fix? { c.fixes.first { $0.id == "skip" } }
+        func at(_ e: Evidence, _ busy: TimeInterval, feed: BackupFeed? = nil) -> Card {
+            Card.make(e, now: now, busySince: now.addingTimeInterval(-busy), backupFeed: feed)
+        }
+        let quietTM = catalogueProcess("backupd", "/System/Library/CoreServices/backupd.bundle/Contents/Resources/backupd", mine: false, start: now.addingTimeInterval(-3600), cores: 0.05)
+        let feed = BackupFeed(who: "xcodebuild", path: "/Users/you/Library/Developer/Xcode/DerivedData")
+        let usualTM = at(tm, 5 * 60), longTM = at(tm, 4 * 3600), fedTM = at(tm, 50 * 60, feed: feed), quietCard = at(quietTM, 5 * 60)
+        var skipWrong: [String] = []
+        for (name, c) in [("usual", usualTM), ("long", longTM), ("with a build folder", fedTM)] {
+            guard let f = skip(c) else { skipWrong.append("\(name): not offered"); continue }
+            if f.recommended || c.recommended?.id == "skip" { skipWrong.append("\(name): recommended") }
+            guard case .guide(let steps) = f.kind, steps.first?.contains("Skip This Backup") == true else { skipWrong.append("\(name): not Time Machine's own steps"); continue }
+        }
+        if let i = fedTM.fixes.firstIndex(where: { $0.id == "backup" }), let j = fedTM.fixes.firstIndex(where: { $0.id == "skip" }), i > j {
+            skipWrong.append("with a build folder: before keeping it out of Time Machine")
+        }
+        if fedTM.recommended?.id != "backup" { skipWrong.append("with a build folder: recommends \(fedTM.recommended?.id ?? "none")") }
+        if skip(quietCard) != nil { skipWrong.append("quiet: offered") }
+        let elsewhere = catalogueExamples(now).filter { $0.id != "time-machine" }.flatMap { [at($0.evidence, 5 * 60), at($0.evidence, $0.long)] }.filter { skip($0) != nil }
+        if !elsewhere.isEmpty { skipWrong.append("offered on \(elsewhere.map(\.headline))") }
+        review.append(("catalogue-skip-backup", skipWrong.isEmpty, skipWrong.isEmpty
+            ? "Time Machine usual, long, and with a build folder: offered, not recommended; quiet and \(catalogueExamples(now).count - 1) other entries: none"
+            : skipWrong.joined(separator: "; ")))
 
         // every entry names its source, and its text follows the house style: no em dashes or exclamation marks
         let style = Pattern.catalogue.filter { k in
