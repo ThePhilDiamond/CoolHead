@@ -92,8 +92,9 @@ public enum Overhead {
     /// One reading of the given app's running programs: the figures of each, and the programs still running whose
     /// figures could not be read (said, never dropped as if they had quit). Graphics-chip times come from one reading of
     /// every connection to the chip (see GPU.connections): a Mac whose graphics driver publishes them always has some
-    /// (macOS draws the screen), so none at all means this Mac did not say, or could not be asked, this time.
-    public static func read(app bundle: String, pids: [pid_t], gpu chip: [UInt64: (pid: pid_t, time: UInt64)])
+    /// (macOS draws the screen), so none at all means this Mac did not say, or could not be asked, this time; and a reading
+    /// that left out a connection it could not read (`skipped`, see GPU.reading) is taken as one without figures.
+    public static func read(app bundle: String, pids: [pid_t], gpu chip: [UInt64: (pid: pid_t, time: UInt64)], skipped: Int = 0)
         -> (parts: [Part], unread: [pid_t], unreadApp: Bool) {
         var parts: [Part] = [], unread: [pid_t] = [], unreadApp = false, byPID: [pid_t: [UInt64: UInt64]] = [:]
         for (id, c) in chip { byPID[c.pid, default: [:]][id] = c.time }
@@ -108,7 +109,7 @@ public enum Overhead {
             }
             // a graphics connection whose figures could not be read is left out by GPU.connections, so it counts as none
             parts.append(Part(pid: pid, started: b.start, cpuSeconds: u.cpuSeconds, footprint: u.footprint, peakFootprint: u.peakFootprint,
-                              gpu: chip.isEmpty ? nil : byPID[pid] ?? [:], isApp: Proc.path(pid) == bundle + app))
+                              gpu: chip.isEmpty || skipped > 0 ? nil : byPID[pid] ?? [:], isApp: Proc.path(pid) == bundle + app))
         }
         return (parts, unread, unreadApp)
     }
@@ -179,7 +180,8 @@ public enum Overhead {
                 // started since the reading before: everything it used was used while watched
                 let new = !seen && lastWall.map { p.started >= $0 } == true
                 if seen { cpu += max(0, p.cpuSeconds - (known[p.pid]?.cpuSeconds ?? p.cpuSeconds)) } else if new { cpu += p.cpuSeconds }
-                if !seen && !new { chipRead.remove(p.pid) }
+                // running at the reading before but first seen now: it was left out of it, so what it used meanwhile is lost
+                if !seen && !new { chipRead.remove(p.pid); if readings > 0 { missed = true } }
                 // each connection to the chip apart: one that closes takes only its own time with it, and one opened while
                 // watched (by a new process, or by one whose connections were read before) counts whole
                 if let b = p.gpu {

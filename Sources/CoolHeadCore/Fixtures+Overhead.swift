@@ -88,8 +88,9 @@ extension Fixture {
             w.add(parts, time: t, wall: now.addingTimeInterval(t), open: false)
         }
         let used = w.stretches.reduce(0) { $0 + $1.cpu }, expected = 0.01 * 300 + 2.45 + 0.5 + 0.2
-        review.append(("overhead-programs-come-and-go", abs(used - expected) < 1e-9 && w.appPIDs == [100] && w.otherPIDs == [7, 8],
-                       "\(used) CPU seconds counted, \(expected) used while watched"))
+        // the one first seen late was left out of a reading: said once, so the watch is not judged
+        review.append(("overhead-programs-come-and-go", abs(used - expected) < 1e-9 && w.appPIDs == [100] && w.otherPIDs == [7, 8] && w.unreadReadings == 1,
+                       "\(used) CPU seconds counted, \(expected) used while watched; \(w.unreadReadings) reading left something out"))
 
         // memory: each process's highest since it started, added up; at the limit is over it
         func memory(_ peaks: [UInt64]) -> Overhead.Watch {
@@ -158,7 +159,8 @@ extension Fixture {
                        && blind.lines.contains("Graphics chip: not measured, since this Mac did not say how much of it each program used")
                        && blind.verdict == ["Within its limits for CPU and memory. The graphics chip was not measured, so its limit was not checked."] && blind.passes
                        && Overhead.read(app: "/nowhere/Cool Head.app", pids: [getpid()], gpu: [:]).parts.first?.gpu == nil
-                       && Overhead.read(app: "/nowhere/Cool Head.app", pids: [getpid()], gpu: [7: (1, 5)]).parts.first?.gpu == [:],
+                       && Overhead.read(app: "/nowhere/Cool Head.app", pids: [getpid()], gpu: [7: (1, 5)]).parts.first?.gpu == [:]
+                       && Overhead.read(app: "/nowhere/Cool Head.app", pids: [getpid()], gpu: [7: (1, 5)], skipped: 1).parts.first?.gpu == nil,
                        "not measured, and none for a program with no connection to the chip on a Mac that says"))
 
         // a program running but unreadable at some readings: its last figures are kept, so what it used is counted at the
@@ -202,7 +204,11 @@ extension Fixture {
         // figures that cannot be judged: not running, quit, opened again, too short, the panel never closed for a minute
         func one(_ ts: [Double], _ pids: [pid_t?], open: Bool = false) -> Overhead.Watch {
             var w = Overhead.Watch()
-            for (t, p) in zip(ts, pids) { w.add(p.map { [part($0, cpu: 1 + t / 1000)] } ?? [], time: t, wall: now.addingTimeInterval(t), open: open && t > 0) }
+            // a second app process is the app opened again, so it started then (just before the reading at 60 seconds)
+            for (t, p) in zip(ts, pids) {
+                w.add(p.map { [part($0, started: $0 == 101 ? now.addingTimeInterval(58) : began, cpu: 1 + t / 1000)] } ?? [],
+                      time: t, wall: now.addingTimeInterval(t), open: open && t > 0)
+            }
             return w
         }
         let ts = Array(stride(from: 0.0, through: 120, by: 5))

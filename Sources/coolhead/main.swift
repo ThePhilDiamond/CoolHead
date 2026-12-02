@@ -342,7 +342,8 @@ case "overhead":
         let t = since(), wall = Date()
         pids = Overhead.running()[app] ?? []
         let openNow = Overhead.windowOpen(Set(pids))
-        let reading = Overhead.read(app: app, pids: pids, gpu: GPU.connections())
+        let chip = GPU.reading()
+        let reading = Overhead.read(app: app, pids: pids, gpu: chip.connections, skipped: chip.skipped)
         watch.add(reading.parts, unread: reading.unread, unreadApp: reading.unreadApp, time: t, wall: wall, open: seenOpen || openNow)
         seenOpen = openNow
         if Int(t / 60) > said, let a = watch.averageClosed {
