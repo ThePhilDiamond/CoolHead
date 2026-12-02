@@ -68,7 +68,7 @@ extension Fixture {
         p.executableURL = URL(fileURLWithPath: "/bin/sleep"); p.arguments = ["5"]
         var live = "could not start a command"
         var ok = false
-        if (try? p.run()) != nil {
+        if Fixture.start(p) {
             let r = Served.responsible(p.processIdentifier)
             ok = Served.lookup != nil && r != nil && Served.app(pid: p.processIdentifier, path: "/bin/sleep") == nil
             live = "lookup found \(Served.lookup != nil); /bin/sleep's responsible process \(r.map { "\($0)" } ?? "none"); credited to an app \(Served.app(pid: p.processIdentifier, path: "/bin/sleep") ?? "no")"

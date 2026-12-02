@@ -380,7 +380,7 @@ public struct Fixture {
         let sleeper = Process()
         sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
         sleeper.arguments = ["20"]
-        if (try? sleeper.run()) != nil {
+        if Fixture.start(sleeper) {
             let spid = sleeper.processIdentifier
             usleep(200_000)
             let pw = Watcher()
@@ -414,7 +414,7 @@ public struct Fixture {
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/sleep")
         child.arguments = ["20"]
-        if (try? child.run()) != nil {
+        if Fixture.start(child) {
             let cpid = child.processIdentifier
             usleep(200_000)
             let lc = LiveCard(id: "t", pid: cpid, start: Proc.bsd(cpid)?.start, card: Card(state: .working, headline: "", explanation: "", fixes: []), details: [])
@@ -428,6 +428,8 @@ public struct Fixture {
         }
         // each feature's own checks, from its own file (Fixtures+<Feature>.swift); see `suites`
         for suite in suites { review += suite(now) }
+        // last, once every check has run: nothing a check started is still running
+        review.append(noneLeftRunning())
         return quit + privacy + review + all(now).map { f in
             let c = Card.make(f.evidence, now: now, busySince: now.addingTimeInterval(-f.busyFor))
             var problems: [String] = []

@@ -174,7 +174,7 @@ extension Fixture {
         /// A child process of this selftest that sleeps for 20 seconds.
         func sleeper(_ path: String = "/bin/sleep") -> Process? {
             let s = Process(); s.executableURL = URL(fileURLWithPath: path); s.arguments = ["20"]
-            return (try? s.run()) != nil ? s : nil
+            return Fixture.start(s) ? s : nil
         }
 
         // 4. every action refuses it, whatever offered it: launchd (macOS's own) and this selftest (Cool Head)
@@ -253,7 +253,7 @@ extension Fixture {
         let scriptFile = folder + "/coolhead-test-sleep.sh"
         try? "sleep 20\n".write(toFile: scriptFile, atomically: true, encoding: .utf8)
         let s3 = Process(); s3.executableURL = URL(fileURLWithPath: "/bin/sh"); s3.arguments = [scriptFile]
-        if let s1 = sleeper(), let s2 = sleeper(), (try? s3.run()) != nil {
+        if let s1 = sleeper(), let s2 = sleeper(), Fixture.start(s3) {
             usleep(200_000)
             let (p1, p2, p3) = (s1.processIdentifier, s2.processIdentifier, s3.processIdentifier)
             let w = Watcher()
