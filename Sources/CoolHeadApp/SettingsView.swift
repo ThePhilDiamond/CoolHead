@@ -273,6 +273,9 @@ struct SettingSwitch: View {
 /// level means.
 struct IconStylePicker: View {
     @Binding var style: String
+    // the previews are drawn in the panel's own look: read here, so a switch of Appearance draws them again in the new one
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     static let levels: [(Watcher.Level, String)] = [(.good, "All good"), (.warning, "Needs a look"), (.issue, "Problem")]
     /// Each style's name, and how it shows the level besides color: both work without it, the badge by its shapes and the
     /// melting snowflake by its drawings, so each line says so.
@@ -300,7 +303,9 @@ struct IconStylePicker: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(IconStylePicker.levels, id: \.1) { level, _ in
-                        Image(nsImage: MenuIcon.image(level: level, style: key)).frame(width: 66, height: 22)
+                        Image(nsImage: MenuIcon.image(level: level, style: key, appearance: NSAppearance(
+                            named: AppearanceChoice.drawing(dark: scheme == .dark, highContrast: contrast == .increased))))
+                            .frame(width: 66, height: 22)
                     }
                 }
                 .padding(.vertical, 3).padding(.leading, 6)

@@ -12,7 +12,25 @@ extension Fixture {
         let names = AppearanceChoice.allCases.map { $0.appearance?.name.rawValue ?? "follows the Mac" }
         let namesOK = AppearanceChoice.system.appearance == nil && AppearanceChoice.light.appearance?.name == .aqua
             && AppearanceChoice.dark.appearance?.name == .darkAqua
+        // a picture drawn for a view takes the view's look, contrast included, each of the four its own
+        let combos = [(false, false), (true, false), (false, true), (true, true)]
+        let drawn = combos.map { AppearanceChoice.drawing(dark: $0.0, highContrast: $0.1) }
+        let drawnOK = drawn == [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]
+        // and drawing in it gives text color for that look, whichever look is current around it
+        func ink(_ name: NSAppearance.Name, around: NSAppearance.Name) -> CGFloat {
+            var white: CGFloat = -1
+            NSAppearance(named: around)?.performAsCurrentDrawingAppearance {
+                NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                    white = NSColor.labelColor.usingColorSpace(.deviceGray)?.whiteComponent ?? -1
+                }
+            }
+            return white
+        }
+        let darkInk = ink(.darkAqua, around: .aqua), lightInk = ink(.aqua, around: .darkAqua)
+        let inkOK = darkInk > 0.8 && lightInk >= 0 && lightInk < 0.2
         return [("appearance-choice", readOK && namesOK && AppearanceChoice.key == "appearance",
-                 "read \(read.joined(separator: " ")); looks \(names.joined(separator: ", "))")]
+                 "read \(read.joined(separator: " ")); looks \(names.joined(separator: ", "))"),
+                ("appearance-drawing-look", drawnOK && inkOK,
+                 "drawn in \(drawn.map(\.rawValue).joined(separator: ", ")); text color dark \(String(format: "%.2f", darkInk)) inside light, light \(String(format: "%.2f", lightInk)) inside dark")]
     }
 }

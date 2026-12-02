@@ -20,4 +20,16 @@ public enum AppearanceChoice: String, CaseIterable {
         case .dark: return NSAppearance(named: .darkAqua)
         }
     }
+
+    /// The look to draw a picture in for a view that is dark or light, with Increase contrast on or off: a picture drawn
+    /// in text color (the menu bar icon's previews on the Settings page) takes the view's own look this way, never
+    /// whichever look happens to be current while it draws, which is the window's look before a switch.
+    public static func drawing(dark: Bool, highContrast: Bool) -> NSAppearance.Name {
+        switch (dark, highContrast) {
+        case (false, false): return .aqua
+        case (true, false): return .darkAqua
+        case (false, true): return .accessibilityHighContrastAqua
+        case (true, true): return .accessibilityHighContrastDarkAqua
+        }
+    }
 }
