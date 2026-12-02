@@ -23,6 +23,8 @@ public enum Proc {
         public let pCoreSeconds: Double
         /// Memory the process is charged for, in bytes (what Activity Monitor calls Memory).
         public let footprint: UInt64
+        /// The most memory it has been charged for at any moment since it started, in bytes (the kernel keeps this).
+        public let peakFootprint: UInt64
         public let diskWritten: UInt64
         /// Energy used since start, in nanojoules.
         public let energyNJ: UInt64
@@ -198,7 +200,7 @@ public enum Proc {
         guard r == 0 else { return nil }
         let total = Double(ri.ri_user_time &+ ri.ri_system_time) * timebase / 1e9
         let pcore = Double(ri.ri_user_ptime &+ ri.ri_system_ptime) * timebase / 1e9
-        return Usage(cpuSeconds: total, pCoreSeconds: pcore, footprint: ri.ri_phys_footprint,
+        return Usage(cpuSeconds: total, pCoreSeconds: pcore, footprint: ri.ri_phys_footprint, peakFootprint: ri.ri_lifetime_max_phys_footprint,
                      diskWritten: ri.ri_diskio_byteswritten, energyNJ: ri.ri_energy_nj)
     }
 

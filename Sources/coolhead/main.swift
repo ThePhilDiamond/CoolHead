@@ -23,6 +23,9 @@ coolhead: explains what is keeping this Mac busy, hot or awake.
   coolhead network             what the Mac can say about its connection; add --test to run Apple's network test,
                                which also asks Cloudflare where websites see you (or --where for that alone)
   coolhead history             what used the most energy and why the Mac woke, from macOS's power log (about a week)
+  coolhead overhead            watches Cool Head's own CPU, memory and graphics-chip use for 5 minutes, beside its
+                               limits; --for <seconds> for longer, --app <path> to choose a copy, --check to fail
+                               past a limit
   coolhead selftest            checks every recorded example gives the card it should
   coolhead wording             every card's text, from the recorded examples, to read the wording in one place
                                (--verbose: as verbose mode shows them)
@@ -298,6 +301,68 @@ case "cards":
     } else {
         for line in Ranker.listText() { print(line) }
     }
+case "overhead":
+    // watches Cool Head's own programs, read from outside without touching them (see Overhead.swift); each line is
+    // printed as it comes, so a CI log shows the watch going
+    setvbuf(stdout, nil, _IOLBF, 0)
+    var seconds = 300.0, chosen: String?, check = false
+    var rest = Array(argv.dropFirst())
+    let overheadUsage = "Usage: coolhead overhead [--for <seconds>] [--app <path to Cool Head.app>] [--check]"
+    while !rest.isEmpty {
+        let a = rest.removeFirst()
+        if a == "--check" { check = true; continue }
+        guard ["--for", "--app"].contains(a), let v = rest.first else { print(overheadUsage); exit(2) }
+        rest.removeFirst()
+        if a == "--app" { chosen = Overhead.real(v) } else if let s = Double(v), s >= Overhead.every, s <= 7 * 86_400 { seconds = s } else {
+            print("--for needs a number of seconds, from \(Int(Overhead.every)) to a week (604800)."); exit(2)
+        }
+    }
+    let app: String
+    if let chosen {
+        guard Overhead.bundle(of: chosen + "/Contents/MacOS/Cool Head") != nil else { print("\(chosen) is not a Cool Head app."); exit(2) }
+        guard Overhead.apps(Overhead.running()).contains(chosen) else { print("Cool Head is not running from \(chosen)."); exit(1) }
+        app = chosen
+    } else {
+        let apps = Overhead.apps(Overhead.running())
+        guard apps.count == 1 else {
+            print(apps.isEmpty ? "Cool Head is not running." : "Several copies of Cool Head are running; choose one with --app:\n" + apps.map { "  " + $0 }.joined(separator: "\n"))
+            exit(apps.isEmpty ? 1 : 2)
+        }
+        app = apps[0]
+    }
+    let length = seconds.truncatingRemainder(dividingBy: 60) == 0 ? Fmt.duration(seconds) : String(format: "%g seconds", seconds)
+    print("Watching Cool Head at \(app) for \(length), reading it every \(Int(Overhead.every)) seconds.")
+    var watch = Overhead.Watch()
+    let began = ProcessInfo.processInfo.systemUptime
+    func since() -> Double { ProcessInfo.processInfo.systemUptime - began }
+    // whether a window was seen open since the reading before, this one included; a stretch counts as open if one was
+    var seenOpen = false, pids: [pid_t] = [], said = 0
+    while true {
+        // the time of day first: a program started after it is in this reading's list or counts whole at the next
+        let t = since(), wall = Date()
+        pids = Overhead.running()[app] ?? []
+        let openNow = Overhead.windowOpen(Set(pids))
+        let chip = GPU.reading()
+        let reading = Overhead.read(app: app, pids: pids, gpu: chip.connections, skipped: chip.skipped)
+        watch.add(reading.parts, unread: reading.unread, unreadApp: reading.unreadApp, time: t, wall: wall, open: seenOpen || openNow)
+        seenOpen = openNow
+        if Int(t / 60) > said, let a = watch.averageClosed {
+            said = Int(t / 60)
+            print("  after \(Fmt.duration(t)): \(String(format: "%.2f%%", a * 100)) of one core on average with the panel closed")
+        }
+        // done, or Cool Head has quit, which the verdict says
+        if t >= seconds || !watch.appAtEnd { break }
+        while since() < t + Overhead.every {
+            usleep(UInt32(min(Overhead.look, max(0.01, t + Overhead.every - since())) * 1_000_000))
+            if Overhead.windowOpen(Set(pids)) { seenOpen = true }
+        }
+    }
+    print("")
+    for line in watch.lines { print(line) }
+    print("Programs watched: " + (watch.appPIDs.sorted().map { "the app (pid \($0))" } + watch.otherPIDs.sorted().map { "\(Proc.path($0).map { ($0 as NSString).lastPathComponent } ?? "a helper") (pid \($0))" }).joined(separator: ", "))
+    print("Not counted: programs Cool Head runs for a moment, such as ps, as Activity Monitor does not count them either.")
+    for line in watch.verdict { print(line) }
+    exit(check && !watch.passes ? 1 : 0)
 case "selftest":
     let results = Fixture.runAll()
     for (id, ok, note) in results { print("\(ok ? "pass" : "FAIL")  \(id)  \(note)") }
