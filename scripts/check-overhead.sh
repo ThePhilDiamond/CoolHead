@@ -40,12 +40,15 @@ launch() {
 status=0
 echo "== The panel closed, from launch, for $CLOSED seconds"
 launch
+# what the watch will see: the app's windows on screen a few seconds in, each said to count as open or not
+(sleep 5; echo "Windows at 5 seconds:"; .build/release/coolhead overhead --app "$APP" --windows) &
 .build/release/coolhead overhead --app "$APP" --for "$CLOSED" --check || status=$?
 stop; APPPID=""; sleep 2
 
 echo "== The panel open with Whimsy on, for $OPEN seconds (no limit yet)"
 defaults write "$ID" whimsy -bool true
 launch COOLHEAD_OPEN_PANEL=1
+(sleep 5; echo "Windows at 5 seconds:"; .build/release/coolhead overhead --app "$APP" --windows) &
 # its figures only count if the panel really opened, which the watch sees as a window of Cool Head's on screen
 out=$(.build/release/coolhead overhead --app "$APP" --for "$OPEN" || true)
 echo "$out"
