@@ -39,8 +39,10 @@ enum CatalogueCard: ProcessCard {
         ]
         if let f = advice[k.id] { c.optionFacts["advice"] = f }
         c.optionFacts["lookup"] = OptionFacts(helps: "may say why it's taking longer than usual")
-        c.optionFacts["skip"] = OptionFacts(helps: "ends its load now", cost: "your latest changes wait for Time Machine's next backup",
-                                            whyNot: "your latest changes would then wait for Time Machine's next backup")
+        if k.id == "time-machine" {
+            c.optionFacts["skip"] = OptionFacts(helps: "ends the backup's load now", cost: "your latest changes wait for Time Machine's next backup",
+                                                whyNot: "your latest changes would then wait for Time Machine's next backup")
+        }
         let quitCost = ["docker-vm": "every container stops", "displaylink": "your DisplayLink screens go dark until it's running again"]
         if let cost = quitCost[k.id], let app = e.quittableApp {
             c.optionFacts["quit"] = OptionFacts(helps: "ends \(app)'s load completely", cost: cost)

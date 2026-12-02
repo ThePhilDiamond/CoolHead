@@ -99,7 +99,7 @@ extension Fixture {
         for (name, c) in [("usual", usualTM), ("long", longTM), ("with a build folder", fedTM)] {
             guard let f = skip(c) else { skipWrong.append("\(name): not offered"); continue }
             if f.recommended || c.recommended?.id == "skip" { skipWrong.append("\(name): recommended") }
-            guard case .guide(let steps) = f.kind, steps.first?.contains("Skip This Backup") == true else { skipWrong.append("\(name): not Time Machine's own steps"); continue }
+            guard case .guide(let steps) = f.kind, steps.count == 2, steps[0].contains("Skip This Backup"), steps[1].contains("Show in Menu Bar") else { skipWrong.append("\(name): not Time Machine's own steps"); continue }
         }
         if fedTM.recommended?.id != "backup" { skipWrong.append("with a build folder: recommends \(fedTM.recommended?.id ?? "none")") }
         if skip(quietCard) != nil { skipWrong.append("quiet: offered") }
