@@ -2206,6 +2206,8 @@ struct FrozenLine: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: item.icon).frame(width: 18)
                     .foregroundStyle(item.due ? (whimsy ? Ink.warnOnFrost : Ink.warnText) : Ink.text)
+                    // on the frost, a due line's icon on a disc of the ice's color: a corner fern can reach under it
+                    .background { if whimsy && item.due { Circle().fill(IceTint.color).padding(-2) } }
                 Text(item.line).font(.callout.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
@@ -3199,9 +3201,10 @@ enum Ink {
     /// 5.6:1 on a tile's gray, and 4.6:1 on the ice of Managed by Cool Head (the earlier #A15C00 was 4.3:1 on a tile and
     /// 3.5:1 on the ice, review of 1 December 2026).
     static let warnText = dynamic(0x8A4B00, 0xFFB04D)
-    /// Warning words on the frost of Managed by Cool Head, with Whimsy on: light #7A4200, deeper than `warnText`, which
-    /// falls to 4.3:1 on the ice where the frost's texture lies behind a stroke; this is 5.1:1 or more there, and dark
-    /// #FFB04D 4.8:1 (coolhead-test-dueline, measured glyph by glyph, 1 December 2026).
+    /// Warning words on the frost of Managed by Cool Head, with Whimsy on: light #7A4200, deeper than `warnText`, which is
+    /// 4.6:1 on the ice; this is 5.5:1 on the ice, and the frost's white only raises it. Dark #FFB04D is 4.8:1 on the ice,
+    /// and the frost's white lowers it, so where the texture reaches a warning (a due line's icon, a failed action's message)
+    /// it sits on the ice's own color (measured at widths 300 to 440, 1 December 2026, coolhead-test-dueline).
     static let warnOnFrost = dynamic(0x7A4200, 0xFFB04D)
     /// Green words and symbols on the panel, for the fine level (NetworkView.ink): light #1A6E2E, 5.3:1 or more even on
     /// a tile's gray, where macOS's green measured 2.2:1 on white; dark, macOS's own #30D158, 5.5:1 or more on the card.
