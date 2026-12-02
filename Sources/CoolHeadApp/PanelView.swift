@@ -2068,7 +2068,7 @@ struct FrozenList: View {
     /// the words keep the width they had.
     static let inset: CGFloat = 24
     /// Room below the last line, past the frost's foot: its haze and specks reach about 25 points up, so the words sit
-    /// clear of them, 30 points up (8 of the line's own and 20 more), the same with Whimsy on or off so switching it never
+    /// clear of them, 28 points up (8 of the line's own and 20 more; 32 in the single list), the same with Whimsy on or off so switching it never
     /// moves the page. At 10 more, the last line's words in dark mode measured as low as 1:1 where the frost lay behind
     /// them (1 December 2026).
     static let foot: CGFloat = 20
@@ -2676,13 +2676,13 @@ struct Frost: View {
             }
             // the corners, where frost gathers: several ferns fanning out from each
             let q: CGFloat = .pi / 4
-            let corners: [(CGFloat, CGFloat, CGFloat)] = [(3, 3, q), (w - 3, 3, 3 * q), (w - 3, h - 3, -3 * q), (3, h - 3, -q)]
-            for (cx, cy, diag) in corners {
+            let corners: [(CGFloat, CGFloat, CGFloat, Bool)] = [(3, 3, q, false), (w - 3, 3, 3 * q, false), (w - 3, h - 3, -3 * q, true), (3, h - 3, -q, true)]
+            for (cx, cy, diag, bottom) in corners {
                 for k in 0..<st.cornerFerns {
                     let fan: CGFloat = CGFloat(k) / CGFloat(max(st.cornerFerns - 1, 1)) - 0.5
                     let spread: CGFloat = fan * 1.3 + (rnd() - 0.5) * 0.3
                     fern(from: CGPoint(x: cx + (rnd() - 0.5) * 6, y: cy + (rnd() - 0.5) * 6), angle: diag + spread,
-                         length: range(st.cornerLength) * scale * (cy > h / 2 ? 0.55 : 1), curl: (rnd() - 0.5) * st.curl)
+                         length: range(st.cornerLength) * scale * (bottom ? 0.55 : 1), curl: (rnd() - 0.5) * st.curl)
                 }
             }
             // one or two that reach further in, from the sides or the top (never the bottom, where text sits)
