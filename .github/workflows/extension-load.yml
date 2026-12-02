@@ -24,14 +24,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      # Chrome for Testing, the current stable one, from Google's own list; branded Chrome no longer loads an unpacked
-      # extension from the command line
+        with:
+          persist-credentials: false
+      # Chrome for Testing at one version, from Google's own store, so a new Chrome never changes the figures by itself;
+      # branded Chrome no longer loads an unpacked extension from the command line. Moved on by hand.
       - name: Get Chrome for Testing
+        env:
+          CFT_VERSION: 158.0.8127.91
         run: |
-          url=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json \
-            | python3 -c 'import json, sys; d = json.load(sys.stdin)["channels"]["Stable"]; print(next(x["url"] for x in d["downloads"]["chrome"] if x["platform"] == "linux64"))')
-          curl -fsSL "$url" -o "$RUNNER_TEMP/chrome.zip"
+          curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/$CFT_VERSION/linux64/chrome-linux64.zip" -o "$RUNNER_TEMP/chrome.zip"
           unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP/cft"
+          "$RUNNER_TEMP/cft/chrome-linux64/chrome" --version
           echo "CFT=$RUNNER_TEMP/cft/chrome-linux64/chrome" >> "$GITHUB_ENV"
       - name: Run Cool Head for Chrome for 5 minutes and check its CPU
         working-directory: Extension/chrome

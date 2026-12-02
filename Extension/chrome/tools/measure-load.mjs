@@ -18,8 +18,8 @@ const ID = 'idncmcjhcnoknfiomdkjidgmjkglmghl';
 const CFT = process.env.CFT;
 const [scratchArg, secondsArg = '300', tabsArg = '10'] = process.argv.slice(2);
 const SECONDS = Number(secondsArg), TABS = Number(tabsArg);
-if (!CFT || !scratchArg || !(SECONDS >= 60) || !(TABS >= 1)) {
-  console.error('Usage: CFT=<Chrome for Testing binary> node tools/measure-load.mjs <scratch folder> [seconds, 60 or more] [tabs]');
+if (!CFT || !scratchArg || !Number.isFinite(SECONDS) || SECONDS < 60 || !Number.isInteger(TABS) || TABS < 1 || TABS > 50) {
+  console.error('Usage: CFT=<Chrome for Testing binary> node tools/measure-load.mjs <scratch folder> [seconds, 60 or more] [tabs, 1 to 50]');
   process.exit(2);
 }
 const SCRATCH = path.resolve(scratchArg);
@@ -29,8 +29,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function limit(name) {
   const m = fs.readFileSync(path.join(ROOT, 'Sources/CoolHeadCore/Overhead.swift'), 'utf8')
     .match(new RegExp(`public static let ${name} = ([0-9.]+)\\s*$`, 'm'));
-  if (!m) { console.error(`Could not read ${name} from Overhead.swift.`); process.exit(1); }
-  return Number(m[1]);
+  const v = m ? Number(m[1]) : NaN;
+  if (!Number.isFinite(v) || v <= 0) { console.error(`Could not read ${name} from Overhead.swift.`); process.exit(1); }
+  return v;
 }
 const AVERAGE = limit('averageCPU'), MINUTE = limit('minuteCPU');
 
@@ -61,7 +62,7 @@ const chrome = spawn(CFT, [`--user-data-dir=${data}`, `--load-extension=${EXT}`,
 // Chrome and every process it starts are in a group of their own, so all of them end with it
 const quit = () => { try { process.kill(-chrome.pid, 'SIGKILL'); } catch { /* gone */ } server.close(); };
 process.on('exit', quit);
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { quit(); process.exit(130); });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { quit(); process.exit(130); });
 
 async function waitFor(what, fn, ms = 30000) {
   const end = Date.now() + ms;
@@ -108,7 +109,10 @@ for (let i = 0; i < TABS; i++) tabs.push(await json(`/json/new?${encodeURICompon
 const readings = [];           // { t, used }: CPU seconds the extension had used since the first reading
 const last = new Map();        // pid -> its CPU seconds when last read
 const seen = new Set();
-let used = 0, unread = 0, peak = 0, memory = 0, front = 0, next = 0;
+// unread: readings where a process of the extension was running but could not be read; one that ended between the list
+// and its reading is gone, not unread, as when the extension's process starts again
+let used = 0, unread = 0, peak = 0, memory = 0, front = 0, next = 0, lastFound = false;
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const began = performance.now();
 for (;;) {
   const t = (performance.now() - began) / 1000;
@@ -116,16 +120,17 @@ for (;;) {
   let mem = 0;
   for (const pid of pids) {
     const u = usage(pid);
-    if (!u || !Number.isFinite(u.cpu) || !Number.isFinite(u.memory)) { unread++; continue; }
+    if (!u || !Number.isFinite(u.cpu) || !Number.isFinite(u.memory)) { if (alive(pid)) unread++; continue; }
     // one read before counts what it used since; one new after the first reading counts all it used
     if (last.has(pid)) used += Math.max(0, u.cpu - last.get(pid)); else if (readings.length) used += u.cpu;
     last.set(pid, u.cpu);
     seen.add(pid);
     mem += u.memory;
-    peak = Math.max(peak, u.peak, u.memory);
   }
+  // the most at once: the processes' memory added up at each reading
   memory = mem;
-  if (pids.length === 0) unread++;
+  peak = Math.max(peak, mem);
+  lastFound = pids.length > 0;
   readings.push({ t, used });
   if (t >= SECONDS) break;
   if (t >= next) { await json(`/json/activate/${tabs[front++ % tabs.length].id}`).catch(() => null); next += 15; }
@@ -146,7 +151,8 @@ console.log(`CPU on average: ${pct(average)} of one core (limit ${limitPct(AVERA
 console.log(`CPU in its busiest minute: ${minute === null ? 'not measured' : pct(minute)} of one core (limit ${limitPct(MINUTE)})`);
 console.log(`Memory (resident): ${mb(memory)} now, ${mb(peak)} at its highest (no limit yet)`);
 const why = seen.size === 0 ? 'no extension process was found.'
-  : unread ? `${unread} readings could not read the extension's process.`
+  : !lastFound ? 'the extension had no process at the last reading.'
+    : unread ? `${unread} readings could not read the extension's process.`
     : minute === null ? 'it was watched for under a minute.' : null;
 if (why) { console.log(`Not judged: ${why}`); process.exit(1); }
 const over = [average >= AVERAGE && `CPU on average ${pct(average)}`, minute >= MINUTE && `CPU in its busiest minute ${pct(minute)}`].filter(Boolean);
