@@ -331,9 +331,7 @@ enum MenuIcon {
     static var drawingLight: Bool { NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .aqua }
     /// The drops and puddle: deeper in the light look, where the ice blue alone was 1.8:1 (see IconInk).
     static var iceInk: NSColor { drawingLight ? ink(IconInk.iceOnLight) : ice }
-    static func ink(_ c: UInt32) -> NSColor {
-        NSColor(srgbRed: CGFloat(c >> 16 & 255) / 255, green: CGFloat(c >> 8 & 255) / 255, blue: CGFloat(c & 255) / 255, alpha: 1)
-    }
+    static func ink(_ c: UInt32) -> NSColor { IconInk.color(c) }
 
     /// The snowflake's spokes; `keep` chooses which spokes are drawn, and `length` how much of each.
     static func flake(center c: NSPoint, r: CGFloat, color: NSColor = .labelColor, width: CGFloat = 1.4, keep: (Int) -> CGFloat = { _ in 1 }) {
@@ -424,7 +422,7 @@ enum MenuIcon {
         f.close()
         NSGradient(colors: [NSColor.systemRed, NSColor.systemOrange, NSColor(srgbRed: 1, green: 0.78, blue: 0.2, alpha: 1)])!.draw(in: f, angle: 90)
         // in the light look the flame's yellow top was 1.3:1, so it gets a dark red edge (see IconInk)
-        if drawingLight { ink(IconInk.flameEdgeOnLight).setStroke(); f.lineWidth = 0.8; f.stroke() }
+        if drawingLight { IconInk.strokeInside(f, color: ink(IconInk.flameEdgeOnLight), width: 1.0) }
         flake(center: NSPoint(x: 10, y: 6.6), r: 4.3, color: .white, width: 1.1)
     }
 
@@ -516,12 +514,7 @@ enum Badge {
     }
 
     static func color(_ level: Watcher.Level) -> NSColor {
-        // a deeper, more vivid yellow than macOS's systemYellow, which looks pale on a light menu bar
-        switch level {
-        case .good: return .systemGreen
-        case .warning: return NSColor(srgbRed: 1.0, green: 0.74, blue: 0.0, alpha: 1)
-        case .issue: return .systemRed
-        }
+        IconInk.badgeColor(level)
     }
 
     /// The panel's version, as SF Symbols with the same shapes.
@@ -536,7 +529,7 @@ extension NSBezierPath {
         if MenuIcon.drawingLight {
             // in the light look a firm edge in a dark shade of the badge's own color carries the contrast (the yellow
             // alone was 1.4:1), so the color still says the level (see IconInk)
-            MenuIcon.ink(IconInk.edgeOnLight(level)).setStroke(); lineWidth = 1.0; stroke()
+            IconInk.strokeInside(self, color: MenuIcon.ink(IconInk.edgeOnLight(level)))
         } else {
             // a fine dark edge, as before, in the dark look, where the colors already stand out
             NSColor.black.withAlphaComponent(0.45).setStroke(); lineWidth = 0.6; stroke()
