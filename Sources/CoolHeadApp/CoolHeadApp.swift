@@ -104,6 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if (!UserDefaults.standard.bool(forKey: "welcomed") || WhatsNew.pending != nil) && ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT"] == nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
         }
+        // for measuring the panel's own load on CI (scripts/check-overhead.sh): open it under the icon at launch and leave
+        // it open, as nobody there clicks elsewhere (COOLHEAD_OPEN_PANEL=1)
+        if ProcessInfo.processInfo.environment["COOLHEAD_OPEN_PANEL"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
+        }
         // for testing the whole update path: check and install at launch (COOLHEAD_UPDATE_TEST=1)
         if ProcessInfo.processInfo.environment["COOLHEAD_UPDATE_TEST"] != nil {
             Task { await Updater.shared.check(quiet: false); if case .available = Updater.shared.phase { await Updater.shared.install() } }
