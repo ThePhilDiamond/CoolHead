@@ -7,11 +7,9 @@ import Foundation
 extension Overhead {
     public enum Size {
         /// Every regular file in the app, in bytes, as Finder counts them. A link is not followed, so nothing outside the
-        /// app is counted. Nil when the app is not there or any part of it cannot be read: a size missing a part would be
-        /// short, and a short size would pass.
+        /// app is counted. Nil when the app is not there or any part of it cannot be read (a path that is missing, or is a
+        /// file, is an error to the walk too): a size missing a part would be short, and a short size would pass.
         public static func appBytes(_ path: String) -> UInt64? {
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else { return nil }
             var failed = false
             let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
             guard let walk = FileManager.default.enumerator(at: URL(fileURLWithPath: path), includingPropertiesForKeys: keys, options: [],

@@ -368,7 +368,7 @@ case "size":
     // the built app and the packaged extension, as installed, beside the size limit (see Overhead+Size.swift)
     let parts = Array(argv.dropFirst())
     guard parts.count == 2 else { print("Usage: coolhead size <path to Cool Head.app> <path to the extension's zip>"); exit(2) }
-    guard let app = Overhead.Size.appBytes(parts[0]) else { print("Could not read every file in \(parts[0])."); exit(1) }
+    guard let app = Overhead.Size.appBytes(parts[0]) else { print("\(parts[0]) is not there as a folder, or part of it could not be read."); exit(1) }
     guard let zip = FileManager.default.contents(atPath: parts[1]), let ext = Overhead.Size.zipContents(zip) else {
         print("Could not read \(parts[1]) as a zip."); exit(1)
     }
