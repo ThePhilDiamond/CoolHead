@@ -6,7 +6,8 @@ import CoolHeadCore
 /// lake's pencil-and-watercolor style: snowy mountains far off with their faces away from the sun in shadow, a blue ridge,
 /// and green rolling hills, each layer paler toward its foot as mist settles; tall white turbines on the crests, small on
 /// the far ridge and tall on the near hills, starting one after another and coming up to a slow, steady turn; wind curls
-/// and two birds drifting across; the sun high, or a crescent moon. Moved by Core Animation (WindLayers), so the app does
+/// and two birds drifting across; clouds at different heights and depths, the far ones low among the peaks and passing
+/// behind them, the near ones higher, larger, and faster; the sun high, or a crescent moon. Moved by Core Animation (WindLayers), so the app does
 /// no work per frame; it runs only while the panel is open, and stands still, drawn once, with Reduce motion on and in a
 /// screenshot.
 struct WindScene: View {
@@ -46,15 +47,17 @@ struct WindScene: View {
         var warm: Color { dark ? Color(red: 0.86, green: 0.90, blue: 0.98) : Color(red: 0.96, green: 0.62, blue: 0.20) }
         var tower: Color { dark ? Color(white: 0.74) : .white }
         var ink: Color { dark ? Color(white: 0.46) : Color(white: 0.38) }
+        var cloud: Color { dark ? Color(red: 0.66, green: 0.69, blue: 0.76) : .white }
+        var cloudLine: Color { dark ? Color(white: 0.78).opacity(0.45) : Color(white: 0.38).opacity(0.34) }
     }
 
     /// The layers of land, from the back.
     static let layers: [WindRule.Layer] = [.ridge, .backHills, .frontHills]
 
-    /// What stands still, in order from the back: the sky (with the sun or moon and the mountains), then for each layer
-    /// of land its land and its turbines' towers, and, over its turbines' rotors, its pines. Drawn once, as images, while
-    /// the scene moves (WindLayers).
-    enum Piece: Equatable { case sky, land(WindRule.Layer), pines(WindRule.Layer) }
+    /// What stands still, in order from the back: the sky (with the sun or moon), the mountains (in front of the far
+    /// clouds), then for each layer of land its land and its turbines' towers, and, over its turbines' rotors, its pines.
+    /// Drawn once, as images, while the scene moves (WindLayers).
+    enum Piece: Equatable { case sky, mountains, land(WindRule.Layer), pines(WindRule.Layer) }
     static func draw(_ c: inout GraphicsContext, size: CGSize, k: Palette, piece: Piece) {
         let W = size.width, H = size.height
         guard W > 0, H > 0 else { return }
@@ -63,6 +66,7 @@ struct WindScene: View {
         case .sky:
             kit.sky()
             let sun = WindRule.sun(width: W, height: H); kit.sun(CGPoint(x: sun.x, y: sun.y))
+        case .mountains:
             kit.mountains(WindRule.mountains(width: W, height: H))
         case .land(let layer):
             kit.land(layer)
@@ -79,6 +83,9 @@ struct WindScene: View {
         guard W > 0, H > 0 else { return }
         let kit = Kit(c: c, W: W, H: H, k: k)
         draw(&c, size: size, k: k, piece: .sky)
+        for cl in WindRule.clouds where !cl.near { kit.cloud(cl, at: t) }
+        draw(&c, size: size, k: k, piece: .mountains)
+        for cl in WindRule.clouds where cl.near { kit.cloud(cl, at: t) }
         kit.wind(t)
         for layer in layers {
             draw(&c, size: size, k: k, piece: .land(layer))
@@ -104,6 +111,39 @@ struct WindScene: View {
             return blade
         }
         return (blades, Path(ellipseIn: CGRect(x: -h * 0.035, y: -h * 0.035, width: h * 0.07, height: h * 0.07)), h > 30 ? 0.7 : 0.5)
+    }
+
+    /// A cloud's size in points, and its outline around its middle: a flat-bottomed heap of round puffs, the tallest a
+    /// little left of the middle.
+    static func cloudSize(_ cl: WindRule.Cloud, height H: Double) -> CGSize { CGSize(width: cl.width * H, height: cl.width * H * WindRule.cloudDepth) }
+    static func cloudShape(_ size: CGSize) -> (body: Path, puffs: [CGRect], base: CGRect) {
+        let w = size.width, h = size.height, baseY = h * 0.5
+        // puffs as (center along the width, radius), both shares of the width, sitting on the flat base
+        let puffs = [(-0.34, 0.14), (-0.15, 0.22), (0.08, 0.25), (0.29, 0.17)].map { (x: Double, r: Double) -> CGRect in
+            let R = r * w, cy = baseY - R * 0.62; return CGRect(x: x * w - R, y: cy - R, width: 2 * R, height: 2 * R)
+        }
+        let base = CGRect(x: -w * 0.47, y: baseY - h * 0.42, width: w * 0.94, height: h * 0.42)
+        var body = Path()
+        for p in puffs { body.addEllipse(in: p) }
+        body.addRoundedRect(in: base, cornerSize: CGSize(width: h * 0.2, height: h * 0.2))
+        // nothing below the flat base
+        var cut = Path(); cut.addRect(CGRect(x: -w, y: -h * 2, width: 2 * w, height: h * 2 + baseY)); return (body.intersection(cut), puffs, base)
+    }
+
+    /// A cloud drawn around its middle at the origin (the Canvas picture and the moving layer's image the same).
+    static func drawCloud(_ g: GraphicsContext, _ cl: WindRule.Cloud, size: CGSize, k: Palette) {
+        let (body, puffs, base) = cloudShape(size), a = cl.near ? 1.0 : 0.6, h = size.height
+        var soft = g; soft.addFilter(.blur(radius: max(0.6, h * 0.04)))
+        soft.fill(body, with: .color(k.cloud.opacity((k.dark ? 0.5 : 0.92) * a)))
+        var under = g; under.clip(to: body); under.addFilter(.blur(radius: max(1, h * 0.12)))
+        under.fill(body, with: .linearGradient(Gradient(colors: [k.far.opacity(0), k.far.opacity((k.dark ? 0.22 : 0.34) * a)]), startPoint: CGPoint(x: 0, y: -h * 0.3), endPoint: CGPoint(x: 0, y: h * 0.5)))
+        // a pencil line over the tops of the puffs only: each puff's edge where no other puff or the base covers it
+        for (i, p) in puffs.enumerated() {
+            var o = g
+            for (j, q) in puffs.enumerated() where j != i { o.clip(to: Path(ellipseIn: q), options: .inverse) }
+            o.clip(to: Path(CGRect(x: base.minX - h, y: base.minY + h * 0.06, width: base.width + 2 * h, height: h * 2)), options: .inverse)
+            o.stroke(Path(ellipseIn: p), with: .color(k.cloudLine.opacity(a)), style: StrokeStyle(lineWidth: h > 20 ? 0.8 : 0.6, lineCap: .round))
+        }
     }
 
     /// The wind: three curls drifting left to right, and two birds gliding across, flapping and bobbing.
@@ -261,6 +301,14 @@ struct WindScene: View {
             c.fill(p, with: .color(k.pine.opacity(0.85))); pencil(p, k.pine, 0.6, 0.5)
         }
 
+        /// Cloud `cl` where it is at `t` seconds: a soft wash, pale, deeper on its underside, with a faint pencil line
+        /// over its puffs; far clouds fainter, as if through more air.
+        func cloud(_ cl: WindRule.Cloud, at t: Double) {
+            let at = WindRule.cloudCenter(cl, at: t, width: W, height: H)
+            var g = c; g.translateBy(x: at.x, y: at.y)
+            WindScene.drawCloud(g, cl, size: WindScene.cloudSize(cl, height: H), k: k)
+        }
+
         /// Wind at `t` seconds: three curls drifting left to right, and two birds gliding across, in the sky above the
         /// mountains.
         func wind(_ t: Double) {
@@ -291,6 +339,9 @@ struct WindLayers: LayerScene {
             scene.addSublayer(SceneLayers.image(size: size, scale: scale) { c, s in for p in pieces { WindScene.draw(&c, size: s, k: k, piece: p) } })
         }
         flush()
+        clouds(scene, near: false, k: k, W: W, H: H, scale: scale)
+        pending.append(.mountains); flush()
+        clouds(scene, near: true, k: k, W: W, H: H, scale: scale)
         wind(scene, k: k, W: W, H: H)
         for layer in WindScene.layers {
             pending.append(.land(layer))
@@ -338,6 +389,19 @@ struct WindLayers: LayerScene {
                              : SceneLayers.shape(r.hub, fill: k.tower, stroke: k.ink.opacity(0.9), width: 0.6)
             disc.position = faint ? CGPoint(x: hub.at.x + 0.5, y: hub.at.y - 0.35) : hub.at
             into.addSublayer(disc)
+        }
+    }
+
+    /// The clouds, far or near: each drawn once as a picture and slid steadily across, from where WindRule puts it at
+    /// the scene's start.
+    func clouds(_ into: CALayer, near: Bool, k: WindScene.Palette, W: Double, H: Double, scale: CGFloat) {
+        for cl in WindRule.clouds where cl.near == near {
+            let size = WindScene.cloudSize(cl, height: H), pad = 4.0, box = CGSize(width: size.width + 2 * pad, height: size.height + 2 * pad)
+            let l = SceneLayers.image(size: box, scale: scale) { c, s in var g = c; g.translateBy(x: s.width / 2, y: s.height / 2); WindScene.drawCloud(g, cl, size: size, k: k) }
+            let at = WindRule.cloudCenter(cl, at: 0, width: W, height: H), J = WindRule.cloudJourney(cl, width: W, height: H), from = -(cl.width * H + 8) / 2
+            l.position = CGPoint(x: at.x, y: at.y)
+            l.add(SceneLayers.slide("position.x", from: from, to: from + J, period: J / cl.speed, phase: (at.x - from) / cl.speed), forKey: "drift")
+            into.addSublayer(l)
         }
     }
 

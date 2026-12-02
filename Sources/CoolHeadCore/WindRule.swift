@@ -128,6 +128,25 @@ public enum WindRule {
         return k.ramped + (t - k.delay - spinUp) * 2 * .pi / k.turn
     }
 
+    /// A cloud drifting left to right: how high its middle is (a share of the height), its width (a share of the height,
+    /// so it keeps its size beside the hills in a short box), how fast it drifts in points a second, where it is at the
+    /// scene's start (a share of its whole journey), and whether it passes behind the mountains (far) or in front of
+    /// them (near). Far clouds sit low among the peaks, small, pale, and slow; near ones high, large, and faster.
+    public struct Cloud: Sendable { public let y, width, speed, start: Double; public let near: Bool }
+    public static let clouds = [
+        Cloud(y: 0.27, width: 0.20, speed: 1.6, start: 0.22, near: false), Cloud(y: 0.31, width: 0.15, speed: 1.2, start: 0.70, near: false),
+        Cloud(y: 0.21, width: 0.32, speed: 3.0, start: 0.47, near: true), Cloud(y: 0.16, width: 0.46, speed: 4.6, start: 0.05, near: true),
+    ]
+    /// A cloud's height as a share of its width.
+    public static let cloudDepth = 0.42
+    /// How far a cloud travels before it starts over: from just out of view at the left to just out of view at the right.
+    public static func cloudJourney(_ c: Cloud, width w: Double, height h: Double) -> Double { w + c.width * h + 8 }
+    /// Where cloud `c`'s middle is at `t` seconds, in points: drifting right, and in again from the left.
+    public static func cloudCenter(_ c: Cloud, at t: Double, width w: Double, height h: Double) -> Point {
+        let J = cloudJourney(c, width: w, height: h), along = (c.start * J + t * c.speed).truncatingRemainder(dividingBy: J)
+        return Point(x: along - (c.width * h + 8) / 2, y: c.y * h)
+    }
+
     /// Pines at the foot of the hills (fractions of the width, a layer, and a seed for their heights).
     public static let pines: [(x: Double, layer: Layer)] = [0.02, 0.06, 0.09, 0.13, 0.84, 0.90, 0.93, 0.97].map { ($0, .frontHills) }
         + [0.48, 0.52, 0.55, 0.60].map { ($0, .backHills) }

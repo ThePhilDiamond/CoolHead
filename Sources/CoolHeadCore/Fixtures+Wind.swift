@@ -36,6 +36,34 @@ extension Fixture {
         } }
         review.append(("wind-sun-clear", hidden.isEmpty, hidden.isEmpty ? "the sun and the moon clear the mountains and the faded top" : hidden.prefix(3).joined(separator: "; ")))
 
+        // the clouds: each in the sky, its middle under the soft top and its underside above the ridge; it drifts in from
+        // wholly out of view at the left to wholly out of view at the right and starts over without a jump; and the near
+        // ones, which pass in front of the mountains, are larger and faster than the far ones, which pass behind them
+        var cloudy: [String] = []
+        for w in [300.0, 383, 460] { for h in WindRule.checkedHeights {
+            let ridgeTop = stride(from: 0.0, through: w, by: 2).map { WindRule.crest(.ridge, $0, width: w, height: h) }.min() ?? h
+            for (i, cl) in WindRule.clouds.enumerated() {
+                let half = cl.width * h / 2, J = WindRule.cloudJourney(cl, width: w, height: h)
+                let first = WindRule.cloudCenter(cl, at: 0, width: w, height: h)
+                if first.y < WindRule.fade * h { cloudy.append("\(Int(w))x\(Int(h)) cloud \(i)'s middle in the faded top") }
+                if first.y + half * WindRule.cloudDepth > ridgeTop { cloudy.append("\(Int(w))x\(Int(h)) cloud \(i) below the ridge") }
+                // where it starts over, it leaves wholly out of view at the right and comes in wholly out of view at the left
+                var last = first.x, wrapped = false
+                for n in 1...Int(J / cl.speed * 20) + 20 {
+                    let x = WindRule.cloudCenter(cl, at: Double(n) / 20, width: w, height: h).x
+                    if x < last { wrapped = true; if last - half < w - 0.5 || x + half > 0.5 { cloudy.append("\(Int(w))x\(Int(h)) cloud \(i) starts over in view") } }
+                    last = x
+                }
+                if !wrapped { cloudy.append("cloud \(i) never starts over") }
+                for t in stride(from: 0.0, to: 200, by: 7.3) {
+                    let a = WindRule.cloudCenter(cl, at: t, width: w, height: h).x, b = WindRule.cloudCenter(cl, at: t + J / cl.speed, width: w, height: h).x
+                    if abs(a - b) > 1e-6 { cloudy.append("cloud \(i) jumps after its journey"); break }
+                }
+            }
+        } }
+        for n in WindRule.clouds where n.near { for f in WindRule.clouds where !f.near && (n.width <= f.width || n.speed <= f.speed) { cloudy.append("a near cloud no larger or faster than a far one") } }
+        review.append(("wind-clouds-drift", cloudy.isEmpty, cloudy.isEmpty ? "four clouds in the sky, drifting wholly out of view and in again without a jump; the near ones larger and faster than the far ones" : Array(Set(cloudy)).sorted().prefix(3).joined(separator: "; ")))
+
         // each turbine is at rest until its delay, then turns ever forward, smoothly, easing up to the steady pace and never
         // past it; all are turning by the time the scene holds still for Reduce motion
         var spin: [String] = []
