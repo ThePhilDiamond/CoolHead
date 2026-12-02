@@ -6,7 +6,7 @@ import ServiceManagement
 import SwiftUI
 import UserNotifications
 
-@main
+/// Started by the launcher (Sources/CoolHeadAppLauncher) through CoolHeadLaunch.
 struct CoolHeadApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
 
