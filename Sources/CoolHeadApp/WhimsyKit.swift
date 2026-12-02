@@ -158,7 +158,8 @@ struct Sparkles: View {
     }
 }
 
-/// The confetti when Whimsy is turned on (Whimsy.Confetti): a burst from the switch, then a rain, gone in 2.6 seconds.
+/// The confetti when Whimsy is turned on (Whimsy.Confetti): a burst from the switch, then a rain, gone in 2.6 seconds;
+/// each piece a dab of watercolor, soft-edged, uneven, and see-through, with a faint rim where the paint pooled.
 struct ConfettiView: View {
     let start: Date
     /// The six colors, the network ring's rainbow.
@@ -168,16 +169,33 @@ struct ConfettiView: View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
             let t = WhimsySnapshot.t ?? tl.date.timeIntervalSince(start)
             Canvas { c, size in
-                for piece in Whimsy.Confetti.pieces(at: t, width: size.width, height: size.height) {
-                    var p = c
-                    p.translateBy(x: piece.x, y: piece.y); p.rotate(by: .radians(piece.angle)); p.scaleBy(x: piece.flip, y: 1)
-                    p.fill(Path(CGRect(x: -piece.width / 2, y: -piece.height / 2, width: piece.width, height: piece.height)),
-                           with: .color(Self.colors[piece.color].opacity(piece.opacity)))
+                let pieces = Whimsy.Confetti.pieces(at: t, width: size.width, height: size.height)
+                let dabs = pieces.enumerated().map { Self.dab($1, $0) }
+                // the washes all in one softened layer, so the softening is one pass, not one a piece; then the rims
+                c.drawLayer { soft in
+                    soft.addFilter(.blur(radius: 0.9))
+                    for (piece, dab) in zip(pieces, dabs) { soft.fill(dab, with: .color(Self.colors[piece.color].opacity(0.45 * piece.opacity))) }
                 }
+                for (piece, dab) in zip(pieces, dabs) { c.stroke(dab, with: .color(Self.colors[piece.color].opacity(0.35 * piece.opacity)), lineWidth: 0.6) }
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// One dab of paint where the piece is: an uneven oval, turned as the piece turns and narrowing as it flips.
+    static func dab(_ piece: Whimsy.Confetti.Piece, _ i: Int) -> Path {
+        let w = piece.width * 1.6, h = piece.height * 1.1, n = 7
+        var blob = Path()
+        for k in 0...n {
+            let a = Double(k) / Double(n) * 2 * .pi, wobble = 1 + 0.18 * sin(a * 3 + Double(i))
+            let pt = CGPoint(x: cos(a) * w / 2 * wobble, y: sin(a) * h / 2 * wobble)
+            if k == 0 { blob.move(to: pt) } else { blob.addLine(to: pt) }
+        }
+        blob.closeSubpath()
+        return blob.applying(CGAffineTransform(scaleX: 0.6 + 0.4 * abs(piece.flip), y: 1)
+            .concatenating(CGAffineTransform(rotationAngle: piece.angle))
+            .concatenating(CGAffineTransform(translationX: piece.x, y: piece.y)))
     }
 }
 
