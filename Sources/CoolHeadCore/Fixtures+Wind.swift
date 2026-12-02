@@ -55,6 +55,17 @@ extension Fixture {
             if abs(top - WindRule.steady) > 0.01 { spin.append("turbine \(i) never reached its steady turn (\(top))") }
             if t.delay + WindRule.spinUp > WindRule.still { spin.append("turbine \(i) not turning steadily by the still moment") }
         }
+        // the rotors' Core Animation keys put the blades where the rule does, at every moment, for every turbine: so the
+        // turning scene and its still picture (a screenshot, Reduce motion) agree
+        var keyed: [String] = []
+        for (i, t) in WindRule.turbines.enumerated() {
+            let k = WindRule.spinKeys(delay: t.delay)
+            for n in 0...6000 {
+                let s = Double(n) * 0.01, off = abs(WindRule.angle(k, at: s) - WindRule.spin(s, delay: t.delay))
+                if off > 1e-6 { keyed.append("turbine \(i) at \(s) s off by \(off) rad"); break }
+            }
+        }
+        review.append(("wind-keys-follow-spin", keyed.isEmpty, keyed.isEmpty ? "the turning layers' keys agree with the rule to a millionth of a radian over a minute, for all six turbines" : keyed.prefix(3).joined(separator: "; ")))
         review.append(("wind-spin-eases", spin.isEmpty, spin.isEmpty ? "from rest, ever forward and smooth, up to about one turn in 8 seconds and never faster" : spin.prefix(3).joined(separator: "; ")))
         return review
     }

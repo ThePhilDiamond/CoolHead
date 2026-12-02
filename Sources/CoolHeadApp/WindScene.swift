@@ -1,29 +1,34 @@
 import SwiftUI
+import QuartzCore
 import CoolHeadCore
 
 /// The wind farm in the Power page's waiting box while macOS's power log is read (WindRule; docs/ANIMATION.md), in the
 /// lake's pencil-and-watercolor style: snowy mountains far off with their faces away from the sun in shadow, a blue ridge,
 /// and green rolling hills, each layer paler toward its foot as mist settles; tall white turbines on the crests, small on
 /// the far ridge and tall on the near hills, starting one after another and coming up to a slow, steady turn; wind curls
-/// and two birds drifting across; the sun high, or a crescent moon. Drawn with Canvas on the scene clock, so it adds
-/// nothing to the app, runs only while the panel is open, and stands still with Reduce motion on.
+/// and two birds drifting across; the sun high, or a crescent moon. Moved by Core Animation (WindLayers), so the app does
+/// no work per frame; it runs only while the panel is open, and stands still, drawn once, with Reduce motion on and in a
+/// screenshot.
 struct WindScene: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let k = WindScene.Palette(dark: scheme == .dark)
-        // the sky, sun, and mountains, with their soft washes, are drawn once; the rest each frame, over them
-        ZStack {
-            Canvas { c, size in WindScene.draw(&c, size: size, t: 0, k: k, part: .still) }
-            SceneClock(still: WindRule.still, interval: WindRule.frameInterval) { t in
-                Canvas { c, size in WindScene.draw(&c, size: size, t: t, k: k, part: .moving) }
-            }
-        }
-        // no hard edges: the scene fades in from the top and at both sides, as the lake does
-        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: WindRule.fade), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom))
-        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.07), .init(color: .black, location: 0.93), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
-        .accessibilityHidden(true)
+        // a screenshot, or Reduce motion: the whole scene, still, at that moment
+        MovingScene(still: WindRule.still, scene: WindLayers()) { t in WindScene.picture(at: t, k: k) }
+            .accessibilityHidden(true)
     }
+
+    /// The whole scene still at `t` seconds, with its soft edges: no hard edges, it fades in from the top and at both
+    /// sides, as the lake does (WindLayers the same).
+    static func picture(at t: Double, k: Palette) -> some View {
+        Canvas { c, size in WindScene.draw(&c, size: size, t: t, k: k) }
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: WindRule.fade), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom))
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: sides), .init(color: .black, location: 1 - sides), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
+    }
+
+    /// The share of the width over which the scene fades in at each side.
+    static let sides = 0.07
 
     /// Fixed colors, since Canvas needs them: green hills near, blue mountains far, the turbines white with a pencil edge;
     /// in dark mode the snow and the turbines a soft gray, not bright white (docs/ANIMATION.md, Style).
@@ -43,46 +48,96 @@ struct WindScene: View {
         var ink: Color { dark ? Color(white: 0.46) : Color(white: 0.38) }
     }
 
-    /// What to draw: the whole scene, or only what stands still behind everything (the sky, the sun or moon, and the
-    /// mountains, with their soft washes), drawn once, or only the rest (the wind, the hills, the turbines, and the pines),
-    /// drawn each frame over it.
-    enum Part { case all, still, moving }
-    static func draw(_ c: inout GraphicsContext, size: CGSize, t: Double, k: Palette, part: Part = .all) {
+    /// The layers of land, from the back.
+    static let layers: [WindRule.Layer] = [.ridge, .backHills, .frontHills]
+
+    /// What stands still, in order from the back: the sky (with the sun or moon and the mountains), then for each layer
+    /// of land its land and its turbines' towers, and, over its turbines' rotors, its pines. Drawn once, as images, while
+    /// the scene moves (WindLayers).
+    enum Piece: Equatable { case sky, land(WindRule.Layer), pines(WindRule.Layer) }
+    static func draw(_ c: inout GraphicsContext, size: CGSize, k: Palette, piece: Piece) {
         let W = size.width, H = size.height
         guard W > 0, H > 0 else { return }
-        let kit = Kit(c: c, W: W, H: H, k: k, t: t)
-        if part != .moving {
+        let kit = Kit(c: c, W: W, H: H, k: k)
+        switch piece {
+        case .sky:
             kit.sky()
             let sun = WindRule.sun(width: W, height: H); kit.sun(CGPoint(x: sun.x, y: sun.y))
             kit.mountains(WindRule.mountains(width: W, height: H))
-        }
-        guard part != .still else { return }
-        kit.wind()
-        for layer in [WindRule.Layer.ridge, .backHills, .frontHills] {
-            let (col, top, bottom, edge): (Color, Double, Double, Double) = switch layer {
-                case .ridge: (k.mid, k.dark ? 0.55 : 0.45, 0.15, 0.7)
-                case .backHills: (k.hill, k.dark ? 0.6 : 0.55, 0.25, 0.75)
-                case .frontHills: (k.near, k.dark ? 0.7 : 0.6, 0.4, 0.8)
-            }
-            kit.layer(stride(from: 0.0, through: W, by: 2).map { CGPoint(x: $0, y: WindRule.crest(layer, $0, width: W, height: H)) }, col, top: top, bottom: bottom, edge: edge)
-            for turbine in WindRule.turbines where turbine.layer == layer {
-                let f = WindRule.foot(turbine, width: W, height: H)
-                kit.turbine(f.x, f.y, turbine.height * H, spin: WindRule.spin(t, delay: turbine.delay))
-            }
-            var rng = Pines(s: 11)
-            for p in WindRule.pines where p.layer == layer {
-                let x = p.x * W + rng.next() * 3, front = layer == .frontHills
-                kit.pine(x, WindRule.crest(layer, x, width: W, height: H) + (front ? 3 : 2), (front ? 10 + rng.next() * 6 : 7 + rng.next() * 3) * H / WindRule.height)
-            }
+        case .land(let layer):
+            kit.land(layer)
+            for turbine in WindRule.turbines where turbine.layer == layer { kit.tower(turbine) }
+        case .pines(let layer):
+            kit.pines(layer)
         }
     }
+
+    /// The whole scene at `t` seconds: what a screenshot or Reduce motion shows, still; WindLayers moves the same rotors,
+    /// curls, and birds, from the same functions, between the same still pieces.
+    static func draw(_ c: inout GraphicsContext, size: CGSize, t: Double, k: Palette) {
+        let W = size.width, H = size.height
+        guard W > 0, H > 0 else { return }
+        let kit = Kit(c: c, W: W, H: H, k: k)
+        draw(&c, size: size, k: k, piece: .sky)
+        kit.wind(t)
+        for layer in layers {
+            draw(&c, size: size, k: k, piece: .land(layer))
+            for turbine in WindRule.turbines where turbine.layer == layer { kit.rotor(turbine, spin: WindRule.spin(t, delay: turbine.delay)) }
+            draw(&c, size: size, k: k, piece: .pines(layer))
+        }
+    }
+
+    /// A turbine's hub, in points, and its height.
+    static func hub(_ t: WindRule.Turbine, width W: Double, height H: Double) -> (at: CGPoint, height: Double) {
+        let f = WindRule.foot(t, width: W, height: H), h = t.height * H
+        return (CGPoint(x: f.x, y: f.y - h), h)
+    }
+    /// A turbine's rotor at rest, around its hub: three long, slender blades, the first pointing right (turned by the
+    /// spin, about the hub), the hub's disc, and the blades' pencil weight.
+    static func rotor(height h: Double) -> (blades: [Path], hub: Path, weight: Double) {
+        let L = h * WindRule.blade, wide = max(1.6, h * 0.05)
+        let blades = (0..<3).map { b -> Path in
+            let a = Double(b) * 2 * .pi / 3, n = a + .pi / 2
+            var blade = Path(); blade.move(to: CGPoint(x: wide * 0.5 * cos(n), y: wide * 0.5 * sin(n)))
+            blade.addQuadCurve(to: CGPoint(x: L * cos(a), y: L * sin(a)), control: CGPoint(x: L * 0.3 * cos(a) + wide * cos(n), y: L * 0.3 * sin(a) + wide * sin(n)))
+            blade.addLine(to: CGPoint(x: -wide * 0.3 * cos(n), y: -wide * 0.3 * sin(n))); blade.closeSubpath()
+            return blade
+        }
+        return (blades, Path(ellipseIn: CGRect(x: -h * 0.035, y: -h * 0.035, width: h * 0.07, height: h * 0.07)), h > 30 ? 0.7 : 0.5)
+    }
+
+    /// The wind: three curls drifting left to right, and two birds gliding across, flapping and bobbing.
+    static let curls = 3, birds = 2, curlSpeed = 18.0, birdSpeed = 26.0
+    /// Curl `i` around its own center.
+    static func curl(_ i: Int) -> Path {
+        let r = 4.5 + Double(i % 2) * 1.5
+        var curl = Path(); curl.move(to: CGPoint(x: -22, y: r))
+        curl.addQuadCurve(to: CGPoint(x: 0, y: r), control: CGPoint(x: -11, y: r + 2))
+        curl.addArc(center: .zero, radius: r, startAngle: .degrees(90), endAngle: .degrees(-200), clockwise: true)
+        return curl
+    }
+    /// Where curl `i`'s center is at `t` seconds: drifting right, and in again from the left.
+    static func curlCenter(_ i: Int, at t: Double, width W: Double, height H: Double) -> CGPoint {
+        CGPoint(x: (t * curlSpeed + Double(i) * 113).truncatingRemainder(dividingBy: W + 60) - 30, y: H * (0.12 + 0.07 * Double(i % 3)))
+    }
+    /// A bird, its body at the center, its wings up by `flap`.
+    static func bird(flap: Double) -> Path {
+        var bird = Path(); bird.move(to: CGPoint(x: -6, y: -flap)); bird.addQuadCurve(to: .zero, control: CGPoint(x: -3, y: -flap - 1))
+        bird.addQuadCurve(to: CGPoint(x: 6, y: -flap), control: CGPoint(x: 3, y: -flap - 1))
+        return bird
+    }
+    /// Where bird `i` is at `t` seconds, gliding right and bobbing, and how high its wings are.
+    static func birdCenter(_ i: Int, at t: Double, width W: Double, height H: Double) -> CGPoint {
+        CGPoint(x: (t * birdSpeed + Double(i) * 170).truncatingRemainder(dividingBy: W + 40) - 20, y: H * (0.17 + 0.06 * Double(i)) + 2 * sin(t * 2 + Double(i)))
+    }
+    static func flap(_ i: Int, at t: Double) -> Double { 2.5 + 1.5 * sin(t * 6 + Double(i) * 2) }
 
     /// The pines' sizes, the same every frame.
     struct Pines { var s: UInt64; mutating func next() -> Double { s = s &* 6364136223846793005 &+ 1442695040888963407; return Double(s >> 11) / Double(1 << 53) } }
 
     /// The drawing kit: pencil lines with a faint second pass, washes, layers of land, turbines, pines, and wind.
     struct Kit {
-        let c: GraphicsContext; let W: Double; let H: Double; let k: Palette; let t: Double
+        let c: GraphicsContext; let W: Double; let H: Double; let k: Palette
 
         func pencil(_ p: Path, _ col: Color, _ w: Double = 1.0, _ a: Double = 0.9) {
             c.stroke(p, with: .color(col.opacity(a)), style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
@@ -150,24 +205,45 @@ struct WindScene: View {
             pencil(line(pts), col, 0.9, edge)
         }
 
-        /// A turbine standing at its foot: a tall white tapered tower in a pencil outline, a nacelle, a hub, and three
-        /// long, slender blades turned by `spin`.
-        func turbine(_ x: Double, _ base: Double, _ h: Double, spin: Double) {
-            let top = base - h, wb = max(1.4, h * 0.045), wt = max(0.8, h * 0.018), L = h * WindRule.blade, fine = h > 30
+        /// A layer of land with its own wash and edge.
+        func land(_ layer: WindRule.Layer) {
+            let (col, top, bottom, edge): (Color, Double, Double, Double) = switch layer {
+                case .ridge: (k.mid, k.dark ? 0.55 : 0.45, 0.15, 0.7)
+                case .backHills: (k.hill, k.dark ? 0.6 : 0.55, 0.25, 0.75)
+                case .frontHills: (k.near, k.dark ? 0.7 : 0.6, 0.4, 0.8)
+            }
+            self.layer(stride(from: 0.0, through: W, by: 2).map { CGPoint(x: $0, y: WindRule.crest(layer, $0, width: W, height: H)) }, col, top: top, bottom: bottom, edge: edge)
+        }
+
+        /// A layer's pines along its crest.
+        func pines(_ layer: WindRule.Layer) {
+            var rng = Pines(s: 11)
+            for p in WindRule.pines where p.layer == layer {
+                let x = p.x * W + rng.next() * 3, front = layer == .frontHills
+                pine(x, WindRule.crest(layer, x, width: W, height: H) + (front ? 3 : 2), (front ? 10 + rng.next() * 6 : 7 + rng.next() * 3) * H / WindRule.height)
+            }
+        }
+
+        /// A turbine's tower standing at its foot: tall, white, and tapered, in a pencil outline, with its nacelle.
+        func tower(_ t: WindRule.Turbine) {
+            let f = WindRule.foot(t, width: W, height: H), x = f.x, base = f.y, h = t.height * H
+            let top = base - h, wb = max(1.4, h * 0.045), wt = max(0.8, h * 0.018), fine = h > 30
             var m = Path(); m.move(to: CGPoint(x: x - wb, y: base)); m.addLine(to: CGPoint(x: x - wt, y: top)); m.addLine(to: CGPoint(x: x + wt, y: top)); m.addLine(to: CGPoint(x: x + wb, y: base)); m.closeSubpath()
             c.fill(m, with: .color(k.tower)); pencil(m, k.ink, fine ? 0.8 : 0.6, 0.8)
             let nacelle = Path(roundedRect: CGRect(x: x - h * 0.02, y: top - h * 0.035, width: h * 0.10, height: h * 0.06), cornerRadius: h * 0.02)
             c.fill(nacelle, with: .color(k.tower)); pencil(nacelle, k.ink, 0.6, 0.8)
-            for b in 0..<3 {
-                let a = spin + Double(b) * 2 * .pi / 3, n = a + .pi / 2, wide = max(1.6, h * 0.05)
-                let tip = CGPoint(x: x + L * cos(a), y: top + L * sin(a))
-                var blade = Path(); blade.move(to: CGPoint(x: x + wide * 0.5 * cos(n), y: top + wide * 0.5 * sin(n)))
-                blade.addQuadCurve(to: tip, control: CGPoint(x: x + L * 0.3 * cos(a) + wide * cos(n), y: top + L * 0.3 * sin(a) + wide * sin(n)))
-                blade.addLine(to: CGPoint(x: x - wide * 0.3 * cos(n), y: top - wide * 0.3 * sin(n))); blade.closeSubpath()
-                c.fill(blade, with: .color(k.tower)); pencil(blade, k.ink, fine ? 0.7 : 0.5, 0.8)
+        }
+
+        /// A turbine's rotor turned by `spin`, and its hub over it.
+        func rotor(_ t: WindRule.Turbine, spin: Double) {
+            let hub = WindScene.hub(t, width: W, height: H), r = WindScene.rotor(height: hub.height)
+            let turned = CGAffineTransform(rotationAngle: spin).concatenating(CGAffineTransform(translationX: hub.at.x, y: hub.at.y))
+            for blade in r.blades {
+                let b = blade.applying(turned)
+                c.fill(b, with: .color(k.tower)); pencil(b, k.ink, r.weight, 0.8)
             }
-            let hub = Path(ellipseIn: CGRect(x: x - h * 0.035, y: top - h * 0.035, width: h * 0.07, height: h * 0.07))
-            c.fill(hub, with: .color(k.tower)); pencil(hub, k.ink, 0.6, 0.9)
+            let disc = r.hub.applying(CGAffineTransform(translationX: hub.at.x, y: hub.at.y))
+            c.fill(disc, with: .color(k.tower)); pencil(disc, k.ink, 0.6, 0.9)
         }
 
         /// A pine in three tiers.
@@ -185,23 +261,107 @@ struct WindScene: View {
             c.fill(p, with: .color(k.pine.opacity(0.85))); pencil(p, k.pine, 0.6, 0.5)
         }
 
-        /// Wind: three curls drifting left to right, and two birds gliding across, in the sky above the mountains.
-        func wind() {
-            for i in 0..<3 {
-                let drift = (t * 18 + Double(i) * 113).truncatingRemainder(dividingBy: W + 60) - 30
-                let y = H * (0.12 + 0.07 * Double(i % 3)), r = 4.5 + Double(i % 2) * 1.5
-                var curl = Path(); curl.move(to: CGPoint(x: drift - 22, y: y + r))
-                curl.addQuadCurve(to: CGPoint(x: drift, y: y + r), control: CGPoint(x: drift - 11, y: y + r + 2))
-                curl.addArc(center: CGPoint(x: drift, y: y), radius: r, startAngle: .degrees(90), endAngle: .degrees(-200), clockwise: true)
-                c.stroke(curl, with: .color(k.ink.opacity(0.5)), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+        /// Wind at `t` seconds: three curls drifting left to right, and two birds gliding across, in the sky above the
+        /// mountains.
+        func wind(_ t: Double) {
+            for i in 0..<WindScene.curls {
+                let at = WindScene.curlCenter(i, at: t, width: W, height: H)
+                c.stroke(WindScene.curl(i).applying(CGAffineTransform(translationX: at.x, y: at.y)), with: .color(k.ink.opacity(0.5)), style: StrokeStyle(lineWidth: 1, lineCap: .round))
             }
-            for i in 0..<2 {
-                let x = (t * 26 + Double(i) * 170).truncatingRemainder(dividingBy: W + 40) - 20, y = H * (0.17 + 0.06 * Double(i)) + 2 * sin(t * 2 + Double(i))
-                let flap = 2.5 + 1.5 * sin(t * 6 + Double(i) * 2)
-                var bird = Path(); bird.move(to: CGPoint(x: x - 6, y: y - flap)); bird.addQuadCurve(to: CGPoint(x: x, y: y), control: CGPoint(x: x - 3, y: y - flap - 1))
-                bird.addQuadCurve(to: CGPoint(x: x + 6, y: y - flap), control: CGPoint(x: x + 3, y: y - flap - 1))
-                c.stroke(bird, with: .color(k.ink.opacity(0.85)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+            for i in 0..<WindScene.birds {
+                let at = WindScene.birdCenter(i, at: t, width: W, height: H)
+                c.stroke(WindScene.bird(flap: WindScene.flap(i, at: t)).applying(CGAffineTransform(translationX: at.x, y: at.y)), with: .color(k.ink.opacity(0.85)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
             }
+        }
+    }
+}
+
+/// The wind farm moved by Core Animation (WindScene; docs/ANIMATION.md): what stands still drawn once, as images, by
+/// WindScene's own pieces; between them each layer of land's rotors turning on WindRule's keys, and the curls and birds
+/// drifting, each from the same functions the still picture is drawn with, so the two agree at every moment.
+struct WindLayers: LayerScene {
+    func build(_ root: CALayer, size: CGSize, scale: CGFloat, dark: Bool) {
+        let k = WindScene.Palette(dark: dark), W = size.width, H = size.height
+        let scene = SceneLayers.fades(root, top: WindRule.fade, sides: WindScene.sides)
+        // still pieces next to each other share one image
+        var pending: [WindScene.Piece] = [.sky]
+        func flush() {
+            guard !pending.isEmpty else { return }
+            let pieces = pending; pending = []
+            scene.addSublayer(SceneLayers.image(size: size, scale: scale) { c, s in for p in pieces { WindScene.draw(&c, size: s, k: k, piece: p) } })
+        }
+        flush()
+        wind(scene, k: k, W: W, H: H)
+        for layer in WindScene.layers {
+            pending.append(.land(layer))
+            let here = WindRule.turbines.filter { $0.layer == layer }
+            if !here.isEmpty { flush(); for t in here { rotor(scene, t, k: k, W: W, H: H) } }
+            pending.append(.pines(layer))
+        }
+        flush()
+    }
+
+    /// A turbine's rotor: its blades on a layer that turns about the hub, their pencil's faint second pass on a twin
+    /// turning with it just off the hub (the pass's offset is the page's, not the blade's), and the hub over them.
+    func rotor(_ into: CALayer, _ t: WindRule.Turbine, k: WindScene.Palette, W: Double, H: Double) {
+        let hub = WindScene.hub(t, width: W, height: H), r = WindScene.rotor(height: hub.height), keys = WindRule.spinKeys(delay: t.delay)
+        for faint in [false, true] {
+            let turn = CALayer()
+            turn.bounds = .zero
+            turn.position = faint ? CGPoint(x: hub.at.x + 0.5, y: hub.at.y - 0.35) : hub.at
+            for blade in r.blades {
+                turn.addSublayer(faint ? SceneLayers.shape(blade, stroke: k.ink.opacity(0.8 * 0.35), width: r.weight * 0.7)
+                                       : SceneLayers.shape(blade, fill: k.tower, stroke: k.ink.opacity(0.8), width: r.weight))
+            }
+            turn.setValue(keys.start, forKeyPath: "transform.rotation.z")
+            // at rest until its delay, then easing up from rest (WindRule.ramp), then one turn every `turn` seconds
+            let up = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+            let ramp = CAMediaTimingFunction(controlPoints: Float(WindRule.ramp.x1), Float(WindRule.ramp.y1), Float(WindRule.ramp.x2), Float(WindRule.ramp.y2))
+            if keys.delay > 0 {
+                up.values = [keys.start, keys.start, keys.ramped]
+                up.keyTimes = [0, NSNumber(value: keys.delay / (keys.delay + WindRule.spinUp)), 1]
+                up.timingFunctions = [CAMediaTimingFunction(name: .linear), ramp]
+            } else {
+                up.values = [keys.start, keys.ramped]; up.timingFunctions = [ramp]
+            }
+            up.duration = keys.delay + WindRule.spinUp; up.beginTime = SceneLayers.at(0)
+            up.fillMode = .both
+            turn.add(SceneLayers.kept(up), forKey: "up")
+            let on = CABasicAnimation(keyPath: "transform.rotation.z")
+            on.fromValue = keys.ramped; on.toValue = keys.ramped + 2 * .pi; on.duration = keys.turn; on.repeatCount = .infinity
+            on.beginTime = SceneLayers.at(keys.delay + WindRule.spinUp)
+            turn.add(SceneLayers.kept(on), forKey: "on")
+            into.addSublayer(turn)
+        }
+        for faint in [false, true] {
+            let disc = faint ? SceneLayers.shape(r.hub, stroke: k.ink.opacity(0.9 * 0.35), width: 0.6 * 0.7)
+                             : SceneLayers.shape(r.hub, fill: k.tower, stroke: k.ink.opacity(0.9), width: 0.6)
+            disc.position = faint ? CGPoint(x: hub.at.x + 0.5, y: hub.at.y - 0.35) : hub.at
+            into.addSublayer(disc)
+        }
+    }
+
+    /// The curls drifting across, and the birds gliding, bobbing, and flapping, each from where WindScene puts it at the
+    /// scene's start.
+    func wind(_ into: CALayer, k: WindScene.Palette, W: Double, H: Double) {
+        for i in 0..<WindScene.curls {
+            let curl = SceneLayers.shape(WindScene.curl(i), stroke: k.ink.opacity(0.5), width: 1, roundJoin: false)
+            let at = WindScene.curlCenter(i, at: 0, width: W, height: H)
+            curl.position = at
+            curl.add(SceneLayers.slide("position.x", from: -30, to: W + 30, period: (W + 60) / WindScene.curlSpeed, phase: (at.x + 30) / WindScene.curlSpeed), forKey: "drift")
+            into.addSublayer(curl)
+        }
+        for i in 0..<WindScene.birds {
+            let at = WindScene.birdCenter(i, at: 0, width: W, height: H)
+            let across = CALayer(); across.bounds = .zero; across.position = CGPoint(x: at.x, y: 0)
+            across.add(SceneLayers.slide("position.x", from: -20, to: W + 20, period: (W + 40) / WindScene.birdSpeed, phase: (at.x + 20) / WindScene.birdSpeed), forKey: "glide")
+            // the bob repeats every pi seconds and the flap every pi / 3: each sampled finely enough that straight lines
+            // between samples stay within a hundredth of a point of the curve
+            let bob = CALayer(); bob.bounds = .zero; bob.position = CGPoint(x: 0, y: at.y)
+            bob.add(SceneLayers.keys("position.y", period: .pi, values: (0...48).map { WindScene.birdCenter(i, at: Double($0) * .pi / 48, width: W, height: H).y }), forKey: "bob")
+            let wing = SceneLayers.shape(WindScene.bird(flap: WindScene.flap(i, at: 0)), stroke: k.ink.opacity(0.85), width: 1.2)
+            wing.add(SceneLayers.keys("path", period: .pi / 3, values: (0...24).map { WindScene.bird(flap: WindScene.flap(i, at: Double($0) * .pi / 72)).cgPath }), forKey: "flap")
+            bob.addSublayer(wing); across.addSublayer(bob); into.addSublayer(across)
         }
     }
 }

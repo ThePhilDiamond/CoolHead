@@ -101,6 +101,33 @@ public enum WindRule {
         return (u < spinUp ? a * u * u : steady * (u - spinUp / 2)) + delay * 2.3
     }
 
+    /// The turn as Core Animation plays it (CoolHeadApp's WindLayers builds a turbine's rotor from these, so it follows
+    /// `spin` by construction): held at `start` until `delay`, then eased up along `ramp` to `ramped` over `spinUp`
+    /// seconds, then one whole turn every `turn` seconds, without end. The selftest checks `angle` agrees with `spin`.
+    public struct SpinKeys: Sendable, Equatable {
+        public let start, delay, ramped, turn: Double
+    }
+    public static func spinKeys(delay: Double) -> SpinKeys {
+        SpinKeys(start: spin(0, delay: delay), delay: delay, ramped: spin(delay + spinUp, delay: delay), turn: 2 * .pi / steady)
+    }
+    /// The ease-up's timing curve as a cubic Bezier's two control points (time, share of the way): (1/3, 0) and (2/3, 1/3)
+    /// make the share exactly the square of the time's share, which is `spin`'s steady push from rest.
+    public static let ramp = (x1: 1.0 / 3, y1: 0.0, x2: 2.0 / 3, y2: 1.0 / 3)
+    /// Where the keys put the blades at `t` seconds, worked out as Core Animation does: the ramp's curve solved for the
+    /// time's share, then its share of the way.
+    public static func angle(_ k: SpinKeys, at t: Double) -> Double {
+        if t <= k.delay { return k.start }
+        if t < k.delay + spinUp {
+            let x = (t - k.delay) / spinUp
+            // the Bezier's time at parameter s: solve x(s) = x by bisection, then read y(s)
+            func bez(_ a: Double, _ b: Double, _ s: Double) -> Double { 3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * b + s * s * s }
+            var lo = 0.0, hi = 1.0
+            for _ in 0..<60 { let m = (lo + hi) / 2; if bez(ramp.x1, ramp.x2, m) < x { lo = m } else { hi = m } }
+            return k.start + (k.ramped - k.start) * bez(ramp.y1, ramp.y2, (lo + hi) / 2)
+        }
+        return k.ramped + (t - k.delay - spinUp) * 2 * .pi / k.turn
+    }
+
     /// Pines at the foot of the hills (fractions of the width, a layer, and a seed for their heights).
     public static let pines: [(x: Double, layer: Layer)] = [0.02, 0.06, 0.09, 0.13, 0.84, 0.90, 0.93, 0.97].map { ($0, .frontHills) }
         + [0.48, 0.52, 0.55, 0.60].map { ($0, .backHills) }
