@@ -63,9 +63,9 @@ public enum ProblemReport {
         return "Problem: " + (s.isEmpty ? kind : s)
     }
 
-    /// The GitHub "new issue" link for the problem form, with the person's words and the report filled in.
+    /// The GitHub "new issue" link (the edition's, Edition.newIssue) for the problem form, with the person's words and the report filled in.
     public static func issueURL(title: String, words: String, report: String) -> URL? {
-        var u = URLComponents(string: "https://github.com/ThePhilDiamond/CoolHead/issues/new")!
+        guard var u = URLComponents(url: Edition.current.newIssue, resolvingAgainstBaseURL: false) else { return nil }
         u.queryItems = [URLQueryItem(name: "template", value: "problem.yml"), URLQueryItem(name: "title", value: title),
                         URLQueryItem(name: "words", value: words), URLQueryItem(name: "report", value: report)]
         return u.url

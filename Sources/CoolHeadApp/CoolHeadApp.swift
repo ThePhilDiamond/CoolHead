@@ -242,11 +242,11 @@ enum About {
         // the same sentence as the README's opening, the repository's description, and its social card
         credits.append(NSAttributedString(string: "Is your Mac running hot or slow? Cool Head says why in one sentence, with options to act in one click, plus tools to test your network, check your battery and hardware, and clear space.\n\n",
                                           attributes: [.font: body]))
-        credits.append(NSAttributedString(string: "github.com/ThePhilDiamond/CoolHead",
-                                          attributes: [.font: body, .link: URL(string: "https://github.com/ThePhilDiamond/CoolHead")!]))
+        credits.append(NSAttributedString(string: Edition.current.repositoryName,
+                                          attributes: [.font: body, .link: Edition.current.repository]))
         credits.append(NSAttributedString(string: "\n", attributes: [.font: body]))
         credits.append(NSAttributedString(string: "Terms of use",
-                                          attributes: [.font: body, .link: URL(string: "https://github.com/ThePhilDiamond/CoolHead/blob/main/TERMS.md")!]))
+                                          attributes: [.font: body, .link: Edition.current.terms]))
         credits.addAttribute(.paragraphStyle, value: center, range: NSRange(location: 0, length: credits.length))
         // macOS shows the version and then the build number in brackets; they're the same here, so the build is left out
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits, .applicationName: "Cool Head",

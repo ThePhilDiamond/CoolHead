@@ -140,9 +140,9 @@ public enum CaseReport {
         return "\(v.majorVersion).\(v.minorVersion)"
     }
 
-    /// The GitHub "new issue" link with the report filled in, for the case issue form.
+    /// The GitHub "new issue" link (the edition's, Edition.newIssue) with the report filled in, for the case issue form.
     public static func issueURL(title: String, report: String) -> URL? {
-        var u = URLComponents(string: "https://github.com/ThePhilDiamond/CoolHead/issues/new")!
+        guard var u = URLComponents(url: Edition.current.newIssue, resolvingAgainstBaseURL: false) else { return nil }
         u.queryItems = [URLQueryItem(name: "template", value: "case.yml"), URLQueryItem(name: "title", value: title),
                         URLQueryItem(name: "report", value: report)]
         return u.url
