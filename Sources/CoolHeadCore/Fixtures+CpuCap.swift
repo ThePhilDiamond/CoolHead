@@ -255,7 +255,7 @@ extension Fixture {
                        r.readsHeld > 0 ? "the check's own reading was held up" : nil].compactMap { $0 }.joined(separator: " and ")
             let tooFew = r.leftOut * 2 >= reads
             return String(format: "%.2f core over %g s,", r.used, window) + after
-                + (r.leftOut == 0 ? "" : , leaving out \(r.leftOut) half second\(r.leftOut == 1 ? "" : "s") when " + why)
+                + (r.leftOut == 0 ? "" : ", leaving out \(r.leftOut) half second\(r.leftOut == 1 ? "" : "s") when " + why)
                 + (r.steady ? "" : tooFew ? ", too few left to judge" : String(format: ", one half second at %.2f", r.widest))
                 + (r.share < 0 ? "" : ", the limiter set to run it " + String(format: "%.0f", r.share * 100) + "% of the time")
         }
