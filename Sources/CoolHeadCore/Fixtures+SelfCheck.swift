@@ -107,10 +107,10 @@ extension Fixture {
         asideEarly.run(minutes: 20, rate: 0.3, aside: ["Cool Head took its first look after launch"])
         asideEarly.run(minutes: 9.5, rate: 0.3)
         var memEarly = SelfFeeder()
-        memEarly.run(minutes: 5, rate: 0.005, footprint: 200 * mb)
+        memEarly.run(minutes: 9, rate: 0.005, footprint: 200 * mb)
         review.append(("self-ten-counted-minutes", before == nil && early.check.showing == .cpu && asideEarly.check.showing == nil && memEarly.check.showing == nil,
                        "9.5 minutes at 30%: \(String(describing: before)); 10: \(String(describing: early.check.showing)); "
-                       + "20 set aside then 9.5 counted: \(String(describing: asideEarly.check.showing)); 200 MB for 5 minutes: \(String(describing: memEarly.check.showing))"))
+                       + "20 set aside then 9.5 counted: \(String(describing: asideEarly.check.showing)); 200 MB for 9 minutes: \(String(describing: memEarly.check.showing))"))
 
         // one busy minute, or two, do not show it; three in the half hour do, even with the average under 2%
         var two = SelfFeeder(), three = SelfFeeder()
@@ -153,6 +153,12 @@ extension Fixture {
         memAfterTask.run(minutes: 1, rate: 0.005, footprint: 190 * mb, aside: ["Cleaner looked for files to clean"])
         memAfterTask.run(minutes: 4.5, rate: 0.005, footprint: 190 * mb)
         let soonAfterTask = memAfterTask.check.showing
+        // time set aside in the middle of a run starts it again: 4.5 minutes over, a minute set aside, a minute over
+        var memSplit = SelfFeeder()
+        memSplit.run(minutes: 12, rate: 0.005)
+        memSplit.run(minutes: 4.5, rate: 0.005, footprint: 400 * mb)
+        memSplit.run(minutes: 1, rate: 0.005, footprint: 400 * mb, aside: ["a network test ran"])
+        memSplit.run(minutes: 1, rate: 0.005, footprint: 400 * mb)
         memAfterTask.run(minutes: 1, rate: 0.005, footprint: 190 * mb)
         var memLate = SelfFeeder()
         memLate.run(minutes: 12, rate: 0.005)
@@ -165,11 +171,12 @@ extension Fixture {
         memAt.run(minutes: 5.5, rate: 0.005, footprint: 150 * mb)
         review.append(("self-memory-shows-and-goes", shown == .memory && stillShown == .memory && gone == nil && memTask.check.showing == nil
                        && justUnder == nil && memAt.check.showing == .memory && memOnce.check.showing == nil && memLate.check.showing == .memory
-                       && soonAfterTask == nil && memAfterTask.check.showing == .memory
+                       && soonAfterTask == nil && memAfterTask.check.showing == .memory && memSplit.check.showing == nil
                        && lateWords.hasPrefix("Cool Head was using 200 MB of memory"),
                        "160 MB: \(String(describing: shown)); 9.5 minutes under: \(String(describing: stillShown)); 10: \(String(describing: gone)); "
                        + "300 MB during a task: \(String(describing: memTask.check.showing)); 4.5 minutes twice: \(String(describing: memOnce.check.showing)); "
                        + "after a task, 4.5 minutes: \(String(describing: soonAfterTask)), 5.5: \(String(describing: memAfterTask.check.showing)); "
+                       + "a run split by time set aside: \(String(describing: memSplit.check.showing)); "
                        + "after: \(lateWords)"))
 
         // a CPU limit Cool Head holds on another app sets aside its CPU alone: a spike then shows nothing, but memory past
@@ -246,7 +253,7 @@ extension Fixture {
         // after its first stretch, a new connection counts only what it adds
         review.append(("self-graphics", g1.check.showing == nil && g2.check.showing == .graphics && gPanel.check.showing == nil
                        && gClosed.check.showing == nil && gNone.check.showing == nil && gNew.check.stretches.suffix(2).map(\.gpu) == [3_000_000, 0]
-                       && gWrap.check.stretches.last?.gpu == UInt64.max &- 1
+                       && gWrap.check.stretches.last?.gpu == UInt64.max &- 1 && gWrap.check.lines.contains { $0.hasPrefix("Graphics chip") }
                        && gAfterPanel.check.showing == nil && gHeld.check.showing == .graphics,
                        "one stretch: \(String(describing: g1.check.showing)); two: \(String(describing: g2.check.showing)); panel: \(String(describing: gPanel.check.showing)); "
                        + "closed: \(String(describing: gClosed.check.showing)); new: \(gNew.check.stretches.suffix(2).map(\.gpu)); "
