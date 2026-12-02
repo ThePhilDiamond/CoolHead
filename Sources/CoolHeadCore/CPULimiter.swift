@@ -65,14 +65,9 @@ public final class CPULimiter {
 
     public var isEmpty: Bool { queue.sync { groups.isEmpty } }
     public var snapshot: [String: Group] { queue.sync { groups } }
-    /// The times in the last 10 seconds the Mac held its cycle up, one still going on included (lastCycle).
-    var heldUp: [(from: TimeInterval, to: TimeInterval)] {
-        queue.sync {
-            let now = ProcessInfo.processInfo.systemUptime
-            guard let last = lastCycle, now - last >= 2 * CPULimiter.period else { return late }
-            return late + [(last, now)]
-        }
-    }
+    /// The times in the last 10 seconds the Mac held its cycle up. One still going on is added when it ends, at the
+    /// next cycle.
+    var heldUp: [(from: TimeInterval, to: TimeInterval)] { queue.sync { late } }
 
     /// Starts or changes a group's limit. Full speed removes it.
     public func set(_ key: String, pids: Set<pid_t>, trust: String?, root: pid_t, level: CPUCap.Level) {
