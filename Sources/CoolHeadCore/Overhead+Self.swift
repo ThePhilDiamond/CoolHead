@@ -84,15 +84,19 @@ extension Overhead {
         /// before that), and those running now, but no stuck task. Each stuck task is logged once.
         public func take() -> [String] {
             let t = clock()
+            var stuck: [String] = []
+            defer {
+                for name in stuck {
+                    NSLog("Cool Head: its own task \"%@\" has run over 30 minutes, so it is taken to be stuck: its time now counts toward Cool Head's own limits", name)
+                }
+            }
             lock.lock(); defer { lock.unlock() }
             var out: [String] = []
             for name in ended.map(\.name) where !out.contains(name) { out.append(name) }
             for key in running.keys.sorted() {
                 guard let e = running[key] else { continue }
                 if !e.window && t - e.start >= Tasks.stuckAfter {
-                    if stuckSaid.insert(key).inserted {
-                        NSLog("Cool Head: its own task \"%@\" has run over 30 minutes, so it is taken to be stuck: its time now counts toward Cool Head's own limits", e.name)
-                    }
+                    if stuckSaid.insert(key).inserted { stuck.append(e.name) }
                     continue
                 }
                 if !out.contains(e.name) { out.append(e.name) }
@@ -118,7 +122,8 @@ extension Overhead {
     ///
     /// When it shows (approved 2 December 2026): with at least 10 minutes of counted time in the half hour, CPU on average
     /// at or over 2% of one core over the counted time, or three counted minutes at or over 8%; memory at or over 150 MB
-    /// at two counted readings running; or graphics-chip time in two counted stretches running. A single busy minute
+    /// at every counted reading for 5 minutes running (memory Cool Head still holds just after a task of its own does not
+    /// show it at once); or graphics-chip time in two counted stretches running. A single busy minute
     /// alone does not show it. It goes once Cool Head has been back under every limit for 10 minutes. It is judged only at
     /// a counted reading, so time set aside never shows it or takes it away.
     public struct SelfCheck {
@@ -127,7 +132,10 @@ extension Overhead {
         public static let clearAfter: Double = 10 * 60
         public static let busyMinutes = 3
         public static let gpuStretches = 2
-        public static let memoryReadings = 2
+        public static let memoryAfter: Double = 5 * 60
+        /// Watched this long with under `judgeAfter` counted for CPU (a CPU limit held most of the half hour), Cool Head's
+        /// CPU cannot be judged, and the Watcher says so in its log.
+        public static let cpuBlindAfter: Double = 20 * 60
 
         public enum Reason: String { case cpu, memory, graphics }
 
@@ -150,10 +158,11 @@ extension Overhead {
         public private(set) var stretches: [Stretch] = []
         /// Memory at the latest reading.
         public private(set) var footprint: UInt64 = 0
-        /// Whether memory was at or over the limit at the latest counted readings (`memoryReadings` running), and the
-        /// figure at the latest counted reading at or over it, which the memory card gives; nil once the card goes.
+        /// Whether memory was at or over the limit at every counted reading for `memoryAfter` running, from when (nil at a
+        /// reading under, or one set aside); and the figure at the latest counted reading at or over it, which the memory
+        /// card gives (nil once the card goes).
         var memoryOver = false
-        var memoryRun = 0
+        var memorySince: Double?
         public private(set) var overFootprint: UInt64?
         /// The limit the card is about while it shows; nil while it does not.
         public private(set) var showing: Reason?
@@ -186,20 +195,19 @@ extension Overhead {
             stretches.removeAll { $0.end <= time - SelfCheck.window }
             // judged only at a counted reading: time set aside, and the quiet time that leaves the half hour meanwhile,
             // never show the card or take it away
-            guard aside.isEmpty else { memoryRun = 0; return }
+            guard aside.isEmpty else { memorySince = nil; return }
             if footprint >= Overhead.memoryBytes {
-                memoryRun += 1
-                if memoryRun >= SelfCheck.memoryReadings { memoryOver = true }
+                let since = memorySince ?? time
+                memorySince = since
+                if time - since >= SelfCheck.memoryAfter { memoryOver = true }
                 if memoryOver { overFootprint = footprint }
             } else {
-                memoryRun = 0; memoryOver = false
+                memorySince = nil; memoryOver = false
             }
             guard watchedSeconds >= SelfCheck.judgeAfter else { return }
             if let r = over {
                 showing = r; underSince = nil
-            } else if let r = showing {
-                // CPU cannot be judged with under 10 counted minutes (a CPU limit held all along): its card holds
-                if r == .cpu && countedSeconds < SelfCheck.judgeAfter { return }
+            } else if showing != nil {
                 // back under since the reading before this one: the start of the first stretch under every limit
                 let since = underSince ?? l.time
                 underSince = since
@@ -210,6 +218,10 @@ extension Overhead {
         var counted: [Stretch] { stretches.filter(\.countsCPU) }
         /// Counted time for CPU.
         public var countedSeconds: Double { counted.reduce(0) { $0 + $1.seconds } }
+        /// Whether Cool Head's CPU cannot be judged now: watched for `cpuBlindAfter` of the half hour, with under
+        /// `judgeAfter` of it counted for CPU (a CPU limit held most of it). A CPU card then goes as any card does, once
+        /// nothing it can judge is over for 10 minutes: a card stands only on a figure Cool Head can see.
+        public var cpuBlind: Bool { watchedSeconds >= SelfCheck.cpuBlindAfter && countedSeconds < SelfCheck.judgeAfter }
         /// Counted time for memory and the graphics chip.
         public var watchedSeconds: Double { stretches.filter(\.counted).reduce(0) { $0 + $1.seconds } }
         /// CPU on average over the counted time, as a share of one core.

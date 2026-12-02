@@ -15,7 +15,7 @@ extension Fixture {
         f.run(minutes: 12, rate: 0.005)
         switch r {
         case .cpu: f.run(minutes: 5, rate: 0.3)
-        case .memory: f.run(minutes: 1, rate: 0.005, footprint: 180 * 1_048_576)
+        case .memory: f.run(minutes: 5.5, rate: 0.005, footprint: 180 * 1_048_576)
         case .graphics: f.run(minutes: 1, rate: 0.005, gpu: 2_000_000)
         }
         return f.check
@@ -129,14 +129,15 @@ extension Fixture {
         review.append(("self-average-limit", under.check.showing == nil && at.check.showing == .cpu,
                        "1.99%: \(String(describing: under.check.showing)); 2%: \(String(describing: at.check.showing))"))
 
-        // memory: at two counted readings running, past the limit shows it, and at one alone it does not; past it while a
-        // task runs does not; back under for 10 minutes, it goes, and not before; the card gives the figure at the last
-        // counted reading over, not the one now
+        // memory: past the limit at every counted reading for 5 minutes running shows it, and 4.5 minutes, under once,
+        // then 4.5 more do not; past it while a task runs does not, nor just after one, until 5 counted minutes have
+        // passed; back under for 10 minutes, it goes, and not before; the card gives the figure at the last counted
+        // reading over, not the one now
         var mem = SelfFeeder()
         mem.run(minutes: 12, rate: 0.005)
         var memTask = mem
         memTask.run(minutes: 2, rate: 0.005, footprint: 300 * mb, aside: ["Cleaner looked for files to clean"])
-        mem.run(minutes: 1, rate: 0.005, footprint: 160 * mb)
+        mem.run(minutes: 5.5, rate: 0.005, footprint: 160 * mb)
         let shown = mem.check.showing
         mem.run(minutes: 9.5, rate: 0.005)
         let stillShown = mem.check.showing
@@ -144,23 +145,31 @@ extension Fixture {
         let gone = mem.check.showing
         var memOnce = SelfFeeder()
         memOnce.run(minutes: 12, rate: 0.005)
-        memOnce.run(minutes: 1.0 / 6, rate: 0.005, footprint: 400 * mb)
+        memOnce.run(minutes: 4.5, rate: 0.005, footprint: 400 * mb)
         memOnce.run(minutes: 1.0 / 6, rate: 0.005)
-        memOnce.run(minutes: 1.0 / 6, rate: 0.005, footprint: 400 * mb)
+        memOnce.run(minutes: 4.5, rate: 0.005, footprint: 400 * mb)
+        var memAfterTask = SelfFeeder()
+        memAfterTask.run(minutes: 12, rate: 0.005)
+        memAfterTask.run(minutes: 1, rate: 0.005, footprint: 190 * mb, aside: ["Cleaner looked for files to clean"])
+        memAfterTask.run(minutes: 4.5, rate: 0.005, footprint: 190 * mb)
+        let soonAfterTask = memAfterTask.check.showing
+        memAfterTask.run(minutes: 1, rate: 0.005, footprint: 190 * mb)
         var memLate = SelfFeeder()
         memLate.run(minutes: 12, rate: 0.005)
-        memLate.run(minutes: 2.0 / 6, rate: 0.005, footprint: 200 * mb)
+        memLate.run(minutes: 5.5, rate: 0.005, footprint: 200 * mb)
         memLate.run(minutes: 1.0 / 6, rate: 0.005, footprint: 90 * mb)
         let lateWords = memLate.check.card(version: "0.23.0")?.card.explanation ?? ""
         var memAt = SelfFeeder()
         memAt.run(minutes: 12, rate: 0.005, footprint: 150 * mb - 1)
         let justUnder = memAt.check.showing
-        memAt.run(minutes: 2.0 / 6, rate: 0.005, footprint: 150 * mb)
+        memAt.run(minutes: 5.5, rate: 0.005, footprint: 150 * mb)
         review.append(("self-memory-shows-and-goes", shown == .memory && stillShown == .memory && gone == nil && memTask.check.showing == nil
                        && justUnder == nil && memAt.check.showing == .memory && memOnce.check.showing == nil && memLate.check.showing == .memory
+                       && soonAfterTask == nil && memAfterTask.check.showing == .memory
                        && lateWords.hasPrefix("Cool Head was using 200 MB of memory"),
                        "160 MB: \(String(describing: shown)); 9.5 minutes under: \(String(describing: stillShown)); 10: \(String(describing: gone)); "
-                       + "300 MB during a task: \(String(describing: memTask.check.showing)); one reading at a time: \(String(describing: memOnce.check.showing)); "
+                       + "300 MB during a task: \(String(describing: memTask.check.showing)); 4.5 minutes twice: \(String(describing: memOnce.check.showing)); "
+                       + "after a task, 4.5 minutes: \(String(describing: soonAfterTask)), 5.5: \(String(describing: memAfterTask.check.showing)); "
                        + "after: \(lateWords)"))
 
         // a CPU limit Cool Head holds on another app sets aside its CPU alone: a spike then shows nothing, but memory past
@@ -168,19 +177,20 @@ extension Fixture {
         var held = quiet, heldMem = quiet
         held.run(minutes: 5, rate: 0.3, asideCPU: ["Cool Head held an app to a CPU limit you set"])
         held.run(minutes: 1, rate: 0.005)
-        heldMem.run(minutes: 1, rate: 0.3, footprint: 200 * mb, asideCPU: ["Cool Head held an app to a CPU limit you set"])
-        // and a CPU card that shows holds while a CPU limit is held all along, since its CPU cannot be judged then
+        heldMem.run(minutes: 5.5, rate: 0.3, footprint: 200 * mb, asideCPU: ["Cool Head held an app to a CPU limit you set"])
+        // a CPU card goes 10 minutes after a CPU limit held all along leaves nothing to judge, and the watch says CPU
+        // cannot be judged then; a card stands only on a figure Cool Head can see
         var heldShown = none
         heldShown.run(minutes: 40, rate: 0.005, asideCPU: ["Cool Head held an app to a CPU limit you set"])
         // nor is CPU judged with under 10 counted minutes, however long memory has been watched
         var heldEarly = SelfFeeder()
         heldEarly.run(minutes: 25, rate: 0.005, asideCPU: ["Cool Head held an app to a CPU limit you set"])
         heldEarly.run(minutes: 5, rate: 0.3)
-        review.append(("self-limit-cpu-only", held.check.showing == nil && heldMem.check.showing == .memory && heldShown.check.showing == .cpu
+        review.append(("self-limit-cpu-only", held.check.showing == nil && heldMem.check.showing == .memory && heldShown.check.showing == nil && heldShown.check.cpuBlind && !none.check.cpuBlind && !held.check.cpuBlind
                        && heldEarly.check.showing == nil
                        && held.check.lines.contains("Set aside: 5 minutes while Cool Head held an app to a CPU limit you set (its CPU only)"),
                        "spike while holding a limit: \(String(describing: held.check.showing)); memory then: \(String(describing: heldMem.check.showing)); "
-                       + "a CPU card, then 40 minutes holding one: \(String(describing: heldShown.check.showing)); 25 held then 5 busy: \(String(describing: heldEarly.check.showing)); "
+                       + "a CPU card, then 40 minutes holding one: \(String(describing: heldShown.check.showing)), CPU not judged \(heldShown.check.cpuBlind); 25 held then 5 busy: \(String(describing: heldEarly.check.showing)); "
                        + held.check.lines.joined(separator: " | ")))
 
         // judged only at a counted reading: while the panel is open, quiet time leaving the half hour lifts the average
@@ -210,7 +220,8 @@ extension Fixture {
         // the graphics chip: time in one counted stretch alone is not enough; in two running, it shows; while the panel
         // is open, never; a connection that closes takes only its own time with it, and one opened since counts whole
         var g1 = SelfFeeder(), g2 = SelfFeeder(), gPanel = SelfFeeder(), gClosed = SelfFeeder(), gNew = SelfFeeder(), gNone = SelfFeeder(), gWrap = SelfFeeder()
-        for f in [0, 1, 2, 3, 4, 5, 6] {
+        var gAfterPanel = SelfFeeder(), gHeld = SelfFeeder()
+        for f in [0, 1, 2, 3, 4, 5, 6, 7, 8] {
             var x = SelfFeeder()
             x.run(minutes: 12, rate: 0.005)
             switch f {
@@ -225,15 +236,21 @@ extension Fixture {
             // no figures: nothing to judge
             case 5: x.run(minutes: 2.0 / 6, rate: 0.005, gpu: 1_000_000, connections: { _ in nil }); gNone = x
             // two connections opened at every reading with the most time a figure can hold: the sums wrap round, and nothing stops
+            // chip time while the panel is open, then in one counted stretch: the stretch set aside is not one of the two
+            case 7: x.run(minutes: 5, rate: 0.005, gpu: 1_000_000, aside: ["its panel was open"]); x.run(minutes: 1.0 / 6, rate: 0.005, gpu: 1_000_000); gAfterPanel = x
+            // a CPU limit held sets aside CPU alone: chip time in two stretches then still shows the card
+            case 8: x.run(minutes: 2.0 / 6, rate: 0.005, gpu: 1_000_000, asideCPU: ["Cool Head held an app to a CPU limit you set"]); gHeld = x
             default: x.run(minutes: 2.0 / 6, rate: 0.005, gpu: 1, connections: { c in let k = c[7] ?? 0; return [k: .max, k &+ 1_000_000_000: .max] }); gWrap = x
             }
         }
         // after its first stretch, a new connection counts only what it adds
         review.append(("self-graphics", g1.check.showing == nil && g2.check.showing == .graphics && gPanel.check.showing == nil
                        && gClosed.check.showing == nil && gNone.check.showing == nil && gNew.check.stretches.suffix(2).map(\.gpu) == [3_000_000, 0]
-                       && gWrap.check.lines.contains { $0.hasPrefix("Graphics chip") },
+                       && gWrap.check.stretches.last?.gpu == UInt64.max &- 1
+                       && gAfterPanel.check.showing == nil && gHeld.check.showing == .graphics,
                        "one stretch: \(String(describing: g1.check.showing)); two: \(String(describing: g2.check.showing)); panel: \(String(describing: gPanel.check.showing)); "
-                       + "closed: \(String(describing: gClosed.check.showing)); new: \(gNew.check.stretches.suffix(2).map(\.gpu))"))
+                       + "closed: \(String(describing: gClosed.check.showing)); new: \(gNew.check.stretches.suffix(2).map(\.gpu)); "
+                       + "panel then one: \(String(describing: gAfterPanel.check.showing)); a CPU limit held: \(String(describing: gHeld.check.showing))"))
 
         // only the last half hour is kept and judged: a busy hour ago is gone
         var old = SelfFeeder()
@@ -274,6 +291,45 @@ extension Fixture {
                        && refusals == [.busy("a network test ran"), .place, .place, nil],
                        "busy: \(showsCPU.cardID(busy: true) ?? "-"), not: \(showsCPU.cardID(busy: false) ?? "-"); due \(due); windows \([w1, w2, w3, w4].map { "\($0.endPanelMark)/\($0.aside)" }); "
                        + "restart \(refusals.map { String(describing: $0) })"))
+
+        // the Watcher itself, fed as its readings feed it (the checks run on the main thread, as the Watcher's own feed
+        // does): its card shows; its figures are set again only after a minute; it goes while a task of Cool Head's own
+        // runs and comes back when the task ends; and the panel's mark ends at a reading with no window on screen (this
+        // command has none), even if the panel never said it closed
+        let watched: (shown: Bool, frozen: Bool, refreshed: Bool, hidden: Bool, back: Bool, marked: Bool, ended: Bool) = MainActor.assumeIsolated {
+            let w = Watcher()
+            var t = 1_000.0, cpu = 3.0
+            @MainActor func read(_ rate: Double) {
+                t += 10; cpu += rate * 10
+                w.addSelf(time: t, usage: Proc.Usage(cpuSeconds: cpu, pCoreSeconds: 0, footprint: 80 * mb, peakFootprint: 80 * mb, diskWritten: 0, energyNJ: 0),
+                          gpu: nil, aside: [], asideCPU: [])
+            }
+            read(0)
+            for _ in 0..<72 { read(0.005) }
+            for _ in 0..<30 { read(0.3) }
+            let shown = w.selfCard?.id == "self-cpu", first = w.selfCard?.details
+            read(0.3)
+            let frozen = w.selfCard?.details == first
+            for _ in 0..<6 { read(0.3) }
+            let refreshed = w.selfCard != nil && w.selfCard?.details != first
+            let task = Overhead.Tasks.shared.begin("a network test ran")
+            read(0.3)
+            let hidden = w.selfCard == nil
+            Overhead.Tasks.shared.end(task)
+            read(0.3)
+            let back = w.selfCard?.id == "self-cpu"
+            w.panelOpened()
+            let marked = Overhead.Tasks.shared.now.contains("its panel was open")
+            read(0.005)
+            let ended = !Overhead.Tasks.shared.now.contains("its panel was open")
+            w.panelClosed()
+            // what these left among Cool Head's marks is cleared, so no other check sees it
+            _ = Overhead.Tasks.shared.take(); _ = Overhead.Tasks.shared.take()
+            return (shown, frozen, refreshed, hidden, back, marked, ended)
+        }
+        review.append(("self-watcher", [watched.shown, watched.frozen, watched.refreshed, watched.hidden, watched.back, watched.marked, watched.ended].allSatisfy { $0 },
+                       "shown \(watched.shown), figures kept for a minute \(watched.frozen), then set again \(watched.refreshed); hidden during a task \(watched.hidden), "
+                       + "back after \(watched.back); panel marked \(watched.marked), mark ended with no window \(watched.ended)"))
 
         // the card, three ways: the approved words, Cool Head's own options, and Nerdy stuff that says what was set aside
         let cards = [Overhead.SelfCheck.Reason.cpu, .memory, .graphics].map { selfFeed($0).card(version: "0.23.0") }

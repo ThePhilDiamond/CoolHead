@@ -42,8 +42,11 @@ final class HardwareWatch {
         if !force, let last = lastRead, now.timeIntervalSince(last) < 60 { return }
         let profile = lastProfile.map { now.timeIntervalSince($0) > 3600 } ?? true
         reading = true
+        // marked before the work is handed off, so a restart is refused from the moment it is asked for (Overhead.Tasks)
+        let task = Overhead.Tasks.shared.begin("Cool Head read the hardware report")
         DispatchQueue.global(qos: .utility).async {
-            var fresh = Overhead.Tasks.shared.during("Cool Head read the hardware report") { HardwareReport.read(profile: profile, now: now) }
+            var fresh = HardwareReport.read(profile: profile, now: now)
+            Overhead.Tasks.shared.end(task)
             DispatchQueue.main.async {
                 let watch = HardwareWatch.shared
                 // between System Information reads, keep the condition and Maximum Capacity it last gave

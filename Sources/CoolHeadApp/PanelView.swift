@@ -1182,7 +1182,8 @@ struct CardView: View {
                 note = "Cool Head did not restart: one of its own tasks is still running, and a restart would cut it short. Try again in a minute."
                 noteFailed = true
             } else if refused == .place {
-                watcher.log("Restart Cool Head pressed, and not done: it runs from \(path)", about: live.cause)
+                watcher.log("Restart Cool Head pressed, and not done: it runs " + (path.contains("/AppTranslocation/") ? "from a copy macOS moved to a hidden place (App Translocation)"
+                                                                                       : "from outside an app bundle"), about: live.cause)
                 note = "Cool Head cannot restart itself from where it runs now. Quit it from this card, then open it again from Applications."
                 noteFailed = true
             } else {
@@ -1190,13 +1191,17 @@ struct CardView: View {
                 let reopen = Process()
                 reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
                 reopen.arguments = ["-c", "i=0; while /bin/kill -0 \"$1\" 2>/dev/null; do i=$((i+1)); [ $i -ge 150 ] && exit 0; sleep 0.2; done; "
-                                    + "/usr/bin/open \"$0\" || { [ -n \"$2\" ] && /usr/bin/open -b \"$2\"; }",
+                                    + "/usr/bin/open \"$0\" || { [ -n \"$2\" ] && /usr/bin/open -b \"$2\"; } "
+                                    // neither opened it: Cool Head has quit, so a notification says so
+                                    + "|| /usr/bin/osascript -e 'display notification \"Cool Head did not open again. Open it from Applications.\" with title \"Cool Head\"'",
                                     path, String(getpid()), Bundle.main.bundleIdentifier ?? ""]
                 do {
                     try reopen.run()
                     note = "Restarting Cool Head. It opens again in a moment."; noteFailed = false; acted = true
                     NSApp.terminate(nil)
-                    // still here: the quit was turned down, so the shell waits out its 30 seconds and opens nothing
+                    // still here: the quit was turned down; the shell is stopped, so a Quit pressed within its 30 seconds
+                    // does not open Cool Head again
+                    reopen.terminate()
                     watcher.log("Restart Cool Head: the quit was turned down, so Cool Head did not restart", about: live.cause)
                     note = "Cool Head did not restart: it could not close. Quit it from this card, then open it again from Applications."
                     noteFailed = true; acted = false

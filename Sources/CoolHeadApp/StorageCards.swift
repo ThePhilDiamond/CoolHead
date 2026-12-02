@@ -67,10 +67,11 @@ final class StorageReader {
     private func scan(now: Date) {
         guard !scanning else { return }
         scanning = true
+        // marked before the work is handed off, so a restart is refused from the moment it is asked for (Overhead.Tasks)
+        let task = Overhead.Tasks.shared.begin("Cool Head measured the folders that fill your disk")
         DispatchQueue.global(qos: .background).async {
-            let found = Overhead.Tasks.shared.during("Cool Head measured the folders that fill your disk") {
-                StorageWatch.scan(StorageWatch.roots(), chrome: StorageReader.chrome(), app: StorageReader.app)
-            }
+            let found = StorageWatch.scan(StorageWatch.roots(), chrome: StorageReader.chrome(), app: StorageReader.app)
+            Overhead.Tasks.shared.end(task)
             DispatchQueue.main.async {
                 let r = StorageWatch.shared
                 r.scanning = false

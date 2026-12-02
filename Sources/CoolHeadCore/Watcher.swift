@@ -149,6 +149,11 @@ public final class Watcher {
     @ObservationIgnored private var asideWindowsSaid: Set<String> = []
     /// The first look is over (see `noteSample`), on the sampling queue: once over, never again.
     @ObservationIgnored private var lookOver = false
+    /// Cool Head's own tasks that set the stretch aside, taken at each reading and kept until a reading of Cool Head's own
+    /// figures uses them (on the sampling queue).
+    @ObservationIgnored private var ownAside: [String] = []
+    /// Whether the log last said Cool Head's own CPU cannot be judged (see Overhead.SelfCheck.cpuBlind); main thread.
+    @ObservationIgnored private var cpuBlindSaid = false
 
     /// Memory no longer tight after its card was showing in the open panel: when, and the note of the option last used
     /// on the card. Without it the card went with its note, and the panel turned calm without a word, which a test user
@@ -1221,9 +1226,11 @@ public final class Watcher {
         let me = getpid()
         var seen = Set<pid_t>()
         var own = 0.0, ownUsage: Proc.Usage?
-        // what set the stretch since the reading before aside, taken beside Cool Head's own reading below: its tasks,
-        // the first look (over or not before this reading), and a CPU limit it holds
-        let ownTasks = Overhead.Tasks.shared.take(), lookWasOver = lookOver, limiting = !limiter.isEmpty
+        // what set the stretch since the reading before aside, taken beside Cool Head's own reading below: its tasks
+        // (kept until a reading of Cool Head's own uses them, so none is lost if that reading fails), the first look
+        // (over or not before this reading), and a CPU limit it holds
+        for name in Overhead.Tasks.shared.take() where !ownAside.contains(name) { ownAside.append(name) }
+        let lookWasOver = lookOver, limiting = !limiter.isEmpty
         var unreadable: [pid_t] = []
         var readable: [pid_t] = []
         for pid in Proc.allPIDs() {
@@ -1304,8 +1311,9 @@ public final class Watcher {
         // look, a CPU limit it holds); a window open is known on the main thread
         lookOver = lookOver || look.over
         if let u = ownUsage {
-            let aside = ownTasks + (lookWasOver ? [] : ["Cool Head took its first look after launch"])
+            let aside = ownAside + (lookWasOver ? [] : ["Cool Head took its first look after launch"])
             let asideCPU = limiting ? ["Cool Head held an app to a CPU limit you set"] : []
+            ownAside = []
             let mine = chip.connections.isEmpty || chip.skipped > 0 ? nil : chip.connections.filter { $0.value.pid == me }.mapValues(\.time)
             let time = Double(ticked) / 1_000_000_000
             DispatchQueue.main.async { [weak self] in self?.addSelf(time: time, usage: u, gpu: mine, aside: aside, asideCPU: asideCPU) }
@@ -1949,6 +1957,11 @@ public final class Watcher {
         }
         selfCheck.add(time: time, cpuSeconds: u.cpuSeconds, footprint: u.footprint, gpu: gpu,
                       aside: tasks + (window ? ["a window of Cool Head's was open"] : []), asideCPU: asideCPU)
+        if selfCheck.cpuBlind != cpuBlindSaid {
+            cpuBlindSaid.toggle()
+            log(cpuBlindSaid ? "Cool Head's watch of itself cannot judge its own CPU now: a CPU limit it holds set aside most of the last half hour"
+                             : "Cool Head's watch of itself can judge its own CPU again")
+        }
         // hidden while one of its own tasks runs; set when it shows, goes, or changes reason, and once a minute for its figures
         let id = selfCheck.cardID(busy: Overhead.Tasks.shared.busy != nil)
         if Overhead.SelfCheck.cardDue(id: id, shown: selfCard?.id, time: time, shownAt: selfCardAt) {
