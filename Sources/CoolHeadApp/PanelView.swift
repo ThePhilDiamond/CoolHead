@@ -2048,7 +2048,7 @@ struct FrozenList: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(group.enumerated()), id: \.element.id) { i, item in
                             if i > 0 { Divider().opacity(0.6).padding(.horizontal, FrozenList.inset) }
-                            FrozenLine(item: item, watcher: watcher, inset: FrozenList.inset, top: i == 0 ? 26 : 0, bottom: i == group.count - 1 ? 10 : 0)
+                            FrozenLine(item: item, watcher: watcher, inset: FrozenList.inset, top: i == 0 ? 26 : 0, bottom: i == group.count - 1 ? FrozenList.foot : 0)
                         }
                     }
                     .frozen()
@@ -2067,6 +2067,11 @@ struct FrozenList: View {
     /// The lines' text in from the frost's sides: inside the section's own margin, a little less than on the panel, so
     /// the words keep the width they had.
     static let inset: CGFloat = 24
+    /// Room below the last line, past the frost's foot: its haze and specks reach about 25 points up, so the words sit
+    /// clear of them, 30 points up (8 of the line's own and 20 more), the same with Whimsy on or off so switching it never
+    /// moves the page. At 10 more, the last line's words in dark mode measured as low as 1:1 where the frost lay behind
+    /// them (1 December 2026).
+    static let foot: CGFloat = 20
 
     var body: some View {
         let items = FrozenItem.all(watcher)
@@ -2076,7 +2081,7 @@ struct FrozenList: View {
                 // the same margin above the first line and below the last, so the lines sit centered in the frame.
                 // The margin is inside each line, so a click anywhere in the frame opens the line it's beside, and the
                 // whole area is the target
-                FrozenLine(item: item, watcher: watcher, inset: FrozenList.inset, top: i == 0 ? 26 : 0, bottom: i == items.count - 1 ? 14 : 0)
+                FrozenLine(item: item, watcher: watcher, inset: FrozenList.inset, top: i == 0 ? 26 : 0, bottom: i == items.count - 1 ? FrozenList.foot + 4 : 0)
             }
         }
         // one titled section: the frosted lines, then Report a problem, outside the lines but inside the section, whose
@@ -2641,7 +2646,8 @@ struct Frost: View {
             }
             // ferns grow all along the edges, more and longer in the corners, and one or two reach further in, as ice
             // builds up most in a window's corners. Placed from the style's own seed, so the pattern looks random but
-            // is the same every time it's drawn. The bottom edge keeps its ferns short, where text sits.
+            // is the same every time it's drawn. The bottom edge and its corners keep their ferns short, where text sits: a corner
+            // fern at full length reached the last line's first words.
             let st = style
             let scale = min(1, h / 90)
             func range(_ r: ClosedRange<CGFloat>) -> CGFloat { r.lowerBound + rnd() * (r.upperBound - r.lowerBound) }
@@ -2676,7 +2682,7 @@ struct Frost: View {
                     let fan: CGFloat = CGFloat(k) / CGFloat(max(st.cornerFerns - 1, 1)) - 0.5
                     let spread: CGFloat = fan * 1.3 + (rnd() - 0.5) * 0.3
                     fern(from: CGPoint(x: cx + (rnd() - 0.5) * 6, y: cy + (rnd() - 0.5) * 6), angle: diag + spread,
-                         length: range(st.cornerLength) * scale, curl: (rnd() - 0.5) * st.curl)
+                         length: range(st.cornerLength) * scale * (cy > h / 2 ? 0.55 : 1), curl: (rnd() - 0.5) * st.curl)
                 }
             }
             // one or two that reach further in, from the sides or the top (never the bottom, where text sits)
