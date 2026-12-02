@@ -818,10 +818,20 @@ final class MenuPanel: NSPanel {
         fit(reported ?? NSSize(width: PanelView.width, height: 300))
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
-        // close on a click anywhere else
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor in if !MenuPanel.keepOpen { self?.close() } }
+        // close on a click anywhere else; a click on the icon is the icon's own (see IconClick)
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            let at = event.locationInWindow       // a click in another app has no window here, so this is on the screen
+            Task { @MainActor in
+                guard let self, !MenuPanel.keepOpen, !self.onIcon(at) else { return }
+                self.close()
+            }
         }
+    }
+
+    /// Whether a point on the screen is on the menu bar icon, where it is now.
+    private func onIcon(_ point: NSPoint) -> Bool {
+        guard let button = anchor, let bw = button.window else { return false }
+        return IconClick.onIcon(point, icon: bw.convertToScreen(button.convert(button.bounds, to: nil)))
     }
 
     private func fit(_ size: NSSize) {

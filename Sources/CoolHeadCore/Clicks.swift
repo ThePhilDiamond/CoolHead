@@ -9,3 +9,15 @@ public enum Clicks {
     /// doesn't press again, as focus has moved to the button that took the pressed one's place.
     public static func counts(clickCount: Int?, keyRepeat: Bool = false) -> Bool { !keyRepeat && (clickCount ?? 1) <= 1 }
 }
+
+/// A click on Cool Head's menu bar icon while the panel is open. The panel closes on a click anywhere else, which it
+/// watches for as a click in another app; a click on the icon reaches that watcher too, so the panel closed on the
+/// press and the icon's own click opened it again on the release: a flicker, and the panel never closed. A click on
+/// the icon is left to the icon, which closes the panel. Edges count, since a click at the very top of the screen lands
+/// on the icon's top edge; with no icon on screen (an empty frame), every click is somewhere else.
+public enum IconClick {
+    public static func onIcon(_ point: CGPoint, icon: CGRect) -> Bool {
+        guard !icon.isNull, !icon.isEmpty else { return false }
+        return point.x >= icon.minX && point.x <= icon.maxX && point.y >= icon.minY && point.y <= icon.maxY
+    }
+}
