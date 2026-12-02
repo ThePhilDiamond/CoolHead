@@ -179,14 +179,14 @@ extension Fixture {
         // A half second the Mac held up isn't judged against the band, though it still counts in the 4 seconds' use: on
         // 1 December 2026 a CI runner read one half second at 0.97 core and another at 1.00, 18 seconds or more into a
         // phase, with the 4 seconds' use in range and the share at 11 and 13%. The limiter stops and continues the
-        // process from its own thread, so while the Mac doesn't run that thread the process stays as it was, running or
-        // stopped (with its thread starved on purpose, it went up to 1.95 s without a cycle on this Mac). The limiter
-        // records each time its cycle ran two periods or more late (CPULimiter.heldUp), and the check reads the clock
-        // on both sides of each CPU-time read, so it knows a read the Mac held up as long. A shorter hold-up adds less
-        // than 0.2 s of running to a half second: at Barely running, under 0.52 core, inside the band. A window with
-        // half or more of its half seconds left out doesn't count: what's left is too little to show the limit is
-        // steady.
-        let warmUp = 4.0, window = 4.0, step = 0.5, swing = 0.35, late = 2 * CPULimiter.period
+        // process from its own thread, so while that thread doesn't run the process stays as it was, running or stopped
+        // (with its thread starved on purpose, it went up to 1.95 s without a cycle on this Mac). The limiter records
+        // each time its cycle ran 0.15 s or more late (CPULimiter.heldUp), and the check reads the clock on both sides
+        // of each CPU-time read, so it knows a read held up as long. A shorter hold-up lets the process run under 0.15
+        // s more than it would have, a tenth of a second or so once its usual share is counted: at Barely running, even
+        // from the 0.32 core CI runners read there, about 0.52 core at most, inside the band. A window with half or
+        // more of its half seconds left out doesn't count: what's left is too little to show the limit is steady.
+        let warmUp = 4.0, window = 4.0, step = 0.5, swing = 0.35, late = CPULimiter.heldUpAfter
         let reads = Int((window / step).rounded())
         struct Reading {
             var used = -1.0, seconds = 0.0, share = -1.0, steady = false, widest = 0.0, gone: String? = nil
@@ -251,11 +251,11 @@ extension Fixture {
         func say(_ r: Reading) -> String {
             let after = String(format: " after %.1f s", r.seconds)
             if let g = r.gone { return "no reading: " + g + (r.seconds > 0 ? after : "") }
-            let why = [r.limiterHeld > 0 ? String(format: "Cool Head's limiter for %.2f s", r.limiterHeld) : nil,
-                       r.readsHeld > 0 ? "the check's own reading" : nil].compactMap { $0 }.joined(separator: " and ")
+            let why = [r.limiterHeld > 0 ? String(format: "the limiter ran late (%.2f s in all)", r.limiterHeld) : nil,
+                       r.readsHeld > 0 ? "the check's own reading was held up" : nil].compactMap { $0 }.joined(separator: " and ")
             let tooFew = r.leftOut * 2 >= reads
             return String(format: "%.2f core over %g s,", r.used, window) + after
-                + (r.leftOut == 0 ? "" : ", leaving out \(r.leftOut) half second\(r.leftOut == 1 ? "" : "s") when the Mac held up " + why)
+                + (r.leftOut == 0 ? "" : , leaving out \(r.leftOut) half second\(r.leftOut == 1 ? "" : "s") when " + why)
                 + (r.steady ? "" : tooFew ? ", too few left to judge" : String(format: ", one half second at %.2f", r.widest))
                 + (r.share < 0 ? "" : ", the limiter set to run it " + String(format: "%.0f", r.share * 100) + "% of the time")
         }
