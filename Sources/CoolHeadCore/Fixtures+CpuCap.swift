@@ -176,25 +176,25 @@ extension Fixture {
         // counted). Up to 20 seconds; it says how long it took, and the share the limiter had set (100% means it was
         // not holding the process back: the Mac gave it less than the amount).
         //
-        // A half second the Mac held up isn't judged against the band, though it still counts in the 4 seconds' use: on
-        // 1 December 2026 a CI runner read one half second at 0.97 core and another at 1.00, 18 seconds or more into a
-        // phase, with the 4 seconds' use in range and the share at 11 and 13%. The limiter stops and continues the
-        // process from its own thread, so while that thread doesn't run the process stays as it was, running or stopped
-        // (with its thread starved on purpose, it went up to 1.95 s without a cycle on this Mac). The limiter records
-        // each time its cycle ran 0.15 s or more late (CPULimiter.heldUp), and the check reads the clock on both sides
-        // of each CPU-time read, so it knows a read held up as long. A shorter hold-up lets the process run under 0.15
-        // s more than it would have, a tenth of a second or so once its usual share is counted: at Barely running, even
-        // from the 0.32 core CI runners read there, about 0.52 core at most, inside the band. A window with half or
-        // more of its half seconds left out doesn't count: what's left is too little to show the limit is steady.
-        let warmUp = 4.0, window = 4.0, step = 0.5, swing = 0.35, late = CPULimiter.heldUpAfter
+        // A half second outside the band is allowed for as far as the limiter running late explains it: on 1 December
+        // 2026 a CI runner read one half second at 0.97 core and another at 1.00, 18 seconds or more into a phase, with
+        // the 4 seconds' use in range and the share at 11 and 13%. The limiter stops and continues the process from its
+        // own thread, so while that thread doesn't run the process stays as it was, running or stopped (with its thread
+        // starved on purpose, it went up to 1.95 s without a cycle on this Mac). The limiter records when its cycle was
+        // overdue (CPULimiter.overdue), and the check reads the clock on both sides of each CPU-time read, so it knows
+        // how long each read took. A second of either can move a half second's reading by 2 core at most, all running
+        // or all stopped, so a half second is allowed only as far beyond the band as twice that time. Being late is
+        // routine on a runner (its first run of this check found the cycle overdue in nearly every half second), so a
+        // half second inside the band needs nothing allowed. A window with half or more of its half seconds allowed for
+        // doesn't count: a limit that swings is outside the band in every one.
+        let warmUp = 4.0, window = 4.0, step = 0.5, swing = 0.35
         let reads = Int((window / step).rounded())
         struct Reading {
             var used = -1.0, seconds = 0.0, share = -1.0, steady = false, widest = 0.0, gone: String? = nil
-            var leftOut = 0, limiterHeld = 0.0, readsHeld = 0
+            var allowed = 0, overdue = 0.0, reading = 0.0, outside = false
         }
-        // times from the clock that only moves forward (systemUptime), not the wall clock, and whether the read itself
-        // was held up
-        struct Read { var at: TimeInterval, cpu: Double, held: Bool }
+        // times from the clock that only moves forward (systemUptime), not the wall clock, and how long the read took
+        struct Read { var at: TimeInterval, cpu: Double, took: TimeInterval }
         func settle(_ key: String, _ p: Process, amount: Double, _ fits: (Double) -> Bool) -> Reading {
             var times: [Read] = [], r = Reading()
             func rate(_ a: Read, _ b: Read) -> Double { (b.cpu - a.cpu) / max(0.001, b.at - a.at) }
@@ -206,23 +206,24 @@ extension Fixture {
                 let before = ProcessInfo.processInfo.systemUptime
                 guard let u = Proc.usage(p.processIdentifier) else { r.gone = "the busy loop had gone"; return r }
                 let after = ProcessInfo.processInfo.systemUptime
-                times.append(Read(at: after, cpu: u.cpuSeconds, held: after - before >= late))
+                times.append(Read(at: after, cpu: u.cpuSeconds, took: after - before))
                 guard times.count > reads else { continue }
-                let span = Array(times.suffix(reads + 1)), heldUp = limiter.heldUp
-                var judged: [Double] = []
-                r.leftOut = 0; r.limiterHeld = 0; r.readsHeld = 0
+                let span = Array(times.suffix(reads + 1)), overdue = limiter.overdue
+                r.allowed = 0; r.overdue = 0; r.reading = 0; r.outside = false
+                var worst = 0.0
                 for (a, b) in zip(span, span.dropFirst()) {
-                    let held = heldUp.reduce(0.0) { $0 + max(0, min($1.to, b.at) - max($1.from, a.at)) }
-                    guard held == 0 && !a.held && !b.held else {
-                        r.leftOut += 1; r.limiterHeld += held; r.readsHeld += a.held || b.held ? 1 : 0
-                        continue
+                    let x = rate(a, b), beyond = abs(x - amount) - swing
+                    guard beyond > 1e-9 else { continue }   // 0.55 at Barely running is 0.35000000000000003 off
+                    let late = overdue.reduce(0.0) { $0 + max(0, min($1.to, b.at) - max($1.from, a.at)) }
+                    let unexplained = beyond - 2 * (late + a.took + b.took)
+                    if unexplained <= 0 {
+                        r.allowed += 1; r.overdue += late; r.reading += a.took + b.took
+                    } else if !r.outside || unexplained > worst {
+                        worst = unexplained; r.widest = x; r.outside = true
                     }
-                    judged.append(rate(a, b))
                 }
                 r.used = rate(span[0], span[reads])
-                r.widest = judged.max { abs($0 - amount) < abs($1 - amount) } ?? r.used
-                r.steady = r.leftOut * 2 < reads
-                    && abs(r.widest - amount) <= swing + 1e-9   // 0.55 at Barely running is 0.35000000000000003 off
+                r.steady = !r.outside && r.allowed * 2 < reads
                 r.share = limiter.snapshot[key]?.share ?? -1
                 if fits(r.used) && r.steady { return r }
             }
@@ -251,12 +252,13 @@ extension Fixture {
         func say(_ r: Reading) -> String {
             let after = String(format: " after %.1f s", r.seconds)
             if let g = r.gone { return "no reading: " + g + (r.seconds > 0 ? after : "") }
-            let why = [r.limiterHeld > 0 ? String(format: "the limiter ran late (%.2f s in all)", r.limiterHeld) : nil,
-                       r.readsHeld > 0 ? "the check's own reading was held up" : nil].compactMap { $0 }.joined(separator: " and ")
-            let tooFew = r.leftOut * 2 >= reads
+            let why = [r.overdue > 0 ? String(format: "the limiter %.2f s overdue", r.overdue) : nil,
+                       r.reading >= 0.01 ? String(format: "the check's reading taking %.2f s", r.reading) : nil]
+                .compactMap { $0 }.joined(separator: " and ")
             return String(format: "%.2f core over %g s,", r.used, window) + after
-                + (r.leftOut == 0 ? "" : ", leaving out \(r.leftOut) half second\(r.leftOut == 1 ? "" : "s") when " + why)
-                + (r.steady ? "" : tooFew ? ", too few left to judge" : String(format: ", one half second at %.2f", r.widest))
+                + (r.allowed == 0 ? "" : ", allowing \(r.allowed) half second\(r.allowed == 1 ? "" : "s") outside the band for " + why)
+                + (r.outside ? String(format: ", one half second at %.2f", r.widest) + (r.allowed == 0 ? "" : " beyond that")
+                   : r.steady ? "" : ", too many half seconds needing allowance to judge")
                 + (r.share < 0 ? "" : ", the limiter set to run it " + String(format: "%.0f", r.share * 100) + "% of the time")
         }
         return ("cpu-limit-holds-the-amount", ok,
