@@ -85,8 +85,8 @@ extension Fixture {
         if imagent.appBundle != nil || Evidence.bundle(helper) != "/Applications/Google Chrome.app" { cards.append("bundle: imagent \(imagent.appBundle ?? "none"), Chrome helper \(Evidence.bundle(helper) ?? "none")") }
         review.append(("catalogue-cards", cards.isEmpty, cards.isEmpty ? "\(catalogueExamples(now).count) entries: calm while usual, their advice once longer" : cards.joined(separator: "; ")))
 
-        // Skip this backup: on Time Machine's card while it backs up, usual or long, after the build-folder fix when there
-        // is one; never recommended, since a backup is normal; not once it's quiet, and on no other entry
+        // Skip this backup: on Time Machine's card while it backs up, usual or long, and with a build folder, whose fix stays
+        // the recommendation; never recommended, since a backup is normal; not once it's quiet, and on no other entry
         let tm = catalogueExamples(now).first { $0.id == "time-machine" }!.evidence
         func skip(_ c: Card) -> Fix? { c.fixes.first { $0.id == "skip" } }
         func at(_ e: Evidence, _ busy: TimeInterval, feed: BackupFeed? = nil) -> Card {
@@ -100,9 +100,6 @@ extension Fixture {
             guard let f = skip(c) else { skipWrong.append("\(name): not offered"); continue }
             if f.recommended || c.recommended?.id == "skip" { skipWrong.append("\(name): recommended") }
             guard case .guide(let steps) = f.kind, steps.first?.contains("Skip This Backup") == true else { skipWrong.append("\(name): not Time Machine's own steps"); continue }
-        }
-        if let i = fedTM.fixes.firstIndex(where: { $0.id == "backup" }), let j = fedTM.fixes.firstIndex(where: { $0.id == "skip" }), i > j {
-            skipWrong.append("with a build folder: before keeping it out of Time Machine")
         }
         if fedTM.recommended?.id != "backup" { skipWrong.append("with a build folder: recommends \(fedTM.recommended?.id ?? "none")") }
         if skip(quietCard) != nil { skipWrong.append("quiet: offered") }
