@@ -394,6 +394,9 @@ final class CleanerModel: ObservableObject {
         working = true
         let plain = list.filter { !$0.needsAdmin }, admin = list.filter(\.needsAdmin)
         Task.detached(priority: .userInitiated) {
+            // a task of Cool Head's own while it moves files, so its watch of itself sets the time aside (Overhead.Tasks)
+            let task = Overhead.Tasks.shared.begin("Cleaner moved files to the Trash")
+            defer { Overhead.Tasks.shared.end(task) }
             var moved = 0, failed = 0, bytes: UInt64 = 0
             for f in plain {
                 let r = Cleaner.trash(f)
@@ -455,7 +458,7 @@ final class CleanerModel: ObservableObject {
         checking = true
         message = nil
         Task.detached(priority: .userInitiated) {
-            let (found, stopped) = Cleaner.scanFolder(url.path)
+            let (found, stopped) = Overhead.Tasks.shared.during("Cleaner checked a folder you chose") { Cleaner.scanFolder(url.path) }
             await MainActor.run {
                 Watcher.shared.log("Cleaner: checked a chosen folder, \(found.count) found\(stopped ? ", stopped early" : "")")
                 // what an earlier folder found goes, so only this folder's finds are listed

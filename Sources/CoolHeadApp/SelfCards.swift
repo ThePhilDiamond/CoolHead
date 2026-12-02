@@ -12,7 +12,8 @@ extension SelfWatch: CardSource {
     func start(_ watcher: Watcher) {}
     func panelOpened() {}
     func cards(for watcher: Watcher) -> [LiveCard] {
-        guard let c = watcher.selfCard, !watcher.isWaitedOn(c) else { return [] }
+        // the Watcher sets the card aside while one of its own tasks runs; checked here too, for the 10 seconds until it does
+        guard let c = watcher.selfCard, !watcher.isWaitedOn(c), Overhead.Tasks.shared.busy == nil else { return [] }
         return [c]
     }
 }

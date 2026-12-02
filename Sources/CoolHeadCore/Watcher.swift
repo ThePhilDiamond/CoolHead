@@ -132,15 +132,21 @@ public final class Watcher {
     public func panelOpened() {
         panelOpen = true
         // the panel open is set aside by Cool Head's watch of itself, like a task: even opened and closed between readings
-        if panelTask == nil { panelTask = Overhead.Tasks.shared.begin("its panel was open") }
+        if panelTask == nil { panelTask = Overhead.Tasks.shared.begin("its panel was open", window: true) }
     }
     /// The panel's mark among Cool Head's tasks while it is open (see Overhead.Tasks); main thread only.
     @ObservationIgnored private var panelTask: Int?
 
     /// Cool Head's watch of itself against its own limits (see Overhead.SelfCheck), on the main thread; and its card, set
-    /// only when the card shows or changes, so a calm Cool Head changes nothing the panel watches.
+    /// only when the card shows, goes, or changes what it is about, and at most once a minute for its figures, so a calm
+    /// Cool Head changes nothing the panel watches. Nil while one of its own tasks runs (`Overhead.Tasks.busy`), so the
+    /// card never offers a restart in the middle of one.
     @ObservationIgnored public private(set) var selfCheck = Overhead.SelfCheck()
     public private(set) var selfCard: LiveCard?
+    /// When `selfCard` was last set to a card, on the clock the readings use.
+    @ObservationIgnored private var selfCardAt: Double = 0
+    /// The kinds of window of Cool Head's that have set its time aside, each logged once, so the Nerdy stuff says which.
+    @ObservationIgnored private var asideWindowsSaid: Set<String> = []
     /// The first look is over (see `noteSample`), on the sampling queue: once over, never again.
     @ObservationIgnored private var lookOver = false
 
@@ -1215,6 +1221,9 @@ public final class Watcher {
         let me = getpid()
         var seen = Set<pid_t>()
         var own = 0.0, ownUsage: Proc.Usage?
+        // what set the stretch since the reading before aside, taken beside Cool Head's own reading below: its tasks,
+        // the first look (over or not before this reading), and a CPU limit it holds
+        let ownTasks = Overhead.Tasks.shared.take(), lookWasOver = lookOver, limiting = !limiter.isEmpty
         var unreadable: [pid_t] = []
         var readable: [pid_t] = []
         for pid in Proc.allPIDs() {
@@ -1295,11 +1304,11 @@ public final class Watcher {
         // look, a CPU limit it holds); a window open is known on the main thread
         lookOver = lookOver || look.over
         if let u = ownUsage {
-            let aside = Overhead.Tasks.shared.take() + (lookOver ? [] : ["Cool Head took its first look after launch"])
-                + (limiter.isEmpty ? [] : ["Cool Head held an app to a CPU limit you set"])
+            let aside = ownTasks + (lookWasOver ? [] : ["Cool Head took its first look after launch"])
+            let asideCPU = limiting ? ["Cool Head held an app to a CPU limit you set"] : []
             let mine = chip.connections.isEmpty || chip.skipped > 0 ? nil : chip.connections.filter { $0.value.pid == me }.mapValues(\.time)
             let time = Double(ticked) / 1_000_000_000
-            DispatchQueue.main.async { [weak self] in self?.addSelf(time: time, usage: u, gpu: mine, aside: aside) }
+            DispatchQueue.main.async { [weak self] in self?.addSelf(time: time, usage: u, gpu: mine, aside: aside, asideCPU: asideCPU) }
         }
         // the first sample measures no usage, but memory and heat are read at once: their cards show now, with no "nothing
         // is working hard" (explained: true), which can't be known yet
@@ -1926,19 +1935,34 @@ public final class Watcher {
     /// One reading of Cool Head's own figures into its watch of itself (see Overhead.SelfCheck), on the main thread, where
     /// its windows are known: the panel is marked as a task, and any other window of its own on screen (Settings, About)
     /// sets the stretch aside too. The status item's window, which shows the menu bar icon, is not one: it is always there.
-    func addSelf(time: Double, usage u: Proc.Usage, gpu: [UInt64: UInt64]?, aside tasks: [String]) {
-        let window = panelTask == nil && Watcher.windowShown()
+    /// The panel's mark ends here if no window is on screen, in case the panel closed without saying so.
+    @MainActor
+    func addSelf(time: Double, usage u: Proc.Usage, gpu: [UInt64: UInt64]?, aside tasks: [String], asideCPU: [String]) {
+        let shown = Watcher.shownWindows()
+        let w = Overhead.SelfCheck.windows(shown: shown, panelMarked: panelTask != nil)
+        if w.endPanelMark, let t = panelTask { Overhead.Tasks.shared.end(t); panelTask = nil }
+        let window = w.aside
+        if window {
+            for kind in shown where asideWindowsSaid.insert(kind).inserted {
+                log("Cool Head's watch of itself set time aside while a window of its own was open (\(kind))")
+            }
+        }
         selfCheck.add(time: time, cpuSeconds: u.cpuSeconds, footprint: u.footprint, gpu: gpu,
-                      aside: tasks + (window ? ["a window of Cool Head's was open"] : []))
-        let card = selfCheck.card()
-        if card != nil || selfCard != nil { selfCard = card }
+                      aside: tasks + (window ? ["a window of Cool Head's was open"] : []), asideCPU: asideCPU)
+        // hidden while one of its own tasks runs; set when it shows, goes, or changes reason, and once a minute for its figures
+        let id = selfCheck.cardID(busy: Overhead.Tasks.shared.busy != nil)
+        if Overhead.SelfCheck.cardDue(id: id, shown: selfCard?.id, time: time, shownAt: selfCardAt) {
+            selfCard = id == nil ? nil : selfCheck.card()
+            selfCardAt = time
+        }
     }
 
-    /// Whether a window of this app's is on screen, other than the status item's (at the menu bar's own level); false
+    /// The windows of this app's on screen, by kind, other than the status item's (at the menu bar's own level); none
     /// where there is no app, as in the `coolhead` command.
-    static func windowShown() -> Bool {
-        guard let app = NSApp else { return false }
-        return app.windows.contains { $0.isVisible && $0.level != .statusBar }
+    @MainActor
+    static func shownWindows() -> [String] {
+        guard let app = NSApp else { return [] }
+        return app.windows.filter { $0.isVisible && $0.level != .statusBar }.map { String(describing: type(of: $0)) }
     }
 
     /// Whether a warm Mac's heat has a cause on screen, so no "nothing is working hard" card: a busy program's card, or,

@@ -1171,22 +1171,49 @@ struct CardView: View {
             }
         case .restartCoolHead:
             // Cool Head cannot open itself once it has quit, so a small shell waits for this copy to close, then opens
-            // the app again, as an update does; if it is still open after 30 seconds, nothing is opened, so two never run
-            watcher.log("Restart Cool Head pressed", about: live.cause)
-            let reopen = Process()
-            reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
-            reopen.arguments = ["-c", "i=0; while /bin/kill -0 \"$1\" 2>/dev/null; do i=$((i+1)); [ $i -ge 150 ] && exit 0; sleep 0.2; done; /usr/bin/open \"$0\"",
-                                Bundle.main.bundlePath, String(getpid())]
-            do {
-                try reopen.run()
-                note = "Restarting Cool Head. It opens again in a moment."; noteFailed = false; acted = true
-                NSApp.terminate(nil)
-            } catch {
-                note = "Cool Head could not restart itself. Quit it from this card, then open it again from Applications."; noteFailed = true
+            // the app again, as an update does (by its place on disk, or failing that by its bundle id); if it is still
+            // open after 30 seconds, nothing is opened, so two never run. Not while one of its own tasks runs, which the
+            // restart would cut short, and not from a copy macOS runs from a hidden place (App Translocation), which
+            // would open that hidden copy again
+            let path = Bundle.main.bundlePath
+            let refused = Overhead.restartRefused(busy: Overhead.Tasks.shared.busy, path: path)
+            if case .busy(let busy) = refused {
+                watcher.log("Restart Cool Head pressed, and not done: its own task is still running (\(busy))", about: live.cause)
+                note = "Cool Head did not restart: one of its own tasks is still running, and a restart would cut it short. Try again in a minute."
+                noteFailed = true
+            } else if refused == .place {
+                watcher.log("Restart Cool Head pressed, and not done: it runs from \(path)", about: live.cause)
+                note = "Cool Head cannot restart itself from where it runs now. Quit it from this card, then open it again from Applications."
+                noteFailed = true
+            } else {
+                watcher.log("Restart Cool Head pressed", about: live.cause)
+                let reopen = Process()
+                reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
+                reopen.arguments = ["-c", "i=0; while /bin/kill -0 \"$1\" 2>/dev/null; do i=$((i+1)); [ $i -ge 150 ] && exit 0; sleep 0.2; done; "
+                                    + "/usr/bin/open \"$0\" || { [ -n \"$2\" ] && /usr/bin/open -b \"$2\"; }",
+                                    path, String(getpid()), Bundle.main.bundleIdentifier ?? ""]
+                do {
+                    try reopen.run()
+                    note = "Restarting Cool Head. It opens again in a moment."; noteFailed = false; acted = true
+                    NSApp.terminate(nil)
+                    // still here: the quit was turned down, so the shell waits out its 30 seconds and opens nothing
+                    watcher.log("Restart Cool Head: the quit was turned down, so Cool Head did not restart", about: live.cause)
+                    note = "Cool Head did not restart: it could not close. Quit it from this card, then open it again from Applications."
+                    noteFailed = true; acted = false
+                } catch {
+                    watcher.log("Restart Cool Head: the shell that opens it again did not start (\(error.localizedDescription))", about: live.cause)
+                    note = "Cool Head could not restart itself. Quit it from this card, then open it again from Applications."; noteFailed = true
+                }
             }
         case .quitCoolHead:
-            watcher.log("Quit Cool Head pressed", about: live.cause)
-            NSApp.terminate(nil)
+            if let busy = Overhead.Tasks.shared.busy {
+                watcher.log("Quit Cool Head pressed, and not done: its own task is still running (\(busy))", about: live.cause)
+                note = "Cool Head did not quit: one of its own tasks is still running, and quitting would cut it short. Try again in a minute."
+                noteFailed = true
+            } else {
+                watcher.log("Quit Cool Head pressed", about: live.cause)
+                NSApp.terminate(nil)
+            }
         case .share:
             if !sharing { watcher.log("Send this case opened for \(live.reportSubject)", about: live.cause) }
             withAnimation(.easeOut(duration: 0.15)) { sharing.toggle() }
