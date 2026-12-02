@@ -8,9 +8,10 @@ extension Overhead {
     public enum Size {
         /// Every regular file in the app, in bytes, as Finder counts them. A link is not followed, so nothing outside the
         /// app is counted. Nil when the app is not there or any part of it cannot be read (a path that is missing, or is a
-        /// file, is an error to the walk too): a size missing a part would be short, and a short size would pass.
+        /// file, is an error to the walk too), or it has no program of its own (Contents/MacOS/Cool Head, not empty): a size
+        /// missing a part, or of a folder that is not the app, would be short, and a short size would pass.
         public static func appBytes(_ path: String) -> UInt64? {
-            var failed = false
+            var failed = false, program = false
             let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
             guard let walk = FileManager.default.enumerator(at: URL(fileURLWithPath: path), includingPropertiesForKeys: keys, options: [],
                                                             errorHandler: { _, _ in failed = true; return false }) else { return nil }
@@ -20,14 +21,16 @@ extension Overhead {
                 if v.isRegularFile == true {
                     guard let size = v.fileSize else { return nil }
                     total += UInt64(size)
+                    if size > 0, url.path.hasSuffix("/Contents/MacOS/Cool Head") { program = true }
                 }
             }
-            return failed ? nil : total
+            return failed || !program ? nil : total
         }
 
         /// What a zip holds once unpacked: its entries and their bytes, read from the zip's own list of contents (its
         /// central directory). Nil when it is not a zip, is cut short, says one thing in its list and another in its end
-        /// record, or is a zip64 (over 4 GB or 65,535 entries, which a browser extension never is).
+        /// record, is a zip64 (over 4 GB or 65,535 entries, which a browser extension never is), or holds no extension: no
+        /// manifest.json at its top.
         public static func zipContents(_ data: Data) -> (entries: Int, bytes: UInt64)? {
             let b = [UInt8](data)
             func u16(_ i: Int) -> Int? { i >= 0 && i + 2 <= b.count ? Int(b[i]) | Int(b[i + 1]) << 8 : nil }
@@ -46,14 +49,16 @@ extension Overhead {
             // a zip64 marks its end record's figures 0xFFFF and 0xFFFFFFFF, which point outside the file, so its list
             // cannot be read
             guard let e = end, let entries = u16(e + 10), let listSize = u32(e + 12), let listStart = u32(e + 16) else { return nil }
-            var at = Int(listStart), total: UInt64 = 0
+            var at = Int(listStart), total: UInt64 = 0, manifest = false
+            let manifestName = Array("manifest.json".utf8)
             for _ in 0..<entries {
                 guard u32(at) == 0x0201_4B50, let size = u32(at + 24), size != 0xFFFF_FFFF,
                       let name = u16(at + 28), let extra = u16(at + 30), let comment = u16(at + 32) else { return nil }
                 total += size
+                if at + 46 + name <= b.count, b[(at + 46)..<(at + 46 + name)].elementsEqual(manifestName) { manifest = true }
                 at += 46 + name + extra + comment
             }
-            return at == Int(listStart) + Int(listSize) ? (entries, total) : nil
+            return at == Int(listStart) + Int(listSize) && manifest ? (entries, total) : nil
         }
 
         /// The app's and the extension's sizes beside the limit.

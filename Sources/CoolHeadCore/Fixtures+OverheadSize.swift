@@ -17,19 +17,24 @@ extension Fixture {
 
         // an app: its regular files only, a link to something outside it not followed; nothing there, or a file, is no size
         let app = dir + "/Test.app"
-        file(app + "/Contents/MacOS/Test", 300)
+        file(app + "/Contents/MacOS/Cool Head", 300)
         file(app + "/Contents/Resources/a.icns", 1_200)
-        file(dir + "/outside.bin", 1_000_000)
+        file(dir + "/outside.bin", 1_000)
         try? fm.createSymbolicLink(atPath: app + "/Contents/Resources/outside", withDestinationPath: dir + "/outside.bin")
         // and an app with a folder it cannot read has no size, since a size missing a part would pass short
         let locked = dir + "/Locked.app"
-        file(locked + "/Contents/MacOS/Test", 300)
-        file(locked + "/Contents/Hidden/big", 60_000_000)
+        file(locked + "/Contents/MacOS/Cool Head", 300)
+        file(locked + "/Contents/Hidden/big", 1)
         chmod(locked + "/Contents/Hidden", 0)
         let lockedSize = Overhead.Size.appBytes(locked)
         chmod(locked + "/Contents/Hidden", 0o755)
+        // and a folder that is not the app measures nothing: empty, an empty program, or another program's name
+        file(dir + "/Empty.app/Contents/Info.plist", 0)
+        file(dir + "/Zero.app/Contents/MacOS/Cool Head", 0)
+        file(dir + "/Other.app/Contents/MacOS/Other", 5_000)
+        let notApps = ["/Empty.app", "/Zero.app", "/Other.app"].map { Overhead.Size.appBytes(dir + $0) }
         review.append(("overhead-size-app", Overhead.Size.appBytes(app) == 1_500 && Overhead.Size.appBytes(dir + "/Missing.app") == nil
-                       && Overhead.Size.appBytes(dir + "/outside.bin") == nil && lockedSize == nil,
+                       && Overhead.Size.appBytes(dir + "/outside.bin") == nil && lockedSize == nil && notApps.allSatisfy { $0 == nil },
                        "two files and a link out: \(Overhead.Size.appBytes(app).map(String.init) ?? "none") bytes"))
 
         // a zip made by macOS's own zip: its unpacked bytes, whatever it compressed them to; one cut short, one with its
@@ -59,6 +64,9 @@ extension Fixture {
             return d
         }
         let endRecord: [UInt8] = [0x50, 0x4B, 0x05, 0x06], entry: [UInt8] = [0x50, 0x4B, 0x01, 0x02]
+        // manifest.json renamed everywhere it is named (its own header and the list of contents), same length
+        var renamed = data
+        while let r = renamed.range(of: Data("manifest.json".utf8)) { renamed.replaceSubrange(r, with: Data("manifesto.jsn".utf8)) }
         let listSize = data.range(of: Data(endRecord)).map { Int(data[$0.lowerBound + 12]) } ?? 0
         let others = [Overhead.Size.zipContents(data.dropLast(5)), Overhead.Size.zipContents(Data("not a zip at all, just text".utf8)),
                       Overhead.Size.zipContents(Data()),
@@ -66,7 +74,10 @@ extension Fixture {
                       Overhead.Size.zipContents(changed(entry, 24, [0xFF, 0xFF, 0xFF, 0xFF])),
                       Overhead.Size.zipContents(changed(endRecord, 12, [UInt8(truncatingIfNeeded: listSize + 1)])),
                       Overhead.Size.zipContents(changed(entry, 0, [0x50, 0x4B, 0x09])),
-                      Overhead.Size.zipContents(data + Data([1, 2, 3]))]
+                      Overhead.Size.zipContents(data + Data([1, 2, 3])),
+                      // an empty zip, just its end record; and one whose manifest.json is renamed, so it holds no extension
+                      Overhead.Size.zipContents(Data([0x50, 0x4B, 0x05, 0x06] + [UInt8](repeating: 0, count: 18))),
+                      Overhead.Size.zipContents(renamed)]
         review.append(("overhead-size-zip", made && read?.bytes == 42_500 && read?.entries == 3 && data.count < 42_500 && others.allSatisfy { $0 == nil }
                        && Overhead.Size.zipContents(bent).map { $0.bytes != 42_500 } ?? true,
                        "\(data.count) bytes zipped, \(read.map { "\($0.entries) entries, \($0.bytes) bytes unpacked" } ?? "not read")"))
