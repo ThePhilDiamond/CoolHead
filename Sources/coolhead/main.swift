@@ -370,7 +370,7 @@ case "selftest":
     let stops: [DispatchSourceSignal] = [SIGINT, SIGTERM, SIGHUP].map { sig in
         signal(sig, SIG_IGN)
         let s = DispatchSource.makeSignalSource(signal: sig, queue: .global())
-        s.setEventHandler { StartedGroups.shared.endAllNow(); exit(128 + sig) }
+        s.setEventHandler { StartedGroups.shared.endAllNow(); _exit(128 + sig) }   // at once: the checks still run on the main thread
         s.resume()
         return s
     }

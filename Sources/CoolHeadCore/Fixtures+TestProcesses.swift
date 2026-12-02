@@ -16,16 +16,34 @@ public final class StartedGroups: @unchecked Sendable {
     private let lock = NSLock()
     private var groups: [pid_t] = []
     private var closed: Set<pid_t> = []
-    func add(_ g: pid_t) { lock.lock(); groups.append(g); closed.remove(g); lock.unlock() }
+    private var stopping = false
+    init() {}
+    /// Records a group; once the selftest is stopping, ends it at once instead (a check on another thread started it
+    /// after the stop began).
+    func add(_ g: pid_t) {
+        lock.lock()
+        if stopping { lock.unlock(); kill(-g, SIGKILL); return }
+        groups.append(g); closed.remove(g); lock.unlock()
+    }
     func close(_ g: pid_t) { lock.lock(); closed.insert(g); lock.unlock() }
     /// Every group started, closed or not (for the count).
     var all: [pid_t] { lock.lock(); defer { lock.unlock() }; return groups }
     /// The groups not yet seen gone.
     var open: [pid_t] { lock.lock(); defer { lock.unlock() }; return groups.filter { !closed.contains($0) } }
 
-    /// For a selftest stopped part way (Control-C, a time limit, its terminal closed): ends every group still open at
-    /// once, with SIGKILL, so nothing a check started runs on. A selftest killed outright can't do this.
-    public func endAllNow() { for g in open where Fixture.groupAlive(g) { kill(-g, SIGKILL) } }
+    /// For a selftest stopped part way (Control-C, a time limit, its terminal closed): ends every group still open, with
+    /// SIGKILL, so nothing a check started runs on, and any started from then on as soon as it's recorded. Goes over the
+    /// list again until no open group is left running (at most a second). A selftest killed outright can't do this.
+    public func endAllNow() {
+        lock.lock(); stopping = true; lock.unlock()
+        let deadline = Date().addingTimeInterval(1)
+        repeat {
+            let left = open.filter(Fixture.groupAlive)
+            if left.isEmpty { return }
+            for g in left { kill(-g, SIGKILL) }
+            usleep(20_000)
+        } while Date() < deadline
+    }
 }
 
 extension Fixture {
@@ -43,7 +61,19 @@ extension Fixture {
 
     /// Records the group of a child a check had something else start (the network check's lookup, started by the code
     /// it checks), so `end`, the last check, and a stop part way reach it as they do one from `start`.
-    static func track(_ p: Process) { if p.processIdentifier > 0 { StartedGroups.shared.add(p.processIdentifier) } }
+    /// A group whose leader ends with nothing left in it is closed then, so a child that finishes by itself (codesign, a
+    /// host that exits) is never checked or signalled again once its number can be another program's. One whose leader
+    /// ends while what it started runs on stays open, for `end` or the last check.
+    static func track(_ p: Process, in started: StartedGroups = .shared) {
+        let g = p.processIdentifier
+        guard g > 0 else { return }
+        started.add(g)
+        let earlier = p.terminationHandler
+        p.terminationHandler = { q in
+            earlier?(q)
+            if !groupAlive(g) { started.close(g) }
+        }
+    }
 
     /// Whether anything in the process group `g` is still running. Never the selftest's own group. A group whose only
     /// members are ended but not yet collected answers "not permitted" rather than yes, so it counts as gone.
@@ -214,6 +244,31 @@ extension Fixture {
             out.append(("test-process-output-goes-nowhere", !n.isEmpty && o == n && e == n, "output \(o), errors \(e), /dev/null \(n)"))
         } else { out.append(("test-process-output-goes-nowhere", false, "could not start /bin/sh")) }
         try? FileManager.default.removeItem(atPath: dir)
+
+        // a child that ends by itself, with nothing left in its group, is closed then, never checked or signalled again;
+        // and a stop part way ends what's open, then anything recorded after it began (on a list of its own, so the
+        // selftest's real list isn't stopped)
+        let quick = Process()
+        quick.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        if start(quick) {
+            let qg = quick.processIdentifier
+            let closedByItself = until(3) { !StartedGroups.shared.open.contains(qg) }
+            let list = StartedGroups()
+            func sleeper30() -> Process? {
+                let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sleep"); p.arguments = ["30"]
+                guard start(p) else { return nil }
+                track(p, in: list)
+                return p
+            }
+            let before = sleeper30()
+            list.endAllNow()
+            let endedByStop = before.map { !groupAlive($0.processIdentifier) } ?? false
+            let after = sleeper30()
+            let endedOnArrival = after.map { p in until(2) { !groupAlive(p.processIdentifier) } } ?? false
+            [before, after].compactMap { $0 }.forEach { end($0) }
+            out.append(("test-process-groups-closed-and-stopped", closedByItself && endedByStop && endedOnArrival,
+                        "closed when it ended by itself \(closedByItself); a stop ended what was open \(endedByStop), and what started after it \(endedOnArrival)"))
+        } else { out.append(("test-process-groups-closed-and-stopped", false, "could not start /usr/bin/true")) }
         return out
     }
 

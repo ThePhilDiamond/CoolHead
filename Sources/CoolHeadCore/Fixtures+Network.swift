@@ -98,9 +98,9 @@ extension Fixture {
         sleeper.standardOutput = FileHandle.nullDevice; sleeper.standardError = FileHandle.nullDevice
         let began = Date(), started = stopper.start(sleeper)
         if started { Fixture.track(sleeper) }
-        defer { Fixture.end(sleeper) }
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { stopper.stop() }
-        sleeper.waitUntilExit()
+        if started { sleeper.waitUntilExit() }
+        Fixture.end(sleeper)                                              // already stopped; this only makes sure
         let tookStop = Date().timeIntervalSince(began)
         let after = Process(); after.executableURL = URL(fileURLWithPath: "/bin/sleep"); after.arguments = ["20"]
         let refused = !stopper.start(after) && !after.isRunning
