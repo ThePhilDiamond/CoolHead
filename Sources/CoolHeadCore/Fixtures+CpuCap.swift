@@ -67,11 +67,17 @@ extension Fixture {
 
         // the slider reports once, where it's let go (25 November 2026: a drag applied each stop it passed, and passing
         // Cooler cleared a rule's level): macOS's own slider, not continuous, stopping only at the levels; a VoiceOver
-        // step reports once, at once
+        // step reports once, at once, up or down. A control sends its action through the application, and on macOS 27.2.1
+        // a program built for an SDK before macOS 26 (as this one is: Package.swift's macOS 14) sends nothing where there
+        // is none: the app always has one, the command-line selftest has none until it asks (1 December 2026: the step
+        // moved the thumb and reported nothing), so the check runs where the app does
+        _ = NSApplication.shared
         final class Count: NSObject { var stops: [Int] = []; @objc func changed(_ s: CPUCap.Slider) { stops.append(s.stop) } }
         let slider = CPUCap.Slider.make(levels: 5, at: 1), count = Count()
         slider.target = count; slider.action = #selector(Count.changed(_:))
         slider.accessibilityPerformIncrement()
+        let up = count.stops
+        slider.accessibilityPerformDecrement()
         // what a release applies: where it's let go, unless that's its level or where it was grabbed; and the page's
         // level moves the thumb when it isn't held (a pick that didn't take puts it back)
         let applies = [CPUCap.Slider.apply(released: 3, grabbed: 1, level: 1),   // dragged to Cooler: Cooler
@@ -85,10 +91,10 @@ extension Fixture {
         shown.doubleValue = 2; shown.putBack()
         let putBack = putBack1 && shown.stop == 1
         let sliderOK = !slider.isContinuous && slider.allowsTickMarkValuesOnly && slider.numberOfTickMarks == 5
-            && slider.minValue == 0 && slider.maxValue == 4 && count.stops == [2] && !slider.tracking
+            && slider.minValue == 0 && slider.maxValue == 4 && up == [2] && count.stops == [2, 1] && !slider.tracking
             && applies == [3, nil, nil, 2] && putBack
         review.append(("cpu-cap-slider-applies-once", sliderOK,
-                       "continuous \(slider.isContinuous); stops only \(slider.allowsTickMarkValuesOnly); \(slider.numberOfTickMarks) stops from \(slider.minValue) to \(slider.maxValue); a VoiceOver step reported \(count.stops); releases apply \(applies); put back \(putBack)"))
+                       "continuous \(slider.isContinuous); stops only \(slider.allowsTickMarkValuesOnly); \(slider.numberOfTickMarks) stops from \(slider.minValue) to \(slider.maxValue); a VoiceOver step up reported \(up), then down \(count.stops); releases apply \(applies); put back \(putBack)"))
 
         // never offered: a virtual machine, an extension Finder waits on, a call app; an ordinary app is
         let vm = CPUCap.neverLimited(path: "/Applications/UTM.app/Contents/MacOS/UTM", key: "app:com.utmapp.UTM", virtualMachine: true)
