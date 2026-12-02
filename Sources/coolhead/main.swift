@@ -26,6 +26,7 @@ coolhead: explains what is keeping this Mac busy, hot or awake.
   coolhead overhead            watches Cool Head's own CPU, memory and graphics-chip use for 5 minutes, beside its
                                limits; --for <seconds> for longer, --app <path> to choose a copy, --check to fail
                                past a limit
+  coolhead size <app> <zip>    the app and the extension's store zip, installed, beside their size limit (for CI)
   coolhead selftest            checks every recorded example gives the card it should
   coolhead wording             every card's text, from the recorded examples, to read the wording in one place
                                (--verbose: as verbose mode shows them)
@@ -363,6 +364,17 @@ case "overhead":
     print("Not counted: programs Cool Head runs for a moment, such as ps, as Activity Monitor does not count them either.")
     for line in watch.verdict { print(line) }
     exit(check && !watch.passes ? 1 : 0)
+case "size":
+    // the built app and the packaged extension, as installed, beside the size limit (see Overhead+Size.swift)
+    let parts = Array(argv.dropFirst())
+    guard parts.count == 2 else { print("Usage: coolhead size <path to Cool Head.app> <path to the extension's zip>"); exit(2) }
+    guard let app = Overhead.Size.appBytes(parts[0]) else { print("\(parts[0]) is not a Cool Head app (with Contents/MacOS/Cool Head), or part of it could not be read."); exit(1) }
+    guard let zip = FileManager.default.contents(atPath: parts[1]), let ext = Overhead.Size.zipContents(zip) else {
+        print("Could not read \(parts[1]) as Cool Head for Chrome's zip (a whole zip with its manifest.json)."); exit(1)
+    }
+    let report = Overhead.Size.Report(app: app, extensionInstalled: ext.bytes, extensionDownload: UInt64(zip.count))
+    for line in report.lines { print(line) }
+    exit(report.within ? 0 : 1)
 case "selftest":
     // stopped part way (Control-C, a time limit, its terminal closed): end everything the checks started, then stop.
     // Each child leads a process group of its own, so the terminal's signal never reaches them, and they would run on.
