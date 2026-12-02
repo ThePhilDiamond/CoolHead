@@ -175,27 +175,55 @@ extension Fixture {
         // Barely running, and a window across the narrowing reads between the two (0.29 to 0.61 on this Mac when it was
         // counted). Up to 20 seconds; it says how long it took, and the share the limiter had set (100% means it was
         // not holding the process back: the Mac gave it less than the amount).
+        //
+        // A half second outside the band is allowed for as far as the limiter running late explains it: on 1 December
+        // 2026 a CI runner read one half second at 0.97 core and another at 1.00, 18 seconds or more into a phase, with
+        // the 4 seconds' use in range and the share at 11 and 13%. The limiter stops and continues the process from its
+        // own thread, so while that thread doesn't run the process stays as it was, running or stopped (with its thread
+        // starved on purpose, it went up to 1.95 s without a cycle on this Mac). The limiter records when its cycle was
+        // overdue (CPULimiter.overdue), and the check reads the clock on both sides of each CPU-time read, so it knows
+        // how long each read took. A second of either can move a half second's reading by 2 core at most, all running
+        // or all stopped, so a half second is allowed only as far beyond the band as twice that time. Being late is
+        // routine on a runner (its first run of this check found the cycle overdue in nearly every half second), so a
+        // half second inside the band needs nothing allowed. A window with half or more of its half seconds allowed for
+        // doesn't count: a limit that swings is outside the band in every one.
         let warmUp = 4.0, window = 4.0, step = 0.5, swing = 0.35
-        struct Reading { var used = -1.0, seconds = 0.0, share = -1.0, steady = false, widest = 0.0, gone: String? = nil }
+        let reads = Int((window / step).rounded())
+        struct Reading {
+            var used = -1.0, seconds = 0.0, share = -1.0, steady = false, widest = 0.0, gone: String? = nil
+            var allowed = 0, overdue = 0.0, reading = 0.0, outside = false
+        }
+        // times from the clock that only moves forward (systemUptime), not the wall clock, and how long the read took
+        struct Read { var at: TimeInterval, cpu: Double, took: TimeInterval }
         func settle(_ key: String, _ p: Process, amount: Double, _ fits: (Double) -> Bool) -> Reading {
-            // times from the clock that only moves forward (systemUptime), not the wall clock
-            var times: [(at: TimeInterval, cpu: Double)] = [], r = Reading()
-            func rate(_ a: (at: TimeInterval, cpu: Double), _ b: (at: TimeInterval, cpu: Double)) -> Double {
-                (b.cpu - a.cpu) / max(0.001, b.at - a.at)
-            }
-            let reads = Int((window / step).rounded()), start = ProcessInfo.processInfo.systemUptime
+            var times: [Read] = [], r = Reading()
+            func rate(_ a: Read, _ b: Read) -> Double { (b.cpu - a.cpu) / max(0.001, b.at - a.at) }
+            let start = ProcessInfo.processInfo.systemUptime
             for _ in 1...Int((20 / step).rounded()) {
                 Thread.sleep(forTimeInterval: step)
                 r.seconds = ProcessInfo.processInfo.systemUptime - start
                 guard r.seconds >= warmUp else { continue }
+                let before = ProcessInfo.processInfo.systemUptime
                 guard let u = Proc.usage(p.processIdentifier) else { r.gone = "the busy loop had gone"; return r }
-                times.append((ProcessInfo.processInfo.systemUptime, u.cpuSeconds))
+                let after = ProcessInfo.processInfo.systemUptime
+                times.append(Read(at: after, cpu: u.cpuSeconds, took: after - before))
                 guard times.count > reads else { continue }
-                let span = Array(times.suffix(reads + 1))
-                let halves = zip(span, span.dropFirst()).map { rate($0, $1) }
+                let span = Array(times.suffix(reads + 1)), overdue = limiter.overdue
+                r.allowed = 0; r.overdue = 0; r.reading = 0; r.outside = false
+                var worst = 0.0
+                for (a, b) in zip(span, span.dropFirst()) {
+                    let x = rate(a, b), beyond = abs(x - amount) - swing
+                    guard beyond > 1e-9 else { continue }   // 0.55 at Barely running is 0.35000000000000003 off
+                    let late = overdue.reduce(0.0) { $0 + max(0, min($1.to, b.at) - max($1.from, a.at)) }
+                    let unexplained = beyond - 2 * (late + a.took + b.took)
+                    if unexplained <= 0 {
+                        r.allowed += 1; r.overdue += late; r.reading += a.took + b.took
+                    } else if !r.outside || unexplained > worst {
+                        worst = unexplained; r.widest = x; r.outside = true
+                    }
+                }
                 r.used = rate(span[0], span[reads])
-                r.widest = halves.max { abs($0 - amount) < abs($1 - amount) } ?? r.used
-                r.steady = abs(r.widest - amount) <= swing + 1e-9   // 0.55 at Barely running is 0.35000000000000003 off
+                r.steady = !r.outside && r.allowed * 2 < reads
                 r.share = limiter.snapshot[key]?.share ?? -1
                 if fits(r.used) && r.steady { return r }
             }
@@ -224,8 +252,13 @@ extension Fixture {
         func say(_ r: Reading) -> String {
             let after = String(format: " after %.1f s", r.seconds)
             if let g = r.gone { return "no reading: " + g + (r.seconds > 0 ? after : "") }
+            let why = [r.overdue > 0 ? String(format: "the limiter %.2f s overdue", r.overdue) : nil,
+                       r.reading >= 0.01 ? String(format: "the check's reading taking %.2f s", r.reading) : nil]
+                .compactMap { $0 }.joined(separator: " and ")
             return String(format: "%.2f core over %g s,", r.used, window) + after
-                + (r.steady ? "" : String(format: ", one half second at %.2f", r.widest))
+                + (r.allowed == 0 ? "" : ", allowing \(r.allowed) half second\(r.allowed == 1 ? "" : "s") outside the band for " + why)
+                + (r.outside ? String(format: ", one half second at %.2f", r.widest) + (r.allowed == 0 ? "" : " beyond that")
+                   : r.steady ? "" : ", too many half seconds needing allowance to judge")
                 + (r.share < 0 ? "" : ", the limiter set to run it " + String(format: "%.0f", r.share * 100) + "% of the time")
         }
         return ("cpu-limit-holds-the-amount", ok,
