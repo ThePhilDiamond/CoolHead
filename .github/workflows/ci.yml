@@ -47,3 +47,8 @@ jobs:
           name: idle-profile
           path: build/idle-profile
           retention-days: 14
+      # a few minutes of the app itself: within its limits with the panel closed, from launch, and its figures with the
+      # panel open (scripts/check-overhead.sh)
+      - name: Run the app and check it stays within its own limits
+        run: scripts/check-overhead.sh
+        timeout-minutes: 10
