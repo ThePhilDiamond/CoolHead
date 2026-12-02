@@ -17,8 +17,12 @@ public enum WindRule {
     public static let still = 4.0
     /// 20 frames a second, as the lake after its first look.
     public static let frameInterval = 1.0 / 20
-    /// The steady turn, in radians a second: about one turn every 8 seconds.
-    public static let steady = 0.8
+    /// Everything that moves repeats every `loop` seconds once the turbines are turning: the blades, the clouds, the
+    /// curls, and the birds each on a period that divides it, so the scene never jumps, and a recording of one loop plays
+    /// round without a seam.
+    public static let loop = 40.0
+    /// The steady turn, in radians a second: one turn every 8 seconds, five in a loop.
+    public static let steady = Double.pi / 4
     /// How long a turbine takes from rest to its steady turn.
     public static let spinUp = 1.5
     /// A blade's length, as a share of its turbine's height.
@@ -128,24 +132,46 @@ public enum WindRule {
         return k.ramped + (t - k.delay - spinUp) * 2 * .pi / k.turn
     }
 
-    /// A cloud drifting left to right: how high its middle is (a share of the height), its width (a share of the height,
-    /// so it keeps its size beside the hills in a short box), how fast it drifts in points a second, where it is at the
-    /// scene's start (a share of its whole journey), and whether it passes behind the mountains (far) or in front of
-    /// them (near). Far clouds sit low among the peaks, small, pale, and slow; near ones high, large, and faster.
-    public struct Cloud: Sendable { public let y, width, speed, start: Double; public let near: Bool }
+    /// A cloud: how high its middle is (a share of the height), its width (a share of the height, so it keeps its size
+    /// beside the hills in a short box), where it first shows (a share of the width), how fast it drifts right in points
+    /// a second, how long it takes to show, drift, and melt away again before it starts over, where it is in that at the
+    /// scene's start (a share), and whether it passes behind the mountains (far) or in front of them (near). Far clouds
+    /// sit low among the peaks, small and slow; near ones higher, larger, and faster.
+    public struct Cloud: Sendable { public let y, width, x, speed, period, start: Double; public let near: Bool }
     public static let clouds = [
-        Cloud(y: 0.27, width: 0.20, speed: 1.6, start: 0.22, near: false), Cloud(y: 0.31, width: 0.15, speed: 1.2, start: 0.70, near: false),
-        Cloud(y: 0.21, width: 0.32, speed: 3.0, start: 0.47, near: true), Cloud(y: 0.16, width: 0.46, speed: 4.6, start: 0.05, near: true),
+        Cloud(y: 0.27, width: 0.20, x: 0.10, speed: 1.0, period: 40, start: 0.15, near: false),
+        Cloud(y: 0.31, width: 0.15, x: 0.56, speed: 0.8, period: 40, start: 0.65, near: false),
+        Cloud(y: 0.21, width: 0.32, x: 0.34, speed: 2.4, period: 20, start: 0.40, near: true),
+        Cloud(y: 0.15, width: 0.46, x: 0.03, speed: 3.6, period: 40, start: 0.85, near: true),
     ]
     /// A cloud's height as a share of its width.
     public static let cloudDepth = 0.42
-    /// How far a cloud travels before it starts over: from just out of view at the left to just out of view at the right.
-    public static func cloudJourney(_ c: Cloud, width w: Double, height h: Double) -> Double { w + c.width * h + 8 }
-    /// Where cloud `c`'s middle is at `t` seconds, in points: drifting right, and in again from the left.
+    /// How far through its period a cloud is at `t` seconds (0 to 1).
+    public static func cloudPhase(_ c: Cloud, at t: Double) -> Double { (t / c.period + c.start).truncatingRemainder(dividingBy: 1) }
+    /// Where cloud `c`'s middle is at `t` seconds, in points.
     public static func cloudCenter(_ c: Cloud, at t: Double, width w: Double, height h: Double) -> Point {
-        let J = cloudJourney(c, width: w, height: h), along = (c.start * J + t * c.speed).truncatingRemainder(dividingBy: J)
-        return Point(x: along - (c.width * h + 8) / 2, y: c.y * h)
+        Point(x: c.x * w + c.speed * c.period * cloudPhase(c, at: t), y: c.y * h)
     }
+    /// How much a cloud shows at `t` seconds: it gathers over the first quarter of its period, holds, and melts away
+    /// over the last, so it is gone when it starts over.
+    public static func cloudShows(_ c: Cloud, at t: Double) -> Double { fade(cloudPhase(c, at: t)) }
+    /// Up from 0 over the first quarter, 1 through the middle, down to 0 over the last quarter: straight lines, so
+    /// keys at every eighth give it exactly.
+    public static func fade(_ u: Double) -> Double { min(1, max(0, min(u, 1 - u) * 4)) }
+
+    /// The wind's curls: how high (a share of the height), where a curl that stays shows (a share of the width), its
+    /// period, where it is in its period at the start, and whether it blows right across (in from the left, out at the
+    /// right) or shows where it is, drifts a little, and fades out again.
+    public struct Curl: Sendable { public let y, x, period, start: Double; public let across: Bool }
+    public static let curls = [
+        Curl(y: 0.13, x: 0, period: 20, start: 0.3, across: true),
+        Curl(y: 0.20, x: 0.28, period: 10, start: 0.0, across: false),
+        Curl(y: 0.26, x: 0.60, period: 20, start: 0.55, across: false),
+    ]
+    /// How fast a curl that stays drifts, in points a second.
+    public static let curlDrift = 5.0
+    /// The birds' period to cross, to bob once, and to flap once.
+    public static let birdCross = 20.0, birdBob = 4.0, birdFlap = 0.5
 
     /// Pines at the foot of the hills (fractions of the width, a layer, and a seed for their heights).
     public static let pines: [(x: Double, layer: Layer)] = [0.02, 0.06, 0.09, 0.13, 0.84, 0.90, 0.93, 0.97].map { ($0, .frontHills) }

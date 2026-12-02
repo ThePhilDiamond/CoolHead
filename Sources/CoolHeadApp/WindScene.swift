@@ -146,8 +146,9 @@ struct WindScene: View {
         }
     }
 
-    /// The wind: three curls drifting left to right, and two birds gliding across, flapping and bobbing.
-    static let curls = 3, birds = 2, curlSpeed = 18.0, birdSpeed = 26.0
+    /// The wind (WindRule.curls and the birds' periods): curls, one blowing right across and the others showing where
+    /// they are, drifting a little, and fading away; and two birds gliding across, flapping and bobbing.
+    static let birds = 2
     /// Curl `i` around its own center.
     static func curl(_ i: Int) -> Path {
         let r = 4.5 + Double(i % 2) * 1.5
@@ -156,9 +157,14 @@ struct WindScene: View {
         curl.addArc(center: .zero, radius: r, startAngle: .degrees(90), endAngle: .degrees(-200), clockwise: true)
         return curl
     }
-    /// Where curl `i`'s center is at `t` seconds: drifting right, and in again from the left.
+    /// Where curl `i`'s center is at `t` seconds, and how much it shows.
     static func curlCenter(_ i: Int, at t: Double, width W: Double, height H: Double) -> CGPoint {
-        CGPoint(x: (t * curlSpeed + Double(i) * 113).truncatingRemainder(dividingBy: W + 60) - 30, y: H * (0.12 + 0.07 * Double(i % 3)))
+        let c = WindRule.curls[i], u = (t / c.period + c.start).truncatingRemainder(dividingBy: 1)
+        return CGPoint(x: c.across ? u * (W + 60) - 30 : c.x * W + WindRule.curlDrift * c.period * u, y: H * c.y)
+    }
+    static func curlShows(_ i: Int, at t: Double) -> Double {
+        let c = WindRule.curls[i]
+        return c.across ? 1 : WindRule.fade((t / c.period + c.start).truncatingRemainder(dividingBy: 1))
     }
     /// A bird, its body at the center, its wings up by `flap`.
     static func bird(flap: Double) -> Path {
@@ -168,9 +174,10 @@ struct WindScene: View {
     }
     /// Where bird `i` is at `t` seconds, gliding right and bobbing, and how high its wings are.
     static func birdCenter(_ i: Int, at t: Double, width W: Double, height H: Double) -> CGPoint {
-        CGPoint(x: (t * birdSpeed + Double(i) * 170).truncatingRemainder(dividingBy: W + 40) - 20, y: H * (0.17 + 0.06 * Double(i)) + 2 * sin(t * 2 + Double(i)))
+        let u = (t / WindRule.birdCross + Double(i) * 0.45).truncatingRemainder(dividingBy: 1)
+        return CGPoint(x: u * (W + 40) - 20, y: H * (0.17 + 0.06 * Double(i)) + 2 * sin(2 * .pi * t / WindRule.birdBob + Double(i)))
     }
-    static func flap(_ i: Int, at t: Double) -> Double { 2.5 + 1.5 * sin(t * 6 + Double(i) * 2) }
+    static func flap(_ i: Int, at t: Double) -> Double { 2.5 + 1.5 * sin(2 * .pi * t / WindRule.birdFlap + Double(i) * 2) }
 
     /// The pines' sizes, the same every frame.
     struct Pines { var s: UInt64; mutating func next() -> Double { s = s &* 6364136223846793005 &+ 1442695040888963407; return Double(s >> 11) / Double(1 << 53) } }
@@ -306,15 +313,15 @@ struct WindScene: View {
         func cloud(_ cl: WindRule.Cloud, at t: Double) {
             let at = WindRule.cloudCenter(cl, at: t, width: W, height: H)
             var g = c; g.translateBy(x: at.x, y: at.y)
+            g.opacity = WindRule.cloudShows(cl, at: t)
             WindScene.drawCloud(g, cl, size: WindScene.cloudSize(cl, height: H), k: k)
         }
 
-        /// Wind at `t` seconds: three curls drifting left to right, and two birds gliding across, in the sky above the
-        /// mountains.
+        /// Wind at `t` seconds: the curls and two birds gliding across, in the sky above the mountains.
         func wind(_ t: Double) {
-            for i in 0..<WindScene.curls {
+            for i in WindRule.curls.indices {
                 let at = WindScene.curlCenter(i, at: t, width: W, height: H)
-                c.stroke(WindScene.curl(i).applying(CGAffineTransform(translationX: at.x, y: at.y)), with: .color(k.ink.opacity(0.5)), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                c.stroke(WindScene.curl(i).applying(CGAffineTransform(translationX: at.x, y: at.y)), with: .color(k.ink.opacity(0.5 * WindScene.curlShows(i, at: t))), style: StrokeStyle(lineWidth: 1, lineCap: .round))
             }
             for i in 0..<WindScene.birds {
                 let at = WindScene.birdCenter(i, at: t, width: W, height: H)
@@ -392,39 +399,42 @@ struct WindLayers: LayerScene {
         }
     }
 
-    /// The clouds, far or near: each drawn once as a picture and slid steadily across, from where WindRule puts it at
-    /// the scene's start.
+    /// The clouds, far or near: each drawn once as a picture, slid steadily along and faded in and out on WindRule's
+    /// period for it.
     func clouds(_ into: CALayer, near: Bool, k: WindScene.Palette, W: Double, H: Double, scale: CGFloat) {
         for cl in WindRule.clouds where cl.near == near {
             let size = WindScene.cloudSize(cl, height: H), pad = 4.0, box = CGSize(width: size.width + 2 * pad, height: size.height + 2 * pad)
             let l = SceneLayers.image(size: box, scale: scale) { c, s in var g = c; g.translateBy(x: s.width / 2, y: s.height / 2); WindScene.drawCloud(g, cl, size: size, k: k) }
-            let at = WindRule.cloudCenter(cl, at: 0, width: W, height: H), J = WindRule.cloudJourney(cl, width: W, height: H), from = -(cl.width * H + 8) / 2
-            l.position = CGPoint(x: at.x, y: at.y)
-            l.add(SceneLayers.slide("position.x", from: from, to: from + J, period: J / cl.speed, phase: (at.x - from) / cl.speed), forKey: "drift")
+            let from = cl.x * W, phase = cl.start * cl.period
+            // at rest where the rule has it at the scene's start, so the first frame, before the animations take hold, agrees
+            let start = WindRule.cloudCenter(cl, at: 0, width: W, height: H)
+            l.position = CGPoint(x: start.x, y: start.y); l.opacity = Float(WindRule.cloudShows(cl, at: 0))
+            l.add(SceneLayers.slide("position.x", from: from, to: from + cl.speed * cl.period, period: cl.period, phase: phase), forKey: "drift")
+            l.add(SceneLayers.fades(period: cl.period, phase: phase), forKey: "shows")
             into.addSublayer(l)
         }
     }
 
-    /// The curls drifting across, and the birds gliding, bobbing, and flapping, each from where WindScene puts it at the
-    /// scene's start.
+    /// The curls, blowing across or fading in and out where they are, and the birds gliding, bobbing, and flapping, each
+    /// from where WindScene puts it at the scene's start.
     func wind(_ into: CALayer, k: WindScene.Palette, W: Double, H: Double) {
-        for i in 0..<WindScene.curls {
+        for (i, c) in WindRule.curls.enumerated() {
             let curl = SceneLayers.shape(WindScene.curl(i), stroke: k.ink.opacity(0.5), width: 1, roundJoin: false)
-            let at = WindScene.curlCenter(i, at: 0, width: W, height: H)
-            curl.position = at
-            curl.add(SceneLayers.slide("position.x", from: -30, to: W + 30, period: (W + 60) / WindScene.curlSpeed, phase: (at.x + 30) / WindScene.curlSpeed), forKey: "drift")
+            let from = c.across ? -30 : c.x * W, to = c.across ? W + 30 : c.x * W + WindRule.curlDrift * c.period
+            curl.position = WindScene.curlCenter(i, at: 0, width: W, height: H); curl.opacity = Float(WindScene.curlShows(i, at: 0))
+            curl.add(SceneLayers.slide("position.x", from: from, to: to, period: c.period, phase: c.start * c.period), forKey: "drift")
+            if !c.across { curl.add(SceneLayers.fades(period: c.period, phase: c.start * c.period), forKey: "shows") }
             into.addSublayer(curl)
         }
         for i in 0..<WindScene.birds {
             let at = WindScene.birdCenter(i, at: 0, width: W, height: H)
             let across = CALayer(); across.bounds = .zero; across.position = CGPoint(x: at.x, y: 0)
-            across.add(SceneLayers.slide("position.x", from: -20, to: W + 20, period: (W + 40) / WindScene.birdSpeed, phase: (at.x + 20) / WindScene.birdSpeed), forKey: "glide")
-            // the bob repeats every pi seconds and the flap every pi / 3: each sampled finely enough that straight lines
-            // between samples stay within a hundredth of a point of the curve
+            across.add(SceneLayers.slide("position.x", from: -20, to: W + 20, period: WindRule.birdCross, phase: (at.x + 20) / (W + 40) * WindRule.birdCross), forKey: "glide")
+            // the bob and the flap, each sampled finely enough that straight lines between samples stay close to the curve
             let bob = CALayer(); bob.bounds = .zero; bob.position = CGPoint(x: 0, y: at.y)
-            bob.add(SceneLayers.keys("position.y", period: .pi, values: (0...48).map { WindScene.birdCenter(i, at: Double($0) * .pi / 48, width: W, height: H).y }), forKey: "bob")
+            bob.add(SceneLayers.keys("position.y", period: WindRule.birdBob, values: (0...48).map { WindScene.birdCenter(i, at: Double($0) * WindRule.birdBob / 48, width: W, height: H).y }), forKey: "bob")
             let wing = SceneLayers.shape(WindScene.bird(flap: WindScene.flap(i, at: 0)), stroke: k.ink.opacity(0.85), width: 1.2)
-            wing.add(SceneLayers.keys("path", period: .pi / 3, values: (0...24).map { WindScene.bird(flap: WindScene.flap(i, at: Double($0) * .pi / 72)).cgPath }), forKey: "flap")
+            wing.add(SceneLayers.keys("path", period: WindRule.birdFlap, values: (0...24).map { WindScene.bird(flap: WindScene.flap(i, at: Double($0) * WindRule.birdFlap / 24)).cgPath }), forKey: "flap")
             bob.addSublayer(wing); across.addSublayer(bob); into.addSublayer(across)
         }
     }

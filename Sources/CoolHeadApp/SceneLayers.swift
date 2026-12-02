@@ -187,6 +187,15 @@ final class SceneLayerView: NSView {
         return kept(a)
     }
 
+    /// A layer's opacity gathering over the first quarter of `period`, holding, and melting away over the last
+    /// (WindRule.fade), then over again, `phase` seconds into its period at the scene's start. Keys at every eighth
+    /// give the straight-lined fade exactly.
+    static func fades(period: Double, phase: Double) -> CAKeyframeAnimation {
+        let a = keys("opacity", period: period, values: (0...8).map { WindRule.fade(Double($0) / 8) })
+        a.timeOffset = phase
+        return a
+    }
+
     /// An animation Core Animation keeps on its layer. Left to itself it removes an animation it takes to be over, and
     /// a scene built while its clock is stopped (speed 0: the panel closed) looks over to it, endless ones included, so
     /// the scene would never move. Every scene animation goes through here.
