@@ -315,15 +315,15 @@ enum MenuIcon {
     /// the melting style a faint snowflake, so neither says all is well before it was measured. Cool Head for Chrome's icon
     /// shows no badge when it has no reading at all; the ring means one is being taken.
     /// `phase`: how far the first look's dashed ring has turned, 0 to 1.
-    static func image(level: Watcher.Level, looking: Bool = false, phase: CGFloat = 0, style: String = MenuIcon.style) -> NSImage {
-        let img = NSImage(size: NSSize(width: 20, height: 18), flipped: false) { _ in
+    /// `appearance`: the look to draw in, for a picture shown in a view (the previews on the Settings page); nil, for the
+    /// menu bar, draws in whatever look is current when it draws, which is the menu bar's.
+    static func image(level: Watcher.Level, looking: Bool = false, phase: CGFloat = 0, style: String = MenuIcon.style,
+                      appearance: NSAppearance? = nil) -> NSImage {
+        AppearanceChoice.picture(size: NSSize(width: 20, height: 18), look: appearance) {
             if style == "melting" {
                 if looking { flake(center: NSPoint(x: 10, y: 9), r: 7.5, color: NSColor.labelColor.withAlphaComponent(0.4)) } else { melting(level) }
             } else { badged(level, looking: looking, phase: phase) }
-            return true
         }
-        img.isTemplate = false
-        return img
     }
 
     static let ice = NSColor(srgbRed: 0.35, green: 0.72, blue: 1.0, alpha: 1)

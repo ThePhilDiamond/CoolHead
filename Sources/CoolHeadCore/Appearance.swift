@@ -20,4 +20,28 @@ public enum AppearanceChoice: String, CaseIterable {
         case .dark: return NSAppearance(named: .darkAqua)
         }
     }
+
+    /// The look to draw a picture in for a view that is dark or light, with Increase contrast on or off (which changes
+    /// the badges' green and red), so a picture in text color (the menu bar icon's previews, the Hardware page's
+    /// snowflake) takes the view's own look rather than the look it happened to be drawn in first.
+    /// A picture drawn by `draw` in `look`, whichever look is current when it draws; nil draws in the current one (the
+    /// menu bar's, for the menu bar icon). NSImage keeps one drawing per look it was drawn in, so a picture drawn in no
+    /// look of its own shows whichever look its view had first until something draws it again.
+    public static func picture(size: NSSize, look: NSAppearance?, draw: @escaping () -> Void) -> NSImage {
+        let img = NSImage(size: size, flipped: false) { _ in
+            if let look { look.performAsCurrentDrawingAppearance(draw) } else { draw() }
+            return true
+        }
+        img.isTemplate = false
+        return img
+    }
+
+    public static func drawing(dark: Bool, highContrast: Bool) -> NSAppearance.Name {
+        switch (dark, highContrast) {
+        case (false, false): return .aqua
+        case (true, false): return .darkAqua
+        case (false, true): return .accessibilityHighContrastAqua
+        case (true, true): return .accessibilityHighContrastDarkAqua
+        }
+    }
 }

@@ -1,0 +1,1 @@
+- The menu bar icon's previews on the Settings page change with Appearance at once; before, they showed the look from before the switch.
