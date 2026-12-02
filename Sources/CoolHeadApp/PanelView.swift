@@ -7,6 +7,7 @@ struct PanelView: View {
     let watcher: Watcher
     @ObservedObject private var network = NetworkTester.shared
     @ObservedObject private var tools = Tools.shared
+    @ObservedObject private var tidyNotes = TidyNotes.shared
     @AppStorage("welcomed") private var welcomed = false
     @AppStorage(Whimsy.key) private var whimsy = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -118,6 +119,7 @@ struct PanelView: View {
                         if let m = memoryCleared { MemoryClearedLine(cleared: m) }
                         // the lake says it; with the lake turned off, these words do
                         else if !lakeShown { Text("Nothing needs a look.").foregroundStyle(Ink.muted) }
+                        tidyCard
                     } else {
                         // with other cards still showing, the line sits above them (not during the first look)
                         if !watcher.firstLook, let m = memoryCleared { MemoryClearedLine(cleared: m) }
@@ -125,6 +127,8 @@ struct PanelView: View {
                         // one place for the first look and after, so the cards keep what a press did as the first
                         // look ends
                         TriageList(plan: plan, watcher: watcher)
+                        // the monthly tidy-up, under the cards and never counted with them: nothing on it is urgent
+                        tidyCard
                         TermsFooter(cards: shownCards.map(\.card))
                         // what's already known shows at once (tight memory, say), with the first look under it
                         if watcher.firstLook && !lakeShown { FirstLookView(judging: watcher.firstLookJudging) }
@@ -201,9 +205,30 @@ struct PanelView: View {
     /// With the lake showing and nothing at all under it, the middle closes, so no empty space sits between the lake and the
     /// tools.
     var emptyMiddle: Bool {
-        lakeShown && shownCards.isEmpty && FrozenItem.all(watcher).isEmpty && watcher.notices.isEmpty && memoryCleared == nil
+        lakeShown && shownCards.isEmpty && tidy == nil && FrozenItem.all(watcher).isEmpty && watcher.notices.isEmpty && memoryCleared == nil
             && !watcher.syncPauses.contains(where: { $0.until <= Date() }) && whatsNew == nil
             && !showsWelcome && !askWhimsy && !Updater.shared.phase.showsBanner
+    }
+    /// The monthly tidy-up under the cards (RuleTidy), with what a press on it did this session; nil when there's
+    /// nothing to offer or say. Not during the first look, nor in a screenshot limited to some cards, which never shows
+    /// this Mac's rules: COOLHEAD_SNAPSHOT_TIDY=1 shows a made-up one (=open with See all rules open, =tidied as after
+    /// Tidy was pressed).
+    var tidy: (plan: RuleTidy.Plan, notes: [String: TidyNotes.Note], madeUp: Bool)? {
+        guard !watcher.firstLook else { return nil }
+        let notes = tidyNotes.notes(in: watcher.panelSession)
+        if let made = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_TIDY"] {
+            var p = Fixture.tidyScene(Date())
+            guard made == "tidied" else { return (p, notes, true) }
+            let names = p.unused.map(\.name)
+            p.unused = []
+            return (p, ["unused": .init(text: RuleTidy.tidied(names))], true)
+        }
+        guard !PanelView.limitedSnapshot else { return nil }
+        let p = watcher.tidy
+        return p.isEmpty && notes.isEmpty ? nil : (p, notes, false)
+    }
+    @ViewBuilder var tidyCard: some View {
+        if let t = tidy { RuleTidyCard(watcher: watcher, plan: t.plan, notes: t.notes, madeUp: t.madeUp) }
     }
     /// Memory cleared while its card was open (Watcher.MemoryCleared); screenshots can show it with made-up words
     /// (COOLHEAD_SNAPSHOT_MEMORY_CLEARED=none, or used for an option used before it cleared).

@@ -25,15 +25,22 @@ public enum CoolerRules {
     public static var levels: [String: CPUCap.Level] {
         (Trust.defaults.dictionary(forKey: levelsKey) as? [String: String] ?? [:]).compactMapValues(CPUCap.Level.init(stored:))
     }
+    /// What was seen of the limit before (RuleDates' days it ran and was held back, and Keep it) goes when it changes.
     public static func setLevel(_ key: String, _ level: CPUCap.Level?) {
         var d = Trust.defaults.dictionary(forKey: levelsKey) as? [String: String] ?? [:]
+        let was = d[key]
         d[key] = level?.rawValue
         Trust.defaults.set(d, forKey: levelsKey)
+        // by the level each means: a name stored by 0.21.0 ("half") is the same limit as its level now (.easy)
+        if was.flatMap(CPUCap.Level.init(stored:)) != level { RuleDates.limitChanged(key) }
     }
 
-    /// Adds a rule, and stops trusting it.
+    /// Adds a rule, and stops trusting it. A new rule gets its dates (RuleDates); one added again keeps them.
     public static func add(_ key: String, name: String) {
-        var d = all; d[key] = name; Trust.defaults.set(d, forKey: defaultsKey)
+        var d = all
+        let new = d[key] == nil
+        d[key] = name; Trust.defaults.set(d, forKey: defaultsKey)
+        if new { RuleDates.added(.cooler, key) }
         Trust.forget(key)
     }
     public static func remove(_ key: String) { forget(key) }
@@ -43,6 +50,7 @@ public enum CoolerRules {
         var d = all
         guard d.removeValue(forKey: key) != nil else { return }
         Trust.defaults.set(d, forKey: defaultsKey)
+        RuleDates.forget(.cooler, key)
     }
 
     /// An app's rule follows which app is in front; anything else's applies whenever it runs.
