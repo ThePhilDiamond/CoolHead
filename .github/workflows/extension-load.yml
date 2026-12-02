@@ -1,0 +1,40 @@
+# Runs Cool Head for Chrome for 5 minutes in a test Chrome on Linux, holding only the extension, and checks its own
+# process stays within Cool Head's CPU limits (Extension/chrome/tools/measure-load.mjs). Linux runners are plentiful,
+# so this adds no Mac job.
+name: Extension load
+
+on:
+  push:
+    branches: [main]
+    paths: ['Extension/chrome/**', 'Sources/CoolHeadCore/Overhead.swift', '.github/workflows/extension-load.yml']
+  pull_request:
+    paths: ['Extension/chrome/**', 'Sources/CoolHeadCore/Overhead.swift', '.github/workflows/extension-load.yml']
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces that pull request's earlier run; every push to main has a group of its own.
+concurrency:
+  group: extension-load-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # Chrome for Testing, the current stable one, from Google's own list; branded Chrome no longer loads an unpacked
+      # extension from the command line
+      - name: Get Chrome for Testing
+        run: |
+          url=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json \
+            | python3 -c 'import json, sys; d = json.load(sys.stdin)["channels"]["Stable"]; print(next(x["url"] for x in d["downloads"]["chrome"] if x["platform"] == "linux64"))')
+          curl -fsSL "$url" -o "$RUNNER_TEMP/chrome.zip"
+          unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP/cft"
+          echo "CFT=$RUNNER_TEMP/cft/chrome-linux64/chrome" >> "$GITHUB_ENV"
+      - name: Run Cool Head for Chrome for 5 minutes and check its CPU
+        working-directory: Extension/chrome
+        env:
+          CFT_NO_SANDBOX: '1'
+        run: node tools/measure-load.mjs "$RUNNER_TEMP/load" 300 10
