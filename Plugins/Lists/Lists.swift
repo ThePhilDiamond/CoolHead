@@ -8,7 +8,7 @@ import PackagePlugin
 ///   (`<feature>Samples`), as `Fixture.suites` and `Fixture.sampleSuites`; and every file in its Cards folder, a card
 ///   (`<Name>Card.swift`, declaring `<Name>Card`) or an extra (`<Name>Extra.swift`, declaring `<Name>Extra`), as
 ///   `ProcessCards.all` and `ProcessCards.extras` (see ProcessCard.swift).
-/// - CoolHeadApp: every `<Name>Cards.swift` file's card source (`<Name>Watch.shared`), as `CardSources.all`.
+/// - CoolHeadAppKit (the app, in Sources/CoolHeadApp): every `<Name>Cards.swift` file's card source (`<Name>Watch.shared`), as `CardSources.all`.
 ///
 /// It reads file names only, never their contents, and writes one Swift file into its own work folder. A file whose
 /// name promises a function or a source it doesn't declare fails to compile, so nothing can be left out silently.
@@ -23,7 +23,7 @@ struct Lists: BuildToolPlugin {
         let text: String
         switch target.name {
         case "CoolHeadCore": text = Lists.fixtures(names) + Lists.processCards(cards)
-        case "CoolHeadApp": text = Lists.cardSources(names)
+        case "CoolHeadAppKit": text = Lists.cardSources(names)
         default: return []
         }
         let folder = context.pluginWorkDirectory.appending("Lists")
