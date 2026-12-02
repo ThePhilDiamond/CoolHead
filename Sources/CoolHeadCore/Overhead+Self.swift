@@ -126,7 +126,8 @@ extension Overhead {
             if let r = over {
                 showing = r; underSince = nil
             } else if showing != nil {
-                let since = underSince ?? time
+                // back under since the reading before this one: the start of the first stretch under every limit
+                let since = underSince ?? l.time
                 underSince = since
                 if time - since >= SelfCheck.clearAfter { showing = nil; underSince = nil }
             }
@@ -202,25 +203,29 @@ extension Overhead {
         /// The card while it shows: what Cool Head is past, and the options to restart it, quit it, or send the case.
         public func card(version: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") -> LiveCard? {
             guard let r = showing else { return nil }
-            let headline: String, explanation: String
+            // the card template (docs/CARD-TEMPLATE.md): subject, reading, and verdict make the headline; how Cool Head
+            // knows, then what it means, the explanation
+            let t: CardTemplate
             switch r {
             case .cpu:
-                headline = "Cool Head is working harder than its own limit. This is more than usual."
-                explanation = "Cool Head keeps its own work small, so it does not add heat or use your battery. In the last 30 minutes it used more than that."
+                t = CardTemplate("Cool Head", .words("is working harder than its own limit"), .moreThanUsual,
+                                 evidence: ["Cool Head keeps its own work small, so it does not add heat or use your battery."],
+                                 effect: ["In the last 30 minutes it used more than that."])
             case .memory:
-                headline = "Cool Head is using more memory than its own limit. This is more than usual."
-                explanation = "Cool Head uses \(Fmt.bytes(footprint)) of memory, and its limit is \(Fmt.bytes(Overhead.memoryBytes)). A restart gives that memory back."
+                t = CardTemplate("Cool Head", .words("is using more memory than its own limit"), .moreThanUsual,
+                                 evidence: ["Cool Head uses \(Fmt.bytes(footprint)) of memory, and its limit is \(Fmt.bytes(Overhead.memoryBytes))."],
+                                 effect: ["A restart gives that memory back."])
             case .graphics:
-                headline = "Cool Head is using the graphics chip while its panel is closed. This is more than usual."
-                explanation = "With its panel closed, Cool Head draws nothing, so this is a fault in Cool Head."
+                t = CardTemplate("Cool Head", .words("is using the graphics chip while its panel is closed"), .moreThanUsual,
+                                 evidence: ["With its panel closed, Cool Head draws nothing, so this is a fault in Cool Head."])
             }
             let fixes = [
-                Fix(id: "restart", title: "Restart Cool Head", consequence: "It gives back its memory and stops a stuck task, and Cool Head opens again at once.",
+                Fix(id: "restart", title: "Restart Cool Head", consequence: "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once.",
                     kind: .restartCoolHead, recommended: true),
                 Fix(id: "quit", title: "Quit Cool Head", consequence: "Use this only if you no longer want Cool Head to watch your Mac.", kind: .quitCoolHead),
-                Fix(id: "share", title: "Send this case", consequence: "Shows the figures Cool Head saw, with no names, before anything is sent.", kind: .share),
+                Fix(id: "share", title: "Send this case", consequence: "This shows you the figures Cool Head saw, with no names. You choose whether to send them.", kind: .share),
             ]
-            var lc = LiveCard(id: "self-\(r.rawValue)", pid: nil, card: Card(state: .unknown, headline: headline, explanation: explanation, fixes: fixes),
+            var lc = LiveCard(id: "self-\(r.rawValue)", pid: nil, card: Card(state: .unknown, t, fixes: fixes),
                               details: lines)
             lc.causeKey = "coolhead-self"
             lc.displaySubject = "Cool Head"

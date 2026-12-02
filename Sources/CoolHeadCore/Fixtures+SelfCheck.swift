@@ -26,12 +26,14 @@ extension Fixture {
         var check = Overhead.SelfCheck()
         var time = 1_000.0, cpu = 3.0, chip: UInt64 = 50_000_000
         var first = true
+        /// Seconds between readings: 10, as the Watcher reads; 50 makes a 2% stretch exactly 1 CPU second, for a limit met exactly.
+        var step = 10.0
 
         mutating func run(minutes: Double, rate: Double, footprint: UInt64 = 80 * 1_048_576, gpu: UInt64 = 0,
                           connections: (([UInt64: UInt64]) -> [UInt64: UInt64]?)? = nil, aside: [String] = []) {
-            for _ in 0..<Int(minutes * 6) {
+            for _ in 0..<Int((minutes * 60 / step).rounded()) {
                 if first { check.add(time: time, cpuSeconds: cpu, footprint: footprint, gpu: [7: chip], aside: []); first = false }
-                time += 10; cpu += rate * 10; chip += gpu
+                time += step; cpu += rate * step; chip += gpu
                 let c: [UInt64: UInt64] = [7: chip]
                 check.add(time: time, cpuSeconds: cpu, footprint: footprint, gpu: connections.map { $0(c) } ?? c, aside: aside)
             }
@@ -101,6 +103,7 @@ extension Fixture {
 
         // the average just under the limit, within; at it, over (as every limit counts)
         var under = SelfFeeder(), at = SelfFeeder()
+        under.step = 50; at.step = 50
         under.run(minutes: 20, rate: 0.0199); at.run(minutes: 20, rate: 0.02)
         review.append(("self-average-limit", under.check.showing == nil && at.check.showing == .cpu,
                        "1.99%: \(String(describing: under.check.showing)); 2%: \(String(describing: at.check.showing))"))
@@ -127,9 +130,13 @@ extension Fixture {
                        + "300 MB during a task: \(String(describing: memTask.check.showing))"))
 
         // back under after a spike: the card stays while the half hour's average is over, and goes 10 minutes after it is under
+        // (5 minutes at 30% stay over the average, or three busy minutes, until about 28 minutes after; then 10 under)
         var after = none
-        after.run(minutes: 30, rate: 0.005)
-        review.append(("self-cpu-goes", after.check.showing == nil && none.check.showing == .cpu, "30 quiet minutes after the spike: \(String(describing: after.check.showing))"))
+        after.run(minutes: 37, rate: 0.005)
+        let stays = after.check.showing
+        after.run(minutes: 3, rate: 0.005)
+        review.append(("self-cpu-goes", stays == .cpu && after.check.showing == nil && none.check.showing == .cpu,
+                       "37 quiet minutes after the spike: \(String(describing: stays)); 40: \(String(describing: after.check.showing))"))
 
         // the graphics chip: time in one counted stretch alone is not enough; in two running, it shows; while the panel
         // is open, never; a connection that closes takes only its own time with it, and one opened since counts whole
