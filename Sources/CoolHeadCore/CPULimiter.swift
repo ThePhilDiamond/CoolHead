@@ -39,6 +39,12 @@ public final class CPULimiter {
     private var cycle: DispatchSourceTimer?
     private var measure: DispatchSourceTimer?
     private var ticks = 0
+    /// When its cycle last ran, and the times the Mac held it up: two periods or more without a cycle, on the clock that
+    /// only moves forward (systemUptime). Through a hold-up a group that was running ran on, and one that was stopped
+    /// stayed stopped; the next measured second corrects the share. Kept for 10 seconds and cleared when the cycle
+    /// stops, for the checks (heldUp).
+    private var lastCycle: TimeInterval?
+    private var late: [(from: TimeInterval, to: TimeInterval)] = []
     /// Whether a process must never be limited (Protected.reason). One that can't be read for a moment leaves its
     /// group until it can be, when the next update brings it back. The selftest swaps in its own.
     var protects: (pid_t) -> Bool = { Protected.reason(pid: $0) != nil }
@@ -59,6 +65,14 @@ public final class CPULimiter {
 
     public var isEmpty: Bool { queue.sync { groups.isEmpty } }
     public var snapshot: [String: Group] { queue.sync { groups } }
+    /// The times in the last 10 seconds the Mac held its cycle up, one still going on included (lastCycle).
+    var heldUp: [(from: TimeInterval, to: TimeInterval)] {
+        queue.sync {
+            let now = ProcessInfo.processInfo.systemUptime
+            guard let last = lastCycle, now - last >= 2 * CPULimiter.period else { return late }
+            return late + [(last, now)]
+        }
+    }
 
     /// Starts or changes a group's limit. Full speed removes it.
     public func set(_ key: String, pids: Set<pid_t>, trust: String?, root: pid_t, level: CPUCap.Level) {
@@ -129,10 +143,15 @@ public final class CPULimiter {
 
     private func stopLocked() {
         cycle?.cancel(); cycle = nil
+        lastCycle = nil; late = []
     }
 
     /// Continue every limited group; stop each again after its share of the period. Once a second, measure.
     private func runCycle() {
+        let at = ProcessInfo.processInfo.systemUptime
+        if let last = lastCycle, at - last >= 2 * CPULimiter.period { late.append((last, at)) }
+        late.removeAll { at - $0.to > 10 }
+        lastCycle = at
         ticks += 1
         if ticks % Int(1 / CPULimiter.period) == 0 { measureLocked() }
         for (key, g) in groups where !g.held {

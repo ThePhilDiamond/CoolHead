@@ -175,27 +175,54 @@ extension Fixture {
         // Barely running, and a window across the narrowing reads between the two (0.29 to 0.61 on this Mac when it was
         // counted). Up to 20 seconds; it says how long it took, and the share the limiter had set (100% means it was
         // not holding the process back: the Mac gave it less than the amount).
-        let warmUp = 4.0, window = 4.0, step = 0.5, swing = 0.35
-        struct Reading { var used = -1.0, seconds = 0.0, share = -1.0, steady = false, widest = 0.0, gone: String? = nil }
+        //
+        // A half second the Mac held up isn't judged against the band, though it still counts in the 4 seconds' use: on
+        // 1 December 2026 a CI runner read one half second at 0.97 core and another at 1.00, 18 seconds or more into a
+        // phase, with the 4 seconds' use in range and the share at 11 and 13%. The limiter stops and continues the
+        // process from its own thread, so while the Mac doesn't run that thread the process stays as it was, running or
+        // stopped (with its thread starved on purpose, it went up to 1.95 s without a cycle on this Mac). The limiter
+        // records each time its cycle ran two periods or more late (CPULimiter.heldUp), and the check reads the clock
+        // on both sides of each CPU-time read, so it knows a read the Mac held up as long. A shorter hold-up adds less
+        // than 0.2 s of running to a half second: at Barely running, under 0.52 core, inside the band. A window with
+        // half or more of its half seconds left out doesn't count: what's left is too little to show the limit is
+        // steady.
+        let warmUp = 4.0, window = 4.0, step = 0.5, swing = 0.35, late = 2 * CPULimiter.period
+        let reads = Int((window / step).rounded())
+        struct Reading {
+            var used = -1.0, seconds = 0.0, share = -1.0, steady = false, widest = 0.0, gone: String? = nil
+            var leftOut = 0, limiterHeld = 0.0, readsHeld = 0
+        }
+        // times from the clock that only moves forward (systemUptime), not the wall clock, and whether the read itself
+        // was held up
+        struct Read { var at: TimeInterval, cpu: Double, held: Bool }
         func settle(_ key: String, _ p: Process, amount: Double, _ fits: (Double) -> Bool) -> Reading {
-            // times from the clock that only moves forward (systemUptime), not the wall clock
-            var times: [(at: TimeInterval, cpu: Double)] = [], r = Reading()
-            func rate(_ a: (at: TimeInterval, cpu: Double), _ b: (at: TimeInterval, cpu: Double)) -> Double {
-                (b.cpu - a.cpu) / max(0.001, b.at - a.at)
-            }
-            let reads = Int((window / step).rounded()), start = ProcessInfo.processInfo.systemUptime
+            var times: [Read] = [], r = Reading()
+            func rate(_ a: Read, _ b: Read) -> Double { (b.cpu - a.cpu) / max(0.001, b.at - a.at) }
+            let start = ProcessInfo.processInfo.systemUptime
             for _ in 1...Int((20 / step).rounded()) {
                 Thread.sleep(forTimeInterval: step)
                 r.seconds = ProcessInfo.processInfo.systemUptime - start
                 guard r.seconds >= warmUp else { continue }
+                let before = ProcessInfo.processInfo.systemUptime
                 guard let u = Proc.usage(p.processIdentifier) else { r.gone = "the busy loop had gone"; return r }
-                times.append((ProcessInfo.processInfo.systemUptime, u.cpuSeconds))
+                let after = ProcessInfo.processInfo.systemUptime
+                times.append(Read(at: after, cpu: u.cpuSeconds, held: after - before >= late))
                 guard times.count > reads else { continue }
-                let span = Array(times.suffix(reads + 1))
-                let halves = zip(span, span.dropFirst()).map { rate($0, $1) }
+                let span = Array(times.suffix(reads + 1)), heldUp = limiter.heldUp
+                var judged: [Double] = []
+                r.leftOut = 0; r.limiterHeld = 0; r.readsHeld = 0
+                for (a, b) in zip(span, span.dropFirst()) {
+                    let held = heldUp.reduce(0.0) { $0 + max(0, min($1.to, b.at) - max($1.from, a.at)) }
+                    guard held == 0 && !a.held && !b.held else {
+                        r.leftOut += 1; r.limiterHeld += held; r.readsHeld += a.held || b.held ? 1 : 0
+                        continue
+                    }
+                    judged.append(rate(a, b))
+                }
                 r.used = rate(span[0], span[reads])
-                r.widest = halves.max { abs($0 - amount) < abs($1 - amount) } ?? r.used
-                r.steady = abs(r.widest - amount) <= swing + 1e-9   // 0.55 at Barely running is 0.35000000000000003 off
+                r.widest = judged.max { abs($0 - amount) < abs($1 - amount) } ?? r.used
+                r.steady = r.leftOut * 2 < reads
+                    && abs(r.widest - amount) <= swing + 1e-9   // 0.55 at Barely running is 0.35000000000000003 off
                 r.share = limiter.snapshot[key]?.share ?? -1
                 if fits(r.used) && r.steady { return r }
             }
@@ -224,8 +251,12 @@ extension Fixture {
         func say(_ r: Reading) -> String {
             let after = String(format: " after %.1f s", r.seconds)
             if let g = r.gone { return "no reading: " + g + (r.seconds > 0 ? after : "") }
+            let why = [r.limiterHeld > 0 ? String(format: "Cool Head's limiter for %.2f s", r.limiterHeld) : nil,
+                       r.readsHeld > 0 ? "the check's own reading" : nil].compactMap { $0 }.joined(separator: " and ")
+            let tooFew = r.leftOut * 2 >= reads
             return String(format: "%.2f core over %g s,", r.used, window) + after
-                + (r.steady ? "" : String(format: ", one half second at %.2f", r.widest))
+                + (r.leftOut == 0 ? "" : ", leaving out \(r.leftOut) half second\(r.leftOut == 1 ? "" : "s") when the Mac held up " + why)
+                + (r.steady ? "" : tooFew ? ", too few left to judge" : String(format: ", one half second at %.2f", r.widest))
                 + (r.share < 0 ? "" : ", the limiter set to run it " + String(format: "%.0f", r.share * 100) + "% of the time")
         }
         return ("cpu-limit-holds-the-amount", ok,
