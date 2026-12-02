@@ -313,8 +313,8 @@ case "overhead":
         if a == "--check" { check = true; continue }
         guard ["--for", "--app"].contains(a), let v = rest.first else { print(overheadUsage); exit(2) }
         rest.removeFirst()
-        if a == "--app" { chosen = Overhead.real(v) } else if let s = Double(v), s >= Overhead.every, s.isFinite { seconds = s } else {
-            print("--for needs a number of seconds, \(Int(Overhead.every)) or more."); exit(2)
+        if a == "--app" { chosen = Overhead.real(v) } else if let s = Double(v), s >= Overhead.every, s <= 7 * 86_400 { seconds = s } else {
+            print("--for needs a number of seconds, from \(Int(Overhead.every)) to a week (604800)."); exit(2)
         }
     }
     let app: String
@@ -330,7 +330,7 @@ case "overhead":
         }
         app = apps[0]
     }
-    let length = seconds.truncatingRemainder(dividingBy: 60) == 0 ? Fmt.duration(seconds) : "\(Int(seconds)) seconds"
+    let length = seconds.truncatingRemainder(dividingBy: 60) == 0 ? Fmt.duration(seconds) : String(format: "%g seconds", seconds)
     print("Watching Cool Head at \(app) for \(length), reading it every \(Int(Overhead.every)) seconds.")
     var watch = Overhead.Watch()
     let began = ProcessInfo.processInfo.systemUptime
@@ -343,7 +343,7 @@ case "overhead":
         pids = Overhead.running()[app] ?? []
         let openNow = Overhead.windowOpen(Set(pids))
         let reading = Overhead.read(app: app, pids: pids, gpu: GPU.connections())
-        watch.add(reading.parts, unread: reading.unread, time: t, wall: wall, open: seenOpen || openNow)
+        watch.add(reading.parts, unread: reading.unread, unreadApp: reading.unreadApp, time: t, wall: wall, open: seenOpen || openNow)
         seenOpen = openNow
         if Int(t / 60) > said, let a = watch.averageClosed {
             said = Int(t / 60)

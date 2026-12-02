@@ -93,20 +93,24 @@ public enum Overhead {
     /// figures could not be read (said, never dropped as if they had quit). Graphics-chip times come from one reading of
     /// every connection to the chip (see GPU.connections): a Mac whose graphics driver publishes them always has some
     /// (macOS draws the screen), so none at all means this Mac did not say, or could not be asked, this time.
-    public static func read(app bundle: String, pids: [pid_t], gpu chip: [UInt64: (pid: pid_t, time: UInt64)]) -> (parts: [Part], unread: [pid_t]) {
-        var parts: [Part] = [], unread: [pid_t] = [], byPID: [pid_t: [UInt64: UInt64]] = [:]
+    public static func read(app bundle: String, pids: [pid_t], gpu chip: [UInt64: (pid: pid_t, time: UInt64)])
+        -> (parts: [Part], unread: [pid_t], unreadApp: Bool) {
+        var parts: [Part] = [], unread: [pid_t] = [], unreadApp = false, byPID: [pid_t: [UInt64: UInt64]] = [:]
         for (id, c) in chip { byPID[c.pid, default: [:]][id] = c.time }
         for pid in pids {
             guard let u = Proc.usage(pid), let b = Proc.bsd(pid) else {
                 // still one of Cool Head's programs: it is running, and could not be read
-                if Proc.path(pid).flatMap(Overhead.bundle(of:)) != nil { unread.append(pid) }
+                if let path = Proc.path(pid), Overhead.bundle(of: path) != nil {
+                    unread.append(pid)
+                    if path == bundle + app { unreadApp = true }
+                }
                 continue
             }
             // a graphics connection whose figures could not be read is left out by GPU.connections, so it counts as none
             parts.append(Part(pid: pid, started: b.start, cpuSeconds: u.cpuSeconds, footprint: u.footprint, peakFootprint: u.peakFootprint,
                               gpu: chip.isEmpty ? nil : byPID[pid] ?? [:], isApp: Proc.path(pid) == bundle + app))
         }
-        return (parts, unread)
+        return (parts, unread, unreadApp)
     }
 
     /// Whether any of these processes has a window on screen: for the app, its panel (its status item belongs to macOS,
@@ -137,17 +141,27 @@ public enum Overhead {
         /// since it started, the most it can have been at once.
         public private(set) var footprint: UInt64 = 0
         public private(set) var peak: UInt64 = 0
-        /// False once a reading came without graphics-chip figures (a Mac that does not say how much of its graphics chip
-        /// each program uses, or a reading of them that failed): its limit is then not checked, and the watch says so.
-        public private(set) var gpuRead = true
-        /// Readings in which a program of Cool Head's was running but could not be read. Its last figures are kept, so
-        /// what it used is counted at the next reading that can read it; any at all and the watch is not judged.
+        /// Readings that came with graphics-chip figures. None at all is a Mac that does not say how much of its graphics
+        /// chip each program uses: the limit is not checked, and the watch says so. Some without them is a reading that
+        /// failed on a Mac that does say: the watch is not judged. Graphics time measured counts either way.
+        public private(set) var gpuReadings = 0
+        public var gpuRead: Bool { gpuReadings == readings }
+        /// Readings in which a program of Cool Head's was running but could not be read, or was missing from the list of
+        /// processes and came back. Its figures are kept, so what it used is counted at the next reading that reads it;
+        /// any at all and the watch is not judged.
         public private(set) var unreadReadings = 0
         public private(set) var appAtEnd = false
         /// Every app process seen: more than one means Cool Head quit and opened again while watched.
         public private(set) var appPIDs: Set<pid_t> = []
         public private(set) var otherPIDs: Set<pid_t> = []
-        var last: [pid_t: Part] = [:]
+        /// Every program's latest figures, kept for the whole watch, and the programs in the reading before, read or not.
+        var known: [pid_t: Part] = [:]
+        var present: Set<pid_t> = []
+        /// Each connection to the graphics chip's latest figure, kept for the whole watch, so a connection left out of one
+        /// reading counts only what it used since it was last seen; and the processes whose connections have been read
+        /// once, so one first read late is not taken for new connections.
+        var chipSeen: [UInt64: UInt64] = [:]
+        var chipRead: Set<pid_t> = []
         var lastTime: Double?
         var lastWall: Date?
 
@@ -155,34 +169,38 @@ public enum Overhead {
 
         /// Adds a reading taken `time` seconds into the watch (on a clock that only moves forward) at `wall`, the time of
         /// day; `open` says whether a window was seen open since the reading before; `unread` are programs running whose
-        /// figures could not be read.
-        public mutating func add(_ parts: [Part], unread: [pid_t] = [], time: Double, wall: Date, open: Bool) {
-            var cpu = 0.0, gpu: UInt64 = 0
+        /// figures could not be read, and `unreadApp` says the app is one of them.
+        public mutating func add(_ parts: [Part], unread: [pid_t] = [], unreadApp: Bool = false, time: Double, wall: Date, open: Bool) {
+            var cpu = 0.0, gpu: UInt64 = 0, missed = !unread.isEmpty
             for p in parts {
-                if let before = last[p.pid], before.started == p.started {
-                    cpu += max(0, p.cpuSeconds - before.cpuSeconds)
-                    // each connection to the chip apart: one opened since the reading before counts whole, and one that
-                    // closed takes only its own time with it
-                    if let a = before.gpu, let b = p.gpu {
-                        for (id, t) in b { let old = a[id] ?? 0; if t > old { gpu += t - old } }
+                let seen = known[p.pid]?.started == p.started
+                // left out of the reading before and back: what it used meanwhile counts now, and the gap is said
+                if seen && !present.contains(p.pid) { missed = true }
+                // started since the reading before: everything it used was used while watched
+                let new = !seen && lastWall.map { p.started >= $0 } == true
+                if seen { cpu += max(0, p.cpuSeconds - (known[p.pid]?.cpuSeconds ?? p.cpuSeconds)) } else if new { cpu += p.cpuSeconds }
+                if !seen && !new { chipRead.remove(p.pid) }
+                // each connection to the chip apart: one that closes takes only its own time with it, and one opened while
+                // watched (by a new process, or by one whose connections were read before) counts whole
+                if let b = p.gpu {
+                    for (id, t) in b {
+                        if let old = chipSeen[id] { if t > old { gpu += t - old } } else if new || chipRead.contains(p.pid) { gpu += t }
+                        chipSeen[id] = t
                     }
-                } else if let w = lastWall, p.started >= w {
-                    // started since the reading before: everything it used was used while watched
-                    cpu += p.cpuSeconds
-                    gpu += p.gpu?.values.reduce(0, +) ?? 0
+                    chipRead.insert(p.pid)
                 }
-                if p.gpu == nil { gpuRead = false }
                 if p.isApp { appPIDs.insert(p.pid) } else { otherPIDs.insert(p.pid) }
             }
+            if !parts.isEmpty && parts.allSatisfy({ $0.gpu != nil }) { gpuReadings += 1 }
             if let t = lastTime { stretches.append(Stretch(seconds: max(0, time - t), cpu: cpu, gpu: gpu, open: open)) }
             readings += 1
             footprint = parts.reduce(0) { $0 + $1.footprint }
             // the kernel's highest, or what it uses now if that were ever more
             peak = max(peak, parts.reduce(0) { $0 + max($1.peakFootprint, $1.footprint) })
-            let kept = unread.compactMap { last[$0] }
-            if !unread.isEmpty { unreadReadings += 1 }
-            appAtEnd = parts.contains(where: \.isApp) || kept.contains(where: \.isApp)
-            last = Dictionary((parts + kept).map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+            if missed { unreadReadings += 1 }
+            appAtEnd = parts.contains(where: \.isApp) || unreadApp
+            for p in parts { known[p.pid] = p }
+            present = Set(parts.map(\.pid) + unread)
             lastTime = time
             lastWall = wall
         }
@@ -225,6 +243,9 @@ public enum Overhead {
             if appPIDs.isEmpty { return "Cool Head was not running." }
             if !appAtEnd { return "Cool Head quit while it was watched." }
             if appPIDs.count > 1 { return "Cool Head quit and opened again while it was watched." }
+            if gpuReadings > 0 && !gpuRead {
+                return "The graphics chip could not be read in \(readings - gpuReadings) of its \(readings) readings, on a Mac that says how much of it each program uses."
+            }
             if seconds < Overhead.minute { return "It was watched for under a minute." }
             if busiestMinute == nil { return "Its panel was never closed for a whole minute, and the limits are for the panel closed." }
             return nil
@@ -242,7 +263,8 @@ public enum Overhead {
             if peak >= Overhead.memoryBytes {
                 out.append("Memory at its highest: \(Fmt.bytes(peak)), at or over the limit of \(Fmt.bytes(Overhead.memoryBytes)).")
             }
-            if gpuRead, gpuClosed > Overhead.gpuNanoseconds {
+            // graphics time measured counts even when some readings lacked figures
+            if gpuClosed > Overhead.gpuNanoseconds {
                 out.append("Graphics chip with the panel closed: \(ms(gpuClosed)), and the limit is none.")
             }
             return out
@@ -260,8 +282,9 @@ public enum Overhead {
                        + " (limit \(limit(Overhead.minuteCPU)))")
             if let o = averageOpen { out.append("CPU on average, a window open: \(pct(o)) of one core (no limit yet)") }
             out.append("Memory: \(Fmt.bytes(footprint)) now, \(Fmt.bytes(peak)) at its highest since it started (limit \(Fmt.bytes(Overhead.memoryBytes)))")
-            if gpuRead {
-                out.append("Graphics chip, panel closed: \(gpuClosed == 0 ? "none" : ms(gpuClosed)) (limit: none)")
+            if gpuReadings > 0 {
+                out.append("Graphics chip, panel closed: \(gpuClosed == 0 ? "none" : ms(gpuClosed)) (limit: none)"
+                           + (gpuRead ? "" : ", measured in \(gpuReadings) of its \(readings) readings"))
                 if openSeconds > 0 { out.append("Graphics chip, a window open: \(gpuOpen == 0 ? "none" : ms(gpuOpen)) (no limit yet)") }
             } else {
                 out.append("Graphics chip: not measured, since this Mac did not say how much of it each program used")

@@ -130,6 +130,27 @@ extension Fixture {
         review.append(("overhead-graphics-falls", fell.gpuClosed == 0 && swap.gpuClosed == 6_000_000,
                        "9 ms, then 1 ms after a connection closed: \(fell.gpuClosed) ns counted; one closed at 10 ms as another did 6 ms: \(swap.gpuClosed) ns"))
 
+        // graphics readings that come and go: a connection left out of one reading and back at the same figure counts
+        // nothing; a process whose figures are first read late is not taken for new connections; time measured counts
+        // even when another reading had no figures, and the verdict says how many had them
+        func chip(_ rows: [[UInt64: UInt64]?]) -> Overhead.Watch {
+            var w = Overhead.Watch()
+            for (i, c) in rows.enumerated() {
+                w.add([Overhead.Part(pid: 100, started: began, cpuSeconds: 1 + Double(i) / 1000, footprint: 40 * mb, peakFootprint: 70 * mb, gpu: c, isApp: true)],
+                      time: Double(i) * 5, wall: now.addingTimeInterval(Double(i) * 5), open: false)
+            }
+            return w
+        }
+        let ms500: UInt64 = 500_000_000
+        let skipped = chip([[1: ms500], [:], [1: ms500]] + Array(repeating: [1: ms500], count: 22))
+        let late = chip([nil, [1: ms500]] + Array(repeating: [1: ms500], count: 23))
+        let growing = chip((0..<25).map { i -> [UInt64: UInt64]? in i == 12 ? nil : [1: UInt64(i) * 5_000_000] })
+        let idleGap = chip((0..<25).map { i -> [UInt64: UInt64]? in i == 12 ? nil : [1: ms500] })
+        let chipGap = "Not judged: The graphics chip could not be read in 1 of its 25 readings, on a Mac that says how much of it each program uses."
+        review.append(("overhead-graphics-gaps", skipped.gpuClosed == 0 && late.gpuClosed == 0 && growing.gpuClosed > 0 && !growing.passes
+                       && !growing.over.isEmpty && growing.verdict == [chipGap] && !idleGap.passes && idleGap.verdict == [chipGap] && late.verdict == [chipGap],
+                       "left out once: \(skipped.gpuClosed) ns; first read late: \(late.gpuClosed) ns; growing with one reading missing: \(growing.gpuClosed) ns, \(growing.verdict.first ?? ""); idle with one missing: \(idleGap.verdict)"))
+
         // a Mac that does not say how much of its graphics chip each program uses: said so, never judged as none
         var blind = Overhead.Watch()
         for t in stride(from: 0.0, through: 120, by: 5) { blind.add([part(cpu: 1 + t / 1000, gpu: nil)], time: t, wall: now.addingTimeInterval(t), open: false) }
@@ -147,17 +168,31 @@ extension Fixture {
             for i in 0...24 {
                 let t = Double(i) * 5
                 if i > 0 { cpu += 0.1 * 5 }
-                if unreadAt(i) { w.add([], unread: [100], time: t, wall: now.addingTimeInterval(t), open: false) }
+                if unreadAt(i) { w.add([], unread: [100], unreadApp: true, time: t, wall: now.addingTimeInterval(t), open: false) }
                 else { w.add([part(cpu: cpu)], time: t, wall: now.addingTimeInterval(t), open: false) }
             }
             return w
         }
         let odd = gaps { $0 % 2 == 1 }, atEnd = gaps { $0 == 24 }
+        // the app unreadable at the very first reading is still running, not gone
+        var firstUnread = Overhead.Watch()
+        firstUnread.add([], unread: [100], unreadApp: true, time: 0, wall: now, open: false)
         let gapReason = "In 12 of its 25 readings, one of its programs was running but could not be read, so its figures may be short."
         review.append(("overhead-unread-readings", near(odd.averageClosed, 0.1) && odd.unjudged == gapReason && !odd.passes
-                       && odd.verdict == ["Not judged: " + gapReason] && atEnd.appAtEnd && atEnd.unjudged?.hasPrefix("In 1 of its 25 readings") == true
+                       && odd.verdict == ["Not judged: " + gapReason] && atEnd.appAtEnd && atEnd.unjudged?.hasPrefix("In 1 of its 25 readings") == true && firstUnread.appAtEnd
                        && Overhead.read(app: "/nowhere/Cool Head.app", pids: [1], gpu: [:]).unread.isEmpty,
                        "unread at every other reading: \(odd.averageClosed ?? -1) of a true 0.1, \(odd.unjudged ?? "judged"); unread at the end: \(atEnd.unjudged ?? "judged")"))
+
+        // a helper missing from the list of processes at every other reading, and back: what it used meanwhile counts, and
+        // the watch is not judged
+        var flicker = Overhead.Watch(), helper = 10.0
+        for i in 0...24 {
+            let t = Double(i) * 5
+            if i > 0 { helper += 0.5 * 5 }
+            flicker.add([part(cpu: 120 + t / 1000)] + (i % 2 == 0 ? [part(9, cpu: helper, app: false)] : []), time: t, wall: now.addingTimeInterval(t), open: false)
+        }
+        review.append(("overhead-missing-from-list", abs((flicker.averageClosed ?? 0) - 0.501) < 1e-6 && flicker.unjudged?.hasPrefix("In 12 of its 25 readings") == true && !flicker.passes,
+                       "a helper at 50% missing every other reading: \(flicker.averageClosed ?? -1); \(flicker.unjudged ?? "judged")"))
 
         // the verdict names what it checked
         review.append(("overhead-verdict", calm.verdict == ["Within its limits for CPU, memory, and the graphics chip."] && calm.passes
