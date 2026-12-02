@@ -1,0 +1,1 @@
+- Cool Head for Chrome: on a light toolbar, the icon is easier to see, as Cool Head's menu bar icon is: each badge has a dark edge in its own color, the flame has a dark red edge, and the drops are a deeper blue. A dark toolbar, and the Blue tile, are unchanged.
