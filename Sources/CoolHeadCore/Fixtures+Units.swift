@@ -1,0 +1,130 @@
+import Foundation
+
+/// Checks for the units another build adds (see EditionUnit.swift): the free build has none and its cards are as they
+/// were, and a test unit goes through each point a unit joins at, on a real watcher pass (`Watcher.land`): an option on
+/// a card, carrying out that option, a step on each pass, and a line in Managed by Cool Head with its end time and undo.
+extension Fixture {
+    /// A unit for the checks: it offers a pause on one card, holds what was paused until the time chosen, ends it on the
+    /// first pass after that time, and resumes it on its line's undo. It also tries to add an option and a line naming
+    /// another unit, and an option of the app's own kind, which the registry must leave out.
+    final class TestUnit: EditionUnit {
+        let id: String
+        let onCards: Set<String>
+        var performed: [(action: String, until: Date?)] = []
+        var steps = 0
+        var holds: [String: Date?] = [:]
+        init(_ id: String, onCards: Set<String>) { self.id = id; self.onCards = onCards }
+
+        func options(for card: LiveCard, now: Date) -> [Fix] {
+            guard onCards.contains(card.id) else { return [] }
+            let mine = UnitOption(unit: id, action: "pause", symbol: "pause.circle", choices: [.init(title: "1 hour", until: now.addingTimeInterval(3600))])
+            // it asks to be the recommendation, which a unit's option never is (see Card.adding)
+            var pause = Fix.unit(mine, title: "Pause it for a while", consequence: "It carries on by itself at the time you choose.")
+            pause.recommended = true
+            return [pause,
+                    Fix.unit(UnitOption(unit: "someone-else", action: "x", symbol: "xmark"), title: "Not mine", consequence: ""),
+                    Fix(id: "stop", title: "Stop it", consequence: "", kind: .stop)]
+        }
+        func perform(_ option: UnitOption, on card: LiveCard, until: Date?) -> Watcher.Outcome {
+            performed.append((option.action, until))
+            holds[card.id] = until
+            return .done("Paused.")
+        }
+        func step(now: Date) {
+            steps += 1
+            holds = holds.filter { ($0.value ?? .distantFuture) > now }
+        }
+        func managed(now: Date) -> [ManagedLine] {
+            func line(_ unit: String, _ key: String, _ ends: Date?) -> ManagedLine {
+                ManagedLine(unit: unit, key: key, line: "Test is paused", detail: "It carries on by itself.", ends: ends, icon: "pause.circle",
+                            button: "Resume", undoTitle: "Resume now", undoIcon: "play", reportLine: "Test is paused", reportDoing: "Pausing a test")
+            }
+            let mine = holds.keys.sorted().map { line(id, $0, holds[$0] ?? nil) }
+            return mine.isEmpty ? [] : mine + [line("someone-else", "x", nil)]
+        }
+        func release(_ line: ManagedLine) -> Watcher.Outcome {
+            guard holds[line.key] != nil else { return .gone }
+            holds[line.key] = nil
+            return .done("Resumed.")
+        }
+    }
+
+    static func unitsChecks(_ now: Date) -> [(String, Bool, String)] {
+        // c3 recommends nothing of its own
+        func card(_ id: String) -> LiveCard {
+            LiveCard(id: id, pid: nil, card: Card(state: .working, headline: "Test \(id) is busy", explanation: "",
+                                                  fixes: [Fix(id: "cooler", title: "Run it cooler", consequence: "", kind: .cooler, recommended: id != "c3"),
+                                                          Fix(id: "look", title: "Search the web", consequence: "", kind: .lookUp("test"))]),
+                     details: [])
+        }
+        func keys(_ c: LiveCard?) -> [String] { c?.card.fixes.map(\.doneKey) ?? [] }
+        let cards = [card("c1"), card("c2"), card("c3")]
+
+        // the free build: no unit, so a pass leaves every card as it was and holds nothing of a unit's
+        let free = Watcher()
+        let atStart = Units.count
+        free.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
+        let freeCard = free.cards.first { $0.id == "c1" }
+        let freeSame = keys(freeCard) == keys(cards[0]) && free.unitLines.isEmpty
+
+        // a test unit, a second with the same id (left out), and one that offers nothing
+        let a = TestUnit("test-a", onCards: ["c1", "c3"]), twin = TestUnit("test-a", onCards: ["c2"]), b = TestUnit("test-b", onCards: [])
+        Units.start([a, twin, b])
+        let started = Units.count == 2 && Units.all.first === a
+        let w = Watcher()
+        w.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
+        let c1 = w.cards.first { $0.id == "c1" }, c2 = w.cards.first { $0.id == "c2" }, c3 = w.cards.first { $0.id == "c3" }
+        let added = c1?.card.fixes.first { if case .unit = $0.kind { return true }; return false }
+        let unitOptions = c1?.card.fixes.filter { if case .unit = $0.kind { return true }; return false }.count ?? 0
+        let joins = started && added?.id == "unit-test-a-pause" && added?.recommended == false && unitOptions == 1
+            && c1?.card.recommended?.id == "cooler" && (c1?.card.fixes.count ?? 0) == 3
+            && !(c1?.card.fixes.contains { $0.kind == .stop } ?? true)
+            && added?.doer == .coolHead && added?.impact == "Helps" && added?.symbol() == "pause.circle"
+            && added?.caution == false && keys(c2) == keys(cards[1]) && twin.steps == 0
+            && c3?.card.recommended == nil && (c3?.card.fixes.count ?? 0) == 3
+
+        // pressed, with the time chosen: the unit that added it carries it out, and its line shows at once with that time
+        let until = now.addingTimeInterval(3600)
+        var acted = false, lineShown = false, otherLeftOut = false, unknownRefused = false
+        if case .unit(let o) = added?.kind, let c1 {
+            if case .done = w.performUnit(o, on: c1, until: until) { acted = a.performed.count == 1 && a.performed[0].action == "pause" && a.performed[0].until == until }
+            lineShown = w.unitLines.count == 1 && w.unitLines[0].ends == until && w.unitLines[0].shown == "Test is paused until \(Fmt.time(until))"
+                && w.unitLines[0].id == "unit-test-a-c1"
+            otherLeftOut = !w.unitLines.contains { $0.unit == "someone-else" }
+            let stranger = UnitOption(unit: "not-here", action: "pause", symbol: "pause.circle")
+            if case .failed = w.performUnit(stranger, on: c1, until: until) { unknownRefused = true }
+        }
+        let acts = acted && lineShown && otherLeftOut && unknownRefused && twin.performed.isEmpty
+
+        // each pass is a step: before the time the line stays; on the first pass after it, the unit ends it and it goes
+        let stepsBefore = a.steps
+        w.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now.addingTimeInterval(60))
+        let kept = a.steps == stepsBefore + 1 && w.unitLines.count == 1
+        w.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: until.addingTimeInterval(1))
+        let ended = a.steps == stepsBefore + 2 && w.unitLines.isEmpty && a.holds.isEmpty && b.steps == a.steps
+
+        // the line's undo: carried out by its unit, the line goes at once, and a second press finds nothing to undo
+        var released = false
+        if case .unit(let o) = added?.kind, let c1 {
+            _ = w.performUnit(o, on: c1, until: nil)
+            if let line = w.unitLines.first, case .done = w.releaseUnit(line), w.unitLines.isEmpty, case .gone = w.releaseUnit(line) { released = true }
+        }
+
+        // the free build again: no unit, so the same pass adds nothing
+        Units.start([])
+        let after = Watcher()
+        after.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
+        let back = Units.count == 0 && keys(after.cards.first { $0.id == "c1" }) == keys(cards[0])
+
+        return [
+            ("units-none-in-free", atStart == 0 && freeSame && back, "units at start \(atStart); card unchanged \(freeSame); none again after the test \(back)"),
+            ("units-option-joins", joins, "added \(added?.id ?? "none"), \(unitOptions) unit option(s); recommended \(c1?.card.recommended?.id ?? "none"), with none of its own \(c3?.card.recommended?.id ?? "none"); other card unchanged \(keys(c2) == keys(cards[1]))"),
+            ("units-option-acts", acts, "carried out \(acted); line shown \(lineShown); another unit's line left out \(otherLeftOut); unknown unit refused \(unknownRefused)"),
+            ("units-step-ends", kept && ended, "kept before its time \(kept); ended after it \(ended)"),
+            ("units-line-undo", released, "undone and gone \(released)"),
+        ]
+    }
+
+    /// No sample cards of its own for `coolhead wording`.
+    static func unitsSamples(_ now: Date) -> [(String, Card)] { [] }
+}

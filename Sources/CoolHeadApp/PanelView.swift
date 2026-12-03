@@ -1039,6 +1039,10 @@ struct CardView: View {
         switch fix.kind {
         case .pauseJob:
             show(watcher.pauseJob(live))
+        case .unit(let o):
+            // carried out by the unit that added it (see EditionUnit); one that offers times waits for one to be chosen
+            if !o.choices.isEmpty && until == nil { return }
+            show(watcher.performUnit(o, on: live, until: until))
         case .pauseSync(let bundle, let name):
             // Cool Head can't pause a sync app itself: it opens it, and reminds you to resume (saved, so it survives a restart)
             guard let until else { return }
@@ -1832,6 +1836,8 @@ extension View {
 /// sync app paused, Chrome's memory limit.
 enum FrozenItem: Identifiable {
     case cooled(Watcher.CooledItem), paused(PausedJob), sync(SyncPause), chrome(Int), agent(BackgroundAgents.Agent), backup(String)
+    /// Something a unit of another build holds back (see EditionUnit): the line carries its own words and undo.
+    case unit(ManagedLine)
     /// Something a rule is slowing: one line per rule, however many of its processes are slowed (an app's helpers count
     /// as the app). `every` is false once it's switched to This once (until it quits).
     case rule(Watcher.CooledItem, app: Bool, every: Bool)
@@ -1885,6 +1891,7 @@ enum FrozenItem: Identifiable {
         if let mb = w.chromeLimitMB { items.append(.chrome(mb)) }
         items += w.agentsOff.map { FrozenItem.agent($0) }
         items += w.backupExcluded.map { FrozenItem.backup($0) }
+        items += w.unitLines.map { FrozenItem.unit($0) }
         items += cooled.rules
         return items
     }
@@ -1910,6 +1917,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return "chrome"
         case .agent(let a): return "agent-" + a.label
         case .backup(let p): return "backup-" + p
+        case .unit(let l): return l.id
         case .rule(let c, _, _): return "rule-" + (c.rule ?? c.key)
         }
     }
@@ -1922,6 +1930,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return "memorychip"
         case .agent: return "power.circle"
         case .backup: return "clock.arrow.circlepath"
+        case .unit(let l): return l.icon
         case .rule(let c, _, _): return FrozenItem.icon(c.level)
         }
     }
@@ -1938,6 +1947,7 @@ enum FrozenItem: Identifiable {
         case .chrome(let mb): return "Cool Head's \(ChromeLimit.gb(mb)) limit for Chrome is still set"
         case .agent(let a): return a.owner == a.label ? "A background helper is turned off" : "\(a.owner)'s background helper is turned off"
         case .backup(let p): return "Time Machine skips \(FrozenItem.name(p)) in \(FrozenItem.project(p))"
+        case .unit(let l): return l.shown
         case .rule(let c, let app, let every):
             if c.fullSpeed { return "\(c.name) is at full speed until it quits" }
             if !every { return c.capLevel.map { "\(c.name) \(FrozenItem.phrase($0)) until it quits" } ?? "Slowing \(c.name) until it quits" }
@@ -1957,6 +1967,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return "Chrome's memory limit"
         case .agent(let a): return a.owner == a.label ? "Turning off a background helper" : "Turning off \(a.owner)'s background helper"
         case .backup: return "Skipping a build folder in Time Machine"
+        case .unit(let l): return l.reportDoing
         case .rule: return "Running something cooler every time"
         }
     }
@@ -1966,6 +1977,7 @@ enum FrozenItem: Identifiable {
         case .paused(let p): return "\(p.reportSubject) is paused until you plug in"
         case .backup: return "Time Machine skips a build folder"
         case .rule: return "Slowing something on Always cooler"
+        case .unit(let l): return l.reportLine
         case .sync, .chrome, .agent: return line
         }
     }
@@ -1985,6 +1997,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return "Chrome only applies it when an organization manages this Mac, so it does nothing here, and it makes Chrome say it's \u{201C}managed by your organization\u{201D}. Removing it changes nothing else."
         case .agent(let a): return "\(a.label) does not start by itself, even after a restart. Turning it back on starts it now if it's set to."
         case .backup(let p): return "It's build output, so it is not backed up. Backing it up again makes the next backup larger. \((p as NSString).abbreviatingWithTildeInPath)"
+        case .unit(let l): return l.detail
         case .rule(let c, _, true) where c.fullSpeed:
             return "Just for now: back to \((c.capLevel ?? .cooler).name) the next time it starts, or as soon as you move the slider."
         case .rule(let c, _, false):
@@ -2005,6 +2018,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return ("Remove the limit", "xmark")
         case .agent: return ("Turn it back on", "power")
         case .backup: return ("Back it up again", "arrow.uturn.backward")
+        case .unit(let l): return (l.undoTitle, l.undoIcon)
         case .rule: return ("Back to full speed until it quits", "hare")
         }
     }
@@ -2019,6 +2033,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return "Remove limit"
         case .agent: return "Turn on"
         case .backup: return "Back it up"
+        case .unit(let l): return l.button
         case .rule: return "Speed up for now"
         }
     }
@@ -2301,6 +2316,7 @@ struct FrozenLine: View {
         case .chrome: if !watcher.removeChromeLimit() { failed = "That did not work: Chrome's settings did not change." }
         case .agent(let a): if !watcher.turnOnAgent(a) { failed = "That did not work: macOS did not turn it back on." }
         case .backup(let p): if !watcher.backUpAgain(p) { failed = "That did not work: Time Machine's setting did not change." }
+        case .unit(let l): if case .failed(let why) = watcher.releaseUnit(l) { failed = "That did not work: \(why)." }
         case .rule(let c, _, _): if case .failed(let why) = watcher.speedUpForNow(c) { failed = "That did not work: \(why)." }
         }
     }
@@ -2827,8 +2843,14 @@ struct FixRow: View {
         fix.kind == .stop || fix.kind == .forceQuit ? "Anything unsaved will be lost." : (fix.cautionReason ?? "This cannot be undone.")
     }
     var isSyncPause: Bool { if case .pauseSync = fix.kind { return true }; return false }
+    /// The times under an option that asks how long: pausing syncing, or a unit's option that offers times.
+    var timeChoices: [(String, Date)] {
+        if isSyncPause { return pauseChoices }
+        if case .unit(let o) = fix.kind { return o.choices.map { ($0.title, $0.until) } }
+        return []
+    }
     /// An option with a choice under it, shown as buttons once it's pressed: how long to pause syncing, or how far to limit.
-    var hasChoices: Bool { isSyncPause }
+    var hasChoices: Bool { !timeChoices.isEmpty }
     /// The CPU limit's gauge, shown under its option.
     var capOffer: CPUCap.Offer? { if case .cpuCap(let o) = fix.kind { return o }; return nil }
     /// For an option that shows how: the steps, shown under it once pressed.
@@ -3016,10 +3038,10 @@ struct FixRow: View {
                         .accessibilityLabel(Fmt.plain(line))
                         .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                 }
-                if choosing && isSyncPause {
+                if choosing && hasChoices {
                     HStack(spacing: 6) {
                         Text("For").font(.callout).foregroundStyle(Ink.muted)
-                        ForEach(pauseChoices, id: \.0) { label, until in
+                        ForEach(timeChoices, id: \.0) { label, until in
                             Button(label) { choosing = false; runUntil(fix, until) }.panelButton().controlSize(.regular)
                         }
                     }

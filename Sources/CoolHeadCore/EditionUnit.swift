@@ -1,0 +1,171 @@
+import Foundation
+
+/// A part of Cool Head that another build adds when it is compiled, such as Cool Head Pro's: it joins the app only at
+/// the points below, each with a default that does nothing, so a unit implements only the ones it uses. The free build
+/// starts with no unit, so it behaves exactly as Cool Head always has (see `Units`).
+///
+/// Built in, never loaded: a unit is compiled into the app by the build that starts it (CoolHeadLaunch.run). The app
+/// never loads code from outside its own signed bundle, and nothing here is part of Cool Head's documented interface
+/// (`@_spi(CoolHeadEditions)`): it is for Cool Head's own editions.
+///
+/// Every call is made on the main thread: options as the watcher publishes its cards, the step and the lines as it
+/// publishes each pass, and carrying out an option or a line's undo when the person presses it.
+@_spi(CoolHeadEditions) public protocol EditionUnit: AnyObject {
+    /// Stable and unique among the units, in lowercase words joined by hyphens ("pause-backups"): it routes a pressed
+    /// option or line back to this unit, and names the unit in the activity log.
+    var id: String { get }
+    /// Options to add to this card, made with `Fix.unit`; none by default. Asked each time the watcher publishes its
+    /// cards, so an option can come and go with what the card shows.
+    func options(for card: LiveCard, now: Date) -> [Fix]
+    /// Carries out one of its own options, pressed on this card: `until` is the time the person chose, when the option
+    /// offers `UnitOption.choices`. What it returns is said under the option, as every option's outcome is.
+    func perform(_ option: UnitOption, on card: LiveCard, until: Date?) -> Watcher.Outcome
+    /// A step on each watcher pass: ending what has reached its time, checking what it holds is still held.
+    func step(now: Date)
+    /// What it is holding back now, as lines in Managed by Cool Head, each with its undo; asked on each pass after
+    /// `step`, and again after one of its options or undos.
+    func managed(now: Date) -> [ManagedLine]
+    /// Undoes one of its lines: Resume now, say. What it returns is said on the line when it fails.
+    func release(_ line: ManagedLine) -> Watcher.Outcome
+}
+
+@_spi(CoolHeadEditions) extension EditionUnit {
+    public func options(for card: LiveCard, now: Date) -> [Fix] { [] }
+    public func perform(_ option: UnitOption, on card: LiveCard, until: Date?) -> Watcher.Outcome {
+        .failed("this option is not available in this version of Cool Head")
+    }
+    public func step(now: Date) {}
+    public func managed(now: Date) -> [ManagedLine] { [] }
+    public func release(_ line: ManagedLine) -> Watcher.Outcome { .failed("this is not available in this version of Cool Head") }
+}
+
+/// An option a unit adds to a card: which unit carries it out, what it asks for, and what the panel needs to show and
+/// order it, carried with the option, since the app has no kind of its own for it (see `Fix.Kind.unit`). Plain values,
+/// so an option is compared and shown like any other.
+public struct UnitOption: Equatable {
+    /// The unit that carries it out (`EditionUnit.id`).
+    public let unit: String
+    /// What the unit is asked to do, in its own words: one unit can offer more than one option.
+    public let action: String
+    public let doer: Fix.Doer
+    public let result: Fix.Result
+    /// An SF Symbols name for its tile.
+    public let symbol: String
+    /// Ends or closes something; see `Fix.interrupts`.
+    public let interrupts: Bool
+    /// Why it is marked Caution, in one sentence; nil when it isn't (see `Fix.cautionReason`).
+    public let cautionReason: String?
+    /// Times to choose from when it is pressed ("1 hour", "Until 8pm"), shown as the pause choices are; none means it
+    /// acts at once. Worked out when the card is published, so a choice never names a time already gone.
+    public let choices: [Choice]
+
+    public struct Choice: Equatable {
+        public let title: String
+        public let until: Date
+        public init(title: String, until: Date) { self.title = title; self.until = until }
+    }
+
+    public init(unit: String, action: String, doer: Fix.Doer = .coolHead, result: Fix.Result = .eases, symbol: String,
+                interrupts: Bool = false, cautionReason: String? = nil, choices: [Choice] = []) {
+        self.unit = unit; self.action = action; self.doer = doer; self.result = result; self.symbol = symbol
+        self.interrupts = interrupts; self.cautionReason = cautionReason; self.choices = choices
+    }
+}
+
+extension Fix {
+    /// A unit's option. Its id starts with the unit's, so it never takes the id of one of the card's own options.
+    public static func unit(_ o: UnitOption, title: String, consequence: String) -> Fix {
+        Fix(id: "unit-\(o.unit)-\(o.action)", title: title, consequence: consequence, kind: .unit(o))
+    }
+}
+
+/// One line in Managed by Cool Head for something a unit holds back, with what the panel shows and the undo's words,
+/// carried with the line as `UnitOption` carries an option's.
+public struct ManagedLine: Equatable, Identifiable {
+    /// The unit that holds it (`EditionUnit.id`).
+    public let unit: String
+    /// Which of its holds this is, in the unit's own words; unique within the unit.
+    public let key: String
+    public var id: String { "unit-\(unit)-\(key)" }
+    /// What is held, in the present tense ("Time Machine backups are paused"); the panel adds the end time.
+    public let line: String
+    /// More about it, shown when the line opens.
+    public let detail: String
+    /// When it ends by itself, if it does: the panel says "until" this time on the line.
+    public let ends: Date?
+    public let icon: String
+    /// The undo on the line itself, in a few words ("Resume"), and in full for its tooltip ("Resume now").
+    public let button: String
+    public let undoTitle: String
+    public let undoIcon: String
+    /// The line as a problem report says it, with no file, folder, or project names, as every held line's is.
+    public let reportLine: String
+    /// What it did, as the start of a report's title ("Pausing backups").
+    public let reportDoing: String
+
+    public init(unit: String, key: String, line: String, detail: String, ends: Date? = nil, icon: String, button: String,
+                undoTitle: String, undoIcon: String, reportLine: String, reportDoing: String) {
+        self.unit = unit; self.key = key; self.line = line; self.detail = detail; self.ends = ends; self.icon = icon
+        self.button = button; self.undoTitle = undoTitle; self.undoIcon = undoIcon; self.reportLine = reportLine
+        self.reportDoing = reportDoing
+    }
+
+    /// The line as shown: with its end time, when it has one.
+    public var shown: String { ends.map { "\(line) until \(Fmt.time($0))" } ?? line }
+}
+
+/// The units the app started with: none in the free build. Set once by the launcher, before the app starts, and by the
+/// selftest, which puts none back in the same check; read on the main thread by the watcher and the panel.
+public enum Units {
+    nonisolated(unsafe) private static var started: [any EditionUnit] = []
+
+    @_spi(CoolHeadEditions) public static var all: [any EditionUnit] { started }
+    /// How many units the app started with: none in the free build.
+    public static var count: Int { started.count }
+
+    /// Sets the units. Two units with one id would route each other's options, so the later is left out.
+    @_spi(CoolHeadEditions) public static func start(_ units: [any EditionUnit]) {
+        var seen = Set<String>()
+        started = units.filter { seen.insert($0.id).inserted }
+    }
+
+    static func unit(_ id: String) -> (any EditionUnit)? { started.first { $0.id == id } }
+
+    /// Each card with the units' options added (see `Card.adding`); the same cards when there is no unit.
+    static func addOptions(_ live: [LiveCard], now: Date) -> [LiveCard] {
+        guard !started.isEmpty else { return live }
+        return live.map { lc in
+            // only options a unit made for itself: one naming another unit, or a kind of the app's own, is left out
+            let extra = started.flatMap { u in u.options(for: lc, now: now).filter { f in
+                if case .unit(let o) = f.kind { return o.unit == u.id }
+                return false
+            } }
+            guard !extra.isEmpty else { return lc }
+            var c = lc
+            c.card = lc.card.adding(extra)
+            return c
+        }
+    }
+
+    /// Each unit's step on this pass, then what all of them hold now, in the order the units started.
+    static func pass(now: Date) -> [ManagedLine] {
+        for u in started { u.step(now: now) }
+        return lines(now: now)
+    }
+
+    /// What the units hold now, each line under the unit that made it.
+    static func lines(now: Date) -> [ManagedLine] {
+        started.flatMap { u in u.managed(now: now).filter { $0.unit == u.id } }
+    }
+
+    /// Carries out a unit's option; a unit that isn't here (a card kept from another build, say) does nothing.
+    static func perform(_ o: UnitOption, on card: LiveCard, until: Date?) -> Watcher.Outcome {
+        guard let u = unit(o.unit) else { return .failed("this option is not available in this version of Cool Head") }
+        return u.perform(o, on: card, until: until)
+    }
+
+    static func release(_ line: ManagedLine) -> Watcher.Outcome {
+        guard let u = unit(line.unit) else { return .failed("this is not available in this version of Cool Head") }
+        return u.release(line)
+    }
+}

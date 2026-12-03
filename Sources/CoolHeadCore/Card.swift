@@ -70,6 +70,7 @@ public struct Fix: Identifiable {
         case unloadModels([String])      // ask Ollama to unload these models now (see Leftovers); the next question loads one again
         case chromeCompanion(String)     // ask Cool Head for Chrome to do this: a ChromeLink.Action's name, or "setup" (see ChromeCompanion)
         case deleteBuildData(String)     // delete the contents of Xcode's DerivedData folder, after asking; Xcode rebuilds what it needs
+        case unit(UnitOption)            // an option a unit of another build adds, carried out by that unit (see EditionUnit); its cues travel with it
     }
     public let id: String
     public let title: String
@@ -154,6 +155,7 @@ public struct Fix: Identifiable {
         case .openPage: return .you        // opens the settings page; you change it
         case .pauseSync: return .you       // opens the sync app; you pause it there (Cool Head only reminds you)
         case .share: return .you           // shows the report; you choose whether to send it
+        case .unit(let o): return o.doer   // as the unit made it
         }
     }
 
@@ -190,6 +192,7 @@ public struct Fix: Identifiable {
         case .chromeCompanion(let a):
             return Fix.chromeTags[a] ?? .informs
         case .deleteBuildData: return .fixesCause  // the space is free at once
+        case .unit(let o): return o.result
         }
     }
     /// A picture for each kind of option, an SF Symbols name, so the list scans at a glance (the panel draws it). `cooled`:
@@ -220,6 +223,7 @@ public struct Fix: Identifiable {
         case .deleteBuildData: return "trash"
         case .stopAndTrash: return "trash"
         case .keepOutOfBackup: return "clock.arrow.circlepath"
+        case .unit(let o): return o.symbol
         }
     }
 
@@ -303,6 +307,7 @@ public struct Fix: Identifiable {
         case .pauseJob: return false
         case .pauseSync: return false
         case .resume: return false
+        case .unit(let o): return o.interrupts
         }
     }
 
@@ -334,6 +339,7 @@ public struct Fix: Identifiable {
         case .pauseJob: return false
         case .pauseSync: return false
         case .resume: return false
+        case .unit(let o): return o.cautionReason != nil   // a unit says why whenever it marks one
         }
     }
 }
@@ -368,6 +374,7 @@ extension Fix {
         case .pauseJob: return nil
         case .pauseSync: return nil
         case .resume: return nil
+        case .unit(let o): return o.cautionReason
         }
     }
 }
@@ -401,6 +408,25 @@ public struct Card {
 
     public init(state: JobState, headline: String, explanation: String, fixes: [Fix]) {
         self.state = state; self.headline = headline; self.explanation = explanation
+        (self.fixes, displaced) = Card.arrange(fixes, state: state)
+    }
+
+    /// The same card with a unit's options added (see `Units.addOptions`), arranged by the same rules as the card's own,
+    /// with everything else it carries kept. A unit's option is never recommended in place of the card's own pick; the
+    /// one-click rule may still put it forward where the card's pick is a task for you, as it would one of the card's own.
+    func adding(_ extra: [Fix]) -> Card {
+        var c = self
+        let unrecommended = extra.map { f -> Fix in var f = f; f.recommended = false; return f }
+        let arranged = Card.arrange(fixes + unrecommended, state: state)
+        c.fixes = arranged.fixes
+        c.displaced = displaced ?? arranged.displaced
+        return c
+    }
+
+    /// The options in the order shown, with one recommendation at most, and the card's own pick where the one-click rule
+    /// put another in its place.
+    static func arrange(_ fixes: [Fix], state: JobState) -> (fixes: [Fix], displaced: String?) {
+        var displaced: String? = nil
         // Waiting isn't an option in the list: each card has a clock in its corner for that (10 minutes, 30 minutes or
         // an hour, never "until it's done"). The rest in one fixed order.
         var seen = false
@@ -427,7 +453,7 @@ public struct Card {
             displaced = rec.id
             for k in kept.indices { kept[k].recommended = k == i }
         }
-        self.fixes = Card.ordered(kept)
+        return (Card.ordered(kept), displaced)
     }
 
     /// What a quit says beside a restart of the same app, before its own consequence, in the cards' fixed "Use this
@@ -532,6 +558,8 @@ public struct Card {
         case .stop: return f.id == "stop" ? 5 : 4      // closing one tab or extension loses less than quitting its browser
         case .share: return 6
         case .wait: return 8
+        // as the app's own kinds: what closes something with the quits, a task for you with the tasks, else with the undoable
+        case .unit(let o): return o.interrupts ? 4 : o.doer == .you ? 2 : 1
         }
     }
 
@@ -565,6 +593,7 @@ public struct Card {
             case .guide: return false
             case .share: return false
             case .wait: return false
+            case .unit(let o): return o.doer == .coolHead   // Cool Head does it: it acts; a task for you only shows how
             }
         }
     }
