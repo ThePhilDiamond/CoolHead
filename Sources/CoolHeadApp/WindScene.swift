@@ -116,6 +116,14 @@ struct WindScene: View {
     /// A cloud's size in points, and its outline around its middle: a heap of round puffs on a scalloped belly, the tallest a
     /// little left of the middle.
     static func cloudSize(_ cl: WindRule.Cloud, height H: Double) -> CGSize { CGSize(width: cl.width * H, height: cl.width * H * WindRule.cloudDepth) }
+    /// Each cloud's own shape, from its place in the rule.
+    static func cloudSeed(_ cl: WindRule.Cloud) -> Int { Int(cl.start * 1000) + Int(cl.width * 100) }
+    /// How far past its size a cloud's picture must reach to hold all of it: its outline, the soft edge's blur, and the line.
+    static func cloudPad(_ cl: WindRule.Cloud, size: CGSize) -> Double {
+        let b = cloudShape(size, seed: cloudSeed(cl)).body.boundingRect, w = size.width, h = size.height
+        let over = max(0, -b.minX - w / 2, b.maxX - w / 2, -b.minY - h / 2, b.maxY - h / 2)
+        return max(4, over + 3 * max(0.6, h * 0.04) + 1)
+    }
     static func cloudShape(_ size: CGSize, seed: Int) -> (body: Path, puffs: [CGRect], base: CGRect) {
         let w = size.width, h = size.height
         var state = UInt64(truncatingIfNeeded: seed) &* 0x9E3779B97F4A7C15 | 1
@@ -131,7 +139,8 @@ struct WindScene: View {
         var puffs: [CGRect] = []
         for i in 0..<n {
             let x = -0.36 + 0.72 * Double(i) / Double(n - 1) + 0.05 * (r() - 0.5)
-            let R = min(0.205, (0.08 + 0.13 * exp(-pow((x - peak) / 0.3, 2))) * (0.85 + 0.3 * r())) * w
+            // the end puffs kept within the belly's reach, so their cut never shows as a flat ledge
+            let R = min(0.205, (0.08 + 0.13 * exp(-pow((x - peak) / 0.3, 2))) * (0.85 + 0.3 * r()), x + 0.44, 0.46 - x) * w
             let cy = h * (0.28 + 0.06 * r()) - R * 0.55
             puffs.append(CGRect(x: x * w - R, y: cy - R, width: 2 * R, height: 2 * R))
         }
@@ -148,14 +157,14 @@ struct WindScene: View {
 
     /// A cloud drawn around its middle at the origin (the Canvas picture and the moving layer's image the same).
     static func drawCloud(_ g: GraphicsContext, _ cl: WindRule.Cloud, size: CGSize, k: Palette) {
-        let (body, puffs, base) = cloudShape(size, seed: Int(cl.start * 1000) + Int(cl.width * 100)), a = cl.near ? 1.0 : 0.6, h = size.height
+        let (body, puffs, base) = cloudShape(size, seed: cloudSeed(cl)), a = cl.near ? 1.0 : 0.6, h = size.height
         var soft = g; soft.addFilter(.blur(radius: max(0.6, h * 0.04)))
         soft.fill(body, with: .color(k.cloud.opacity((k.dark ? 0.5 : 0.92) * a)))
         var under = g; under.clip(to: body); under.addFilter(.blur(radius: max(1, h * 0.12)))
         under.fill(body, with: .linearGradient(Gradient(colors: [k.far.opacity(0), k.far.opacity((k.dark ? 0.2 : 0.5) * a)]), startPoint: CGPoint(x: 0, y: -h * 0.2), endPoint: CGPoint(x: 0, y: h * 0.5)))
         // a faint pencil line along the belly, so the underside reads against a pale sky without a hard edge
         var belly = g; belly.clip(to: Path(CGRect(x: -h * 4, y: base.minY + h * 0.18, width: h * 8, height: h)))
-        belly.stroke(body, with: .color(k.cloudLine.opacity((k.dark ? 0.3 : 0.45) * a)), style: StrokeStyle(lineWidth: h > 20 ? 0.6 : 0.45, lineCap: .round, dash: [h * 0.5, h * 0.12]))
+        belly.stroke(body, with: .color(k.cloudLine.opacity((k.dark ? 0.3 : 0.45) * a)), style: StrokeStyle(lineWidth: h > 20 ? 0.6 : 0.45, lineCap: .butt, dash: [h * 0.5, h * 0.12]))
         // a pencil line over the tops of the puffs only: each puff's edge where no other puff or the base covers it
         for (i, p) in puffs.enumerated() {
             var o = g
@@ -460,7 +469,7 @@ struct WindLayers: LayerScene {
     /// period for it.
     func clouds(_ into: CALayer, near: Bool, k: WindScene.Palette, W: Double, H: Double, scale: CGFloat) {
         for cl in WindRule.clouds where cl.near == near {
-            let size = WindScene.cloudSize(cl, height: H), pad = max(4.0, size.height * 0.2), box = CGSize(width: size.width + 2 * pad, height: size.height + 2 * pad)
+            let size = WindScene.cloudSize(cl, height: H), pad = WindScene.cloudPad(cl, size: size), box = CGSize(width: size.width + 2 * pad, height: size.height + 2 * pad)
             let l = SceneLayers.image(size: box, scale: scale) { c, s in var g = c; g.translateBy(x: s.width / 2, y: s.height / 2); WindScene.drawCloud(g, cl, size: size, k: k) }
             let from = cl.x * W, phase = cl.start * cl.period
             // at rest where the rule has it at the scene's start, so the first frame, before the animations take hold, agrees
