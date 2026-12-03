@@ -348,7 +348,7 @@ extension Fixture {
             return i
         }
         let lost = Watcher.limitsLostOnRestart([item("Zoom", 3), item("Slack", 1), item("Slack", 2), item("Mail", 4, rule: "app:mail"),
-                                                item("Music", 5, rule: "app:music"), item("Xcode", 6, rule: "app:xcode", full: true),
+                                                item("Music", 5, rule: "app:music"), item("Xcode", 6, full: true),
                                                 item("Notes", 7, level: nil)], onceRules: ["app:music"])
         let restartWords = { (names: [String]) in selfFeed(.memory).card(version: "0.23.0", limitsEnding: names)?.card.fixes.first?.consequence ?? "" }
         let wordsOne = restartWords(["Slack"]), wordsThree = restartWords(["Slack", "Zoom", "Music"]), wordsNone = restartWords([])
