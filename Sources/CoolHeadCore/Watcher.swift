@@ -1328,11 +1328,17 @@ public final class Watcher {
         return c
     }
 
-    /// At quit, before every limit is lifted: saves what `carriedNow` holds, for the next launch.
+    /// At quit, before every limit is lifted: saves what `carriedNow` holds, for the next launch. A line it leaves out (no
+    /// start time) is set back to full speed now, since nothing would undo the background priority it would keep.
     public func saveCarried() {
         let c = carriedNow()
         CarriedLimits.save(c)
-        if !c.isEmpty { log("Saved for the next launch: \(c.items.count) set from cards, \(c.once.count) This once, \(c.spedUp.count) sped up for now") }
+        let left = cooled.values.filter { $0.rule == nil && $0.toolsOf == nil && $0.start == nil }
+        for i in left { _ = setBackground(i.pid, false) }
+        if !c.isEmpty || !left.isEmpty {
+            log("Saved for the next launch: \(c.items.count) set from cards, \(c.once.count) This once, \(c.spedUp.count) sped up for now"
+                + (left.isEmpty ? "" : "; \(left.count) with no start time not saved, set back to full speed"))
+        }
     }
 
     /// At launch (on the main thread, after the app in front is known): puts back what the last quit saved, only on the
@@ -1340,12 +1346,21 @@ public final class Watcher {
     /// free as the next sample would; one on the protected list now isn't put back, and is set back to full speed, since
     /// the background priority it had kept through the quit would otherwise stay with no line to undo it. A rule switched
     /// to This once, or sped up for now, keeps only the processes still running, and ends now if none is; the next sample
-    /// slows what the rule covers, as before the restart.
+    /// slows what the rule covers, as before the restart. A limit whose level this version doesn't know comes back as
+    /// running cooler with no limit, so its line still shows and can be set again. What couldn't be read, or put back,
+    /// is said in the log; a copy that couldn't be read at all is also said at the top of the panel, since what it held
+    /// may still be slowed.
     func restoreCarried(_ c: CarriedLimits) {
-        var items = 0, once = 0, fast = 0
+        var items = 0, once = 0, fast = 0, refused = 0, unknownLevel = 0
+        func known(_ stored: String?) -> CPUCap.Level? {
+            guard let stored else { return nil }
+            let l = CPUCap.Level(stored: stored)
+            if l == nil { unknownLevel += 1 }
+            return l
+        }
         for i in c.items where CarriedLimits.same(i.pid, start: i.start) {
-            guard setBackground(i.pid, true) else { _ = setBackground(i.pid, false); continue }
-            let level = i.level.flatMap(CPUCap.Level.init(stored:))
+            guard setBackground(i.pid, true) else { _ = setBackground(i.pid, false); refused += 1; continue }
+            let level = known(i.level)
             cooled[i.key] = CooledItem(key: i.key, pid: i.pid, start: Date(timeIntervalSince1970: i.start), name: i.name,
                                        reportSubject: i.reportSubject, since: i.since, before: i.before, after: i.after,
                                        trustKey: i.trustKey, capLevel: level)
@@ -1359,7 +1374,7 @@ public final class Watcher {
         for o in c.once {
             let running = Set(o.running.filter(CarriedLimits.running))
             guard !running.isEmpty else { continue }
-            rules[o.rule] = (o.name, o.level.flatMap(CPUCap.Level.init(stored:)), running, o.dates)
+            rules[o.rule] = (o.name, known(o.level), running, o.dates)
             once += 1
         }
         setOnceRules(rules)
@@ -1370,8 +1385,15 @@ public final class Watcher {
             fast += 1
         }
         if !c.isEmpty {
+            let gone = c.items.count - items - refused + c.once.count - once + c.spedUp.count - fast
             log("Put back from before the restart: \(items) of \(c.items.count) set from cards, \(once) of \(c.once.count) This once, "
-                + "\(fast) of \(c.spedUp.count) sped up for now (the rest had quit)")
+                + "\(fast) of \(c.spedUp.count) sped up for now; \(gone) had quit"
+                + (refused > 0 ? "; \(refused) on the list Cool Head leaves alone now, set back to full speed" : "")
+                + (unknownLevel > 0 ? "; \(unknownLevel) with a limit this version does not know, back with no limit" : ""))
+        }
+        if c.unread > 0 {
+            log("Put back from before the restart: \(c.unread) saved \(c.unread == 1 ? "entry" : "entries") could not be read, and \(c.unread == 1 ? "was" : "were") left out")
+            notices.append("Cool Head could not read all the limits it held when it last quit, so an app it slowed may stay that way until it quits.")
         }
     }
 

@@ -57,10 +57,19 @@ extension Fixture {
             _ = next.limit(lc, level: .cooler)
             let third = restart(next)
             let coolerOnly = third.cooled[key].map { $0.capLevel == nil } ?? false && third.limiter.snapshot[key] == nil
-            review.append(("carried-limit-same-process", before != nil && line && held && readOnce && coolerOnly,
-                           "set \(before != nil); line back at its level \(line); held to it \(held); read once \(readOnce); Run it cooler alone back with no limit \(coolerOnly)"))
             third.limiter.removeAll()
             _ = third.setCooler(lc, on: false)
+            // a limit whose level this version doesn't know (a later version's, say) comes back as running cooler, no limit
+            var odd = CarriedLimits()
+            odd.items = [.init(key: key, pid: a.processIdentifier, start: lc.start?.timeIntervalSince1970 ?? 0, name: "x", reportSubject: "x",
+                               since: now, before: nil, after: nil, trustKey: nil, level: "turbo")]
+            let fourth = Watcher()
+            fourth.restoreCarried(odd)
+            let unknown = fourth.cooled[key].map { $0.capLevel == nil } ?? false && fourth.limiter.isEmpty
+            _ = fourth.setCooler(lc, on: false)
+            review.append(("carried-limit-same-process", before != nil && line && held && readOnce && coolerOnly && unknown,
+                           "set \(before != nil); line back at its level \(line); held to it \(held); read once \(readOnce); Run it cooler alone back with no limit \(coolerOnly); "
+                           + "a level it does not know back as running cooler \(unknown)"))
             Fixture.end(a)
         } else { review.append(("carried-limit-same-process", false, "could not start a child process")) }
 
@@ -85,10 +94,13 @@ extension Fixture {
             var nostart = card(a); nostart.start = nil
             let v = Watcher()
             _ = v.limit(nostart, level: .slow)
-            let unsaved = v.cooled.count == 1 && v.carriedNow().items.isEmpty
+            let slowedFirst = (Proc.schedulingPriority(pid) ?? 99) <= 4
+            // and set back to full speed at quit, since nothing would undo it after
+            v.saveCarried()
+            let unsaved = v.cooled.count == 1 && v.carriedNow().items.isEmpty && slowedFirst && (Proc.schedulingPriority(pid) ?? 0) > 4
             v.limiter.removeAll(); _ = v.setCooler(nostart, on: false)
             review.append(("carried-limit-other-process-not", none && ids && unsaved,
-                           "same number, other start, or quit: none put back \(none); ids read by number and start \(ids); a line with no start time not saved \(unsaved)"))
+                           "same number, other start, or quit: none put back \(none); ids read by number and start \(ids); a line with no start time not saved, and at full speed after the quit \(unsaved)"))
             Fixture.end(a)
         } else { review.append(("carried-limit-other-process-not", false, "could not start child processes")) }
 
@@ -216,9 +228,20 @@ extension Fixture {
         // a copy missing whole lists reads as having none of them, rather than being dropped
         Trust.defaults.set(Data(#"{"items":[{"key":"1-2.5","pid":1,"start":2.5,"name":"a","reportSubject":"a","since":0}]}"#.utf8), forKey: CarriedLimits.defaultsKey)
         let partial = CarriedLimits.take()
-        let missingLists = partial.items.count == 1 && partial.once.isEmpty && partial.spedUp.isEmpty
-        review.append(("carried-store", emptyNotSaved && unreadable && format && missingLists,
-                       "nothing to carry, nothing saved \(emptyNotSaved); unreadable dropped \(unreadable); today's format read \(format); a copy missing lists read \(missingLists)"))
+        let missingLists = partial.items.count == 1 && partial.once.isEmpty && partial.spedUp.isEmpty && partial.unread == 0
+        // an entry that can't be read is left out and counted, and the rest still read
+        Trust.defaults.set(Data(#"{"items":[{"pid":"x"},{"key":"1-2.5","pid":1,"start":2.5,"name":"a","reportSubject":"a","since":0}],"once":[{"rule":1}]}"#.utf8),
+                           forKey: CarriedLimits.defaultsKey)
+        let mixed = CarriedLimits.take()
+        let oneBad = mixed.items.count == 1 && mixed.once.isEmpty && mixed.unread == 2
+        // what couldn't be read is said at the top of the panel, as what it held may still be slowed
+        Trust.defaults.set(Data("not carried".utf8), forKey: CarriedLimits.defaultsKey)
+        let told = Watcher()
+        told.restoreCarried(CarriedLimits.take())
+        let said = told.notices.count == 1 && Watcher().notices.isEmpty
+        review.append(("carried-store", emptyNotSaved && unreadable && format && missingLists && oneBad && said,
+                       "nothing to carry, nothing saved \(emptyNotSaved); unreadable dropped \(unreadable); today's format read \(format); a copy missing lists read \(missingLists); "
+                       + "a bad entry left out, the rest read \(oneBad) (\(mixed.unread) unread); unreadable said in the panel \(said)"))
         return review
     }
 }

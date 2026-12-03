@@ -48,16 +48,31 @@ public struct CarriedLimits: Codable, Equatable {
     public var items: [Item] = []
     public var once: [Once] = []
     public var spedUp: [SpedUp] = []
+    /// How many saved entries couldn't be read (one entry, or the whole copy as 1), so the launch can say so; never saved.
+    public var unread = 0
+
+    enum CodingKeys: String, CodingKey { case items, once, spedUp }
 
     public init() {}
     /// Read leniently, as an update reads what the version before it saved: a list missing from the saved copy is
-    /// empty, rather than the whole copy dropped. A field added later must be optional, so an older copy still reads
-    /// (the selftest decodes a copy in today's format, written out by hand, to hold this format to it).
+    /// empty, and an entry that can't be read is left out and counted (`unread`), rather than the whole copy dropped. A
+    /// field added later must be optional, so an older copy still reads (the selftest decodes a copy in today's format,
+    /// written out by hand, to hold this format to it).
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        items = try c.decodeIfPresent([Item].self, forKey: .items) ?? []
-        once = try c.decodeIfPresent([Once].self, forKey: .once) ?? []
-        spedUp = try c.decodeIfPresent([SpedUp].self, forKey: .spedUp) ?? []
+        func list<T: Decodable>(_ key: CodingKeys) throws -> [T] {
+            let all = try c.decodeIfPresent([Lenient<T>].self, forKey: key) ?? []
+            unread += all.filter { $0.value == nil }.count
+            return all.compactMap(\.value)
+        }
+        items = try list(.items)
+        once = try list(.once)
+        spedUp = try list(.spedUp)
+    }
+    /// One entry of a list, or nil when it can't be read.
+    struct Lenient<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) throws { value = try? T(from: decoder) }
     }
     public var isEmpty: Bool { items.isEmpty && once.isEmpty && spedUp.isEmpty }
 
@@ -69,11 +84,14 @@ public struct CarriedLimits: Codable, Equatable {
         Trust.defaults.set(data, forKey: defaultsKey)
     }
 
-    /// Read at launch, and removed: carried once. What can't be read is dropped, so nothing is put back by mistake.
+    /// Read at launch, and removed: carried once. What can't be read is dropped, so nothing is put back by mistake, and
+    /// counted (`unread`), so the launch says so.
     public static func take() -> CarriedLimits {
         defer { Trust.defaults.removeObject(forKey: defaultsKey) }
         guard let data = Trust.defaults.data(forKey: defaultsKey) else { return CarriedLimits() }
-        return (try? JSONDecoder().decode(CarriedLimits.self, from: data)) ?? CarriedLimits()
+        if let c = try? JSONDecoder().decode(CarriedLimits.self, from: data) { return c }
+        var none = CarriedLimits(); none.unread = 1
+        return none
     }
 
     /// Whether the process with this number is the one that started then: within a second, as Watcher.sameProcess
