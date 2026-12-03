@@ -378,7 +378,10 @@ final class CleanerModel: ObservableObject {
         moved = Cleaner.movedList()
         guard !scanning, force || scanned.map({ Date().timeIntervalSince($0) > 60 }) ?? true else { return }
         scanning = true
+        // marked before the work is handed off, so a restart is refused from the moment it is asked for (Overhead.Tasks)
+        let task = Overhead.Tasks.shared.begin("Cleaner looked for files to clean")
         Task.detached(priority: .utility) {
+            defer { Overhead.Tasks.shared.end(task) }
             let found = Cleaner.scan(Cleaner.Roots.thisMac())
             await MainActor.run {
                 let ids = Set(found.map(\.id))
@@ -393,7 +396,11 @@ final class CleanerModel: ObservableObject {
     func clean(_ list: [Cleaner.Find], label: String) {
         working = true
         let plain = list.filter { !$0.needsAdmin }, admin = list.filter(\.needsAdmin)
+        // a task of Cool Head's own while it moves files, so its watch of itself sets the time aside (Overhead.Tasks);
+        // marked before the work is handed off
+        let task = Overhead.Tasks.shared.begin("Cleaner moved files to the Trash")
         Task.detached(priority: .userInitiated) {
+            defer { Overhead.Tasks.shared.end(task) }
             var moved = 0, failed = 0, bytes: UInt64 = 0
             for f in plain {
                 let r = Cleaner.trash(f)
@@ -454,7 +461,9 @@ final class CleanerModel: ObservableObject {
     private func chose(_ url: URL) {
         checking = true
         message = nil
+        let task = Overhead.Tasks.shared.begin("Cleaner checked a folder you chose")
         Task.detached(priority: .userInitiated) {
+            defer { Overhead.Tasks.shared.end(task) }
             let (found, stopped) = Cleaner.scanFolder(url.path)
             await MainActor.run {
                 Watcher.shared.log("Cleaner: checked a chosen folder, \(found.count) found\(stopped ? ", stopped early" : "")")

@@ -396,6 +396,11 @@ public enum NetworkCheck {
     /// task stops the test, even if it comes just as the test starts: starting and stopping share one lock, so a
     /// cancelled test never starts and a started one is always stopped.
     public static func run() async -> Outcome {
+        // a task of Cool Head's own, set aside by its watch of itself (see Overhead.Tasks)
+        await Overhead.Tasks.shared.during("a network test ran", async: { await test() })
+    }
+
+    static func test() async -> Outcome {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/networkQuality")
         p.arguments = ["-M", "\(testSeconds)", "-c"]          // -c last: it takes an optional file name

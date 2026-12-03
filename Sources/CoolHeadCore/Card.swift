@@ -67,6 +67,8 @@ public struct Fix: Identifiable {
         case keepOutOfBackup(String)     // keep this folder out of Time Machine backups (a sticky exclusion, as tmutil addexclusion); undo any time
         case stopAndTrash([String], String?)  // a program pretending to be macOS's (see Disguise): turn off its launch item (this plist), stop it, and move these files to the Trash
         case restartApp(String)          // a normal quit of the app at this bundle path, then open it again (a leak: see Leaks)
+        case restartCoolHead             // Cool Head quits and opens again: its own card (see Overhead.SelfCheck): quitApp refuses Cool Head, and restartApp could not open it once it had quit
+        case quitCoolHead                // Cool Head quits, and stays closed
         case unloadModels([String])      // ask Ollama to unload these models now (see Leftovers); the next question loads one again
         case chromeCompanion(String)     // ask Cool Head for Chrome to do this: a ChromeLink.Action's name, or "setup" (see ChromeCompanion)
         case deleteBuildData(String)     // delete the contents of Xcode's DerivedData folder, after asking; Xcode rebuilds what it needs
@@ -145,6 +147,7 @@ public struct Fix: Identifiable {
         case .keepOutOfBackup: return .coolHead
         case .stopAndTrash: return .coolHead
         case .restartApp: return .coolHead
+        case .restartCoolHead, .quitCoolHead: return .coolHead
         case .unloadModels: return .coolHead
         case .chromeCompanion(let a): return a == "openChatSettings" ? .you : .coolHead   // Gmail's settings open; you turn Chat off there
         case .deleteBuildData: return .coolHead
@@ -188,6 +191,7 @@ public struct Fix: Identifiable {
         case .keepOutOfBackup: return .fixesCause  // later backups skip what the job keeps rewriting
         case .stopAndTrash: return .fixesCause     // it can't run or start again unless put back from the Trash
         case .restartApp: return .fixesCause       // the memory it had built up is given back
+        case .restartCoolHead, .quitCoolHead: return .fixesCause   // what it built up, or the work stuck in it, is gone
         case .unloadModels: return .fixesCause     // the model's memory is free at once
         case .chromeCompanion(let a):
             return Fix.chromeTags[a] ?? .informs
@@ -216,6 +220,8 @@ public struct Fix: Identifiable {
         case .forceQuit: return "xmark.octagon"
         case .restartBrowser: return "arrow.clockwise.circle"
         case .restartApp: return "arrow.clockwise.circle"
+        case .restartCoolHead: return "arrow.clockwise.circle"
+        case .quitCoolHead: return "xmark.circle"
         case .stopAgent: return "power.circle"
         case .unloadModels: return "memorychip"
         // Gmail's settings, like the other settings pages; otherwise the sign that Cool Head and its Chrome extension work together
@@ -299,6 +305,7 @@ public struct Fix: Identifiable {
         case .keepOutOfBackup: return false
         case .stopAndTrash: return true
         case .restartApp: return true
+        case .restartCoolHead, .quitCoolHead: return true
         case .unloadModels: return false
         case .chromeCompanion: return false
         case .deleteBuildData: return false
@@ -330,6 +337,7 @@ public struct Fix: Identifiable {
         case .stopAgent: return true       // what the helper does for its app (updates, sync, a licence check) isn't known, so stopping it may break something
         case .stopAndTrash: return true       // what the program was doing isn't known; it can be put back from the Trash
         case .restartApp: return false        // the app asks to save; one that loses more is marked losingWork() where it's made
+        case .restartCoolHead, .quitCoolHead: return false   // its card shows only with none of its own tasks running, so nothing is cut short
         case .unloadModels: return false      // nothing is lost: the next question loads it again
         case .chromeCompanion: return false   // asleep tabs stay in the tab bar; protected tabs stay awake
         case .deleteBuildData: return false   // nothing is lost: Xcode rebuilds it, at the cost of a slower next build
@@ -363,6 +371,7 @@ extension Fix {
         case .stopAgent: return "What it does for its app, such as updates or syncing, stops too, so the app may not work as it should."
         case .stopAndTrash: return "It ends at once, and anything that relies on it stops working until you put it back from the Trash."
         case .restartApp: return "What it's in the middle of stops, and reopening it may not pick up where it left off."
+        case .restartCoolHead, .quitCoolHead: return nil
         case .unloadModels: return nil
         case .chromeCompanion: return nil
         case .deleteBuildData: return nil
@@ -559,6 +568,8 @@ public struct Card {
         case .stopAgent: return 4
         case .stopAndTrash: return 4
         case .restartApp: return 3     // closes the app, but it opens again: less loss than quitting
+        case .restartCoolHead: return 3
+        case .quitCoolHead: return 4
         case .unloadModels: return 1
         case .chromeCompanion: return 1
         case .deleteBuildData: return 1
@@ -591,6 +602,7 @@ public struct Card {
             case .keepOutOfBackup: return true
             case .stopAndTrash: return true
             case .restartApp: return true
+            case .restartCoolHead, .quitCoolHead: return true
             case .unloadModels: return true
             case .chromeCompanion: return true
             case .deleteBuildData: return true
