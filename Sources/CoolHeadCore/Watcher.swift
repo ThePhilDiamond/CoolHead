@@ -143,8 +143,10 @@ public final class Watcher {
     /// card never offers a restart in the middle of one.
     @ObservationIgnored public private(set) var selfCheck = Overhead.SelfCheck()
     public private(set) var selfCard: LiveCard?
-    /// When `selfCard` was last set to a card, on the clock the readings use.
+    /// When `selfCard` was last set to a card, on the clock the readings use; and what it was set for: its id and the
+    /// limits its Restart names, so a limit set or lifted sets it again.
     @ObservationIgnored private var selfCardAt: Double = 0
+    @ObservationIgnored private var selfCardKey: String?
     /// The kinds of window of Cool Head's that have set its time aside, each logged once, so the Nerdy stuff says which.
     @ObservationIgnored private var asideWindowsSaid: Set<String> = []
     /// The first look is over (see `noteSample`), on the sampling queue: once over, never again.
@@ -1964,10 +1966,25 @@ public final class Watcher {
         }
         // hidden while one of its own tasks runs; set when it shows, goes, or changes reason, and once a minute for its figures
         let id = selfCheck.cardID(busy: Overhead.Tasks.shared.busy != nil)
-        if Overhead.SelfCheck.cardDue(id: id, shown: selfCard?.id, time: time, shownAt: selfCardAt) {
-            selfCard = id == nil ? nil : selfCheck.card()
+        let ending = Watcher.limitsLostOnRestart(Array(cooled.values), onceRules: Set(onceRules.keys))
+        let key = id.map { $0 + "|" + ending.joined(separator: "|") }
+        if Overhead.SelfCheck.cardDue(id: key, shown: selfCardKey, time: time, shownAt: selfCardAt) {
+            selfCard = id == nil ? nil : selfCheck.card(limitsEnding: ending)
+            selfCardKey = key
             selfCardAt = time
         }
+    }
+
+    /// The apps whose CPU limit a restart of Cool Head would end, by name, oldest first: held at a level, not at full
+    /// speed for now, and not kept as a stored rule (set once from a card, or a rule switched to This once, `onceRules`),
+    /// since quitting lifts every limit and only stored rules come back.
+    static func limitsLostOnRestart(_ items: [CooledItem], onceRules: Set<String>) -> [String] {
+        var out: [String] = []
+        for i in items.sorted(by: { $0.since < $1.since })
+        where i.capLevel != nil && !i.fullSpeed && (i.rule.map { onceRules.contains($0) } ?? true) && !out.contains(i.name) {
+            out.append(i.name)
+        }
+        return out
     }
 
     /// The windows of this app's on screen, by kind, other than the status item's (at the menu bar's own level); none

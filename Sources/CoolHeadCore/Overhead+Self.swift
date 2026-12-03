@@ -316,8 +316,17 @@ extension Overhead {
         func pct(_ share: Double) -> String { String(format: "%.2f%%", share * 100) }
         func limit(_ share: Double) -> String { String(format: "%g%%", share * 100) }
 
+        /// What Restart adds when it would end CPU limits Cool Head holds that are not kept as rules (`names`, the apps
+        /// held): quitting Cool Head lifts every limit, and only a rule comes back when it opens again. Nil for none.
+        public static func limitsEnd(_ names: [String]) -> String? {
+            guard !names.isEmpty else { return nil }
+            return names.count == 1 ? "The limit you set on \(names[0]) ends." : "The limits you set on \(Fmt.list(names)) end."
+        }
+
         /// The card while it shows: what Cool Head is past, and the options to restart it, quit it, or send the case.
-        public func card(version: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") -> LiveCard? {
+        /// `limitsEnding`: the apps whose CPU limit a restart would end (see `limitsEnd`), named on Restart.
+        public func card(version: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?",
+                         limitsEnding: [String] = []) -> LiveCard? {
             guard let r = showing else { return nil }
             // the card template (docs/CARD-TEMPLATE.md): subject, reading, and verdict make the headline; how Cool Head
             // knows, then what it means, the explanation
@@ -336,7 +345,9 @@ extension Overhead {
                                  evidence: ["With its panel closed, Cool Head draws nothing, so this is a fault in Cool Head."])
             }
             let fixes = [
-                Fix(id: "restart", title: "Restart Cool Head", consequence: "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once.",
+                Fix(id: "restart", title: "Restart Cool Head",
+                    consequence: "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once."
+                        + (SelfCheck.limitsEnd(limitsEnding).map { " " + $0 } ?? ""),
                     kind: .restartCoolHead, recommended: true),
                 Fix(id: "quit", title: "Quit Cool Head", consequence: "Use this only if you no longer want Cool Head to watch your Mac.", kind: .quitCoolHead),
                 Fix(id: "share", title: "Send this case", consequence: "This shows you the figures Cool Head saw, with no names. You choose whether to send them.", kind: .share),

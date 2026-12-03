@@ -338,6 +338,26 @@ extension Fixture {
                        "shown \(watched.shown), figures kept for a minute \(watched.frozen), then set again \(watched.refreshed); hidden during a task \(watched.hidden), "
                        + "back after \(watched.back); panel marked \(watched.marked), mark ended with no window \(watched.ended)"))
 
+        // Restart names the CPU limits a restart would end: held, set once from a card or a rule switched to This once,
+        // oldest first, each app once; not a stored rule (it comes back), one at full speed for now, or Cooler alone (no
+        // limit); and the card's Restart says so in its sentence, with the Oxford comma from three
+        func item(_ name: String, _ at: Double, rule: String? = nil, level: CPUCap.Level? = .slow, full: Bool = false) -> Watcher.CooledItem {
+            var i = Watcher.CooledItem(key: name + "\(at)", pid: 1, start: nil, name: name, reportSubject: name, since: Date(timeIntervalSince1970: at),
+                                       before: nil, after: nil, rule: rule, capLevel: level)
+            i.fullSpeed = full
+            return i
+        }
+        let lost = Watcher.limitsLostOnRestart([item("Zoom", 3), item("Slack", 1), item("Slack", 2), item("Mail", 4, rule: "app:mail"),
+                                                item("Music", 5, rule: "app:music"), item("Xcode", 6, rule: "app:xcode", full: true),
+                                                item("Notes", 7, level: nil)], onceRules: ["app:music"])
+        let restartWords = { (names: [String]) in selfFeed(.memory).card(version: "0.23.0", limitsEnding: names)?.card.fixes.first?.consequence ?? "" }
+        let wordsOne = restartWords(["Slack"]), wordsThree = restartWords(["Slack", "Zoom", "Music"]), wordsNone = restartWords([])
+        review.append(("self-restart-names-limits", lost == ["Slack", "Zoom", "Music"]
+                       && wordsOne == "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once. The limit you set on Slack ends."
+                       && wordsThree.hasSuffix(" The limits you set on Slack, Zoom, and Music end.")
+                       && wordsNone == "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once.",
+                       "\(lost) | \(wordsOne) | \(wordsThree)"))
+
         // the card, three ways: the approved words, Cool Head's own options, and Nerdy stuff that says what was set aside
         let cards = [Overhead.SelfCheck.Reason.cpu, .memory, .graphics].map { selfFeed($0).card(version: "0.23.0") }
         let kinds = cards.first??.card.fixes.map(\.kind) ?? []
