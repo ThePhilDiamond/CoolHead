@@ -352,7 +352,10 @@ function toolbar(view, ui, on) {
 // Effort: Auto apart, with a faint fill of its own and a stronger divider; then Light, Balanced, and Focus, each with
 // one, two, or three thin pills for how many tabs it puts to sleep. A click sets the level at once. The line under the
 // bar says what the chosen level does; a level under the pointer or keyboard focus shows its own line there instead,
-// in italics, until the pointer or focus leaves. Arrow keys move between levels without choosing; Enter or Space
+// in italics, until focus leaves or the pointer leaves the bar. The pointer leaving one level isn't enough: the gap
+// and divider after Auto, and the pills' rounded ends, belong to no level, so crossing them would show the chosen
+// level's line for a moment between two others; the last level the pointer was over keeps the line until it reaches
+// another or leaves the bar. Arrow keys move between levels without choosing; Enter or Space
 // chooses, so moving along with the keyboard doesn't change the level on the way.
 function effortBar(view, on) {
   const l = view.levels;
@@ -365,6 +368,11 @@ function effortBar(view, on) {
   const says = (o) => (o.disabled && l.needs ? [l.needs] : [h('b', { text: `${o.label}: ` }), o.bar]);
   const own = () => (l.status ? [l.status] : chosen ? says(chosen) : []);
   const line = h('p', { class: 'effline', id: 'eff-line' }, ...own());
+  // Every line this bar can show, hidden, in the same place as the one shown, so the space under the bar is always
+  // the tallest of them: a line that takes two rows (Auto waiting for Cool Head, a session pausing the level) doesn't
+  // push the bar up under a still pointer, which would move the pointer onto another level and back, over and over.
+  const room = [h('p', { class: 'effline room', 'aria-hidden': 'true' }, ...own()),
+    ...l.options.filter((o) => o.id !== l.chosen).map((o) => h('p', { class: 'effline room preview', 'aria-hidden': 'true' }, ...says(o)))];
   const show = (o) => {
     const other = Boolean(o) && o.id !== l.chosen;
     line.classList.toggle('preview', other);
@@ -382,7 +390,7 @@ function effortBar(view, on) {
       'aria-disabled': o.disabled ? 'true' : null, title: o.disabled && l.needs ? l.needs : o.what,
       'data-choice': o.id, 'data-key': `level-${o.id}`,
       onclick: () => { if (!o.disabled) on.level(o.id); }, onkeydown: keydown,
-      onmouseenter: () => show(o), onmouseleave: () => show(null), onfocus: () => show(o), onblur: () => show(null),
+      onmouseenter: () => show(o), onfocus: () => show(o), onblur: () => show(null),
     },
     o.id === 'auto' ? icon('sparkle') : null,
     h('span', { text: o.label }),
@@ -390,8 +398,8 @@ function effortBar(view, on) {
   });
   return h('div', { class: 'effortbar' },
     h('span', { class: 'efflabel', id: 'eff-label', text: W.LEVEL_LABEL }),
-    h('div', { class: `choices${l.options.length === 3 ? ' three' : ''}`, role: 'radiogroup', 'aria-labelledby': 'eff-label', 'aria-describedby': 'eff-line' }, buttons),
-    line);
+    h('div', { class: `choices${l.options.length === 3 ? ' three' : ''}`, role: 'radiogroup', 'aria-labelledby': 'eff-label', 'aria-describedby': 'eff-line', onmouseleave: () => show(null) }, buttons),
+    h('div', { class: 'efflines' }, line, ...room));
 }
 
 // The pill's keys, for Effort and Appearance alike: arrow keys, Home, and End move between the choices that can be

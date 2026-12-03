@@ -376,6 +376,9 @@ button.tabtitle.show:hover svg { color: var(--accent); }
 .pips { display: flex; gap: 3px; height: 3px; }
 .pips i { display: block; width: 12px; height: 3px; border-radius: 2px; background: light-dark(#9A9A9A, #8A8A8A); }
 .choices button.on .pips i { background: currentColor; }
-.effline { margin: 5px 2px 0; font-size: 11.5px; line-height: 1.3; color: var(--muted); }
+.efflines { display: grid; margin: 5px 2px 0; }
+.efflines > .effline { grid-area: 1 / 1; margin: 0; }
+.effline { font-size: 11.5px; line-height: 1.3; color: var(--muted); }
+.effline.room { visibility: hidden; }
 .effline.preview { font-style: italic; }
 .effline b { color: var(--text); font-weight: 600; }

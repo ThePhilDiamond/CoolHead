@@ -268,3 +268,59 @@ test('the review\'s small points: one tab stop in Effort, Auto waiting says what
   const none = tree([tab({ active: true })], state({ extRecDismissed: true }), { screen: 'suggestions' });
   assert.ok(none.all.some((e) => e.tagName === 'P' && e.textContent === Words.SUGGESTIONS_NONE));
 });
+
+// Moving the pointer along the Effort bar, as a browser reports it: leaving one level fires on that level before
+// the next fires, and the gap and divider after Auto, and the pills' rounded ends, belong to no level. The line must
+// not fall back to the chosen level's between two others; it does when the pointer leaves the whole bar.
+test('Effort: the line keeps the last level the pointer was over until the pointer leaves the bar', () => {
+  const t = tree([tab({ active: true })], state({ level: 'focus' }), {}, { extra: {} });
+  const line = () => t.all.find((e) => e.attrs.id === 'eff-line').textContent;
+  const level = (id) => t.all.find((e) => e.attrs['data-choice'] === id);
+  const bar = t.all.find((e) => e.attrs.role === 'radiogroup' && e.attrs['aria-labelledby'] === 'eff-label');
+  const own = line();
+  assert.ok(own.startsWith('Focus'));
+  // Auto, then the gap after it (Auto's leave fires, no level's enter), then Light
+  level('auto').listeners.mouseenter();
+  const overAuto = line();
+  assert.notEqual(overAuto, own);
+  level('auto').listeners.mouseleave?.();
+  assert.equal(line(), overAuto, 'in the gap after Auto, the line still says Auto, not the chosen Focus');
+  level('light').listeners.mouseenter();
+  assert.ok(line().startsWith('Light'));
+  level('light').listeners.mouseleave?.();
+  assert.ok(line().startsWith('Light'), 'between Light and Balanced, still Light');
+  // out of the bar: the chosen level's line again
+  bar.listeners.mouseleave();
+  assert.equal(line(), own);
+});
+
+// The space under the bar is the tallest line it can show, so a line of two rows doesn't push the bar up under a still
+// pointer: every line, hidden, in the same place as the one shown; the one shown is the only one read out.
+test('Effort: room under the bar for every line it can show, hidden and not read out', () => {
+  const check = (s, i = {}) => {
+    const t = tree([tab({ active: true })], s, {}, i);
+    const box = t.all.find((e) => t.has(e, 'efflines'));
+    const [shown, ...room] = box.children;
+    assert.equal(shown.attrs.id, 'eff-line');
+    assert.ok(room.every((e) => t.has(e, 'room') && t.has(e, 'effline') && e.attrs['aria-hidden'] === 'true'));
+    // what the line can say: its own line, and each other level's; previews in italics, as the line shows them
+    const radios = t.all.filter((e) => e.attrs.role === 'radio');
+    const chosen = radios.find((e) => e.attrs['aria-checked'] === 'true')?.attrs['data-choice'];
+    const said = [shown.textContent];
+    for (const r of radios.filter((e) => e.attrs['data-choice'] !== chosen)) { r.listeners.mouseenter(); said.push(shown.textContent); }
+    assert.deepEqual(room.map((e) => e.textContent), said);
+    assert.deepEqual(room.map((e) => t.has(e, 'preview')), said.map((_, n) => n > 0));
+  };
+  check(state({ level: 'light' }));
+  check(state({ level: 'auto' }));
+  check(state({ level: 'balanced' }), { isMac: false });
+  check(state({ level: 'light', session: { active: true, tabIds: [], startedAt: NOW - MIN } }));
+});
+
+test('Effort: the hidden lines share the shown line\'s place and take no space of their own', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../popup/popup.css', import.meta.url), 'utf8');
+  assert.match(css, /\.efflines \{[^}]*display: grid;/);
+  assert.match(css, /\.efflines > \.effline \{[^}]*grid-area: 1 \/ 1;[^}]*margin: 0;/);
+  assert.match(css, /\.effline\.room \{[^}]*visibility: hidden;/);
+});
