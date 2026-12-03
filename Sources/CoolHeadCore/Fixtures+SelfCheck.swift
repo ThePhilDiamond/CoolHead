@@ -363,7 +363,8 @@ extension Fixture {
         review.append(("self-restart-names-limits", lost == ["Slack", "Zoom", "an app", "Arc", "Music"] && keyed
                        && wordsOne == "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once. The limit you set on Slack ends."
                        && wordsThree.hasSuffix(" The limits you set on Slack, Zoom, and Music end.")
-                       && wordsNone == "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once.",
+                       && wordsNone == "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once."
+                       && selfFeed(.memory).card(version: "0.23.0", limitsEnding: ["Slack", "an app"])?.card.names == ["Cool Head", "Slack"],
                        "\(lost) | key set again \(keyed) | \(wordsOne) | \(wordsThree)"))
 
         // the card, three ways: the approved words, Cool Head's own options, and Nerdy stuff that says what was set aside

@@ -357,8 +357,10 @@ extension Overhead {
                 Fix(id: "quit", title: "Quit Cool Head", consequence: "Use this only if you no longer want Cool Head to watch your Mac.", kind: .quitCoolHead),
                 Fix(id: "share", title: "Send this case", consequence: "This shows you the figures Cool Head saw, with no names. You choose whether to send them.", kind: .share),
             ]
-            var lc = LiveCard(id: "self-\(r.rawValue)", pid: nil, card: Card(state: .unknown, t, fixes: fixes),
-                              details: lines)
+            var card = Card(state: .unknown, t, fixes: fixes)
+            // the processes it names (see Naming): Cool Head, and any app Restart names
+            card.names = ["Cool Head"] + limitsEnding.filter { $0 != "an app" }
+            var lc = LiveCard(id: "self-\(r.rawValue)", pid: nil, card: card, details: lines)
             lc.causeKey = "coolhead-self"
             lc.displaySubject = "Cool Head"
             lc.reportSubject = "Cool Head"
