@@ -105,9 +105,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
         }
         // for measuring the panel's own load on CI (scripts/check-overhead.sh): open it under the icon at launch and leave
-        // it open, as nobody there clicks elsewhere (COOLHEAD_OPEN_PANEL=1)
-        if ProcessInfo.processInfo.environment["COOLHEAD_OPEN_PANEL"] == "1" {
+        // it open, as nobody there clicks elsewhere (COOLHEAD_OPEN_PANEL=1); or open it for 10 seconds and close it, as
+        // someone who looked and clicked away (COOLHEAD_OPEN_PANEL=brief)
+        switch ProcessInfo.processInfo.environment["COOLHEAD_OPEN_PANEL"] {
+        case "1": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
+        case "brief":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 11.5) { [weak self] in self?.panel.close() }
+        default: break
         }
         // for testing the whole update path: check and install at launch (COOLHEAD_UPDATE_TEST=1)
         if ProcessInfo.processInfo.environment["COOLHEAD_UPDATE_TEST"] != nil {
@@ -821,14 +826,24 @@ final class MenuPanel: NSPanel {
         controller.sizingOptions = []
         controller.view.translatesAutoresizingMaskIntoConstraints = true
         controller.view.autoresizingMask = [.width, .height]
-        controller.view.frame = effect.bounds
-        effect.addSubview(controller.view)
+        // in the window only while the panel is open (see `attach`)
         // keep the top edge under the icon as the content grows or shrinks: after the layout that measured it, at the
         // latest size reported, and only when the frame would change
         PanelSize.report = { [weak self] size in
             self?.reported = size
             DispatchQueue.main.async { MainActor.assumeIsolated { if let self, let s = self.reported { self.fit(s) } } }
         }
+    }
+
+    /// The content is in the window only while the panel is open. A SwiftUI view in a window keeps working on what it
+    /// shows while the window is closed: set up as this panel, about 18 ms each time the watcher publishes (0.55 CPU s
+    /// over 30 s, in a scratch copy), against 0.017 s taken out of it. Out of the window it does nothing; put back, one
+    /// layout brings it up to date, sized (`show`). Its state is kept; its views' appear and disappear run at each open
+    /// and close, and their tasks stop while it is closed, so the dials' readings (PanelReadings) stop with them.
+    private func attach() {
+        guard let view = host?.view, view.superview == nil else { return }
+        view.frame = effect.bounds
+        effect.addSubview(view)
     }
 
     func show(under button: NSStatusBarButton) {
@@ -838,6 +853,7 @@ final class MenuPanel: NSPanel {
         PanelFocus.shared.opened += 1
         PanelFocus.shared.visible = true
         applyLook()
+        attach()
         // laid out before it shows, so the first frame already has the content's size: show runs from a click or a menu
         // item, never inside a layout pass, so the frame can be set here
         host?.view.layoutSubtreeIfNeeded()
@@ -882,7 +898,11 @@ final class MenuPanel: NSPanel {
         MainActor.assumeIsolated { PanelFocus.shared.visible = false }      // the lake stops
         // every tool closes with the panel, so it always opens with none open; a network test started carries on
         MainActor.assumeIsolated { Tools.closeAll(Watcher.shared) }
+        // the content takes in the closing (the lake stopped, the tools closed) before it leaves the window, where it
+        // would not see it until the panel opens again (see `attach`)
+        if let view = host?.view, view.superview != nil { view.layoutSubtreeIfNeeded() }
         super.close()
+        host?.view.removeFromSuperview()
     }
 
     override func cancelOperation(_ sender: Any?) { close() }     // Escape

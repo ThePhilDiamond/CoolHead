@@ -1,10 +1,10 @@
 #!/bin/sh
 # Runs the built app for a few minutes and checks it against its own limits (Sources/CoolHeadCore/Overhead.swift) with
 # the panel closed, from launch, so its first look counts; then measures it with the panel open and Whimsy on, its
-# busiest drawing, and prints those figures, which have no limit yet. CI only: it writes Cool Head's settings and puts it
-# in the menu bar, which on a person's Mac would change their own Cool Head. Needs .build/release/coolhead and
-# build/Cool Head.app (swift build -c release, scripts/build-app.sh).
-#   scripts/check-overhead.sh [seconds closed] [seconds open]
+# busiest drawing, and with the panel closed after a brief open, and prints those figures, which have no limit yet. CI
+# only: it writes Cool Head's settings and puts it in the menu bar, which on a person's Mac would change their own Cool
+# Head. Needs .build/release/coolhead and build/Cool Head.app (swift build -c release, scripts/build-app.sh).
+#   scripts/check-overhead.sh [seconds closed] [seconds open] [seconds closed after a brief open]
 set -eu
 if [ -z "${CI:-}" ]; then
   echo "This runs only on CI: it writes Cool Head's settings and shows it in the menu bar." >&2
@@ -14,6 +14,7 @@ APP="build/Cool Head.app"
 ID=io.github.thephildiamond.coolhead
 CLOSED=${1:-180}
 OPEN=${2:-90}
+BRIEF=${3:-90}
 APPPID=""
 # asks the app to quit, and after 5 seconds makes it, so a stuck app can't hold the job
 stop() {
@@ -56,4 +57,13 @@ case "$out" in
   *"with a window open"*) ;;
   *) echo "The panel did not open, so these are not the panel's figures." >&2; status=1 ;;
 esac
+stop; APPPID=""; sleep 2
+echo "== The panel opened for 10 seconds, then closed, for $BRIEF seconds after (no limit yet)"
+defaults write "$ID" whimsy -bool false
+launch COOLHEAD_OPEN_PANEL=brief
+(sleep 5; echo "Windows at 5 seconds:"; .build/release/coolhead overhead --app "$APP" --windows) &
+# measured once it has closed: the panel's view is out of its window then (MenuPanel.attach), so this is the closed
+# panel as it is after anyone has opened it, beside the first figure, from a panel never opened
+sleep 15
+.build/release/coolhead overhead --app "$APP" --for "$BRIEF" || true
 exit "$status"

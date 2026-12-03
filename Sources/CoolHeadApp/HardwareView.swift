@@ -433,7 +433,9 @@ final class PanelReadings: ObservableObject {
     @Published var chipC: Double?
     private var timer: Timer?
 
+    /// At each open of the panel (the dials' appear), so never a second timer beside the first.
     func start() {
+        guard timer == nil else { return }
         sample()
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in Task { @MainActor in self.sample() } }
     }
