@@ -1,0 +1,84 @@
+import Foundation
+
+/// What Cool Head holds for now but keeps no rule for, carried across its own restart: an update it installs, Restart,
+/// or Quit and open again. Each lasts only until what it holds quits, and Cool Head lifts every limit when it quits
+/// (CPULimiter.removeAll), so it is saved then and put back at the next launch, only on the same process:
+///
+/// - Run it cooler, and a CPU limit, set once from a card: the line at the top of the panel, with no rule.
+/// - A rule switched to This once (Watcher's `onceRules`): it applies again, at its level, until the processes running
+///   when it was switched have all quit, as before the restart.
+/// - A rule at full speed for now (Speed up for now): it stays at full speed until those processes quit.
+///
+/// A process is known by its number and its start time, so a number macOS has given to another program since is never
+/// taken for it. One whose start time wasn't known isn't carried, as it couldn't be told from another.
+///
+/// Kept beside the rules (Trust.defaults: the app's own settings, the selftest's throwaway set), read once at launch and
+/// removed as it is read, so a later crash can never put back what was carried before.
+public struct CarriedLimits: Codable, Equatable {
+    /// Run it cooler, or a limit, set once from a card.
+    public struct Item: Codable, Equatable {
+        /// The key its line and its limit have (Watcher.key), kept as it was so the two still match.
+        public var key: String
+        public var pid: Int32
+        public var start: Double
+        public var name: String
+        public var reportSubject: String
+        public var since: Date
+        public var before: Int?
+        public var after: Int?
+        public var trustKey: String?
+        /// Its CPU limit (CPUCap.Level's stored name), or nil when it only runs cooler.
+        public var level: String?
+    }
+    /// A rule switched to This once: its name, level, the processes running then (Watcher.Ruled.id, number and start
+    /// time), and its dates (RuleDates), put back if it is set to Every time again.
+    public struct Once: Codable, Equatable {
+        public var rule: String
+        public var name: String
+        public var level: String?
+        public var running: [String]
+        public var dates: RuleDates.Entry?
+    }
+    /// A rule at full speed for now: the processes running then, and when.
+    public struct SpedUp: Codable, Equatable {
+        public var rule: String
+        public var running: [String]
+        public var at: Date
+    }
+    public var items: [Item] = []
+    public var once: [Once] = []
+    public var spedUp: [SpedUp] = []
+
+    public init() {}
+    public var isEmpty: Bool { items.isEmpty && once.isEmpty && spedUp.isEmpty }
+
+    static let defaultsKey = "carriedAcrossRestart"
+
+    /// Saved at quit; nothing to carry removes what an earlier quit saved.
+    public static func save(_ c: CarriedLimits) {
+        guard !c.isEmpty, let data = try? JSONEncoder().encode(c) else { Trust.defaults.removeObject(forKey: defaultsKey); return }
+        Trust.defaults.set(data, forKey: defaultsKey)
+    }
+
+    /// Read at launch, and removed: carried once. What can't be read is dropped, so nothing is put back by mistake.
+    public static func take() -> CarriedLimits {
+        defer { Trust.defaults.removeObject(forKey: defaultsKey) }
+        guard let data = Trust.defaults.data(forKey: defaultsKey) else { return CarriedLimits() }
+        return (try? JSONDecoder().decode(CarriedLimits.self, from: data)) ?? CarriedLimits()
+    }
+
+    /// Whether the process with this number is the one that started then: within a second, as Watcher.sameProcess
+    /// allows, since a card's start time and the kernel's may be read with different precision.
+    static func same(_ pid: Int32, start: Double) -> Bool {
+        guard pid > 0, let b = Proc.bsd(pid) else { return false }
+        return abs(b.start.timeIntervalSince1970 - start) < 1
+    }
+
+    /// Whether the process a Watcher.Ruled id ("number-start time") names is still running. An id that doesn't read as
+    /// one, or one with no start time ("number-0"), is never taken for a running process.
+    static func running(_ id: String) -> Bool {
+        guard let dash = id.firstIndex(of: "-"), let pid = Int32(id[..<dash]), let start = Double(id[id.index(after: dash)...]), start > 0
+        else { return false }
+        return same(pid, start: start)
+    }
+}

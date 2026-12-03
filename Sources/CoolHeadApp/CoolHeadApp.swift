@@ -180,6 +180,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Nothing is left frozen: paused jobs carry on when Cool Head quits.
     func applicationWillTerminate(_ notification: Notification) {
         Watcher.shared.resumeAllPaused(why: "Cool Head quit")
+        // what's held for now and kept by no rule (a limit set from a card, This once, sped up for now), for the next
+        // launch to put back on the same processes, so an update or a restart doesn't end it (CarriedLimits)
+        Watcher.shared.saveCarried()
         // everything held to a CPU limit runs freely again, so nothing is left stopped
         Watcher.shared.limiter.removeAll()
         // an app's tools run cooler together go back to full speed, or what they start later would stay slow with

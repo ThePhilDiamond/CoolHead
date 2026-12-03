@@ -1,0 +1,1 @@
+- A CPU limit or Run it cooler set from a card, a rule switched to This once, and a rule at full speed for now last through an update or a restart of Cool Head: each comes back on the same app or job if it is still running, and still ends when it quits.

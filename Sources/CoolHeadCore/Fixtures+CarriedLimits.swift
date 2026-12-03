@@ -1,0 +1,188 @@
+import Foundation
+
+/// Checks for what Cool Head carries across its own restart (CarriedLimits): each saved at quit, as Watcher.saveCarried
+/// does, every limit lifted, as quitting does, and put back by a new Watcher, as the next launch does, on child
+/// processes of the selftest's own; stored in a throwaway set, never the app's own settings.
+extension Fixture {
+    static func carriedLimitsSamples(_ now: Date) -> [(String, Card)] { [] }
+
+    static func carriedLimitsChecks(_ now: Date) -> [(String, Bool, String)] {
+        var review: [(String, Bool, String)] = []
+        let suite = "coolhead.selftest.\(UUID().uuidString)"
+        let saved = Trust.defaults
+        if let d = UserDefaults(suiteName: suite) { Trust.defaults = d }
+        defer { Trust.defaults = saved; UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+        func sleeper() -> Process? {
+            let s = Process(); s.executableURL = URL(fileURLWithPath: "/bin/sleep"); s.arguments = ["30"]
+            guard Fixture.start(s) else { return nil }
+            usleep(200_000)
+            return s
+        }
+        func card(_ p: Process, trust: String? = nil, name: String = "carried-check") -> LiveCard {
+            let pid = p.processIdentifier
+            var c = LiveCard(id: "carried\(pid)", pid: pid, start: Proc.bsd(pid)?.start,
+                             card: Card(state: .working, headline: "", explanation: "", fixes: []), details: [])
+            c.displaySubject = name; c.trustKey = trust; c.trustName = name
+            return c
+        }
+        /// Quitting: saved, then every limit lifted, as applicationWillTerminate does; then a new launch's Watcher.
+        func restart(_ w: Watcher, front: String? = nil, protects: ((pid_t) -> Protected.Reason?)? = nil) -> Watcher {
+            w.saveCarried()
+            w.limiter.removeAll()
+            let next = Watcher()
+            if let protects { next.protects = protects }
+            if let front { next.frontChanged(front) }
+            next.restoreCarried(CarriedLimits.take())
+            return next
+        }
+        func ruled(_ p: Process, _ key: String) -> [Watcher.Ruled] {
+            Proc.bsd(p.processIdentifier).map { [Watcher.Ruled(pid: p.processIdentifier, start: $0.start, key: key)] } ?? []
+        }
+
+        // 1. a limit set once from a card comes back on the same process, at its level, with its line as it was; the
+        // saved copy is read once
+        if let a = sleeper() {
+            let w = Watcher()
+            let lc = card(a)
+            let key = Watcher.key(lc)
+            _ = w.limit(lc, level: .slow)
+            let before = w.cooled[key]
+            let next = restart(w)
+            let back = next.cooled[key]
+            let line = back.map { $0.capLevel == .slow && $0.rule == nil && $0.name == before?.name && $0.since == before?.since } ?? false
+            let held = next.limiter.snapshot[key].map { $0.level == .slow && $0.pids.contains(a.processIdentifier) } ?? false
+            let readOnce = CarriedLimits.take().isEmpty && Trust.defaults.object(forKey: CarriedLimits.defaultsKey) == nil
+            // a line that only runs cooler comes back without a limit
+            _ = next.limit(lc, level: .cooler)
+            let third = restart(next)
+            let coolerOnly = third.cooled[key].map { $0.capLevel == nil } ?? false && third.limiter.snapshot[key] == nil
+            review.append(("carried-limit-same-process", before != nil && line && held && readOnce && coolerOnly,
+                           "set \(before != nil); line back at its level \(line); held to it \(held); read once \(readOnce); Run it cooler alone back with no limit \(coolerOnly)"))
+            third.limiter.removeAll()
+            _ = third.setCooler(lc, on: false)
+            Fixture.end(a)
+        } else { review.append(("carried-limit-same-process", false, "could not start a child process")) }
+
+        // 2. not on another process: the same number with another start time (a number macOS gave to another program),
+        // one that quit while Cool Head was off, an id with no start time, and a line whose start time wasn't known
+        if let a = sleeper(), let gone = sleeper() {
+            let pid = a.processIdentifier, start = Proc.bsd(pid)?.start.timeIntervalSince1970 ?? 0
+            let gonePid = gone.processIdentifier, goneStart = Proc.bsd(gonePid)?.start.timeIntervalSince1970 ?? 0
+            Fixture.end(gone)
+            var c = CarriedLimits()
+            func item(_ p: Int32, _ s: Double) -> CarriedLimits.Item {
+                .init(key: "\(p)-\(s)", pid: p, start: s, name: "x", reportSubject: "x", since: now, before: nil, after: nil, trustKey: nil, level: "slow")
+            }
+            c.items = [item(pid, start - 100), item(gonePid, goneStart)]
+            let w = Watcher()
+            w.restoreCarried(c)
+            let none = w.cooled.isEmpty && w.limiter.isEmpty
+            let ids = !CarriedLimits.running("\(pid)-0") && !CarriedLimits.running("\(pid)-\(start - 100)") && CarriedLimits.running("\(pid)-\(start)")
+            // a line with no start time (a card that had none) isn't saved at all
+            var nostart = card(a); nostart.start = nil
+            let v = Watcher()
+            _ = v.limit(nostart, level: .slow)
+            let unsaved = v.cooled.count == 1 && v.carriedNow().items.isEmpty
+            v.limiter.removeAll(); _ = v.setCooler(nostart, on: false)
+            review.append(("carried-limit-other-process-not", none && ids && unsaved,
+                           "same number, other start, or quit: none put back \(none); ids read by number and start \(ids); a line with no start time not saved \(unsaved)"))
+            Fixture.end(a)
+        } else { review.append(("carried-limit-other-process-not", false, "could not start child processes")) }
+
+        // 3. one on the protected list now isn't slowed again; the app in front comes back free, as the next sample leaves it
+        if let a = sleeper() {
+            let app = "/Applications/Carried Check.app"
+            let w = Watcher()
+            let lc = card(a, trust: Trust.key(appPath: app))
+            let key = Watcher.key(lc)
+            _ = w.limit(lc, level: .slow)
+            let pid = a.processIdentifier
+            let refused = restart(w, protects: { $0 == pid ? .macOS : Protected.reason(pid: $0) })
+            let notBack = refused.cooled[key] == nil && refused.limiter.snapshot[key] == nil
+            // the refused restart put nothing back, so set it again for the next one, with nothing protected
+            refused.protects = { Protected.reason(pid: $0) }
+            _ = refused.limit(lc, level: .slow)
+            let front = restart(refused, front: app)
+            let free = front.limiter.snapshot[key].map { $0.held && $0.level == .slow } ?? false
+            review.append(("carried-limit-protected-and-front", notBack && free,
+                           "protected now: not put back \(notBack); in front: back at its limit and running freely \(free)"))
+            front.limiter.removeAll(); _ = front.setCooler(lc, on: false)
+            Fixture.end(a)
+        } else { review.append(("carried-limit-protected-and-front", false, "could not start a child process")) }
+
+        // 4. a rule switched to This once comes back at its level, still not kept, and still ends when its processes
+        // quit: what starts after is not slowed. One whose processes quit while Cool Head was off doesn't come back, so
+        // the first sample can't slow a new copy before the rule is seen to have ended.
+        let rule = "program:/Users/x/bin/carried-check"
+        if let a = sleeper(), let b = sleeper() {
+            let w = Watcher()
+            let lc = card(a, trust: rule)
+            _ = w.limit(lc, level: .slow)
+            w.addRule(lc)
+            let item = w.cooledList.first { $0.rule == rule }
+            _ = item.map { w.setEveryTime($0, false) }
+            let once = !CoolerRules.contains(rule) && w.carriedNow().once.map(\.rule) == [rule]
+            let next = restart(w)
+            next.applyRules(ruled(a, rule), now); next.applyLimits(ruled(a, rule), now)
+            let back = next.carriedNow().once.first.map { $0.rule == rule && $0.level == "slow" } ?? false
+            let slowed = next.cooled.values.contains { $0.pid == a.processIdentifier && $0.rule == rule && $0.capLevel == .slow }
+                && next.limiter.snapshot["rule:" + rule]?.level == .slow
+            let notKept = !CoolerRules.contains(rule)
+            Fixture.end(a)
+            next.applyRules([], now); next.applyLimits([], now)
+            let ended = next.carriedNow().once.isEmpty && next.limiter.isEmpty
+            next.applyRules(ruled(b, rule), now)
+            let newNotSlowed = !next.cooled.values.contains { $0.pid == b.processIdentifier }
+            // its processes quit while Cool Head was off
+            let later = Watcher()
+            if let c = sleeper() {
+                let lc2 = card(c, trust: rule)
+                _ = later.limit(lc2, level: .slow); later.addRule(lc2)
+                _ = later.cooledList.first { $0.rule == rule }.map { later.setEveryTime($0, false) }
+                later.saveCarried(); later.limiter.removeAll()
+                Fixture.end(c)
+            }
+            let off = Watcher()
+            off.restoreCarried(CarriedLimits.take())
+            // not back even before the first sample, which would end it anyway
+            let notBack = off.carriedNow().once.isEmpty
+            off.applyRules(ruled(b, rule), now)
+            let quitWhileOff = notBack && !off.cooled.values.contains { $0.pid == b.processIdentifier }
+            review.append(("carried-this-once-ends-when-it-quits", once && back && slowed && notKept && ended && newNotSlowed && quitWhileOff,
+                           "switched to This once \(once); back at its level \(back); slowing it \(slowed); still not every time \(notKept); "
+                           + "ended when it quit \(ended); the next one not slowed \(newNotSlowed); quit while Cool Head was off: not back \(quitWhileOff)"))
+            for v in [w, next, later, off] { v.limiter.removeAll() }
+            _ = setpriority(4, id_t(b.processIdentifier), 0)
+            Fixture.end(b)
+        } else { review.append(("carried-this-once-ends-when-it-quits", false, "could not start child processes")) }
+
+        // 5. a rule at full speed for now stays so after the restart, until it quits; the rule then slows what starts next
+        let fastRule = "program:/Users/x/bin/carried-fast"
+        if let a = sleeper(), let b = sleeper() {
+            let w = Watcher()
+            let lc = card(a, trust: fastRule)
+            _ = w.setCooler(lc, on: true)
+            w.addRule(lc)
+            _ = w.cooledList.first { $0.rule == fastRule }.map { w.speedUpForNow($0) }
+            let next = restart(w)
+            next.applyRules(ruled(a, fastRule), now)
+            let stillFast = !next.cooled.values.contains { $0.pid == a.processIdentifier } && next.carriedNow().spedUp.map(\.rule) == [fastRule]
+            Fixture.end(a)
+            next.applyRules(ruled(b, fastRule), now)
+            let nextSlowed = next.cooled.values.contains { $0.pid == b.processIdentifier && $0.rule == fastRule } && next.carriedNow().spedUp.isEmpty
+            review.append(("carried-sped-up-for-now", stillFast && nextSlowed,
+                           "still at full speed after the restart \(stillFast); once it quit, the next one slowed by the rule \(nextSlowed)"))
+            next.removeRule(key: fastRule)
+            Fixture.end(b)
+        } else { review.append(("carried-sped-up-for-now", false, "could not start child processes")) }
+
+        // 6. the store: nothing to carry leaves nothing saved; what can't be read is dropped
+        Watcher().saveCarried()
+        let emptyNotSaved = Trust.defaults.object(forKey: CarriedLimits.defaultsKey) == nil
+        Trust.defaults.set(Data("not carried".utf8), forKey: CarriedLimits.defaultsKey)
+        let unreadable = CarriedLimits.take().isEmpty && Trust.defaults.object(forKey: CarriedLimits.defaultsKey) == nil
+        review.append(("carried-store", emptyNotSaved && unreadable, "nothing to carry, nothing saved \(emptyNotSaved); unreadable dropped \(unreadable)"))
+        return review
+    }
+}
