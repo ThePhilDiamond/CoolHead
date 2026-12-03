@@ -240,11 +240,11 @@ test('the drops are deeper on a light toolbar, and the flame gets a dark red edg
 
 // Above 16 pixels a clear gap is cut around each drop and the puddle after the flake is drawn, so the blue stands apart
 // from the arms; at 16 none is cut. Both toolbars, the badge style at every level and without one, and the melting style.
-test('at 32 pixels the drops and puddle have a clear gap cut around them; at 16 they have none', () => {
+test('above 16 pixels the drops and puddle have a clear gap cut around them; at 16 they have none', () => {
   for (const [style, level] of [['badge', null], ['badge', 'good'], ['badge', 'warning'], ['badge', 'issue'], ['melting', 'warning']]) {
-    for (const dark of [false, true]) {
+    for (const [dark, size] of [false, true].flatMap((d) => [17, 32, 44].map((z) => [d, z]))) {
       const ice = dark ? '#59B8FF' : ICE_ON_LIGHT;
-      const ops = draw(style, level, dark, 32);
+      const ops = draw(style, level, dark, size);
       const cut = ops.filter((o) => o.mode === 'destination-out' && o.path.join() !== 'arc');
       // three drops and the puddle, each erased as a filled shape and an outline around it
       assert.equal(cut.filter((o) => o.op === 'fill').length, 4, `${style} ${level} ${dark}: four shapes cut`);
@@ -270,15 +270,17 @@ test('at 32 pixels the drops and puddle have a clear gap cut around them; at 16 
 test('the edges, the 16-pixel edges, and the gap match Cool Head\'s menu bar icon (IconInk.swift)', () => {
   const swift = readFileSync(new URL('../../../Sources/CoolHeadCore/IconInk.swift', import.meta.url), 'utf8')
     .split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  // a constant that's missing or renamed fails by name, not with a bare TypeError
+  const find = (re, what, text = swift) => { const m = text.match(re); assert.ok(m, `IconInk.swift has ${what}`); return m[1]; };
   const cases = (name) => {
-    const body = swift.match(new RegExp(`func ${name}\\(_ level: Watcher\\.Level\\) -> UInt32 \\{([\\s\\S]*?)\\n    \\}`))[1];
-    return Object.fromEntries(['good', 'warning', 'issue'].map((l) => [l, '#' + body.match(new RegExp(`case \\.${l}: return 0x([0-9A-F]{6})`))[1]]));
+    const body = find(new RegExp(`func ${name}\\(_ level: Watcher\\.Level\\) -> UInt32 \\{([\\s\\S]*?)\\n    \\}`), name);
+    return Object.fromEntries(['good', 'warning', 'issue'].map((l) => [l, '#' + find(new RegExp(`case \\.${l}: return 0x([0-9A-Fa-f]{6})`), `${name} .${l}`, body).toUpperCase()]));
   };
   assert.deepEqual(cases('edgeOnLight'), EDGE_ON_LIGHT);
   assert.deepEqual(cases('edgeOnLightAt1x'), EDGE_ON_LIGHT_16);
-  const one = (name) => '#' + swift.match(new RegExp(`static let ${name}: UInt32 = 0x([0-9A-F]{6})`))[1];
+  const one = (name) => '#' + find(new RegExp(`static let ${name}: UInt32 = 0x([0-9A-Fa-f]{6})`), name).toUpperCase();
   assert.equal(one('flameEdgeOnLight'), FLAME_EDGE_ON_LIGHT);
   assert.equal(one('flameEdgeOnLightAt1x'), FLAME_EDGE_ON_LIGHT_16);
   assert.equal(one('iceOnLight'), ICE_ON_LIGHT);
-  assert.equal(Number(swift.match(/static let dropGap: CGFloat = ([0-9.]+)/)[1]), DROP_GAP);
+  assert.equal(Number(find(/static let dropGap: CGFloat = ([0-9.]+)/, 'dropGap')), DROP_GAP);
 });
