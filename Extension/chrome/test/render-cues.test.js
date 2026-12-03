@@ -324,3 +324,23 @@ test('Effort: the hidden lines share the shown line\'s place and take no space o
   assert.match(css, /\.efflines > \.effline \{[^}]*grid-area: 1 \/ 1;[^}]*margin: 0;/);
   assert.match(css, /\.effline\.room \{[^}]*visibility: hidden;/);
 });
+
+// Pointer and keyboard each leave the line to the other: leaving the bar shows the level with focus, and focus
+// leaving shows the level under the pointer; only when neither is on a level does the chosen level's line return.
+test('Effort: the pointer leaving falls back to the level with focus, and focus leaving to the level under the pointer', () => {
+  const t = tree([tab({ active: true })], state({ level: 'focus' }));
+  const line = () => t.all.find((e) => e.attrs.id === 'eff-line').textContent;
+  const level = (id) => t.all.find((e) => e.attrs['data-choice'] === id);
+  const bar = t.all.find((e) => e.attrs.role === 'radiogroup' && e.attrs['aria-labelledby'] === 'eff-label');
+  const own = line();
+  level('light').listeners.focus();
+  level('balanced').listeners.mouseenter();
+  assert.ok(line().startsWith('Balanced'));
+  bar.listeners.mouseleave();
+  assert.ok(line().startsWith('Light'), 'focus is still on Light');
+  level('balanced').listeners.mouseenter();
+  level('light').listeners.blur();
+  assert.ok(line().startsWith('Balanced'), 'the pointer is still on Balanced');
+  bar.listeners.mouseleave();
+  assert.equal(line(), own);
+});
