@@ -276,44 +276,48 @@ struct IconStylePicker: View {
     // the previews are drawn in the panel's own look: read here, so a switch of Appearance draws them again in the new one
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
-    static let levels: [(Watcher.Level, String)] = [(.good, "All good"), (.warning, "Needs a look"), (.issue, "Problem")]
-    /// Each style's name, and how it shows the level besides color: both work without it, the badge by its shapes and the
-    /// melting snowflake by its drawings, so each line says so.
-    static let styles: [(String, String, String)] = [("badge", "Status badge", "Shapes and colors"),
-                                                    ("melting", "Melting snowflake", "Color-blind friendly")]
 
     var body: some View {
         VStack(spacing: 2) {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
-                ForEach(IconStylePicker.levels, id: \.1) { _, meaning in
-                    Text(meaning).font(.caption2).foregroundStyle(Ink.muted).frame(width: 66)
+                ForEach(IconPickerWords.levels, id: \.word) { column in
+                    Text(column.word).font(.caption2).foregroundStyle(Ink.muted).frame(width: 66)
                 }
             }
-            ForEach(IconStylePicker.styles, id: \.0) { key, name, how in
-                let on = style == key
-                HStack(spacing: 0) {
-                    HStack(spacing: 6) {
-                        Image(systemName: on ? "largecircle.fill.circle" : "circle")
-                            .foregroundStyle(on ? Ink.accent : Ink.muted)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(name).font(.callout)
-                            Text(how).font(.caption2).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+            // each row says its levels' words itself, so VoiceOver skips the headings rather than reading them as stray text
+            .accessibilityHidden(true)
+            // each style's name, how it shows the level besides color (the badge by its shapes, the melting snowflake by its
+            // drawings), and what it draws at each level, which VoiceOver reads since it can't see the drawings
+            ForEach(IconPickerWords.styles, id: \.key) { s in
+                let on = style == s.key
+                // a button, so VoiceOver, Voice Control, and the keyboard can choose it, drawn as is (nothing dimmed)
+                Button { style = s.key } label: {
+                    HStack(spacing: 0) {
+                        HStack(spacing: 6) {
+                            Image(systemName: on ? "largecircle.fill.circle" : "circle")
+                                .foregroundStyle(on ? Ink.accent : Ink.muted)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(s.name).font(.callout)
+                                Text(s.how).font(.caption2).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(IconPickerWords.levels, id: \.word) { column in
+                            Image(nsImage: MenuIcon.image(level: column.level, style: s.key, appearance: NSAppearance(
+                                named: AppearanceChoice.drawing(dark: scheme == .dark, highContrast: contrast == .increased))))
+                                .frame(width: 66, height: 22)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(IconStylePicker.levels, id: \.1) { level, _ in
-                        Image(nsImage: MenuIcon.image(level: level, style: key, appearance: NSAppearance(
-                            named: AppearanceChoice.drawing(dark: scheme == .dark, highContrast: contrast == .increased))))
-                            .frame(width: 66, height: 22)
-                    }
+                    .padding(.vertical, 3).padding(.leading, 6)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(on ? Ink.accent.opacity(0.12) : .clear))
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 3).padding(.leading, 6)
-                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Ink.accent.opacity(0.12) : .clear))
-                .contentShape(Rectangle())
-                .onTapGesture { style = key }
+                .buttonStyle(PillPicker.Plain())
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Menu bar icon: \(name). \(how)")
+                .accessibilityLabel("Menu bar icon: \(s.name). \(s.how)")
+                // the drawings, in words (IconPickerWords): a value, which VoiceOver always reads, unlike a hint
+                .accessibilityValue(IconPickerWords.spoken(s))
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
         }
