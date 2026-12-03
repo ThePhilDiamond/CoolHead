@@ -231,10 +231,10 @@ struct RunningStrip: View {
     @AppStorage(RunningStrip.gaugesKey) private var showGauges = false
     @AppStorage(Whimsy.key) private var whimsy = false
 
-    var snapshot: String? { ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_RUNNING"] }
+    var snapshot: String? { Snapshot.env["COOLHEAD_SNAPSHOT_RUNNING"] }
     /// In a screenshot, made-up heat (never this Mac's own); nil means this Mac's.
     static var snapshotThermal: String? {
-        switch ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_RUNNING"] {
+        switch Snapshot.env["COOLHEAD_SNAPSHOT_RUNNING"] {
         case "hot": return "serious"
         case "fire": return "critical"
         case "warm", "warm-medium", "warm-busy": return "fair"
