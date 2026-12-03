@@ -120,8 +120,8 @@ struct WindScene: View {
     static func cloudSeed(_ cl: WindRule.Cloud) -> Int { Int(cl.start * 1000) + Int(cl.width * 100) }
     /// How far past its size a cloud's picture must reach to hold all of it: its outline, the soft edge's blur, and the line.
     static func cloudPad(_ cl: WindRule.Cloud, size: CGSize) -> Double {
-        let b = cloudShape(size, seed: cloudSeed(cl)).body.boundingRect, w = size.width, h = size.height
-        let over = max(0, -b.minX - w / 2, b.maxX - w / 2, -b.minY - h / 2, b.maxY - h / 2)
+        let b = cloudShape(size, seed: cloudSeed(cl)).body.boundingRect, w = Double(size.width), h = Double(size.height)
+        let over: Double = max(0, Double(-b.minX) - w / 2, Double(b.maxX) - w / 2, Double(-b.minY) - h / 2, Double(b.maxY) - h / 2)
         return max(4, over + 3 * max(0.6, h * 0.04) + 1)
     }
     static func cloudShape(_ size: CGSize, seed: Int) -> (body: Path, puffs: [CGRect], base: CGRect) {
@@ -299,7 +299,7 @@ struct WindScene: View {
                 let left = pts.lastIndex { $0.x < pk.x - W * 0.08 } ?? 0
                 let saddle = pts[left...top].max { $0.y < $1.y } ?? pts[left], from = pts[left...top].firstIndex { $0 == saddle } ?? left
                 let foot = CGPoint(x: pk.x + W * 0.012, y: min(H, saddle.y + (H - saddle.y) * 0.5))
-                let spine = WindRule.jagged([WindRule.Point(x: pk.x, y: pk.y), WindRule.Point(x: pk.x - W * 0.006, y: (pk.y + foot.y) / 2), WindRule.Point(x: foot.x, y: foot.y)], rough: 0.35, seed: 47 &+ UInt64(i))
+                let spine = WindRule.jagged([WindRule.Point(x: pk.x, y: pk.y), WindRule.Point(x: Double(pk.x) - W * 0.006, y: Double(pk.y + foot.y) / 2), WindRule.Point(x: foot.x, y: foot.y)], rough: 0.35, seed: 47 &+ UInt64(i))
                 var f = Path(); f.move(to: saddle)
                 for q in pts[from...top] { f.addLine(to: q) }
                 for q in spine.dropFirst() { f.addLine(to: CGPoint(x: q.x, y: q.y)) }
