@@ -863,7 +863,7 @@ final class MenuPanel: NSPanel {
         host?.view.layoutSubtreeIfNeeded()
         fit(reported ?? NSSize(width: PanelView.width, height: 300))
         // for CI (scripts/check-overhead.sh): how long the content took to be ready, put back and brought up to date
-        if ProcessInfo.processInfo.environment["COOLHEAD_OPEN_PANEL"] != nil {
+        if Snapshot.env["COOLHEAD_OPEN_PANEL"] != nil {
             let ms = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
             FileHandle.standardError.write("Cool Head: the panel was ready to show in \(String(format: "%.1f", ms)) ms\n".data(using: .utf8)!)
         }
