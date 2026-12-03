@@ -421,6 +421,15 @@ export const LOOK_SYSTEM_LINE = 'System matches Chrome, which follows your compu
 export const ICON_TITLE = 'Toolbar icon';
 export const ICON_LEVELS = ['Memory fine', 'Tight', 'Very tight'];
 export const ICON_STYLES = [['badge', 'Status badge', 'Shapes and colors'], ['melting', 'Melting snowflake', 'Color-blind friendly'], ['tile', 'Blue tile', 'Higher contrast']];
+// What each style draws at each level, in ICON_LEVELS' order, for screen readers, which can't see the drawings. The badge
+// and the melting snowflake say what Cool Head's Settings say of them (Sources/CoolHeadCore/IconPickerWords.swift).
+export const ICON_LOOKS = {
+  badge: ['a green circle', 'a yellow triangle', 'a red octagon'],
+  melting: ['a whole snowflake', 'a melting snowflake', 'a snowflake in flames'],
+  tile: ['a green circle on a blue tile', 'a yellow triangle on a blue tile', 'a red octagon on a blue tile'],
+};
+// "Memory fine: a green circle. Tight: a yellow triangle. Very tight: a red octagon."
+export const iconLooksSpoken = (style) => ICON_LEVELS.map((t, i) => `${t}: ${ICON_LOOKS[style][i]}.`).join(' ');
 export const GLANCE_TITLE = 'Back to sleep after a quick look';
 export const GLANCE_WHY = "A sleeping tab you open and leave within 10 seconds sleeps again at once, and does not count as one you use. Not one with a call, typing, or sound.";
 

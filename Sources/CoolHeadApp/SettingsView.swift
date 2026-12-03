@@ -276,11 +276,8 @@ struct IconStylePicker: View {
     // the previews are drawn in the panel's own look: read here, so a switch of Appearance draws them again in the new one
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
-    static let levels: [(Watcher.Level, String)] = [(.good, "All good"), (.warning, "Needs a look"), (.issue, "Problem")]
-    /// Each style's name, and how it shows the level besides color: both work without it, the badge by its shapes and the
-    /// melting snowflake by its drawings, so each line says so.
-    static let styles: [(String, String, String)] = [("badge", "Status badge", "Shapes and colors"),
-                                                    ("melting", "Melting snowflake", "Color-blind friendly")]
+    /// The levels in the columns' order, each with the word above its column (IconPickerWords, which the selftest checks).
+    static let levels: [(Watcher.Level, String)] = Array(zip([Watcher.Level.good, .warning, .issue], IconPickerWords.levels))
 
     var body: some View {
         VStack(spacing: 2) {
@@ -290,7 +287,10 @@ struct IconStylePicker: View {
                     Text(meaning).font(.caption2).foregroundStyle(Ink.muted).frame(width: 66)
                 }
             }
-            ForEach(IconStylePicker.styles, id: \.0) { key, name, how in
+            // each style's name, how it shows the level besides color (the badge by its shapes, the melting snowflake by its
+            // drawings), and what it draws at each level, which VoiceOver reads since it can't see the drawings
+            ForEach(IconPickerWords.styles, id: \.key) { s in
+                let key = s.key, name = s.name, how = s.how
                 let on = style == key
                 HStack(spacing: 0) {
                     HStack(spacing: 6) {
@@ -314,7 +314,9 @@ struct IconStylePicker: View {
                 .onTapGesture { style = key }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Menu bar icon: \(name). \(how)")
+                .accessibilityValue(IconPickerWords.spoken(s))
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction { style = key }
             }
         }
     }

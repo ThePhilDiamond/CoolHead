@@ -114,3 +114,31 @@ test('choosing the blue tile asks for it by name', () => {
   r.rows[2].listeners.click();
   assert.deepEqual(r.asked.filter((a) => a[0] === 'iconStyle'), [['iconStyle', 'tile']]);
 });
+
+// The drawings are hidden from screen readers, so each row's description says what the style draws at each level, in
+// the columns' order; the badge and the melting snowflake say what Cool Head's own Settings say of them.
+test('each toolbar icon row tells a screen reader what it draws at each level', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const W = await import('../src/logic/words.js');
+  const { rows } = iconPicker('badge');
+  const said = rows.map((row) => {
+    const id = row.attrs['aria-describedby'];
+    assert.ok(id, `${row.attrs['data-key']} has no description`);
+    const el = [...row.walk()].find((e) => e.id === id);
+    assert.ok(el, `${row.attrs['data-key']}'s description ${id} isn't in the row`);
+    assert.ok(el.className.split(/\s+/).includes('vh'), 'the description is for screen readers only');
+    return el.textContent;
+  });
+  assert.equal(said[0], 'Memory fine: a green circle. Tight: a yellow triangle. Very tight: a red octagon.');
+  assert.equal(said[1], 'Memory fine: a whole snowflake. Tight: a melting snowflake. Very tight: a snowflake in flames.');
+  assert.equal(said[2], 'Memory fine: a green circle on a blue tile. Tight: a yellow triangle on a blue tile. Very tight: a red octagon on a blue tile.');
+  assert.equal(new Set(rows.map((r) => r.attrs['aria-describedby'])).size, 3, 'each row its own description');
+  for (const [style] of W.ICON_STYLES) assert.equal(new Set(W.ICON_LOOKS[style]).size, W.ICON_LEVELS.length, `${style}: a drawing per level`);
+  // the app's words for the same two styles (Sources/CoolHeadCore/IconPickerWords.swift)
+  const swift = await readFile(new URL('../../../Sources/CoolHeadCore/IconPickerWords.swift', import.meta.url), 'utf8');
+  for (const style of ['badge', 'melting']) {
+    const m = swift.match(new RegExp(`key: "${style}"[\\s\\S]*?looks: \\[([^\\]]*)\\]`));
+    assert.ok(m, `the app has no drawings for ${style}`);
+    assert.deepEqual([...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]), W.ICON_LOOKS[style], `${style} says what the app says`);
+  }
+});
