@@ -853,11 +853,17 @@ final class MenuPanel: NSPanel {
         PanelFocus.shared.opened += 1
         PanelFocus.shared.visible = true
         applyLook()
+        let began = DispatchTime.now().uptimeNanoseconds
         attach()
         // laid out before it shows, so the first frame already has the content's size: show runs from a click or a menu
         // item, never inside a layout pass, so the frame can be set here
         host?.view.layoutSubtreeIfNeeded()
         fit(reported ?? NSSize(width: PanelView.width, height: 300))
+        // for CI (scripts/check-overhead.sh): how long the content took to be ready, put back and brought up to date
+        if ProcessInfo.processInfo.environment["COOLHEAD_OPEN_PANEL"] != nil {
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
+            FileHandle.standardError.write("Cool Head: the panel was ready to show in \(String(format: "%.1f", ms)) ms\n".data(using: .utf8)!)
+        }
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
         // close on a click anywhere else; a click on the icon is the icon's own (see IconClick)
