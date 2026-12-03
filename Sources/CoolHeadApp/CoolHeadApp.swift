@@ -368,9 +368,8 @@ enum MenuIcon {
     /// the ice-blue ones keep the contrast, in a deeper blue in the light look. See docs/BRAND.md.
     static func badged(_ level: Watcher.Level, looking: Bool = false, phase: CGFloat = 0) {
         let tips = droopingFlake(center: NSPoint(x: 8.5, y: 10.2), r: 6.4)
-        iceInk.setFill()
-        for (k, t) in tips.enumerated() { drop(at: NSPoint(x: t.x, y: t.y - 2.2 - CGFloat(k % 2) * 0.7), size: 1.0) }
-        NSBezierPath(ovalIn: NSRect(x: 3.5, y: 0.4, width: 10, height: 1.8)).fill()
+        drips(tips.enumerated().map { (NSPoint(x: $1.x, y: $1.y - 2.2 - CGFloat($0 % 2) * 0.7), 1.0) },
+              puddle: NSRect(x: 3.5, y: 0.4, width: 10, height: 1.8))
         // clear a ring for the badge so it stands apart from the flake
         let box = NSRect(x: 12, y: 10.5, width: 7.5, height: 7.5)
         let wide = level == .warning && !looking
@@ -403,9 +402,8 @@ enum MenuIcon {
             // every arm is still there, so it reads as a snowflake: the upper arms sag a little, the lower ones are
             // shorter and droop, and drops fall from their tips into a small puddle
             let tips = droopingFlake(center: NSPoint(x: 10, y: 10.5), r: 6.8)
-            iceInk.setFill()
-            for (k, t) in tips.enumerated() { drop(at: NSPoint(x: t.x, y: t.y - 2.4 - CGFloat(k % 2) * 0.8), size: 1.1) }
-            NSBezierPath(ovalIn: NSRect(x: 4.5, y: 0.4, width: 11, height: 2.0)).fill()
+            drips(tips.enumerated().map { (NSPoint(x: $1.x, y: $1.y - 2.4 - CGFloat($0 % 2) * 0.8), 1.1) },
+                  puddle: NSRect(x: 4.5, y: 0.4, width: 11, height: 2.0))
         case .issue:
             onFire()
         }
@@ -426,8 +424,10 @@ enum MenuIcon {
         f.curve(to: NSPoint(x: 10, y: 0.6), controlPoint1: NSPoint(x: 16.8, y: 3.2), controlPoint2: NSPoint(x: 14.6, y: 0.6))
         f.close()
         NSGradient(colors: [NSColor.systemRed, NSColor.systemOrange, NSColor(srgbRed: 1, green: 0.78, blue: 0.2, alpha: 1)])!.draw(in: f, angle: 90)
-        // in the light look the flame's yellow top was 1.3:1, so it gets a dark red edge (see IconInk)
-        if drawingLight { IconInk.strokeInside(f, color: ink(IconInk.flameEdgeOnLight), width: 1.0) }
+        // in the light look the flame's yellow top was 1.3:1, so it gets a dark red edge, deeper at 1x (see IconInk)
+        if drawingLight {
+            IconInk.strokeInside(f, color: ink(IconInk.flameEdgeOnLight(onePixelPoints: IconInk.drawingOnePixelPoints)), width: 1.0)
+        }
         flake(center: NSPoint(x: 10, y: 6.6), r: 4.3, color: .white, width: 1.1)
     }
 
@@ -476,13 +476,33 @@ enum MenuIcon {
         arms.stroke()
     }
 
+    /// The drops falling from the arms' tips (each a place and a size) and the puddle under them, in the ice blue. Where a
+    /// point is more than one pixel, a clear gap is cut around each first, so the blue stands apart from the arms (see
+    /// IconInk.dropGap); the gap clears what's already drawn, the arms, as the badge's ring does.
+    static func drips(_ drops: [(NSPoint, CGFloat)], puddle: NSRect) {
+        let shapes = drops.map { drop(at: $0.0, size: $0.1) } + [NSBezierPath(ovalIn: puddle)]
+        if !IconInk.drawingOnePixelPoints {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current?.compositingOperation = .clear
+            for shape in shapes {
+                let around = shape.copy() as! NSBezierPath
+                around.lineWidth = IconInk.dropGap * 2; around.lineJoinStyle = .round
+                around.fill(); around.stroke()
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+        }
+        iceInk.setFill()
+        for shape in shapes { shape.fill() }
+    }
+
     /// A falling drop: round at the bottom, pointed at the top.
-    static func drop(at p: NSPoint, size d: CGFloat) {
+    static func drop(at p: NSPoint, size d: CGFloat) -> NSBezierPath {
         let path = NSBezierPath()
         path.move(to: NSPoint(x: p.x, y: p.y + d * 1.4))
         path.curve(to: NSPoint(x: p.x, y: p.y - d * 0.5), controlPoint1: NSPoint(x: p.x - d * 0.9, y: p.y), controlPoint2: NSPoint(x: p.x - d * 0.6, y: p.y - d * 0.5))
         path.curve(to: NSPoint(x: p.x, y: p.y + d * 1.4), controlPoint1: NSPoint(x: p.x + d * 0.6, y: p.y - d * 0.5), controlPoint2: NSPoint(x: p.x + d * 0.9, y: p.y))
-        path.fill()
+        return path
     }
 }
 
@@ -533,8 +553,8 @@ extension NSBezierPath {
         Badge.color(level).setFill(); fill()
         if MenuIcon.drawingLight {
             // in the light look a firm edge in a dark shade of the badge's own color carries the contrast (the yellow
-            // alone was 1.4:1), so the color still says the level (see IconInk)
-            IconInk.strokeInside(self, color: MenuIcon.ink(IconInk.edgeOnLight(level)))
+            // alone was 1.4:1), so the color still says the level; a deeper shade at 1x (see IconInk)
+            IconInk.strokeInside(self, color: MenuIcon.ink(IconInk.edgeOnLight(level, onePixelPoints: IconInk.drawingOnePixelPoints)))
         } else {
             // a fine dark edge, as before, in the dark look, where the colors already stand out
             NSColor.black.withAlphaComponent(0.45).setStroke(); lineWidth = 0.6; stroke()
