@@ -77,7 +77,7 @@ public enum Decision {
         "Disconnect": "disconnecting", "Move": "moving", "Unload": "unloading", "Remove": "removing", "Resume": "resuming",
         "Set": "setting", "Limit": "limiting", "Share": "sharing", "Tell": "telling", "Reinstall": "reinstalling",
         "Free": "freeing", "Bring": "bringing", "Show": "showing", "Use": "using", "See": "seeing", "Clear": "clearing",
-        "Wait": "waiting", "Get": "getting", "Make": "making", "Switch": "switching", "Choose": "choosing", "Look": "looking",
+        "Wait": "waiting", "Skip": "skipping", "Get": "getting", "Make": "making", "Switch": "switching", "Choose": "choosing", "Look": "looking",
         "Send": "sending", "Continue": "continuing", "Search": "searching", "keep": "keeping", "Change": "changing",
     ]
 

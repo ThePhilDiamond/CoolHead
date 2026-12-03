@@ -104,6 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if (!UserDefaults.standard.bool(forKey: "welcomed") || WhatsNew.pending != nil) && ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT"] == nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
         }
+        // for measuring the panel's own load on CI (scripts/check-overhead.sh): open it under the icon at launch and leave
+        // it open, as nobody there clicks elsewhere (COOLHEAD_OPEN_PANEL=1)
+        if ProcessInfo.processInfo.environment["COOLHEAD_OPEN_PANEL"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
+        }
         // for testing the whole update path: check and install at launch (COOLHEAD_UPDATE_TEST=1)
         if ProcessInfo.processInfo.environment["COOLHEAD_UPDATE_TEST"] != nil {
             Task { await Updater.shared.check(quiet: false); if case .available = Updater.shared.phase { await Updater.shared.install() } }
@@ -242,11 +247,11 @@ enum About {
         // the same sentence as the README's opening, the repository's description, and its social card
         credits.append(NSAttributedString(string: "Is your Mac running hot or slow? Cool Head says why in one sentence, with options to act in one click, plus tools to test your network, check your battery and hardware, and clear space.\n\n",
                                           attributes: [.font: body]))
-        credits.append(NSAttributedString(string: "github.com/ThePhilDiamond/CoolHead",
-                                          attributes: [.font: body, .link: URL(string: "https://github.com/ThePhilDiamond/CoolHead")!]))
+        credits.append(NSAttributedString(string: Edition.current.repositoryName,
+                                          attributes: [.font: body, .link: Edition.current.repository]))
         credits.append(NSAttributedString(string: "\n", attributes: [.font: body]))
         credits.append(NSAttributedString(string: "Terms of use",
-                                          attributes: [.font: body, .link: URL(string: "https://github.com/ThePhilDiamond/CoolHead/blob/main/TERMS.md")!]))
+                                          attributes: [.font: body, .link: Edition.current.terms]))
         credits.addAttribute(.paragraphStyle, value: center, range: NSRange(location: 0, length: credits.length))
         // macOS shows the version and then the build number in brackets; they're the same here, so the build is left out
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits, .applicationName: "Cool Head",

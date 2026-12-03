@@ -1,3 +1,4 @@
+import CoreGraphics
 import Darwin
 import Foundation
 
@@ -220,6 +221,18 @@ extension Fixture {
                     "Cool Head was not running."]
         review.append(("overhead-not-judged", reasons == said && one(ts, ts.map { _ in 100 }).unjudged == nil,
                        reasons.map { $0 ?? "judged" }.joined(separator: " | ")))
+
+        // which windows count as open: the app's panel (pop-up menu level) and a window (level 0) do; its menu bar icon's
+        // window, which macOS 15 gives the app at the menu bar's level, does not; another program's never does
+        func window(_ pid: Int32, _ level: Int?) -> [String: Any] {
+            var w: [String: Any] = [kCGWindowOwnerPID as String: pid]
+            if let level { w[kCGWindowLayer as String] = level }
+            return w
+        }
+        let menuBar = Int(CGWindowLevelForKey(.statusWindow)), popUp = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        let counted = [window(100, popUp), window(100, 0), window(100, nil), window(100, menuBar), window(200, popUp)].map { Overhead.counts($0, [100]) }
+        review.append(("overhead-window-counts", counted == [true, true, true, false, false],
+                       "panel, window, level unknown, menu bar icon, another program's: \(counted)"))
 
         // a real process, read twice a second apart: a busy loop is read as working, and never as more than the one core it can
         // use (a busy Mac can give it much less); and the kernel's highest memory figure is at least what it uses now

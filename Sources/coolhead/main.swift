@@ -306,12 +306,13 @@ case "overhead":
     // watches Cool Head's own programs, read from outside without touching them (see Overhead.swift); each line is
     // printed as it comes, so a CI log shows the watch going
     setvbuf(stdout, nil, _IOLBF, 0)
-    var seconds = 300.0, chosen: String?, check = false
+    var seconds = 300.0, chosen: String?, check = false, windows = false
     var rest = Array(argv.dropFirst())
-    let overheadUsage = "Usage: coolhead overhead [--for <seconds>] [--app <path to Cool Head.app>] [--check]"
+    let overheadUsage = "Usage: coolhead overhead [--for <seconds>] [--app <path to Cool Head.app>] [--check] [--windows]"
     while !rest.isEmpty {
         let a = rest.removeFirst()
         if a == "--check" { check = true; continue }
+        if a == "--windows" { windows = true; continue }
         guard ["--for", "--app"].contains(a), let v = rest.first else { print(overheadUsage); exit(2) }
         rest.removeFirst()
         if a == "--app" { chosen = Overhead.real(v) } else if let s = Double(v), s >= Overhead.every, s <= 7 * 86_400 { seconds = s } else {
@@ -332,6 +333,12 @@ case "overhead":
         app = apps[0]
     }
     let length = seconds.truncatingRemainder(dividingBy: 60) == 0 ? Fmt.duration(seconds) : String(format: "%g seconds", seconds)
+    // --windows: only list Cool Head's windows on screen now, and whether each counts as open
+    if windows {
+        let lines = Overhead.windowLines(Set(Overhead.running()[app] ?? []))
+        print(lines.isEmpty ? "No window of Cool Head's is on screen." : lines.joined(separator: "\n"))
+        exit(0)
+    }
     print("Watching Cool Head at \(app) for \(length), reading it every \(Int(Overhead.every)) seconds.")
     var watch = Overhead.Watch()
     let began = ProcessInfo.processInfo.systemUptime

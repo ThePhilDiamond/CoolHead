@@ -22,6 +22,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check VERSION, the app and CHANGELOG.md agree
         run: scripts/check-version.sh
+      - name: Check the app's addresses and update key are only in the edition
+        run: scripts/check-edition.sh
       - name: Build
         run: swift build -c release
       - name: Check every recorded example gives the card it should
@@ -38,12 +40,8 @@ jobs:
           name: Cool-Head-app
           path: build/Cool Head.app
           retention-days: 14
-      # temporary, never merged: where the app's idle CPU goes (scripts/profile-idle.sh)
-      - name: Profile the app with the panel closed
-        run: scripts/profile-idle.sh
-        timeout-minutes: 8
-      - uses: actions/upload-artifact@v7
-        with:
-          name: idle-profile
-          path: build/idle-profile
-          retention-days: 14
+      # a few minutes of the app itself: within its limits with the panel closed, from launch, and its figures with the
+      # panel open (scripts/check-overhead.sh)
+      - name: Run the app and check it stays within its own limits
+        run: scripts/check-overhead.sh
+        timeout-minutes: 10
