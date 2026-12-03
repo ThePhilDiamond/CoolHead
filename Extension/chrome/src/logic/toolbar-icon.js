@@ -17,6 +17,14 @@ export const EDGE_ON_LIGHT = { good: '#1B6E2A', warning: '#7A5200', issue: '#8E1
 export const ICE_ON_LIGHT = '#1F6FD0';
 export const FLAME_EDGE_ON_LIGHT = '#8E1B14';
 export const EDGE_WIDTH = 1.25;
+// At 16 pixels an edge seldom lines up with the pixels: it spreads over two, each at part strength, and the yellow's fell
+// to 2.8:1. So at 16 pixels each edge is a much deeper shade of the same color, the same width, so the badge keeps as
+// much of its color; Cool Head's menu bar icon does the same on a 1x display (IconInk.edgeOnLightAt1x).
+export const EDGE_ON_LIGHT_16 = { good: '#0B3D18', warning: '#3D2900', issue: '#5C0F0A' };
+export const FLAME_EDGE_ON_LIGHT_16 = '#5C0F0A';
+// At 32 pixels a clear gap this wide is cut around the drops and puddle, so the blue stands apart from the flake's arms,
+// as the badge has a clear ring (IconInk.dropGap). At 16 it would be under a pixel and only blur the arms' tips.
+export const DROP_GAP = 0.6;
 
 // Draws the current path's edge inside the shape only, `width` wide, with round corners.
 function strokeInside(ctx, color, width = EDGE_WIDTH) {
@@ -84,7 +92,7 @@ function flake(ctx, cx, cy, r, width) {
 }
 
 // Very tight in the melting style: the snowflake has burst into flames, the white flake it was still inside.
-function onFire(ctx, dark) {
+function onFire(ctx, dark, size) {
   ctx.beginPath();
   ctx.moveTo(10, 0.6);
   ctx.bezierCurveTo(5.4, 0.6, 3.2, 3.2, 3.3, 6.6);
@@ -100,16 +108,40 @@ function onFire(ctx, dark) {
   g.addColorStop(0, '#FF3B30'); g.addColorStop(0.5, '#FF9500'); g.addColorStop(1, '#FFC733');
   ctx.fillStyle = g;
   ctx.fill();
-  if (!dark) strokeInside(ctx, FLAME_EDGE_ON_LIGHT, 1.0);
+  if (!dark) strokeInside(ctx, size <= 16 ? FLAME_EDGE_ON_LIGHT_16 : FLAME_EDGE_ON_LIGHT, 1.0);
   ctx.strokeStyle = '#FFFFFF';
   flake(ctx, 10, 6.6, 4.3, 1.1);
 }
 
-function drop(ctx, x, y, d) {
+function dropPath(ctx, x, y, d) {
   ctx.beginPath();
   ctx.moveTo(x, y + d * 1.4);
   ctx.bezierCurveTo(x - d * 0.9, y, x - d * 0.6, y - d * 0.5, x, y - d * 0.5);
   ctx.bezierCurveTo(x + d * 0.6, y - d * 0.5, x + d * 0.9, y, x, y + d * 1.4);
+}
+function drop(ctx, x, y, d) {
+  dropPath(ctx, x, y, d);
+  ctx.fill();
+}
+
+// The drops falling from the arms' tips (each [x, y, size]) and the puddle under them ([x, y, radius x, radius y]), in
+// `color`; above 16 pixels a clear gap is cut around each first, clearing the arms already drawn there (DROP_GAP).
+function drips(ctx, drops, puddle, size, color) {
+  const puddlePath = () => { ctx.beginPath(); ctx.ellipse(...puddle, 0, 0, Math.PI * 2); };
+  if (size > 16) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = '#000';  // opaque, so the gap is fully clear (erasing takes the fill's opacity)
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = DROP_GAP * 2;
+    ctx.lineJoin = 'round';
+    for (const [x, y, d] of drops) { dropPath(ctx, x, y, d); ctx.fill(); ctx.stroke(); }
+    puddlePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.fillStyle = color;
+  for (const [x, y, d] of drops) drop(ctx, x, y, d);
+  puddlePath();
   ctx.fill();
 }
 
@@ -149,16 +181,12 @@ export function iconStyleOf(v) {
 
 // The melting style (MenuIcon.melting): a whole snowflake when all is well or there's no reading; tight, it droops and
 // drips into a puddle; very tight, it bursts into flames.
-function melting(ctx, level, stroke, dark) {
+function melting(ctx, level, stroke, dark, size) {
   ctx.strokeStyle = stroke;
-  if (level === 'issue') { onFire(ctx, dark); return; }
+  if (level === 'issue') { onFire(ctx, dark, size); return; }
   if (level === 'warning') {
     const tips = droopingFlake(ctx, 10, 10.5, 6.8, 1.4);
-    ctx.fillStyle = dark ? ICE : ICE_ON_LIGHT;
-    tips.forEach((t, k) => drop(ctx, t[0], t[1] - 2.4 - (k % 2) * 0.8, 1.1));
-    ctx.beginPath();
-    ctx.ellipse(10, 1.4, 5.5, 1.0, 0, 0, Math.PI * 2);
-    ctx.fill();
+    drips(ctx, tips.map((t, k) => [t[0], t[1] - 2.4 - (k % 2) * 0.8, 1.1]), [10, 1.4, 5.5, 1.0], size, dark ? ICE : ICE_ON_LIGHT);
     return;
   }
   flake(ctx, 10, 9, 7.5, 1.4);
@@ -220,15 +248,11 @@ export function drawToolbarIcon(ctx, size, level, dark, style = 'badge') {
   // the menu bar box is 20 by 18, y up: flip it, and center it in the square
   ctx.translate(0, size - (size - 18 * s) / 2);
   ctx.scale(s, -s);
-  if (style === 'melting') { melting(ctx, level, dark ? '#E8EAED' : '#3C4043', dark); ctx.restore(); return; }
+  if (style === 'melting') { melting(ctx, level, dark ? '#E8EAED' : '#3C4043', dark, size); ctx.restore(); return; }
   if (style === 'tile') { tile(ctx, size, level, dark); ctx.restore(); return; }
   ctx.strokeStyle = dark ? '#E8EAED' : '#3C4043';
   const tips = droopingFlake(ctx, 8.5, 10.2, 6.4, size <= 16 ? 1.6 : 1.4);
-  ctx.fillStyle = dark ? ICE : ICE_ON_LIGHT;
-  tips.forEach((t, k) => drop(ctx, t[0], t[1] - 2.2 - (k % 2) * 0.7, 1.0));
-  ctx.beginPath();
-  ctx.ellipse(8.5, 1.3, 5, 0.9, 0, 0, Math.PI * 2);
-  ctx.fill();
+  drips(ctx, tips.map((t, k) => [t[0], t[1] - 2.2 - (k % 2) * 0.7, 1.0]), [8.5, 1.3, 5, 0.9], size, dark ? ICE : ICE_ON_LIGHT);
   if (level) {
     // a clear ring around the badge so it stands apart from the flake
     const x = 12, y = 10.5, w = 7.5;
@@ -243,7 +267,7 @@ export function drawToolbarIcon(ctx, size, level, dark, style = 'badge') {
     ctx.fillStyle = BADGE[level];
     ctx.fill();
     if (!dark) {
-      strokeInside(ctx, EDGE_ON_LIGHT[level]);
+      strokeInside(ctx, (size <= 16 ? EDGE_ON_LIGHT_16 : EDGE_ON_LIGHT)[level]);
     } else {
       // a fine dark edge, as before, on a dark toolbar, where the colors already stand out
       ctx.strokeStyle = 'rgba(0,0,0,0.45)';
