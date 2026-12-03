@@ -316,6 +316,11 @@ extension Overhead {
         func pct(_ share: Double) -> String { String(format: "%.2f%%", share * 100) }
         func limit(_ share: Double) -> String { String(format: "%g%%", share * 100) }
 
+        /// What the card is set for: its id and the limits its Restart names, so a limit set or lifted sets it again.
+        public static func cardKey(id: String?, limitsEnding: [String]) -> String? {
+            id.map { ([$0] + limitsEnding).joined(separator: "\u{1F}") }
+        }
+
         /// What Restart adds when it would end CPU limits Cool Head holds that are not kept as rules (`names`, the apps
         /// held): quitting Cool Head lifts every limit, and only a rule comes back when it opens again. Nil for none.
         public static func limitsEnd(_ names: [String]) -> String? {

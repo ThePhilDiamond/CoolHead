@@ -1966,8 +1966,9 @@ public final class Watcher {
         }
         // hidden while one of its own tasks runs; set when it shows, goes, or changes reason, and once a minute for its figures
         let id = selfCheck.cardID(busy: Overhead.Tasks.shared.busy != nil)
-        let ending = Watcher.limitsLostOnRestart(Array(cooled.values), onceRules: Set(onceRules.keys))
-        let key = id.map { $0 + "|" + ending.joined(separator: "|") }
+        let ending = Watcher.limitsLostOnRestart(Array(cooled.values), once: onceRules.map { ($0.key, $0.value.name, $0.value.level) },
+                                                 spedUp: Set(spedUp.keys))
+        let key = Overhead.SelfCheck.cardKey(id: id, limitsEnding: ending)
         if Overhead.SelfCheck.cardDue(id: key, shown: selfCardKey, time: time, shownAt: selfCardAt) {
             selfCard = id == nil ? nil : selfCheck.card(limitsEnding: ending)
             selfCardKey = key
@@ -1975,15 +1976,17 @@ public final class Watcher {
         }
     }
 
-    /// The apps whose CPU limit a restart of Cool Head would end, by name, oldest first: held at a level, not at full
-    /// speed for now, and not kept as a stored rule (set once from a card, or a rule switched to This once, `onceRules`),
-    /// since quitting lifts every limit and only stored rules come back.
-    static func limitsLostOnRestart(_ items: [CooledItem], onceRules: Set<String>) -> [String] {
+    /// The apps whose CPU limit a restart of Cool Head would end, by name, each once, since quitting lifts every limit and
+    /// only stored rules come back: first those set once from a card and held at a level (no rule), oldest first; then
+    /// the rules switched to This once with a level, by name, taken from the rules themselves and not from `cooled`, since
+    /// such a rule's line is gone while its app is in front, though the rule would slow it again once you leave it. One
+    /// sped up for now is left out, as nothing would slow it again before it quits. An app with no name is "an app".
+    static func limitsLostOnRestart(_ items: [CooledItem], once: [(key: String, name: String, level: CPUCap.Level?)],
+                                    spedUp: Set<String>) -> [String] {
+        let fromCards = items.filter { $0.rule == nil && $0.capLevel != nil }.sorted { $0.since < $1.since }.map(\.name)
+        let fromOnce = once.filter { $0.level != nil && !spedUp.contains($0.key) }.map(\.name).sorted()
         var out: [String] = []
-        for i in items.sorted(by: { $0.since < $1.since })
-        where i.capLevel != nil && !i.fullSpeed && (i.rule.map { onceRules.contains($0) } ?? true) && !out.contains(i.name) {
-            out.append(i.name)
-        }
+        for n in (fromCards + fromOnce).map({ $0 == "It" || $0.isEmpty ? "an app" : $0 }) where !out.contains(n) { out.append(n) }
         return out
     }
 
