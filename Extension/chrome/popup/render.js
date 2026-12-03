@@ -244,12 +244,11 @@ function iconCard(st, on) {
     h('div', { class: 'iconhead', 'aria-hidden': 'true' }, h('span', {}), ...W.ICON_LEVELS.map((t) => h('span', { text: t }))),
     h('div', { role: 'radiogroup', 'aria-labelledby': 'icon-h' }, W.ICON_STYLES.map(([style, name, how]) => {
       const pressed = st.iconStyle === style;
-      // the drawings are hidden from screen readers, so the row says what each one shows
+      // the drawings are hidden from screen readers, so the row's name says what each one shows: in the name, not a
+      // description, which VoiceOver treats as a hint and skips when hints are off
       return h('button', { class: pressed ? 'iconrow on' : 'iconrow', role: 'radio', 'aria-checked': pressed ? 'true' : 'false',
-        'aria-label': `${name}. ${how}`, 'aria-describedby': `icon-${style}-looks`, 'data-key': `icon-${style}`,
-        onclick: () => on.iconStyle(style) },
+        'aria-label': `${name}. ${how}. ${W.iconLooksSpoken(style)}`, 'data-key': `icon-${style}`, onclick: () => on.iconStyle(style) },
         h('span', { class: 'iconname' }, h('b', { text: name }), h('span', { class: 'why', text: how })),
-        h('span', { class: 'vh', id: `icon-${style}-looks`, text: W.iconLooksSpoken(style) }),
         pic(style, 'good'), pic(style, 'warning'), pic(style, 'issue'));
     })));
 }

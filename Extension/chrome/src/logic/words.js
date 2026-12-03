@@ -421,15 +421,21 @@ export const LOOK_SYSTEM_LINE = 'System matches Chrome, which follows your compu
 export const ICON_TITLE = 'Toolbar icon';
 export const ICON_LEVELS = ['Memory fine', 'Tight', 'Very tight'];
 export const ICON_STYLES = [['badge', 'Status badge', 'Shapes and colors'], ['melting', 'Melting snowflake', 'Color-blind friendly'], ['tile', 'Blue tile', 'Higher contrast']];
-// What each style draws at each level, in ICON_LEVELS' order, for screen readers, which can't see the drawings. The badge
-// and the melting snowflake say what Cool Head's Settings say of them (Sources/CoolHeadCore/IconPickerWords.swift).
+// What each style draws at every level (said first, or empty), then at each level in ICON_LEVELS' order, for screen
+// readers, which can't see the drawings. The badge and the melting snowflake say what Cool Head's Settings say of them
+// (Sources/CoolHeadCore/IconPickerWords.swift, which a test compares); only the levels' own words differ, each picker
+// using the words above its own columns ("Memory fine" here, "All good" there).
 export const ICON_LOOKS = {
-  badge: ['a green circle', 'a yellow triangle', 'a red octagon'],
-  melting: ['a whole snowflake', 'a melting snowflake', 'a snowflake in flames'],
-  tile: ['a green circle on a blue tile', 'a yellow triangle on a blue tile', 'a red octagon on a blue tile'],
+  badge: ['A dripping snowflake with a mark at its top right.', ['a green circle', 'a yellow triangle', 'a red octagon']],
+  melting: ['', ['a whole snowflake', 'a melting snowflake', 'a snowflake in flames']],
+  tile: ['A white snowflake on a blue tile, with a mark at its top right.', ['a green circle', 'a yellow triangle', 'a red octagon']],
 };
-// "Memory fine: a green circle. Tight: a yellow triangle. Very tight: a red octagon."
-export const iconLooksSpoken = (style) => ICON_LEVELS.map((t, i) => `${t}: ${ICON_LOOKS[style][i]}.`).join(' ');
+// "A dripping snowflake with a mark at its top right. Memory fine: a green circle. Tight: a yellow triangle. Very
+// tight: a red octagon."
+export const iconLooksSpoken = (style) => {
+  const [lead, looks] = ICON_LOOKS[style];
+  return [lead, ...ICON_LEVELS.map((t, i) => `${t}: ${looks[i]}.`)].filter(Boolean).join(' ');
+};
 export const GLANCE_TITLE = 'Back to sleep after a quick look';
 export const GLANCE_WHY = "A sleeping tab you open and leave within 10 seconds sleeps again at once, and does not count as one you use. Not one with a call, typing, or sound.";
 
