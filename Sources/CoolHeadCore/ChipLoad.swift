@@ -28,6 +28,7 @@ public final class ChipLoad: @unchecked Sendable {
     /// Takes a reading now: a few microseconds, read and stored under one lock.
     public func sample(now: Date = Date()) {
         lock.lock(); defer { lock.unlock() }
+        latestShare = nil                           // a failed read leaves no share, never the one before
         guard let t = Self.ticks() else { return }
         record(t, now: now)
     }
@@ -55,7 +56,7 @@ public final class ChipLoad: @unchecked Sendable {
     }
 
     /// The share of the chip in use between the reading before and the latest one, 0 to 1; nil when the latest reading
-    /// was only a baseline (the first, or one after a gap longer than the window). The Watcher's calm samples compare it
+    /// was only a baseline (the first, or one after a gap longer than the window) or could not be read. The Watcher's calm samples compare it
     /// with what the programs it can read used over the same time (see `Watcher.fullSampleReason`).
     public var latest: Double? { lock.lock(); defer { lock.unlock() }; return latestShare }
     private var latestShare: Double?

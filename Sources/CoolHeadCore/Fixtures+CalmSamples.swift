@@ -28,6 +28,10 @@ extension Fixture {
             ("unread at the level", with { $0.unreadCores = level }, "unread"),
             ("unread under it", with { $0.unreadCores = level - 0.01 }, nil),
             ("ruled", with { $0.ruledChanged = true }, "ruled"),
+            ("queued", with { $0.queued = true }, "queued"),
+            ("load unknown", with { $0.loadUnknown = true }, "unknown"),
+            ("power changed", with { $0.powerChanged = true }, "power"),
+            ("hang test", with { $0.hangTest = true }, "test"),
             // samples come 8 to 12 s apart (10 s, up to 2 s late): the third after a full one is due even 28 s on, the
             // second not even 24 s on
             ("due", with { $0.sinceFull = 28 }, "due"),
@@ -48,7 +52,7 @@ extension Fixture {
         func track(_ cores: Double, gpuTime: UInt64? = nil, gpu: Double = 0, busy: Date? = nil) -> Watcher.Track {
             var t = Watcher.Track(cpu: 0, written: 0); t.cores = cores; t.gpuTime = gpuTime; t.gpu = gpu; t.busySince = busy; return t
         }
-        func load(_ tracks: [pid_t: Watcher.Track], gpu: [pid_t: UInt64] = [:], dt: Double = 10, share: Double? = nil, cores: Int = 8,
+        func load(_ tracks: [pid_t: Watcher.Track], gpu: [pid_t: UInt64] = [:], dt: Double = 10, share: Double? = 0, cores: Int = 8,
                   read: Double = 0) -> Watcher.CalmCheck {
             var c = calm
             Watcher.measureLoad(&c, tracks: tracks, me: me, gpuTimes: gpu, dt: dt, chipShare: share, cores: cores, readCores: read)
@@ -64,13 +68,16 @@ extension Fixture {
         let smoothedGPU = load([5: track(0, gpu: 0.3)])                              // its smoothed share alone, no times this sample
         // 8 cores at 10% is 0.8 cores; readable programs used 0.7, so 0.1 is unread; at 0.3 they leave 0.5
         let unreadLow = load([:], share: 0.1, read: 0.7), unreadHigh = load([:], share: 0.1, read: 0.3)
-        let noShare = load([:], share: nil, read: 0)
+        // the chip's load not read, or no count of cores: unknown, so full
+        let noShare = load([:], share: nil, read: 0), noCores = load([:], share: 0.1, cores: 0, read: 0)
         let l1 = Watcher.fullSampleReason(own) == nil && own.busiestCores == 0 && !own.anyBusy
         let l2 = Watcher.fullSampleReason(quiet) == nil && Watcher.fullSampleReason(worker) == "busy" && Watcher.fullSampleReason(busyNow) == "busy"
         let l3 = abs(drawing.busiestGPU - 0.3) < 1e-9 && Watcher.fullSampleReason(drawing) == "busy" && firstGPU.busiestGPU == 0
             && abs(smoothedGPU.busiestGPU - 0.3) < 1e-9 && Watcher.fullSampleReason(smoothedGPU) == "busy"
         let l4 = abs(unreadLow.unreadCores - 0.1) < 1e-9 && Watcher.fullSampleReason(unreadLow) == nil
-            && abs(unreadHigh.unreadCores - 0.5) < 1e-9 && Watcher.fullSampleReason(unreadHigh) == "unread" && noShare.unreadCores == 0
+            && abs(unreadHigh.unreadCores - 0.5) < 1e-9 && Watcher.fullSampleReason(unreadHigh) == "unread"
+            && noShare.unreadCores == 0 && Watcher.fullSampleReason(noShare) == "unknown" && Watcher.fullSampleReason(noCores) == "unknown"
+            && !unreadLow.loadUnknown
         review.append(("calm-sample-load", l1 && l2 && l3 && l4,
                        "Cool Head itself left out \(l1), programs \(l2), graphics chip \(l3), unread load \(l4) (\(unreadHigh.unreadCores) cores)"))
 
