@@ -28,14 +28,16 @@ extension Fixture {
             ("unread at the level", with { $0.unreadCores = level }, "unread"),
             ("unread under it", with { $0.unreadCores = level - 0.01 }, nil),
             ("ruled", with { $0.ruledChanged = true }, "ruled"),
-            ("due", with { $0.sinceFull = Watcher.fullEvery }, "due"),
-            ("not yet due", with { $0.sinceFull = Watcher.fullEvery - 0.1; $0.clockSinceFull = Watcher.fullEvery - 0.1 }, nil),
-            ("due by the clock (a sleep)", with { $0.clockSinceFull = Watcher.fullEvery }, "due"),
+            // samples come 8 to 12 s apart (10 s, up to 2 s late): the third after a full one is due even 28 s on, the
+            // second not even 24 s on
+            ("due", with { $0.sinceFull = 28 }, "due"),
+            ("not yet due", with { $0.sinceFull = 24; $0.clockSinceFull = 24 }, nil),
+            ("due by the clock (a sleep)", with { $0.clockSinceFull = 28 }, "due"),
             ("clock set back", with { $0.clockSinceFull = -5 }, "due"),
             ("never full yet", with { $0.sinceFull = .infinity; $0.clockSinceFull = .infinity }, "due"),
         ]
         let wrong = cases.filter { $0.1 != $0.2 }
-        review.append(("calm-sample-reasons", wrong.isEmpty && Watcher.fullEvery == 30 && level == 0.25,
+        review.append(("calm-sample-reasons", wrong.isEmpty && Watcher.fullEvery == 30 && Watcher.dueSlack == 5 && level == 0.25,
                        wrong.isEmpty ? "\(cases.count) cases: light only when calm, full at once for each reason, at most \(Int(Watcher.fullEvery)) s apart"
                                      : wrong.map { "\($0.0): \($0.1 ?? "light"), wanted \($0.2 ?? "light")" }.joined(separator: "; ")))
 
@@ -59,12 +61,14 @@ extension Fixture {
         // 3 s of chip time over 10 s is 30% of it, though the smoothed figure says none yet
         let drawing = load([4: track(0, gpuTime: 1_000_000_000)], gpu: [4: 4_000_000_000])
         let firstGPU = load([4: track(0)], gpu: [4: 4_000_000_000])                   // no reading before: nothing to compare
+        let smoothedGPU = load([5: track(0, gpu: 0.3)])                              // its smoothed share alone, no times this sample
         // 8 cores at 10% is 0.8 cores; readable programs used 0.7, so 0.1 is unread; at 0.3 they leave 0.5
         let unreadLow = load([:], share: 0.1, read: 0.7), unreadHigh = load([:], share: 0.1, read: 0.3)
         let noShare = load([:], share: nil, read: 0)
         let l1 = Watcher.fullSampleReason(own) == nil && own.busiestCores == 0 && !own.anyBusy
         let l2 = Watcher.fullSampleReason(quiet) == nil && Watcher.fullSampleReason(worker) == "busy" && Watcher.fullSampleReason(busyNow) == "busy"
         let l3 = abs(drawing.busiestGPU - 0.3) < 1e-9 && Watcher.fullSampleReason(drawing) == "busy" && firstGPU.busiestGPU == 0
+            && abs(smoothedGPU.busiestGPU - 0.3) < 1e-9 && Watcher.fullSampleReason(smoothedGPU) == "busy"
         let l4 = abs(unreadLow.unreadCores - 0.1) < 1e-9 && Watcher.fullSampleReason(unreadLow) == nil
             && abs(unreadHigh.unreadCores - 0.5) < 1e-9 && Watcher.fullSampleReason(unreadHigh) == "unread" && noShare.unreadCores == 0
         review.append(("calm-sample-load", l1 && l2 && l3 && l4,

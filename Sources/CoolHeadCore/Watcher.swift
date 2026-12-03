@@ -288,6 +288,10 @@ public final class Watcher {
     /// moment a light one sees a reason (`fullSampleReason`), in the same sample, so a busy program, heat, or tight
     /// memory is seen exactly as soon as before; and at least every `fullEvery` seconds whatever it sees.
     static let fullEvery: TimeInterval = 30
+    /// A full sample is due this much short of `fullEvery`: the timer fires up to 2 s after each sample's time (its
+    /// leeway), so samples come 8 to 12 s apart, and the third after a full one may come after only 28 s; due from 25 s,
+    /// the third is always full and the second never is, so full samples stay at most about 30 s apart.
+    static let dueSlack: TimeInterval = 5
     /// From this share of a core or of the graphics chip, a program could become busy (the quiet level, `GPU.quietShare`
     /// and a quarter core, see `tick`), so the samples are full.
     static let calmShare = 0.25
@@ -345,7 +349,8 @@ public final class Watcher {
         if c.unreadCores >= calmShare { return "unread" }
         if c.ruledChanged { return "ruled" }
         // a clock set back counts as due, so a full sample is never put off by it
-        if c.sinceFull >= fullEvery || c.clockSinceFull >= fullEvery || c.clockSinceFull < 0 { return "due" }
+        let due = fullEvery - dueSlack
+        if c.sinceFull >= due || c.clockSinceFull >= due || c.clockSinceFull < 0 { return "due" }
         return nil
     }
 
@@ -357,8 +362,6 @@ public final class Watcher {
     /// first look, a sync reminder to come, a job paused; and whether the panel is open, set at once when it opens or closes.
     @ObservationIgnored private var shownSeen = (cards: false, firstLook: true, syncDue: false, paused: false)
     @ObservationIgnored private var panelSeen = false
-    /// Cool Head's own share of the Mac at the latest sample, light or full (published with the next full one).
-    @ObservationIgnored private var ownLatest = 0.0
     @ObservationIgnored private var tracks: [pid_t: Track] = [:]
     /// When the last sample was taken, in the Mac's awake time: like the CPU time it divides, it stops while the Mac
     /// sleeps, so a rate after waking isn't spread over the whole sleep, and it never goes back, so a change of the
@@ -1384,7 +1387,6 @@ public final class Watcher {
             else if tr.cores < 0.25 && tr.gpu < GPU.quietShare { tr.busySince = nil }
             tracks[pid] = tr
         }
-        ownLatest = own / Double(max(1, state.cores))
         guard full else { return }
         // while anything is limited: what plays sound and what downloads, so a limited app runs freely meanwhile
         if !limiter.isEmpty {
