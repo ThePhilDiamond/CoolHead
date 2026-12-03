@@ -26,6 +26,7 @@ coolhead: explains what is keeping this Mac busy, hot or awake.
   coolhead overhead            watches Cool Head's own CPU, memory and graphics-chip use for 5 minutes, beside its
                                limits; --for <seconds> for longer, --app <path> to choose a copy, --check to fail
                                past a limit
+  coolhead size <app> <zip>    the app and the extension's store zip, installed, beside their size limit (for CI)
   coolhead selftest            checks every recorded example gives the card it should
   coolhead wording             every card's text, from the recorded examples, to read the wording in one place
                                (--verbose: as verbose mode shows them)
@@ -305,12 +306,13 @@ case "overhead":
     // watches Cool Head's own programs, read from outside without touching them (see Overhead.swift); each line is
     // printed as it comes, so a CI log shows the watch going
     setvbuf(stdout, nil, _IOLBF, 0)
-    var seconds = 300.0, chosen: String?, check = false
+    var seconds = 300.0, chosen: String?, check = false, windows = false
     var rest = Array(argv.dropFirst())
-    let overheadUsage = "Usage: coolhead overhead [--for <seconds>] [--app <path to Cool Head.app>] [--check]"
+    let overheadUsage = "Usage: coolhead overhead [--for <seconds>] [--app <path to Cool Head.app>] [--check] [--windows]"
     while !rest.isEmpty {
         let a = rest.removeFirst()
         if a == "--check" { check = true; continue }
+        if a == "--windows" { windows = true; continue }
         guard ["--for", "--app"].contains(a), let v = rest.first else { print(overheadUsage); exit(2) }
         rest.removeFirst()
         if a == "--app" { chosen = Overhead.real(v) } else if let s = Double(v), s >= Overhead.every, s <= 7 * 86_400 { seconds = s } else {
@@ -331,6 +333,12 @@ case "overhead":
         app = apps[0]
     }
     let length = seconds.truncatingRemainder(dividingBy: 60) == 0 ? Fmt.duration(seconds) : String(format: "%g seconds", seconds)
+    // --windows: only list Cool Head's windows on screen now, and whether each counts as open
+    if windows {
+        let lines = Overhead.windowLines(Set(Overhead.running()[app] ?? []))
+        print(lines.isEmpty ? "No window of Cool Head's is on screen." : lines.joined(separator: "\n"))
+        exit(0)
+    }
     print("Watching Cool Head at \(app) for \(length), reading it every \(Int(Overhead.every)) seconds.")
     var watch = Overhead.Watch()
     let began = ProcessInfo.processInfo.systemUptime
@@ -363,6 +371,17 @@ case "overhead":
     print("Not counted: programs Cool Head runs for a moment, such as ps, as Activity Monitor does not count them either.")
     for line in watch.verdict { print(line) }
     exit(check && !watch.passes ? 1 : 0)
+case "size":
+    // the built app and the packaged extension, as installed, beside the size limit (see Overhead+Size.swift)
+    let parts = Array(argv.dropFirst())
+    guard parts.count == 2 else { print("Usage: coolhead size <path to Cool Head.app> <path to the extension's zip>"); exit(2) }
+    guard let app = Overhead.Size.appBytes(parts[0]) else { print("\(parts[0]) is not a Cool Head app (with Contents/MacOS/Cool Head), or part of it could not be read."); exit(1) }
+    guard let zip = FileManager.default.contents(atPath: parts[1]), let ext = Overhead.Size.zipContents(zip) else {
+        print("Could not read \(parts[1]) as Cool Head for Chrome's zip (a whole zip with its manifest.json)."); exit(1)
+    }
+    let report = Overhead.Size.Report(app: app, extensionInstalled: ext.bytes, extensionDownload: UInt64(zip.count))
+    for line in report.lines { print(line) }
+    exit(report.within ? 0 : 1)
 case "selftest":
     // stopped part way (Control-C, a time limit, its terminal closed): end everything the checks started, then stop.
     // Each child leads a process group of its own, so the terminal's signal never reaches them, and they would run on.

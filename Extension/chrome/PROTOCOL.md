@@ -8,7 +8,7 @@ Both sides work alone; this is only what they say when linked. Unknown message t
 
 1. **The extension** (`Extension/chrome/`, Manifest V3) calls `chrome.runtime.connectNative("io.github.thephildiamond.coolhead")`.
 2. **The host** (`coolhead-chrome-host`, a small executable inside `Cool Head.app/Contents/Helpers/`), which Chrome starts for that connection. Chrome finds it through a manifest named `io.github.thephildiamond.coolhead.json` in Chrome's `NativeMessagingHosts` folder (for a test profile, `<user-data-dir>/NativeMessagingHosts/`), listing the host's path and `allowed_origins: ["chrome-extension://<id>/"]`. The extension's ID is fixed by a `key` in its manifest while loaded by hand.
-3. **Cool Head** (the app) listens on a Unix socket at `~/Library/Application Support/Cool Head/chrome-link.sock` (folder mode 700, socket 600). The host relays between Chrome and the socket, adding nothing.
+3. **Cool Head** (the app) listens on a Unix socket at `~/Library/Application Support/Cool Head/chrome-link.sock` (folder mode 700, socket 600). The host relays between Chrome and the socket, adding only its own `link` message (below).
 
 ## Framing
 
@@ -33,7 +33,7 @@ Cool Head to extension:
 
 ## Privacy
 
-No addresses, titles, or extension names cross the link: only counts, the person's level, whether typing is checked, and, in the hello, the extension's version and browser. Nothing goes over the network. The socket and host accept only this user's connections.
+No addresses, titles, or extension names cross the link: only counts, the person's level, whether a session is running, whether typing is checked, Cool Head's memory figures and whether Auto may follow it, the requests and their answers, and, in each hello, the sender's version and, from the extension, its browser. Nothing goes over the network. The socket and host accept only this user's connections.
 
 ## Auto, decided together
 

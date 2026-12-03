@@ -1397,7 +1397,7 @@ struct WhatsNewCard: View {
             HStack(spacing: 10) {
                 Button("Got it", action: done).panelButton(prominent: true).controlSize(.small)
                 Button("All notes") {
-                    NSWorkspace.shared.open(URL(string: "https://github.com/ThePhilDiamond/CoolHead/blob/main/CHANGELOG.md")!)
+                    NSWorkspace.shared.open(Edition.current.notes)
                 }
                 .buttonStyle(.link).font(.callout)
             }

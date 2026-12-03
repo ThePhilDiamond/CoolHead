@@ -7,7 +7,27 @@
 // Drawn in the menu bar icon's 20 by 18 point box, y up, and scaled, so it's sharp at 16 and 32 pixels.
 
 const ICE = '#59B8FF';
-const BADGE = { good: '#34C759', warning: '#FFBD00', issue: '#FF3B30' };
+export const BADGE = { good: '#34C759', warning: '#FFBD00', issue: '#FF3B30' };
+// On a light toolbar the colors alone fall under the 3:1 an icon needs (the yellow badge 1.5:1 on white, the green 2.2:1,
+// the drops 2.2:1, the flame's top 1.4:1), so, as Cool Head's menu bar icon does in its light look (IconInk), each badge
+// keeps its color and gets a firm edge in a dark shade of it, the flame a dark red edge, and the drops a deeper blue.
+// Each edge is drawn inside its shape, so nothing reaches past the icon or into the gap around the badge, and at 16
+// pixels it covers a whole pixel. A dark toolbar is unchanged.
+export const EDGE_ON_LIGHT = { good: '#1B6E2A', warning: '#7A5200', issue: '#8E1B14' };
+export const ICE_ON_LIGHT = '#1F6FD0';
+export const FLAME_EDGE_ON_LIGHT = '#8E1B14';
+export const EDGE_WIDTH = 1.25;
+
+// Draws the current path's edge inside the shape only, `width` wide, with round corners.
+function strokeInside(ctx, color, width = EDGE_WIDTH) {
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width * 2;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
 
 // The level for the badge from Cool Head's memory reading (logic/auto.js currentMemory), or null for none.
 export function toolbarLevel(memory) {
@@ -64,7 +84,7 @@ function flake(ctx, cx, cy, r, width) {
 }
 
 // Very tight in the melting style: the snowflake has burst into flames, the white flake it was still inside.
-function onFire(ctx) {
+function onFire(ctx, dark) {
   ctx.beginPath();
   ctx.moveTo(10, 0.6);
   ctx.bezierCurveTo(5.4, 0.6, 3.2, 3.2, 3.3, 6.6);
@@ -80,6 +100,7 @@ function onFire(ctx) {
   g.addColorStop(0, '#FF3B30'); g.addColorStop(0.5, '#FF9500'); g.addColorStop(1, '#FFC733');
   ctx.fillStyle = g;
   ctx.fill();
+  if (!dark) strokeInside(ctx, FLAME_EDGE_ON_LIGHT, 1.0);
   ctx.strokeStyle = '#FFFFFF';
   flake(ctx, 10, 6.6, 4.3, 1.1);
 }
@@ -128,12 +149,12 @@ export function iconStyleOf(v) {
 
 // The melting style (MenuIcon.melting): a whole snowflake when all is well or there's no reading; tight, it droops and
 // drips into a puddle; very tight, it bursts into flames.
-function melting(ctx, level, stroke) {
+function melting(ctx, level, stroke, dark) {
   ctx.strokeStyle = stroke;
-  if (level === 'issue') { onFire(ctx); return; }
+  if (level === 'issue') { onFire(ctx, dark); return; }
   if (level === 'warning') {
     const tips = droopingFlake(ctx, 10, 10.5, 6.8, 1.4);
-    ctx.fillStyle = ICE;
+    ctx.fillStyle = dark ? ICE : ICE_ON_LIGHT;
     tips.forEach((t, k) => drop(ctx, t[0], t[1] - 2.4 - (k % 2) * 0.8, 1.1));
     ctx.beginPath();
     ctx.ellipse(10, 1.4, 5.5, 1.0, 0, 0, Math.PI * 2);
@@ -199,11 +220,11 @@ export function drawToolbarIcon(ctx, size, level, dark, style = 'badge') {
   // the menu bar box is 20 by 18, y up: flip it, and center it in the square
   ctx.translate(0, size - (size - 18 * s) / 2);
   ctx.scale(s, -s);
-  if (style === 'melting') { melting(ctx, level, dark ? '#E8EAED' : '#3C4043'); ctx.restore(); return; }
+  if (style === 'melting') { melting(ctx, level, dark ? '#E8EAED' : '#3C4043', dark); ctx.restore(); return; }
   if (style === 'tile') { tile(ctx, size, level, dark); ctx.restore(); return; }
   ctx.strokeStyle = dark ? '#E8EAED' : '#3C4043';
   const tips = droopingFlake(ctx, 8.5, 10.2, 6.4, size <= 16 ? 1.6 : 1.4);
-  ctx.fillStyle = ICE;
+  ctx.fillStyle = dark ? ICE : ICE_ON_LIGHT;
   tips.forEach((t, k) => drop(ctx, t[0], t[1] - 2.2 - (k % 2) * 0.7, 1.0));
   ctx.beginPath();
   ctx.ellipse(8.5, 1.3, 5, 0.9, 0, 0, Math.PI * 2);
@@ -221,9 +242,14 @@ export function drawToolbarIcon(ctx, size, level, dark, style = 'badge') {
     badgePath(ctx, level, x, y, w);
     ctx.fillStyle = BADGE[level];
     ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
+    if (!dark) {
+      strokeInside(ctx, EDGE_ON_LIGHT[level]);
+    } else {
+      // a fine dark edge, as before, on a dark toolbar, where the colors already stand out
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }

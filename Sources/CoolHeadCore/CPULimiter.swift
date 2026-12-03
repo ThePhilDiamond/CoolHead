@@ -32,6 +32,8 @@ public final class CPULimiter {
 
     public static let period: TimeInterval = 0.1
     static let minShare = 0.05
+    /// How long without a cycle counts as running late: one and a half periods.
+    static let lateAfter = 1.5 * period
     static let defaultsKey = "cpuLimited"
 
     private let queue = DispatchQueue(label: "coolhead.cpulimit", qos: .userInitiated)
@@ -39,6 +41,13 @@ public final class CPULimiter {
     private var cycle: DispatchSourceTimer?
     private var measure: DispatchSourceTimer?
     private var ticks = 0
+    /// When its cycle last ran, and when it was overdue: from when the next cycle was due to when it ran, each time it
+    /// came `lateAfter` or more after the last, on the clock that only moves forward (systemUptime), most often because
+    /// the Mac didn't run its thread. While overdue a group that was running ran on, and one that was stopped stayed
+    /// stopped; the next measured second corrects the share. Kept for 10 seconds and cleared when the cycle stops, for
+    /// the checks (overdue).
+    private var lastCycle: TimeInterval?
+    private var late: [(from: TimeInterval, to: TimeInterval)] = []
     /// Whether a process must never be limited (Protected.reason). One that can't be read for a moment leaves its
     /// group until it can be, when the next update brings it back. The selftest swaps in its own.
     var protects: (pid_t) -> Bool = { Protected.reason(pid: $0) != nil }
@@ -59,6 +68,9 @@ public final class CPULimiter {
 
     public var isEmpty: Bool { queue.sync { groups.isEmpty } }
     public var snapshot: [String: Group] { queue.sync { groups } }
+    /// The times in the last 10 seconds its cycle was overdue. One still going on is added when it ends, at the next
+    /// cycle.
+    var overdue: [(from: TimeInterval, to: TimeInterval)] { queue.sync { late } }
 
     /// Starts or changes a group's limit. Full speed removes it.
     public func set(_ key: String, pids: Set<pid_t>, trust: String?, root: pid_t, level: CPUCap.Level) {
@@ -129,10 +141,15 @@ public final class CPULimiter {
 
     private func stopLocked() {
         cycle?.cancel(); cycle = nil
+        lastCycle = nil; late = []
     }
 
     /// Continue every limited group; stop each again after its share of the period. Once a second, measure.
     private func runCycle() {
+        let at = ProcessInfo.processInfo.systemUptime
+        if let last = lastCycle, at - last >= CPULimiter.lateAfter { late.append((last + CPULimiter.period, at)) }
+        late.removeAll { at - $0.to > 10 }
+        lastCycle = at
         ticks += 1
         if ticks % Int(1 / CPULimiter.period) == 0 { measureLocked() }
         for (key, g) in groups where !g.held {

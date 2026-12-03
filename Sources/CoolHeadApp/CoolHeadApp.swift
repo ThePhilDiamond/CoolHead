@@ -6,7 +6,7 @@ import ServiceManagement
 import SwiftUI
 import UserNotifications
 
-@main
+/// Started by the launcher (Sources/CoolHeadAppLauncher) through CoolHeadLaunch.
 struct CoolHeadApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
 
@@ -102,6 +102,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // first launch: there's no window, so open the panel under the icon with a welcome, once; after an update
         // that brought something worth telling, open it once with what's new
         if (!UserDefaults.standard.bool(forKey: "welcomed") || WhatsNew.pending != nil) && ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT"] == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
+        }
+        // for measuring the panel's own load on CI (scripts/check-overhead.sh): open it under the icon at launch and leave
+        // it open, as nobody there clicks elsewhere (COOLHEAD_OPEN_PANEL=1)
+        if ProcessInfo.processInfo.environment["COOLHEAD_OPEN_PANEL"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
         }
         // for testing the whole update path: check and install at launch (COOLHEAD_UPDATE_TEST=1)
@@ -242,11 +247,11 @@ enum About {
         // the same sentence as the README's opening, the repository's description, and its social card
         credits.append(NSAttributedString(string: "Is your Mac running hot or slow? Cool Head says why in one sentence, with options to act in one click, plus tools to test your network, check your battery and hardware, and clear space.\n\n",
                                           attributes: [.font: body]))
-        credits.append(NSAttributedString(string: "github.com/ThePhilDiamond/CoolHead",
-                                          attributes: [.font: body, .link: URL(string: "https://github.com/ThePhilDiamond/CoolHead")!]))
+        credits.append(NSAttributedString(string: Edition.current.repositoryName,
+                                          attributes: [.font: body, .link: Edition.current.repository]))
         credits.append(NSAttributedString(string: "\n", attributes: [.font: body]))
         credits.append(NSAttributedString(string: "Terms of use",
-                                          attributes: [.font: body, .link: URL(string: "https://github.com/ThePhilDiamond/CoolHead/blob/main/TERMS.md")!]))
+                                          attributes: [.font: body, .link: Edition.current.terms]))
         credits.addAttribute(.paragraphStyle, value: center, range: NSRange(location: 0, length: credits.length))
         // macOS shows the version and then the build number in brackets; they're the same here, so the build is left out
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits, .applicationName: "Cool Head",
@@ -326,7 +331,12 @@ enum MenuIcon {
         }
     }
 
-    static let ice = NSColor(srgbRed: 0.35, green: 0.72, blue: 1.0, alpha: 1)
+    static let ice = ink(IconInk.ice)
+    /// Whether the look it's drawing in is light: the menu bar's own look for the menu bar, the panel's for its pictures.
+    static var drawingLight: Bool { NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .aqua }
+    /// The drops and puddle: deeper in the light look, where the ice blue alone was 1.8:1 (see IconInk).
+    static var iceInk: NSColor { drawingLight ? ink(IconInk.iceOnLight) : ice }
+    static func ink(_ c: UInt32) -> NSColor { IconInk.color(c) }
 
     /// The snowflake's spokes; `keep` chooses which spokes are drawn, and `length` how much of each.
     static func flake(center c: NSPoint, r: CGFloat, color: NSColor = .labelColor, width: CGFloat = 1.4, keep: (Int) -> CGFloat = { _ in 1 }) {
@@ -355,10 +365,10 @@ enum MenuIcon {
     /// The Status badge style: one melting snowflake, the Melting Snowflake's middle drawing with its ice-blue drops and
     /// puddle, the same at every level, so only the badge changes. It ties the style to the app icon's melting snowflake.
     /// The app icon's paler drops and quieter puddle were not used here: they're harder to see at the menu bar's size, so
-    /// the ice-blue ones keep the contrast. See docs/BRAND.md.
+    /// the ice-blue ones keep the contrast, in a deeper blue in the light look. See docs/BRAND.md.
     static func badged(_ level: Watcher.Level, looking: Bool = false, phase: CGFloat = 0) {
         let tips = droopingFlake(center: NSPoint(x: 8.5, y: 10.2), r: 6.4)
-        ice.setFill()
+        iceInk.setFill()
         for (k, t) in tips.enumerated() { drop(at: NSPoint(x: t.x, y: t.y - 2.2 - CGFloat(k % 2) * 0.7), size: 1.0) }
         NSBezierPath(ovalIn: NSRect(x: 3.5, y: 0.4, width: 10, height: 1.8)).fill()
         // clear a ring for the badge so it stands apart from the flake
@@ -393,7 +403,7 @@ enum MenuIcon {
             // every arm is still there, so it reads as a snowflake: the upper arms sag a little, the lower ones are
             // shorter and droop, and drops fall from their tips into a small puddle
             let tips = droopingFlake(center: NSPoint(x: 10, y: 10.5), r: 6.8)
-            ice.setFill()
+            iceInk.setFill()
             for (k, t) in tips.enumerated() { drop(at: NSPoint(x: t.x, y: t.y - 2.4 - CGFloat(k % 2) * 0.8), size: 1.1) }
             NSBezierPath(ovalIn: NSRect(x: 4.5, y: 0.4, width: 11, height: 2.0)).fill()
         case .issue:
@@ -416,6 +426,8 @@ enum MenuIcon {
         f.curve(to: NSPoint(x: 10, y: 0.6), controlPoint1: NSPoint(x: 16.8, y: 3.2), controlPoint2: NSPoint(x: 14.6, y: 0.6))
         f.close()
         NSGradient(colors: [NSColor.systemRed, NSColor.systemOrange, NSColor(srgbRed: 1, green: 0.78, blue: 0.2, alpha: 1)])!.draw(in: f, angle: 90)
+        // in the light look the flame's yellow top was 1.3:1, so it gets a dark red edge (see IconInk)
+        if drawingLight { IconInk.strokeInside(f, color: ink(IconInk.flameEdgeOnLight), width: 1.0) }
         flake(center: NSPoint(x: 10, y: 6.6), r: 4.3, color: .white, width: 1.1)
     }
 
@@ -507,12 +519,7 @@ enum Badge {
     }
 
     static func color(_ level: Watcher.Level) -> NSColor {
-        // a deeper, more vivid yellow than macOS's systemYellow, which looks pale on a light menu bar
-        switch level {
-        case .good: return .systemGreen
-        case .warning: return NSColor(srgbRed: 1.0, green: 0.74, blue: 0.0, alpha: 1)
-        case .issue: return .systemRed
-        }
+        IconInk.badgeColor(level)
     }
 
     /// The panel's version, as SF Symbols with the same shapes.
@@ -524,8 +531,14 @@ enum Badge {
 extension NSBezierPath {
     func fill(with level: Watcher.Level) {
         Badge.color(level).setFill(); fill()
-        // a fine dark edge keeps yellow and green visible on a light menu bar
-        NSColor.black.withAlphaComponent(0.45).setStroke(); lineWidth = 0.6; stroke()
+        if MenuIcon.drawingLight {
+            // in the light look a firm edge in a dark shade of the badge's own color carries the contrast (the yellow
+            // alone was 1.4:1), so the color still says the level (see IconInk)
+            IconInk.strokeInside(self, color: MenuIcon.ink(IconInk.edgeOnLight(level)))
+        } else {
+            // a fine dark edge, as before, in the dark look, where the colors already stand out
+            NSColor.black.withAlphaComponent(0.45).setStroke(); lineWidth = 0.6; stroke()
+        }
     }
 }
 

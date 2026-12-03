@@ -94,5 +94,6 @@ The menu bar icon, a snowflake, is drawn in `Sources/CoolHeadApp/CoolHeadApp.swi
 - `Sources/coolhead`: the command-line tool.
 - `Sources/CoolHeadChromeLink`: the link with Cool Head for Chrome: how messages are framed, what they hold, the socket, and the file that tells Chrome where the helper is.
 - `Sources/coolhead-chrome-host`: that helper, which Chrome starts and which relays messages between Chrome and Cool Head.
-- `Sources/CoolHeadApp`: the SwiftUI menu bar app, including `Updater.swift` (signed updates).
+- `Sources/CoolHeadApp`: the SwiftUI menu bar app, including `Updater.swift` (signed updates). It builds as a library, `CoolHeadAppKit`, so that a build can start the same app with more added.
+- `Sources/CoolHeadAppLauncher`: the app's starting point, which starts that library with nothing added: the free build.
 - `scripts`: packaging and icon drawing.
