@@ -1328,9 +1328,29 @@ public final class Watcher {
         return c
     }
 
-    /// At quit, before every limit is lifted: saves what `carriedNow` holds, for the next launch. A line it leaves out (no
-    /// start time) is set back to full speed now, since nothing would undo the background priority it would keep.
-    public func saveCarried() {
+    /// Set just before Cool Head quits to open again (an update it installs), so the quit carries what it holds for now
+    /// (`beforeQuit`); a plain Quit leaves it false. Set on the main thread, read once at quit.
+    @ObservationIgnored public var quittingToReopen = false
+
+    /// At quit, before every limit is lifted. When Cool Head is quitting to open again (`quittingToReopen`), what it holds
+    /// for now is saved for the next launch to put back (`saveCarried`). A plain Quit carries nothing, and removes what an
+    /// earlier quit saved: what it held for now ends here, as it always has, so each line set from a card and each process
+    /// a This once rule slowed is set back to full speed, since nothing would undo the background priority it would keep.
+    /// A stored rule's lines keep theirs, as the rule slows them again at the next launch.
+    public func beforeQuit() {
+        if quittingToReopen { saveCarried(); return }
+        CarriedLimits.save(CarriedLimits())
+        let cards = cooled.values.filter { $0.rule == nil && $0.toolsOf == nil }
+        let once = cooled.values.filter { $0.rule.map { onceRules[$0] != nil } ?? false }
+        for i in cards + once { _ = setBackground(i.pid, false) }
+        if !cards.isEmpty || !once.isEmpty || !onceRules.isEmpty || !spedUp.isEmpty {
+            log("Quit, not to open again, so nothing is carried: \(cards.count) set from cards and \(once.count) slowed by This once set back to full speed")
+        }
+    }
+
+    /// Saves what `carriedNow` holds, for the next launch. A line it leaves out (no start time) is set back to full speed
+    /// now, since nothing would undo the background priority it would keep.
+    func saveCarried() {
         let c = carriedNow()
         CarriedLimits.save(c)
         let left = cooled.values.filter { $0.rule == nil && $0.toolsOf == nil && $0.start == nil }

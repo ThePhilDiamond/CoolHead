@@ -123,6 +123,8 @@ final class Updater {
             reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
             reopen.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", here.path]
             try reopen.run()
+            // the quit carries what's held for now to the copy that opens (Watcher.beforeQuit)
+            Watcher.shared.quittingToReopen = true
             NSApp.terminate(nil)
         } catch {
             phase = .failed((error as? Problem)?.message ?? "The update could not be installed: \(error.localizedDescription)")

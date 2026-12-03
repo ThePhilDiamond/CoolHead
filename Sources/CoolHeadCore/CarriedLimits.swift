@@ -1,8 +1,9 @@
 import Foundation
 
-/// What Cool Head holds for now but keeps no rule for, carried across its own restart: an update it installs, Restart,
-/// or Quit and open again. Each lasts only until what it holds quits, and Cool Head lifts every limit when it quits
-/// (CPULimiter.removeAll), so it is saved then and put back at the next launch, only on the same process:
+/// What Cool Head holds for now but keeps no rule for, carried across its own restart: an update it installs, which
+/// quits and opens it again. Each lasts only until what it holds quits, and Cool Head lifts every limit when it quits
+/// (CPULimiter.removeAll), so it is saved then and put back at the next launch, only on the same process. A plain Quit
+/// carries nothing (Watcher.beforeQuit):
 ///
 /// - Run it cooler, and a CPU limit, set once from a card: the line at the top of the panel, with no rule.
 /// - A rule switched to This once (Watcher's `onceRules`): it applies again, at its level, until the processes running
@@ -78,7 +79,7 @@ public struct CarriedLimits: Codable, Equatable {
 
     static let defaultsKey = "carriedAcrossRestart"
 
-    /// Saved at quit; nothing to carry removes what an earlier quit saved.
+    /// Saved at a quit to open again; nothing to carry, or a plain Quit, removes what an earlier quit saved.
     public static func save(_ c: CarriedLimits) {
         guard !c.isEmpty, let data = try? JSONEncoder().encode(c) else { Trust.defaults.removeObject(forKey: defaultsKey); return }
         Trust.defaults.set(data, forKey: defaultsKey)

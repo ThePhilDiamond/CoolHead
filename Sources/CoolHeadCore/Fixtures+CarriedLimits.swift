@@ -1,8 +1,9 @@
 import Foundation
 
-/// Checks for what Cool Head carries across its own restart (CarriedLimits): each saved at quit, as Watcher.saveCarried
-/// does, every limit lifted, as quitting does, and put back by a new Watcher, as the next launch does, on child
-/// processes of the selftest's own; stored in a throwaway set, never the app's own settings.
+/// Checks for what Cool Head carries across its own restart (CarriedLimits): each saved at a quit to open again, as
+/// Watcher.beforeQuit does after an update sets `quittingToReopen`, every limit lifted, as quitting does, and put back by
+/// a new Watcher, as the next launch does, on child processes of the selftest's own; and nothing carried at a plain
+/// Quit. Stored in a throwaway set, never the app's own settings.
 extension Fixture {
     static func carriedLimitsSamples(_ now: Date) -> [(String, Card)] { [] }
 
@@ -26,9 +27,11 @@ extension Fixture {
             c.displaySubject = name; c.trustKey = trust; c.trustName = name
             return c
         }
-        /// Quitting: saved, then every limit lifted, as applicationWillTerminate does; then a new launch's Watcher.
+        /// Quitting to open again, as an update does: saved, as applicationWillTerminate does.
+        func quitToReopen(_ w: Watcher) { w.quittingToReopen = true; w.beforeQuit() }
+        /// Then every limit lifted, as applicationWillTerminate does; then a new launch's Watcher.
         func restart(_ w: Watcher, front: String? = nil, protects: ((pid_t) -> Protected.Reason?)? = nil) -> Watcher {
-            w.saveCarried()
+            quitToReopen(w)
             w.limiter.removeAll()
             let next = Watcher()
             if let protects { next.protects = protects }
@@ -96,7 +99,7 @@ extension Fixture {
             _ = v.limit(nostart, level: .slow)
             let slowedFirst = (Proc.schedulingPriority(pid) ?? 99) <= 4
             // and set back to full speed at quit, since nothing would undo it after
-            v.saveCarried()
+            quitToReopen(v)
             let unsaved = v.cooled.count == 1 && v.carriedNow().items.isEmpty && slowedFirst && (Proc.schedulingPriority(pid) ?? 0) > 4
             v.limiter.removeAll(); _ = v.setCooler(nostart, on: false)
             review.append(("carried-limit-other-process-not", none && ids && unsaved,
@@ -155,7 +158,7 @@ extension Fixture {
                 let lc2 = card(c, trust: rule)
                 _ = later.limit(lc2, level: .slow); later.addRule(lc2)
                 _ = later.cooledList.first { $0.rule == rule }.map { later.setEveryTime($0, false) }
-                later.saveCarried(); later.limiter.removeAll()
+                quitToReopen(later); later.limiter.removeAll()
                 Fixture.end(c)
             }
             let off = Watcher()
@@ -194,7 +197,7 @@ extension Fixture {
                 next.applyRules(ruled(c, fastRule), now)
                 _ = next.cooledList.first { $0.pid == c.processIdentifier }.map { next.speedUpForNow($0) }
                 let spedNow = next.carriedNow().spedUp.map(\.rule) == [fastRule]
-                next.saveCarried(); next.limiter.removeAll()
+                quitToReopen(next); next.limiter.removeAll()
                 Fixture.end(c)
                 let off = Watcher()
                 off.restoreCarried(CarriedLimits.take())
@@ -208,7 +211,7 @@ extension Fixture {
         } else { review.append(("carried-sped-up-for-now", false, "could not start child processes")) }
 
         // 6. the store: nothing to carry leaves nothing saved; what can't be read is dropped
-        Watcher().saveCarried()
+        quitToReopen(Watcher())
         let emptyNotSaved = Trust.defaults.object(forKey: CarriedLimits.defaultsKey) == nil
         Trust.defaults.set(Data("not carried".utf8), forKey: CarriedLimits.defaultsKey)
         let unreadable = CarriedLimits.take().isEmpty && Trust.defaults.object(forKey: CarriedLimits.defaultsKey) == nil
@@ -239,6 +242,41 @@ extension Fixture {
         let told = Watcher()
         told.restoreCarried(CarriedLimits.take())
         let said = told.notices.count == 1 && Watcher().notices.isEmpty
+
+        // 7. a plain Quit carries nothing, and removes what an earlier quit saved: a line set from a card and a process a
+        // This once rule slowed are set back to full speed, as nothing would undo them after; a stored rule's line keeps
+        // its background priority, as the rule slows it again at the next launch
+        let onceRule = "program:/Users/x/bin/carried-plain-once", keptRule = "program:/Users/x/bin/carried-plain-kept"
+        if let a = sleeper(), let b = sleeper(), let c = sleeper() {
+            var earlier = CarriedLimits()
+            earlier.items = [.init(key: "1-2.5", pid: 1, start: 2.5, name: "a", reportSubject: "a", since: now, before: nil, after: nil, trustKey: nil, level: nil)]
+            CarriedLimits.save(earlier)
+            let w = Watcher()
+            let la = card(a)
+            _ = w.limit(la, level: .slow)
+            let lb = card(b, trust: onceRule)
+            _ = w.limit(lb, level: .slow); w.addRule(lb)
+            _ = w.cooledList.first { $0.rule == onceRule }.map { w.setEveryTime($0, false) }
+            let lc = card(c, trust: keptRule)
+            _ = w.setCooler(lc, on: true); w.addRule(lc)
+            func slow(_ p: Process) -> Bool { (Proc.schedulingPriority(p.processIdentifier) ?? 99) <= 4 }
+            let slowedFirst = slow(a) && slow(b) && slow(c) && w.carriedNow().once.map(\.rule) == [onceRule]
+            w.beforeQuit()
+            w.limiter.removeAll()
+            let nothingSaved = Trust.defaults.object(forKey: CarriedLimits.defaultsKey) == nil
+            let fullSpeed = !slow(a) && !slow(b)
+            let keptSlowed = slow(c)
+            let next = Watcher()
+            next.restoreCarried(CarriedLimits.take())
+            let nothingBack = next.cooled.isEmpty && next.carriedNow().isEmpty && next.limiter.isEmpty
+            review.append(("carried-plain-quit-not", slowedFirst && nothingSaved && fullSpeed && keptSlowed && nothingBack,
+                           "all three slowed first \(slowedFirst); nothing saved, an earlier copy removed \(nothingSaved); "
+                           + "set from a card and This once at full speed \(fullSpeed); a stored rule's line still slowed \(keptSlowed); nothing back at launch \(nothingBack)"))
+            CoolerRules.remove(keptRule)
+            _ = setpriority(4, id_t(c.processIdentifier), 0)
+            for p in [a, b, c] { Fixture.end(p) }
+        } else { review.append(("carried-plain-quit-not", false, "could not start child processes")) }
+
         review.append(("carried-store", emptyNotSaved && unreadable && format && missingLists && oneBad && said,
                        "nothing to carry, nothing saved \(emptyNotSaved); unreadable dropped \(unreadable); today's format read \(format); a copy missing lists read \(missingLists); "
                        + "a bad entry left out, the rest read \(oneBad) (\(mixed.unread) unread); unreadable said in the panel \(said)"))

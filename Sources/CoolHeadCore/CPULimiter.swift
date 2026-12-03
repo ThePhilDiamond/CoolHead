@@ -11,7 +11,7 @@ import Foundation
 /// or it plays sound or downloads: it runs freely until then. Everything stopped is continued when a group is removed,
 /// when Cool Head quits (`removeAll`), and, after a crash, when Cool Head next starts (`recover`), since the processes
 /// limited are saved with their start times. A limit that no rule keeps is put back at the next launch, on the same
-/// processes, by the Watcher (CarriedLimits), which saves it just before `removeAll` at quit.
+/// processes, by the Watcher (CarriedLimits), which saves it just before `removeAll` when Cool Head quits to open again (an update).
 public final class CPULimiter {
     public struct Group {
         public var pids: Set<pid_t>
