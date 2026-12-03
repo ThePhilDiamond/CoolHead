@@ -113,30 +113,49 @@ struct WindScene: View {
         return (blades, Path(ellipseIn: CGRect(x: -h * 0.035, y: -h * 0.035, width: h * 0.07, height: h * 0.07)), h > 30 ? 0.7 : 0.5)
     }
 
-    /// A cloud's size in points, and its outline around its middle: a flat-bottomed heap of round puffs, the tallest a
+    /// A cloud's size in points, and its outline around its middle: a heap of round puffs on a scalloped belly, the tallest a
     /// little left of the middle.
     static func cloudSize(_ cl: WindRule.Cloud, height H: Double) -> CGSize { CGSize(width: cl.width * H, height: cl.width * H * WindRule.cloudDepth) }
-    static func cloudShape(_ size: CGSize) -> (body: Path, puffs: [CGRect], base: CGRect) {
-        let w = size.width, h = size.height, baseY = h * 0.5
-        // puffs as (center along the width, radius), both shares of the width, sitting on the flat base
-        let puffs = [(-0.34, 0.14), (-0.15, 0.22), (0.08, 0.25), (0.29, 0.17)].map { (x: Double, r: Double) -> CGRect in
-            let R = r * w, cy = baseY - R * 0.62; return CGRect(x: x * w - R, y: cy - R, width: 2 * R, height: 2 * R)
+    static func cloudShape(_ size: CGSize, seed: Int) -> (body: Path, puffs: [CGRect], base: CGRect) {
+        let w = size.width, h = size.height
+        var state = UInt64(truncatingIfNeeded: seed) &* 0x9E3779B97F4A7C15 | 1
+        func r() -> Double { state = state &* 6364136223846793005 &+ 1442695040888963407; return Double(state >> 11) / Double(1 << 53) }
+        // the tallest part off to one side, and the heap leaning down toward the other
+        let lean = r() < 0.5 ? -1.0 : 1.0, peak = lean * (0.08 + 0.14 * r())
+        // the belly: two long soft ovals overlapping at different heights and lengths, so the underside is gently uneven
+        // and rounds up at each end, never level and never in even scallops
+        let bellies = [CGRect(x: w * (-0.47 + 0.04 * r()), y: h * (0.12 + 0.05 * r()), width: w * (0.56 + 0.08 * r()), height: h * (0.30 + 0.04 * r())),
+                       CGRect(x: w * (-0.06 + 0.04 * r()), y: h * (0.08 + 0.06 * r()), width: w * (0.50 + 0.04 * r()), height: h * (0.31 + 0.05 * r()))]
+        // the puffs along the top, unequal and unevenly spaced, larger toward the peak
+        let n = 5 + Int(r() * 2)
+        var puffs: [CGRect] = []
+        for i in 0..<n {
+            let x = -0.36 + 0.72 * Double(i) / Double(n - 1) + 0.05 * (r() - 0.5)
+            let R = min(0.205, (0.08 + 0.13 * exp(-pow((x - peak) / 0.3, 2))) * (0.85 + 0.3 * r())) * w
+            let cy = h * (0.28 + 0.06 * r()) - R * 0.55
+            puffs.append(CGRect(x: x * w - R, y: cy - R, width: 2 * R, height: 2 * R))
         }
-        let base = CGRect(x: -w * 0.47, y: baseY - h * 0.42, width: w * 0.94, height: h * 0.42)
-        var body = Path()
-        for p in puffs { body.addEllipse(in: p) }
-        body.addRoundedRect(in: base, cornerSize: CGSize(width: h * 0.2, height: h * 0.2))
-        // nothing below the flat base
-        var cut = Path(); cut.addRect(CGRect(x: -w, y: -h * 2, width: 2 * w, height: h * 2 + baseY)); return (body.intersection(cut), puffs, base)
+        var tops = Path(ellipseIn: puffs[0])
+        for p in puffs.dropFirst() { tops = tops.union(Path(ellipseIn: p)) }
+        // the puffs stop a little above the belly's lowest line, so nothing reaches below the picture
+        tops = tops.intersection(Path(CGRect(x: -w, y: -2 * h, width: 2 * w, height: 2 * h + h * 0.3)))
+        var body = tops
+        for b in bellies { body = body.union(Path(ellipseIn: b)) }
+        // where the pencil line stops: it runs over the puffs' tops only
+        let base = CGRect(x: -w * 0.5, y: h * 0.05, width: w, height: h * 0.45)
+        return (body, puffs, base)
     }
 
     /// A cloud drawn around its middle at the origin (the Canvas picture and the moving layer's image the same).
     static func drawCloud(_ g: GraphicsContext, _ cl: WindRule.Cloud, size: CGSize, k: Palette) {
-        let (body, puffs, base) = cloudShape(size), a = cl.near ? 1.0 : 0.6, h = size.height
+        let (body, puffs, base) = cloudShape(size, seed: Int(cl.start * 1000) + Int(cl.width * 100)), a = cl.near ? 1.0 : 0.6, h = size.height
         var soft = g; soft.addFilter(.blur(radius: max(0.6, h * 0.04)))
         soft.fill(body, with: .color(k.cloud.opacity((k.dark ? 0.5 : 0.92) * a)))
         var under = g; under.clip(to: body); under.addFilter(.blur(radius: max(1, h * 0.12)))
-        under.fill(body, with: .linearGradient(Gradient(colors: [k.far.opacity(0), k.far.opacity((k.dark ? 0.22 : 0.34) * a)]), startPoint: CGPoint(x: 0, y: -h * 0.3), endPoint: CGPoint(x: 0, y: h * 0.5)))
+        under.fill(body, with: .linearGradient(Gradient(colors: [k.far.opacity(0), k.far.opacity((k.dark ? 0.2 : 0.5) * a)]), startPoint: CGPoint(x: 0, y: -h * 0.2), endPoint: CGPoint(x: 0, y: h * 0.5)))
+        // a faint pencil line along the belly, so the underside reads against a pale sky without a hard edge
+        var belly = g; belly.clip(to: Path(CGRect(x: -h * 4, y: base.minY + h * 0.18, width: h * 8, height: h)))
+        belly.stroke(body, with: .color(k.cloudLine.opacity((k.dark ? 0.3 : 0.45) * a)), style: StrokeStyle(lineWidth: h > 20 ? 0.6 : 0.45, lineCap: .round, dash: [h * 0.5, h * 0.12]))
         // a pencil line over the tops of the puffs only: each puff's edge where no other puff or the base covers it
         for (i, p) in puffs.enumerated() {
             var o = g
@@ -165,18 +184,56 @@ struct WindScene: View {
     static func curlShows(_ i: Int, at t: Double) -> Double {
         WindRule.curlShows(WindRule.curls[i], at: t)
     }
-    /// A bird, its body at the center, its wings up by `flap`.
-    static func bird(flap: Double) -> Path {
-        var bird = Path(); bird.move(to: CGPoint(x: -6, y: -flap)); bird.addQuadCurve(to: .zero, control: CGPoint(x: -3, y: -flap - 1))
-        bird.addQuadCurve(to: CGPoint(x: 6, y: -flap), control: CGPoint(x: 3, y: -flap - 1))
-        return bird
+    /// A bird far off, as a filled shape around its body at the center: a small body and two wings that bend at the
+    /// wrist and taper to a point, the tips `flap` up (1) or down (below 0). In dark mode a bat: pointed ears, and each
+    /// wing's back edge scalloped between its fingers. Every flap is the same run of curves, so a layer's path can move
+    /// between them.
+    static func bird(flap f: Double, bat: Bool) -> Path {
+        let wy = -1.1 - 1.9 * f, ty = -0.4 - 3.8 * f
+        var p = Path()
+        if bat {
+            p.move(to: CGPoint(x: -1.1, y: -0.5)); p.addLine(to: CGPoint(x: -0.9, y: -2.1)); p.addLine(to: CGPoint(x: -0.3, y: -1.0))
+            p.addLine(to: CGPoint(x: 0.3, y: -1.0)); p.addLine(to: CGPoint(x: 0.9, y: -2.1)); p.addLine(to: CGPoint(x: 1.1, y: -0.5))
+        } else {
+            p.move(to: CGPoint(x: -0.9, y: -0.6)); p.addQuadCurve(to: CGPoint(x: 0.9, y: -0.6), control: CGPoint(x: 0, y: -1.3))
+        }
+        // the bird slim, like a gull far off; the bat rounder bodied
+        let bx = bat ? 1.2 : 0.7, by = bat ? 1.0 : 0.45, belly = bat ? 1.7 : 0.9, back = bat ? 2.2 : 0.8
+        for side in [1.0, -1.0] {
+            func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: side * x, y: y) }
+            if side > 0 {
+                // the leading edge out to the wrist and the tip, then the back edge home
+                p.addQuadCurve(to: pt(3.3, wy), control: pt(1.8, wy - 0.4)); p.addQuadCurve(to: pt(7.4, ty), control: pt(5.6, wy - 0.3))
+                if bat {
+                    p.addQuadCurve(to: pt(5.3, wy + 2.0), control: pt(6.0, wy + 0.8)); p.addQuadCurve(to: pt(3.0, wy + back), control: pt(4.2, wy + 1.2))
+                } else {
+                    p.addQuadCurve(to: pt(3.0, wy + back), control: pt(5.4, wy + 0.5))
+                }
+                p.addQuadCurve(to: pt(bx, by), control: pt(1.8, wy + back + 0.2))
+            } else {
+                p.addQuadCurve(to: pt(bx, by), control: pt(0, belly))
+                p.addQuadCurve(to: pt(3.0, wy + back), control: pt(1.8, wy + back + 0.2))
+                if bat {
+                    p.addQuadCurve(to: pt(5.3, wy + 2.0), control: pt(4.2, wy + 1.2)); p.addQuadCurve(to: pt(7.4, ty), control: pt(6.0, wy + 0.8))
+                } else {
+                    p.addQuadCurve(to: pt(7.4, ty), control: pt(5.4, wy + 0.5))
+                }
+                p.addQuadCurve(to: pt(3.3, wy), control: pt(5.6, wy - 0.3)); p.addQuadCurve(to: pt(bat ? 1.1 : 0.9, bat ? -0.5 : -0.6), control: pt(1.8, wy - 0.4))
+            }
+        }
+        p.closeSubpath()
+        return p
+    }
+    /// How a bird or bat is painted: filled in ink by day; by night a dark shape with a faint pale edge against the sky.
+    static func flierPaint(_ k: Palette) -> (fill: Color, edge: Color) {
+        k.dark ? (Color(white: 0.07).opacity(0.9), k.ink.opacity(0.45)) : (k.ink.opacity(0.8), k.ink.opacity(0.8))
     }
     /// Where bird `i` is at `t` seconds, gliding right and bobbing, and how high its wings are.
     static func birdCenter(_ i: Int, at t: Double, width W: Double, height H: Double) -> CGPoint {
         let u = WindRule.phase(t, period: WindRule.birdCross, start: Double(i) * 0.45)
         return CGPoint(x: u * (W + 40) - 20, y: H * (0.17 + 0.06 * Double(i)) + 2 * sin(2 * .pi * t / WindRule.birdBob + Double(i)))
     }
-    static func flap(_ i: Int, at t: Double) -> Double { 2.5 + 1.5 * sin(2 * .pi * t / WindRule.birdFlap + Double(i) * 2) }
+    static func flap(_ i: Int, at t: Double) -> Double { 0.25 + 0.75 * sin(2 * .pi * t / WindRule.birdFlap + Double(i) * 2) }
 
     /// The pines' sizes, the same every frame.
     struct Pines { var s: UInt64; mutating func next() -> Double { s = s &* 6364136223846793005 &+ 1442695040888963407; return Double(s >> 11) / Double(1 << 53) } }
@@ -324,7 +381,8 @@ struct WindScene: View {
             }
             for i in 0..<WindScene.birds {
                 let at = WindScene.birdCenter(i, at: t, width: W, height: H)
-                c.stroke(WindScene.bird(flap: WindScene.flap(i, at: t)).applying(CGAffineTransform(translationX: at.x, y: at.y)), with: .color(k.ink.opacity(0.85)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+                let shape = WindScene.bird(flap: WindScene.flap(i, at: t), bat: k.dark).applying(CGAffineTransform(translationX: at.x, y: at.y)), paint = WindScene.flierPaint(k)
+                c.fill(shape, with: .color(paint.fill)); c.stroke(shape, with: .color(paint.edge), style: StrokeStyle(lineWidth: 0.5, lineJoin: .round))
             }
         }
     }
@@ -402,7 +460,7 @@ struct WindLayers: LayerScene {
     /// period for it.
     func clouds(_ into: CALayer, near: Bool, k: WindScene.Palette, W: Double, H: Double, scale: CGFloat) {
         for cl in WindRule.clouds where cl.near == near {
-            let size = WindScene.cloudSize(cl, height: H), pad = 4.0, box = CGSize(width: size.width + 2 * pad, height: size.height + 2 * pad)
+            let size = WindScene.cloudSize(cl, height: H), pad = max(4.0, size.height * 0.2), box = CGSize(width: size.width + 2 * pad, height: size.height + 2 * pad)
             let l = SceneLayers.image(size: box, scale: scale) { c, s in var g = c; g.translateBy(x: s.width / 2, y: s.height / 2); WindScene.drawCloud(g, cl, size: size, k: k) }
             let from = cl.x * W, phase = cl.start * cl.period
             // at rest where the rule has it at the scene's start, so the first frame, before the animations take hold, agrees
@@ -432,8 +490,9 @@ struct WindLayers: LayerScene {
             // the bob and the flap, each sampled finely enough that straight lines between samples stay close to the curve
             let bob = CALayer(); bob.bounds = .zero; bob.position = CGPoint(x: 0, y: at.y)
             bob.add(SceneLayers.keys("position.y", period: WindRule.birdBob, values: (0...48).map { WindScene.birdCenter(i, at: Double($0) * WindRule.birdBob / 48, width: W, height: H).y }), forKey: "bob")
-            let wing = SceneLayers.shape(WindScene.bird(flap: WindScene.flap(i, at: 0)), stroke: k.ink.opacity(0.85), width: 1.2)
-            wing.add(SceneLayers.keys("path", period: WindRule.birdFlap, values: (0...24).map { WindScene.bird(flap: WindScene.flap(i, at: Double($0) * WindRule.birdFlap / 24)).cgPath }), forKey: "flap")
+            let paint = WindScene.flierPaint(k)
+            let wing = SceneLayers.shape(WindScene.bird(flap: WindScene.flap(i, at: 0), bat: k.dark), fill: paint.fill, stroke: paint.edge, width: 0.5)
+            wing.add(SceneLayers.keys("path", period: WindRule.birdFlap, values: (0...24).map { WindScene.bird(flap: WindScene.flap(i, at: Double($0) * WindRule.birdFlap / 24), bat: k.dark).cgPath }), forKey: "flap")
             bob.addSublayer(wing); across.addSublayer(bob); into.addSublayer(across)
         }
     }
