@@ -39,18 +39,18 @@ extension Fixture {
         // the edge as drawn: a badge-sized circle in each level's color with its edge inside, at 1x and 2x on the light
         // menu bar's gray, off the pixel grid by half a point as the menu bar's badge is; along 72 rays from its middle,
         // the darkest pixel must reach 3:1 against the gray, so the edge holds all the way round
-        func drawn(_ level: Watcher.Level, scale: Int) -> (least: Double, sawOnePixel: Bool) {
+        func drawn(_ level: Watcher.Level, scale: Int) -> (least: Double, sawOnePixel: Bool, cutGap: Bool) {
             let px = 10 * scale, gray: UInt32 = 0xEDEDED
             guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,
                                              hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-                  let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return (0, false) }
+                  let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return (0, false, false) }
             NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = ctx
             ctx.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))     // points to pixels, as on a 1x or 2x display
-            let onePixel = IconInk.drawingOnePixelPoints
+            let onePixel = IconInk.drawingOnePixelPoints, gapHere = IconInk.cutsDropGapHere
             IconInk.color(gray).setFill(); NSRect(x: 0, y: 0, width: 10, height: 10).fill()
             let badge = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 6.5, height: 6.5))
             IconInk.badgeColor(level).setFill(); badge.fill()
-            IconInk.strokeInside(badge, color: IconInk.color(IconInk.edgeOnLight(level, onePixelPoints: onePixel)))
+            IconInk.strokeInside(badge, color: IconInk.color(IconInk.edgeOnLightHere(level)))     // as the menu bar icon draws it
             NSGraphicsContext.restoreGraphicsState()
             func hex(_ c: NSColor) -> UInt32 {
                 let c = c.usingColorSpace(.sRGB) ?? c
@@ -72,15 +72,15 @@ extension Fixture {
                 }
                 least = min(least, IconInk.contrast(darkest, gray))
             }
-            return (least, onePixel)
+            return (least, onePixel, gapHere)
         }
         var drawnLeast = Double.infinity, sizeRight = true
         for (level, name) in levels {
             for scale in [1, 2] {
-                let (r, onePixel) = drawn(level, scale: scale)
+                let (r, onePixel, gap) = drawn(level, scale: scale)
                 drawnLeast = min(drawnLeast, r)
                 if r < 3 { low.append("drawn \(name) edge \(String(format: "%.2f", r)):1 at \(scale)x") }
-                if onePixel != (scale == 1) { sizeRight = false }
+                if onePixel != (scale == 1) || gap != (scale == 2) { sizeRight = false }     // the gap only above 1x
             }
         }
         if !sizeRight { low.append("a drawing at 1x and 2x not told apart") }

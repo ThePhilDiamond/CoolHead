@@ -5,7 +5,7 @@ import AppKit
 /// that icons need (docs/BRAND.md), so in the light look each badge keeps its color and gets a firm edge in a dark shade
 /// of it, the flame gets a dark red edge, and the drops a deeper blue. Each edge is drawn inside its shape, so it never
 /// reaches past the shape (the icon's 20 by 18 bounds, and the ring cleared around the badge, stay as they were) and on a
-/// 1x display it covers a whole pixel. The dark look already passes and is unchanged. Colors are sRGB, 0xRRGGBB.
+/// 1x display, where a point is one pixel, it takes a deeper shade (edgeOnLightAt1x). The dark look already passes and is unchanged. Colors are sRGB, 0xRRGGBB.
 public enum IconInk {
     /// The drops and puddle in the dark look, and in the light look.
     public static let ice: UInt32 = 0x59B8FF
@@ -32,11 +32,14 @@ public enum IconInk {
         switch level { case .good: return 0x0B3D18; case .warning: return 0x3D2900; case .issue: return 0x5C0F0A }
     }
     public static let flameEdgeOnLightAt1x: UInt32 = 0x5C0F0A
-    /// The badge's edge and the flame's edge for the pixels it's drawn in.
-    public static func edgeOnLight(_ level: Watcher.Level, onePixelPoints: Bool) -> UInt32 {
-        onePixelPoints ? edgeOnLightAt1x(level) : edgeOnLight(level)
+    /// The badge's edge and the flame's edge for the drawing under way, chosen from its own pixels as it draws: the menu
+    /// bar icon draws with these, and the selftest draws with them too, so the choice can't come apart from what it checks.
+    public static func edgeOnLightHere(_ level: Watcher.Level) -> UInt32 {
+        drawingOnePixelPoints ? edgeOnLightAt1x(level) : edgeOnLight(level)
     }
-    public static func flameEdgeOnLight(onePixelPoints: Bool) -> UInt32 { onePixelPoints ? flameEdgeOnLightAt1x : flameEdgeOnLight }
+    public static var flameEdgeOnLightHere: UInt32 { drawingOnePixelPoints ? flameEdgeOnLightAt1x : flameEdgeOnLight }
+    /// Whether the drawing under way cuts the gap around the drops (see dropGap).
+    public static var cutsDropGapHere: Bool { !drawingOnePixelPoints }
     /// Whether the current drawing puts one pixel or fewer on each point: a 1x display, or a picture drawn at 1x. Checked
     /// as it draws, since an icon is drawn again for each display it's shown on.
     public static var drawingOnePixelPoints: Bool {

@@ -426,7 +426,7 @@ enum MenuIcon {
         NSGradient(colors: [NSColor.systemRed, NSColor.systemOrange, NSColor(srgbRed: 1, green: 0.78, blue: 0.2, alpha: 1)])!.draw(in: f, angle: 90)
         // in the light look the flame's yellow top was 1.3:1, so it gets a dark red edge, deeper at 1x (see IconInk)
         if drawingLight {
-            IconInk.strokeInside(f, color: ink(IconInk.flameEdgeOnLight(onePixelPoints: IconInk.drawingOnePixelPoints)), width: 1.0)
+            IconInk.strokeInside(f, color: ink(IconInk.flameEdgeOnLightHere), width: 1.0)
         }
         flake(center: NSPoint(x: 10, y: 6.6), r: 4.3, color: .white, width: 1.1)
     }
@@ -481,11 +481,11 @@ enum MenuIcon {
     /// IconInk.dropGap); the gap clears what's already drawn, the arms, as the badge's ring does.
     static func drips(_ drops: [(NSPoint, CGFloat)], puddle: NSRect) {
         let shapes = drops.map { drop(at: $0.0, size: $0.1) } + [NSBezierPath(ovalIn: puddle)]
-        if !IconInk.drawingOnePixelPoints {
+        if IconInk.cutsDropGapHere {
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current?.compositingOperation = .clear
             for shape in shapes {
-                let around = shape.copy() as! NSBezierPath
+                guard let around = shape.copy() as? NSBezierPath else { continue }
                 around.lineWidth = IconInk.dropGap * 2; around.lineJoinStyle = .round
                 around.fill(); around.stroke()
             }
@@ -554,7 +554,7 @@ extension NSBezierPath {
         if MenuIcon.drawingLight {
             // in the light look a firm edge in a dark shade of the badge's own color carries the contrast (the yellow
             // alone was 1.4:1), so the color still says the level; a deeper shade at 1x (see IconInk)
-            IconInk.strokeInside(self, color: MenuIcon.ink(IconInk.edgeOnLight(level, onePixelPoints: IconInk.drawingOnePixelPoints)))
+            IconInk.strokeInside(self, color: MenuIcon.ink(IconInk.edgeOnLightHere(level)))
         } else {
             // a fine dark edge, as before, in the dark look, where the colors already stand out
             NSColor.black.withAlphaComponent(0.45).setStroke(); lineWidth = 0.6; stroke()
