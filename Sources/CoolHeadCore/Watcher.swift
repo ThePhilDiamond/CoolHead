@@ -1337,13 +1337,14 @@ public final class Watcher {
 
     /// At launch (on the main thread, after the app in front is known): puts back what the last quit saved, only on the
     /// same processes. A line set from a card runs cooler again, and is held to its limit, with the app in front left
-    /// free as the next sample would; one macOS won't slow now (the protected list) isn't put back. A rule switched to
-    /// This once, or sped up for now, keeps only the processes still running, and ends now if none is; the next sample
+    /// free as the next sample would; one on the protected list now isn't put back, and is set back to full speed, since
+    /// the background priority it had kept through the quit would otherwise stay with no line to undo it. A rule switched
+    /// to This once, or sped up for now, keeps only the processes still running, and ends now if none is; the next sample
     /// slows what the rule covers, as before the restart.
     func restoreCarried(_ c: CarriedLimits) {
         var items = 0, once = 0, fast = 0
         for i in c.items where CarriedLimits.same(i.pid, start: i.start) {
-            guard setBackground(i.pid, true) else { continue }
+            guard setBackground(i.pid, true) else { _ = setBackground(i.pid, false); continue }
             let level = i.level.flatMap(CPUCap.Level.init(stored:))
             cooled[i.key] = CooledItem(key: i.key, pid: i.pid, start: Date(timeIntervalSince1970: i.start), name: i.name,
                                        reportSubject: i.reportSubject, since: i.since, before: i.before, after: i.after,

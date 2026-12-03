@@ -78,7 +78,9 @@ extension Fixture {
             let w = Watcher()
             w.restoreCarried(c)
             let none = w.cooled.isEmpty && w.limiter.isEmpty
+            // an id matches only as the samples after the restart would match it: exactly
             let ids = !CarriedLimits.running("\(pid)-0") && !CarriedLimits.running("\(pid)-\(start - 100)") && CarriedLimits.running("\(pid)-\(start)")
+                && !CarriedLimits.running("\(pid)-\(start + 0.5)")
             // a line with no start time (a card that had none) isn't saved at all
             var nostart = card(a); nostart.start = nil
             let v = Watcher()
@@ -99,14 +101,15 @@ extension Fixture {
             _ = w.limit(lc, level: .slow)
             let pid = a.processIdentifier
             let refused = restart(w, protects: { $0 == pid ? .macOS : Protected.reason(pid: $0) })
-            let notBack = refused.cooled[key] == nil && refused.limiter.snapshot[key] == nil
+            // and set back to full speed: it kept background priority (4) through the quit, with no line left to undo it
+            let notBack = refused.cooled[key] == nil && refused.limiter.snapshot[key] == nil && (Proc.schedulingPriority(pid) ?? 0) > 4
             // the refused restart put nothing back, so set it again for the next one, with nothing protected
             refused.protects = { Protected.reason(pid: $0) }
             _ = refused.limit(lc, level: .slow)
             let front = restart(refused, front: app)
             let free = front.limiter.snapshot[key].map { $0.held && $0.level == .slow } ?? false
             review.append(("carried-limit-protected-and-front", notBack && free,
-                           "protected now: not put back \(notBack); in front: back at its limit and running freely \(free)"))
+                           "protected now: not put back, and at full speed \(notBack); in front: back at its limit and running freely \(free)"))
             front.limiter.removeAll(); _ = front.setCooler(lc, on: false)
             Fixture.end(a)
         } else { review.append(("carried-limit-protected-and-front", false, "could not start a child process")) }
@@ -171,8 +174,23 @@ extension Fixture {
             Fixture.end(a)
             next.applyRules(ruled(b, fastRule), now)
             let nextSlowed = next.cooled.values.contains { $0.pid == b.processIdentifier && $0.rule == fastRule } && next.carriedNow().spedUp.isEmpty
-            review.append(("carried-sped-up-for-now", stillFast && nextSlowed,
-                           "still at full speed after the restart \(stillFast); once it quit, the next one slowed by the rule \(nextSlowed)"))
+            // sped up for now, then it quit while Cool Head was off: not back even before the first sample (b ends first,
+            // as Speed up for now also keeps every line the rule has, and b's would otherwise still be running)
+            Fixture.end(b)
+            var quitWhileOff = false
+            if let c = sleeper() {
+                next.applyRules(ruled(c, fastRule), now)
+                _ = next.cooledList.first { $0.pid == c.processIdentifier }.map { next.speedUpForNow($0) }
+                let spedNow = next.carriedNow().spedUp.map(\.rule) == [fastRule]
+                next.saveCarried(); next.limiter.removeAll()
+                Fixture.end(c)
+                let off = Watcher()
+                off.restoreCarried(CarriedLimits.take())
+                quitWhileOff = spedNow && off.carriedNow().spedUp.isEmpty
+            }
+            review.append(("carried-sped-up-for-now", stillFast && nextSlowed && quitWhileOff,
+                           "still at full speed after the restart \(stillFast); once it quit, the next one slowed by the rule \(nextSlowed); "
+                           + "quit while Cool Head was off: not back \(quitWhileOff)"))
             next.removeRule(key: fastRule)
             Fixture.end(b)
         } else { review.append(("carried-sped-up-for-now", false, "could not start child processes")) }
@@ -182,7 +200,25 @@ extension Fixture {
         let emptyNotSaved = Trust.defaults.object(forKey: CarriedLimits.defaultsKey) == nil
         Trust.defaults.set(Data("not carried".utf8), forKey: CarriedLimits.defaultsKey)
         let unreadable = CarriedLimits.take().isEmpty && Trust.defaults.object(forKey: CarriedLimits.defaultsKey) == nil
-        review.append(("carried-store", emptyNotSaved && unreadable, "nothing to carry, nothing saved \(emptyNotSaved); unreadable dropped \(unreadable)"))
+        // today's format, written out by hand, as the next update will read it: a change that stops it reading fails here.
+        // Dates are seconds since 1 January 2001, JSONEncoder's own; a field left out (before, after, dates) is optional.
+        let today = #"""
+        {"items":[{"key":"123-1764700000.5","pid":123,"start":1764700000.5,"name":"Huddle","reportSubject":"Huddle","since":786400000,"trustKey":"app:com.example.huddle","level":"slow"}],
+         "once":[{"rule":"program:/Users/x/bin/once","name":"once","level":"easy","running":["456-1764700001.25"]}],
+         "spedUp":[{"rule":"program:/Users/x/bin/fast","running":["789-1764700002"],"at":786400100}]}
+        """#
+        Trust.defaults.set(Data(today.utf8), forKey: CarriedLimits.defaultsKey)
+        let read = CarriedLimits.take()
+        let format = read.items.first.map { $0.pid == 123 && $0.start == 1764700000.5 && $0.level == "slow" && $0.since == Date(timeIntervalSinceReferenceDate: 786400000)
+                                                && $0.before == nil && $0.trustKey == "app:com.example.huddle" } == true
+            && read.once.first.map { $0.level == "easy" && $0.running == ["456-1764700001.25"] && $0.dates == nil } == true
+            && read.spedUp.first.map { $0.at == Date(timeIntervalSinceReferenceDate: 786400100) } == true
+        // a copy missing whole lists reads as having none of them, rather than being dropped
+        Trust.defaults.set(Data(#"{"items":[{"key":"1-2.5","pid":1,"start":2.5,"name":"a","reportSubject":"a","since":0}]}"#.utf8), forKey: CarriedLimits.defaultsKey)
+        let partial = CarriedLimits.take()
+        let missingLists = partial.items.count == 1 && partial.once.isEmpty && partial.spedUp.isEmpty
+        review.append(("carried-store", emptyNotSaved && unreadable && format && missingLists,
+                       "nothing to carry, nothing saved \(emptyNotSaved); unreadable dropped \(unreadable); today's format read \(format); a copy missing lists read \(missingLists)"))
         return review
     }
 }

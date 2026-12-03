@@ -50,6 +50,15 @@ public struct CarriedLimits: Codable, Equatable {
     public var spedUp: [SpedUp] = []
 
     public init() {}
+    /// Read leniently, as an update reads what the version before it saved: a list missing from the saved copy is
+    /// empty, rather than the whole copy dropped. A field added later must be optional, so an older copy still reads
+    /// (the selftest decodes a copy in today's format, written out by hand, to hold this format to it).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        items = try c.decodeIfPresent([Item].self, forKey: .items) ?? []
+        once = try c.decodeIfPresent([Once].self, forKey: .once) ?? []
+        spedUp = try c.decodeIfPresent([SpedUp].self, forKey: .spedUp) ?? []
+    }
     public var isEmpty: Bool { items.isEmpty && once.isEmpty && spedUp.isEmpty }
 
     static let defaultsKey = "carriedAcrossRestart"
@@ -74,11 +83,11 @@ public struct CarriedLimits: Codable, Equatable {
         return abs(b.start.timeIntervalSince1970 - start) < 1
     }
 
-    /// Whether the process a Watcher.Ruled id ("number-start time") names is still running. An id that doesn't read as
-    /// one, or one with no start time ("number-0"), is never taken for a running process.
+    /// Whether the process a Watcher.Ruled id ("number-start time") names is still running: the id that process has now,
+    /// written as Watcher.Ruled writes it, is this one exactly, as the samples after the restart compare it (applyRules).
+    /// An id that doesn't read as one, or one with no start time ("number-0"), is never taken for a running process.
     static func running(_ id: String) -> Bool {
-        guard let dash = id.firstIndex(of: "-"), let pid = Int32(id[..<dash]), let start = Double(id[id.index(after: dash)...]), start > 0
-        else { return false }
-        return same(pid, start: start)
+        guard let dash = id.firstIndex(of: "-"), let pid = Int32(id[..<dash]), pid > 0, let b = Proc.bsd(pid) else { return false }
+        return Watcher.Ruled(pid: pid, start: b.start, key: "").id == id
     }
 }
