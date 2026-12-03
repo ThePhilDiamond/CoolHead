@@ -233,7 +233,7 @@ struct PanelView: View {
     /// Memory cleared while its card was open (Watcher.MemoryCleared); screenshots can show it with made-up words
     /// (COOLHEAD_SNAPSHOT_MEMORY_CLEARED=none, or used for an option used before it cleared).
     var memoryCleared: Watcher.MemoryCleared? {
-        switch ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_MEMORY_CLEARED"] {
+        switch Snapshot.env["COOLHEAD_SNAPSHOT_MEMORY_CLEARED"] {
         case "none": Watcher.MemoryCleared(at: Date(), before: nil)
         case "used": Watcher.MemoryCleared(at: Date(), before: "Folded 2 tab groups you have not used today and put 14 tabs in them to sleep.")
         default: watcher.memoryCleared
@@ -241,7 +241,7 @@ struct PanelView: View {
     }
     /// The welcome card, the first time, or in screenshots that ask for it (COOLHEAD_SNAPSHOT_WELCOME).
     var showsWelcome: Bool {
-        (!welcomed && !PanelView.limitedSnapshot) || ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_WELCOME"] != nil
+        (!welcomed && !PanelView.limitedSnapshot) || Snapshot.env["COOLHEAD_SNAPSHOT_WELCOME"] != nil
     }
 
     var toolOpen: Bool {
@@ -1907,7 +1907,7 @@ enum FrozenItem: Identifiable {
     /// For screenshots: COOLHEAD_SNAPSHOT_SAMPLES naming "every-time" shows made-up lines slowed just this once and by
     /// rules, so they can be seen without slowing anything on this Mac.
     static var everyTimeSamples: [FrozenItem] {
-        guard ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SAMPLES"]?.split(separator: "|").contains("every-time") ?? false else { return [] }
+        guard Snapshot.env["COOLHEAD_SNAPSHOT_SAMPLES"]?.split(separator: "|").contains("every-time") ?? false else { return [] }
         let at = Calendar.current.date(bySettingHour: 21, minute: 40, second: 0, of: Date()) ?? Date()
         func item(_ name: String, _ rule: String?) -> Watcher.CooledItem {
             Watcher.CooledItem(key: "sample-" + name, pid: 0, start: nil, name: name, reportSubject: "a sample", since: at, before: nil, after: nil, rule: rule)
@@ -1948,7 +1948,7 @@ enum FrozenItem: Identifiable {
     /// For screenshots: COOLHEAD_SNAPSHOT_SAMPLES naming "held-back" shows a made-up turned-off helper and a made-up
     /// folder left out of Time Machine, so the lines can be seen without changing anything on this Mac.
     static var heldBackSamples: Bool {
-        ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SAMPLES"]?.split(separator: "|").contains("held-back") ?? false
+        Snapshot.env["COOLHEAD_SNAPSHOT_SAMPLES"]?.split(separator: "|").contains("held-back") ?? false
     }
     static func name(_ path: String) -> String { (path as NSString).lastPathComponent }
     static func phrase(_ l: CPUCap.Level) -> String { CPUCap.phrase(l) }

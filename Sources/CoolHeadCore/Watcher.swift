@@ -108,7 +108,7 @@ public final class Watcher {
     @ObservationIgnored private var fullReadings = 0
     /// How long a program must be busy before it gets a card.
     static let busyMinute: TimeInterval = 60
-    /// Share of the whole Mac that Cool Head itself used over the last tick.
+    /// Share of the whole Mac that Cool Head itself used between the last two full samples, light ones between included (see `fullEvery`).
     public private(set) var overhead: Double = 0
     public private(set) var dismissed: Set<String> = []
     /// Cards put off until a time, by their cause (a process, or a Mac-wide condition).
@@ -126,14 +126,27 @@ public final class Watcher {
     public private(set) var panelSession = 0
     public func panelClosed() {
         showReport = false; panelSession += 1; notices = []; panelOpen = false; memoryCleared = nil; memoryNote = nil
+        queue.async { [self] in panelSeen = false }
         if let t = panelTask { Overhead.Tasks.shared.end(t); panelTask = nil }
     }
     /// Whether the panel is open now, so memory clearing is said only to someone who saw its card go.
     public private(set) var panelOpen = false
+    /// The panel opening: samples are full while it's open, and one is taken now if the last full one is older than
+    /// `interval`, so the panel never shows older figures than it did before calm samples.
     public func panelOpened() {
         panelOpen = true
         // the panel open is set aside by Cool Head's watch of itself, like a task: even opened and closed between readings
         if panelTask == nil { panelTask = Overhead.Tasks.shared.begin("its panel was open", window: true) }
+        queue.async { [self] in panelSeen = true; freshenForPanel() }
+    }
+    /// A full sample for the open panel when the last is older than `interval`: now, or once half an interval has passed
+    /// since the last sample of any kind, so no program's rate is taken over a moment (a short burst would read as busy).
+    private func freshenForPanel() {
+        guard timer != nil, panelSeen, let l = lastFull, let t = lastTick else { return }
+        let at = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        guard Double(at &- l.awake) / 1e9 >= interval else { return }
+        let wait = interval / 2 - Double(at &- t) / 1e9
+        if wait <= 0 { tick() } else { queue.asyncAfter(deadline: .now() + wait) { [self] in freshenForPanel() } }
     }
     /// The panel's mark among Cool Head's tasks while it is open (see Overhead.Tasks); main thread only.
     @ObservationIgnored private var panelTask: Int?
@@ -296,6 +309,111 @@ public final class Watcher {
     @ObservationIgnored public var onPublish: (() -> Void)?
 
     @ObservationIgnored public var interval: TimeInterval = 10
+
+    // MARK: - Calm samples
+
+    /// While nothing could need a card, a sample is light: it measures every program Cool Head can read, the graphics
+    /// chip, heat, memory, and the whole chip's load, which costs about 5 ms, and stops there. A full sample also runs ps
+    /// for the programs Cool Head can't read and for stuck ones, asks which apps aren't responding, makes the cards, and
+    /// hands them to the app, whose panel and icon update; that's most of Cool Head's idle work. A full sample comes the
+    /// moment a light one sees a reason (`fullSampleReason`), in the same sample, so a busy program, heat, or tight
+    /// memory is seen exactly as soon as before; and at least every `fullEvery` seconds whatever it sees.
+    static let fullEvery: TimeInterval = 30
+    /// A full sample is due this much short of `fullEvery`: the timer fires up to 2 s after each sample's time (its
+    /// leeway), so samples come 8 to 12 s apart, and the third after a full one may come after only 28 s; due from 25 s,
+    /// the third is always full and the second never is, so full samples stay at most about 30 s apart.
+    static let dueSlack: TimeInterval = 5
+    /// From this share of a core or of the graphics chip, a program could become busy (the quiet level, `GPU.quietShare`
+    /// and a quarter core, see `tick`), so the samples are full.
+    static let calmShare = 0.25
+
+    /// What a sample saw before deciding whether to be full. Everything here is read on the sampling queue.
+    struct CalmCheck {
+        /// No usage measured yet: the first sample, or one after the Mac's clock went back.
+        var first = false
+        /// Seconds since the last full sample, in the Mac's awake time, and by its clock (a sleep stops the first).
+        var sinceFull: TimeInterval = .infinity
+        var clockSinceFull: TimeInterval = .infinity
+        /// The most any program but Cool Head used, of a core and of the graphics chip, and whether any is busy already.
+        var busiestCores = 0.0
+        var busiestGPU = 0.0
+        var anyBusy = false
+        /// The whole chip's load, in cores, less what the programs Cool Head can read used over the same time: what other
+        /// users' programs (macOS's own, run as root or as their own users) used, which only ps can say by program.
+        var unreadCores = 0.0
+        var warm = false
+        var memoryTight = false
+        /// Anything Cool Head holds back: running cooler, limited, paused, tools running cooler.
+        var holding = false
+        /// A stuck program being timed (see `hangCards`).
+        var stuckTimed = false
+        /// A card on the panel, the panel open, the first look, or a sync reminder still to come.
+        var showing = false
+        /// A program covered by an Always cooler rule started or ended since the last full sample.
+        var ruledChanged = false
+        /// Programs queued for the chip long enough for its card (`MacState.heldQueue`), however little each one uses.
+        var queued = false
+        /// The whole chip's load couldn't be read this sample (the first reading, one after a gap, a failed read, or no
+        /// count of cores), so load only ps can place can't be ruled out.
+        var loadUnknown = false
+        /// The battery's heat level, charging, or power changed since the last full sample (the battery-heat card, the
+        /// charging cards, and the icon follow them).
+        var powerChanged = false
+        /// COOLHEAD_HANG_SECONDS is set: a test of the hang cards, whose seconds are shorter than a full sample's spacing.
+        var hangTest = false
+    }
+
+    /// The load part of a calm check: the most any program but Cool Head (`me`) used of a core and of the graphics chip,
+    /// by its smoothed figure or this sample's own, whether any is busy, and the whole chip's load in cores (`chipShare`
+    /// of `cores`) less `readCores`, what the programs Cool Head can read used this sample. `gpuTimes` are this sample's
+    /// graphics-chip times, set against each track's from the sample before. Static, so the selftest runs it.
+    static func measureLoad(_ c: inout CalmCheck, tracks: [pid_t: Track], me: pid_t, gpuTimes: [pid_t: UInt64], dt: TimeInterval,
+                            chipShare: Double?, cores: Int, readCores: Double) {
+        for (pid, tr) in tracks where pid != me {
+            c.busiestCores = max(c.busiestCores, tr.cores)
+            if tr.busySince != nil { c.anyBusy = true }
+            let g = gpuTimes[pid].flatMap { t in tr.gpuTime.map { dt > 0 ? GPU.share(from: $0, to: t, seconds: dt) : 0 } } ?? 0
+            c.busiestGPU = max(c.busiestGPU, g, tr.gpu)
+        }
+        if let share = chipShare, cores > 0 { c.unreadCores = share * Double(cores) - readCores } else { c.loadUnknown = true }
+    }
+
+    /// Why this sample is full, or nil for a light one (see `fullEvery`). Static, so the selftest checks each reason.
+    static func fullSampleReason(_ c: CalmCheck) -> String? {
+        if c.first { return "first" }
+        if c.showing { return "showing" }
+        if c.holding { return "holding" }
+        if c.stuckTimed { return "stuck" }
+        if c.warm { return "warm" }
+        if c.memoryTight { return "memory" }
+        if c.anyBusy || c.busiestCores >= calmShare || c.busiestGPU >= calmShare { return "busy" }
+        if c.queued { return "queued" }
+        if c.unreadCores >= calmShare { return "unread" }
+        if c.loadUnknown { return "unknown" }
+        if c.ruledChanged { return "ruled" }
+        if c.powerChanged { return "power" }
+        if c.hangTest { return "test" }
+        // a clock set back counts as due, so a full sample is never put off by it
+        let due = fullEvery - dueSlack
+        if c.sinceFull >= due || c.clockSinceFull >= due || c.clockSinceFull < 0 { return "due" }
+        return nil
+    }
+
+    /// When the last full sample was taken, in awake time and by the clock; on the sampling queue.
+    @ObservationIgnored private var lastFull: (awake: UInt64, clock: Date)?
+    /// The rule processes seen at the last full sample, by process and start, so a new one makes the next sample full.
+    @ObservationIgnored private var ruledAtFull: Set<String> = []
+    /// What the main thread showed after the last full sample, copied for the sampling queue: a card on the panel, the
+    /// first look, a sync reminder to come, a job paused or something a unit holds; and whether the panel is open, set at once when it opens or closes.
+    @ObservationIgnored private var shownSeen = (cards: false, firstLook: true, syncDue: false, paused: false)
+    @ObservationIgnored private var panelSeen = false
+    /// The battery's heat level, charging, and power at the last full sample (see `CalmCheck.powerChanged`).
+    @ObservationIgnored private var powerAtFull: (heat: Int, charging: Bool, onPower: Bool)?
+    /// Cool Head's own CPU time and the awake time at the last full sample, so the figure each full sample publishes is
+    /// Cool Head's average since the one before, light samples included, not only the last 10 seconds.
+    @ObservationIgnored private var ownAtFull: (cpu: Double, awake: UInt64)?
+    /// The launch settings the sample reads, once: reading the environment copies all of it.
+    static let env = ProcessInfo.processInfo.environment
     @ObservationIgnored private var tracks: [pid_t: Track] = [:]
     /// When the last sample was taken, in the Mac's awake time: like the CPU time it divides, it stops while the Mac
     /// sleeps, so a rate after waking isn't spread over the whole sleep, and it never goes back, so a change of the
@@ -1239,7 +1357,7 @@ public final class Watcher {
         ChipLoad.shared.sample(now: now)            // the chip's load: read here only, and shown by the dial from MacState
         let me = getpid()
         var seen = Set<pid_t>()
-        var own = 0.0, ownUsage: Proc.Usage?
+        var own = 0.0, readCores = 0.0, ownUsage: Proc.Usage?
         // what set the stretch since the reading before aside, taken beside Cool Head's own reading below: its tasks
         // (kept until a reading of Cool Head's own uses them, so none is lost if that reading fails), the first look
         // (over or not before this reading), and a CPU limit it holds
@@ -1257,6 +1375,7 @@ public final class Watcher {
                 let c = max(0, u.cpuSeconds - tr.cpu) / dt
                 tr.cores = tr.cores == 0 ? c : 0.5 * tr.cores + 0.5 * c
                 tr.lastWritten = u.diskWritten &- tr.written
+                readCores += c
                 if pid == me { own = c }
             }
             tr.cpu = u.cpuSeconds
@@ -1264,11 +1383,73 @@ public final class Watcher {
             tr.footprint = u.footprint
             tracks[pid] = tr
         }
+        let chip = GPU.reading()
+        var gpuTimes: [pid_t: UInt64] = [:]
+        for c in chip.connections.values { gpuTimes[c.pid, default: 0] &+= c.time }
+        var state = MacState.read()
+        state.chipLoad = ChipLoad.shared.value(now: now)
+        state.readyNow = ReadyQueue.shared.sample(now: now)
+        state.heldQueue = Watcher.holdQueue(state, &queueHold, now: now)
+        // for screenshots: COOLHEAD_SNAPSHOT_WARM shows the Mac as warm, so a card shows what it recommends then
+        if Watcher.env["COOLHEAD_SNAPSHOT_WARM"] != nil { state.thermal = "fair" }
+        // for screenshots and tests: COOLHEAD_TEST_MEMORY shows memory as tight, so the memory card and its options show
+        if Watcher.env["COOLHEAD_TEST_MEMORY"] != nil, state.memoryPressure == "normal" { state.memoryPressure = "warning" }
+        // memory moved to the disk over about the last 2 minutes, from the running count of swap-outs
+        if let pages = state.swapOutPages {
+            swapSamples.append((now, pages))
+            swapSamples.removeAll { now.timeIntervalSince($0.at) > 125 }
+            if let first = swapSamples.first, now.timeIntervalSince(first.at) >= 100, pages >= first.pages {
+                state.swappedOutMB = Double(pages - first.pages) * Double(getpagesize()) / 1_048_576
+            }
+        }
+        tightSince = state.memoryPressure == "warning" || state.memoryPressure == "critical" ? (tightSince ?? now) : nil
+        let ruled = ruledProcesses(readable, me: me)
+        // light or full (see `fullEvery`): from what the programs Cool Head can read used, the graphics chip, the whole
+        // chip's load, heat, memory, and what Cool Head itself shows and holds
+        var check = CalmCheck(first: dt <= 0)
+        if let l = lastFull {
+            check.sinceFull = Double(ticked &- l.awake) / 1e9
+            check.clockSinceFull = now.timeIntervalSince(l.clock)
+        }
+        Watcher.measureLoad(&check, tracks: tracks, me: me, gpuTimes: gpuTimes, dt: dt, chipShare: ChipLoad.shared.latest,
+                            cores: state.cores, readCores: readCores)
+        // as the cards judge them (macCards): heat, and memory tight by macOS's level or by heavy moves to the disk
+        check.warm = state.thermal != "nominal"
+        check.memoryTight = state.memoryLevel != nil || state.memoryPressure != "normal"
+        check.holding = !cooledSeen.isEmpty || !ownPauses.isEmpty || shownSeen.paused || !limiter.isEmpty || !ToolsCooler.shared.all.isEmpty
+        check.stuckTimed = !hangSince.isEmpty
+        check.showing = shownSeen.cards || shownSeen.firstLook || shownSeen.syncDue || panelSeen
+        let ruledNow = Set(ruled.map(\.id))
+        check.ruledChanged = ruledNow != ruledAtFull
+        check.queued = state.heldQueue != nil
+        let power = (heat: state.batteryTempC.map { HardwarePage.batteryHeatLevel($0, charging: state.charging) } ?? 0,
+                     charging: state.charging, onPower: state.onPower)
+        check.powerChanged = powerAtFull.map { $0 != power } ?? true
+        check.hangTest = Watcher.env["COOLHEAD_HANG_SECONDS"] != nil
+        let reason = Watcher.fullSampleReason(check), full = reason != nil
+        if Watcher.env["COOLHEAD_DEBUG"] != nil, !full {
+            FileHandle.standardError.write(String(format: "t+%ds tick light busiest %.2f graphics %.2f unread %.2f\n",
+                Int(ProcessInfo.processInfo.systemUptime - Watcher.launchUptime), check.busiestCores, check.busiestGPU, check.unreadCores).data(using: .utf8)!)
+        }
+        // Cool Head's own share since the last full sample, which this one publishes
+        var ownShare = own
+        if full, let c = ownUsage?.cpuSeconds {
+            if let o = ownAtFull, ticked &- o.awake > 0 { ownShare = max(0, c - o.cpu) / (Double(ticked &- o.awake) / 1e9) }
+            ownAtFull = (c, ticked)
+        }
+        if !full {
+            // light: the programs Cool Head can't read keep the figure ps last gave them, until the next full sample
+            for pid in unreadable where tracks[pid] != nil { seen.insert(pid) }
+        } else {
+            lastFull = (ticked, now)
+            ruledAtFull = ruledNow
+            powerAtFull = power
+        }
         // processes owned by other users (root, _mds_stores, _windowserver): macOS doesn't let us read their usage
         // directly, but ps can; its figure is a recent average, which is what a lasting load needs. The same run of ps
-        // gives every process's state, for the hang cards.
-        let table = Proc.psTable()
-        if !unreadable.isEmpty {
+        // gives every process's state, for the hang cards. Full samples only.
+        let table = full ? Proc.psTable() : [:]
+        if full && !unreadable.isEmpty {
             for pid in unreadable {
                 guard let pc = table[pid]?.cpu else { continue }
                 seen.insert(pid)
@@ -1279,9 +1460,6 @@ public final class Watcher {
         }
         tracks = tracks.filter { seen.contains($0.key) }
         // the graphics chip, for every process whoever owns it (macOS's WindowServer draws the screen as another user)
-        let chip = GPU.reading()
-        var gpuTimes: [pid_t: UInt64] = [:]
-        for c in chip.connections.values { gpuTimes[c.pid, default: 0] &+= c.time }
         for pid in Array(tracks.keys) {
             guard var tr = tracks[pid] else { continue }
             if let t = gpuTimes[pid] {
@@ -1296,34 +1474,9 @@ public final class Watcher {
             else if tr.cores < 0.25 && tr.gpu < GPU.quietShare { tr.busySince = nil }
             tracks[pid] = tr
         }
-        var state = MacState.read()
-        state.chipLoad = ChipLoad.shared.value(now: now)
-        state.readyNow = ReadyQueue.shared.sample(now: now)
-        state.heldQueue = Watcher.holdQueue(state, &queueHold, now: now)
-        // for screenshots: COOLHEAD_SNAPSHOT_WARM shows the Mac as warm, so a card shows what it recommends then
-        if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_WARM"] != nil { state.thermal = "fair" }
-        // for screenshots and tests: COOLHEAD_TEST_MEMORY shows memory as tight, so the memory card and its options show
-        if ProcessInfo.processInfo.environment["COOLHEAD_TEST_MEMORY"] != nil, state.memoryPressure == "normal" { state.memoryPressure = "warning" }
-        // memory moved to the disk over about the last 2 minutes, from the running count of swap-outs
-        if let pages = state.swapOutPages {
-            swapSamples.append((now, pages))
-            swapSamples.removeAll { now.timeIntervalSince($0.at) > 125 }
-            if let first = swapSamples.first, now.timeIntervalSince(first.at) >= 100, pages >= first.pages {
-                state.swappedOutMB = Double(pages - first.pages) * Double(getpagesize()) / 1_048_576
-            }
-        }
-        tightSince = state.memoryPressure == "warning" || state.memoryPressure == "critical" ? (tightSince ?? now) : nil
-        let ruled = ruledProcesses(readable, me: me)
-        // while anything is limited: what plays sound and what downloads, so a limited app runs freely meanwhile
-        if !limiter.isEmpty {
-            let playing = BusyWith.playingNow()
-            limitBusy = (playing, playing == nil ? BusyWith.soundOpenNow() : [], BusyWith.remember(BusyWith.readDownloads(now: now), in: limitBusy.samples),
-                         BusyWith.recordingNow() ?? [])
-        }
-        let look = noteSample(dt: dt, busySince: Watcher.busySince(tracks, me: me), now: now)
-        // Cool Head's own figures, for its watch of itself: what set this stretch aside is known here (its tasks, the first
-        // look, a CPU limit it holds); a window open is known on the main thread
-        lookOver = lookOver || look.over
+        // Cool Head's own figures, for its watch of itself, at every sample, light or full: what set this stretch aside is
+        // known here (its tasks, the first look, a CPU limit it holds); a window open is known on the main thread. The
+        // first look is over before any light sample (it is a reason for a full one), so `lookWasOver` holds for those.
         if let u = ownUsage {
             let aside = ownAside + (lookWasOver ? [] : ["Cool Head took its first look after launch"])
             let asideCPU = limiting ? ["Cool Head held an app to a CPU limit you set"] : []
@@ -1332,6 +1485,15 @@ public final class Watcher {
             let time = Double(ticked) / 1_000_000_000
             DispatchQueue.main.async { [weak self] in self?.addSelf(time: time, usage: u, gpu: mine, aside: aside, asideCPU: asideCPU) }
         }
+        guard full else { return }
+        // while anything is limited: what plays sound and what downloads, so a limited app runs freely meanwhile
+        if !limiter.isEmpty {
+            let playing = BusyWith.playingNow()
+            limitBusy = (playing, playing == nil ? BusyWith.soundOpenNow() : [], BusyWith.remember(BusyWith.readDownloads(now: now), in: limitBusy.samples),
+                         BusyWith.recordingNow() ?? [])
+        }
+        let look = noteSample(dt: dt, busySince: Watcher.busySince(tracks, me: me), now: now)
+        lookOver = lookOver || look.over
         // the first sample measures no usage, but memory and heat are read at once: their cards show now, with no "nothing
         // is working hard" (explained: true), which can't be known yet
         guard dt > 0 else { publish(state, macCards(state, now: now, explained: true), own: 0, ruled: ruled, look: look); return }
@@ -1444,13 +1606,13 @@ public final class Watcher {
         live.removeAll { c in hung.contains { $0.pid == c.pid } }
         live += hung
         live += macCards(state, now: now, explained: explained)
-        if ProcessInfo.processInfo.environment["COOLHEAD_DEBUG"] != nil {
+        if Watcher.env["COOLHEAD_DEBUG"] != nil {
             let top = tracks.sorted { $0.value.cores > $1.value.cores }.prefix(3)
                 .map { "\($0.key):\(String(format: "%.2f", $0.value.cores)) gpu \(String(format: "%.2f", $0.value.gpu)) since \($0.value.busySince.map { Int(now.timeIntervalSince($0)) } ?? -1)s" }
-            FileHandle.standardError.write("t+\(Int(ProcessInfo.processInfo.systemUptime - Watcher.launchUptime))s tick busy=\(busy.count) cards=\(live.map { $0.card.headline.prefix(50) }) top=\(top)\n".data(using: .utf8)!)
+            FileHandle.standardError.write("t+\(Int(ProcessInfo.processInfo.systemUptime - Watcher.launchUptime))s tick full=\(reason ?? "") busy=\(busy.count) cards=\(live.map { $0.card.headline.prefix(50) }) top=\(top)\n".data(using: .utf8)!)
         }
 
-        publish(state, live, own: own / Double(max(1, state.cores)), ruled: ruled, look: look)
+        publish(state, live, own: ownShare / Double(max(1, state.cores)), ruled: ruled, look: look)
     }
 
     /// The cards the panel shows (not dismissed or waited on), each with its history: only these are counted in the card
@@ -1941,7 +2103,7 @@ public final class Watcher {
     /// since the first measurement and their minute isn't up; programs that get busy later are judged as at any time.
     /// Screenshots end it at once unless COOLHEAD_SNAPSHOT_FIRSTLOOK asks for it.
     func noteSample(dt: TimeInterval, busySince: [Date], now: Date,
-                    environment: [String: String] = ProcessInfo.processInfo.environment) -> (over: Bool, judging: Int) {
+                    environment: [String: String] = Watcher.env) -> (over: Bool, judging: Int) {
         if environment["COOLHEAD_SNAPSHOT"] != nil, environment["COOLHEAD_SNAPSHOT_FIRSTLOOK"] == nil { return (true, 0) }
         guard dt > 0 else { return (false, 0) }
         let first = firstMeasured ?? now
@@ -2120,6 +2282,12 @@ public final class Watcher {
         // each unit's step on this pass, then what the units hold now
         let lines = Units.pass(now: now)
         if lines != unitLines { unitLines = lines }
+        // for calm samples (fullSampleReason): what is on show, as the sampling queue reads it before the next sample; a
+        // sync reminder counts once it's due within a full sample's spacing, so it's said on time; and what a unit holds,
+        // so its step ends it on time
+        let shown = (cards: !cards.isEmpty, firstLook: firstLook, syncDue: syncPauses.contains { !$0.reminded && $0.until.timeIntervalSince(now) <= Watcher.fullEvery },
+                     paused: !pausedJobs.isEmpty || !unitLines.isEmpty)
+        queue.async { [self] in shownSeen = shown }
         onPublish?()
     }
 

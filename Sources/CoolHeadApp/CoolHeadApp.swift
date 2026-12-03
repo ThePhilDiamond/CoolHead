@@ -550,6 +550,9 @@ extension NSBezierPath {
 /// For screenshots and checks: after 25 seconds of watching, draws the panel in light and dark to PNG files and quits.
 /// COOLHEAD_SNAPSHOT=/path/prefix "Cool Head.app/Contents/MacOS/Cool Head"
 enum Snapshot {
+    /// Cool Head's environment, read once at launch: nothing changes it while Cool Head runs, and reading
+    /// ProcessInfo's copies the whole of it each time, which the panel did on every redraw for its screenshot settings.
+    static let env = ProcessInfo.processInfo.environment
     /// Behind the panel in a screenshot: the window's color, or nothing with COOLHEAD_SNAPSHOT_CLEAR=1, so the screenshot is
     /// see-through where the panel's glass would be, to lay over a picture of a desktop (screenshots can't capture glass).
     static let behind: AnyShapeStyle = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CLEAR"] == "1" ? AnyShapeStyle(Color.clear) : AnyShapeStyle(.background)
