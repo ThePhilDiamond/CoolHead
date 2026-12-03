@@ -40,6 +40,7 @@ public final class ChipLoad: @unchecked Sendable {
 
     private func record(_ t: [UInt32], now: Date) {
         guard t.count == 4 else { return }
+        latestShare = nil
         defer {
             last = (t, now)
             readings.removeAll { now.timeIntervalSince($0.at) > Self.window }
@@ -50,7 +51,14 @@ public final class ChipLoad: @unchecked Sendable {
         let busy = d[0] + d[1] + d[3], total = busy + d[2]
         guard total > 0 else { return }
         readings.append((now, busy, total))
+        latestShare = min(Double(busy) / Double(total), 1)
     }
+
+    /// The share of the chip in use between the reading before and the latest one, 0 to 1; nil when the latest reading
+    /// was only a baseline (the first, or one after a gap longer than the window). The Watcher's calm samples compare it
+    /// with what the programs it can read used over the same time (see `Watcher.fullSampleReason`).
+    public var latest: Double? { lock.lock(); defer { lock.unlock() }; return latestShare }
+    private var latestShare: Double?
 
     /// The share over the window, 0 to 1, weighted by time; nil with no reading in the window.
     public func value(now: Date = Date()) -> Double? {
