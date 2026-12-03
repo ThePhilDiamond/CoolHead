@@ -38,6 +38,8 @@ enum GoldenRanking {
     catalogue-displaylink-long · catalogue · unknown · → advice · advice, quit, lookup, share
     catalogue-local-ai-model · catalogue · working · → none · no options
     catalogue-local-ai-model-long · catalogue · unknown · → advice · advice, lookup, share
+    catalogue-time-machine · catalogue · working · → none · skip
+    catalogue-time-machine-long · catalogue · unknown · → lookup · lookup, skip, share
     memory-chrome-companion · - · unknown · → sleep · sleep, groups, restart, quit, duplicates, saver, tabmemory, extensions
     memory-chrome-companion-none-to-sleep · - · unknown · → none · groups, restart, quit, duplicates, saver, tabmemory, sleep, extensions
     memory-chrome-get-companion · - · unknown · → tabs · tabs, restart, quit, saver, tabmemory, extensions, groups, companion
@@ -84,7 +86,7 @@ enum GoldenRanking {
     macos-unknown-low-priority · unknown-service · working · → none · lookup
     macos-unknown-normal-priority · unknown-service · unknown · → none · lookup
     background-helper · job · unknown · → cooler · cooler, agent, lookup, share
-    time-machine-build · catalogue · working · → backup · backup
+    time-machine-build · catalogue · working · → backup · backup, skip
     memory-chrome · - · unknown · → tabs · tabs, restart, quit, saver, tabmemory
     memory-safari · - · unknown · → tabs · tabs, quit
     memory-edge · - · unknown · → tabs · tabs, restart, quit, saver

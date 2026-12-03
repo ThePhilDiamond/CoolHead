@@ -1,0 +1,1 @@
+- The Time Machine card, while a backup runs, offers Skip this backup, with the steps to skip it from Time Machine's own menu. Your latest changes are backed up at its next backup.

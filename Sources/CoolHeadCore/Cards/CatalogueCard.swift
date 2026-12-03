@@ -39,12 +39,23 @@ enum CatalogueCard: ProcessCard {
         ]
         if let f = advice[k.id] { c.optionFacts["advice"] = f }
         c.optionFacts["lookup"] = OptionFacts(helps: "may say why it's taking longer than usual")
+        if k.id == "time-machine" {
+            c.optionFacts["skip"] = OptionFacts(helps: "ends the backup's load now", cost: "your latest changes wait for Time Machine's next backup",
+                                                whyNot: "your latest changes would then wait for Time Machine's next backup")
+        }
         let quitCost = ["docker-vm": "every container stops", "displaylink": "your DisplayLink screens go dark until it's running again"]
         if let cost = quitCost[k.id], let app = e.quittableApp {
             c.optionFacts["quit"] = OptionFacts(helps: "ends \(app)'s load completely", cost: cost)
         }
         return c
     }
+
+    /// Time Machine's own Skip This Backup, as steps: Cool Head never stops a backup itself. Time Machine copies what
+    /// this backup would have at its next one, so nothing is lost; the menu item's name and Control Center's Show in
+    /// Menu Bar are macOS's own words (TimeMachine.menu and ControlCenterSettings.appex, macOS 26).
+    static let skipBackup = Fix.guide("skip", "Skip this backup", "This shows the steps. Your latest changes are backed up at Time Machine's next backup.", steps: [
+        "Click the Time Machine icon in the menu bar and choose \(Fmt.ui("Skip This Backup")).",
+        "If the icon is not there, choose \(Fmt.ui("Show in Menu Bar")) beside Time Machine in \(Fmt.path("System Settings", "Control Center")), then try again."])
 
     static func made(_ s: Situation) -> Card? {
         let e = s.e
@@ -61,6 +72,8 @@ enum CatalogueCard: ProcessCard {
             : updated.map { ["You updated to macOS \($0.version) \(BackgroundWork.ago($0.date, now: s.now)).", "Work like this usually continues for hours or days after an update."] }
                 ?? [k.usually + (k.endsOnItsOwn ? " It stops on its own." : "")]
         var fixes: [Fix] = feed.map { [$0.fix(recommended: true)] } ?? []
+        // a backup running now can be skipped from Time Machine's own menu, before waiting it out
+        let skip: [Fix] = k.id == "time-machine" && s.active ? [skipBackup] : []
         if long {
             if k.whenLong == "Search the web" { fixes.append(Card.lookUp(e.name, recommended: true)) }
             else {
@@ -82,9 +95,11 @@ enum CatalogueCard: ProcessCard {
                 }
                 fixes.append(Card.lookUp(e.name, recommended: false))
             }
+            fixes += skip
             fixes.append(Card.wait(until: nil, now: s.now, recommended: false))
             fixes.append(Card.share)
         } else {
+            fixes += skip
             fixes.append(Card.wait(until: nil, now: s.now, recommended: true))
         }
         if let bundle = e.quittableBundle, let app = e.quittableApp, k.risk != nil, k.whenLong.hasPrefix("Quit") || k.whenLong.hasPrefix("Restart") {
