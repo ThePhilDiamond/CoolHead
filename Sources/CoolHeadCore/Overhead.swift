@@ -118,8 +118,30 @@ public enum Overhead {
     /// so it is not counted), or a window opened from it, such as About. Reading the list of windows needs no permission;
     /// only their names would, and they are not read.
     public static func windowOpen(_ pids: Set<pid_t>) -> Bool {
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-        return list.contains { ($0[kCGWindowOwnerPID as String] as? Int32).map(pids.contains) ?? false }
+        onScreen().contains { counts($0, pids) }
+    }
+
+    /// Every window on screen, as the window list gives it.
+    public static func onScreen() -> [[String: Any]] {
+        CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    }
+
+    /// Whether a window counts as one of these processes' open windows: theirs, and not at the menu bar's own level, where
+    /// on some versions of macOS (15, on CI) the menu bar icon's window belongs to the app itself and is always there.
+    public static func counts(_ window: [String: Any], _ pids: Set<pid_t>) -> Bool {
+        guard let owner = window[kCGWindowOwnerPID as String] as? Int32, pids.contains(owner) else { return false }
+        return (window[kCGWindowLayer as String] as? Int).map { $0 != menuBarLevel } ?? true
+    }
+    static let menuBarLevel = Int(CGWindowLevelForKey(.statusWindow))
+
+    /// A process's windows on screen, one line each: its level, size, and whether it counts as open (for `coolhead
+    /// overhead --windows`, so a CI log shows what the watch saw).
+    public static func windowLines(_ pids: Set<pid_t>) -> [String] {
+        onScreen().filter { ($0[kCGWindowOwnerPID as String] as? Int32).map(pids.contains) ?? false }.map { w in
+            let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+            return "level \(w[kCGWindowLayer as String] as? Int ?? -1), \(b["Width"] ?? "?") by \(b["Height"] ?? "?") points: "
+                + (counts(w, pids) ? "counts as open" : "the menu bar icon, not counted")
+        }
     }
 
     // MARK: the watch
