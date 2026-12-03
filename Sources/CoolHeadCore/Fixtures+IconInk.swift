@@ -86,7 +86,7 @@ extension Fixture {
         if !sizeRight { low.append("a drawing at 1x and 2x not told apart") }
         let ok = low.isEmpty && shades == levels.count
         let detail = ok ? "every edge and the drops 3:1 or more on light (least \(String(format: "%.2f", least)):1); each badge's edge as drawn, at 1x and 2x, \(String(format: "%.2f", drawnLeast)):1 or more all the way round; each edge a darker shade of its badge, deeper at 1x"
-            : "under 3:1: \(low.joined(separator: ", ")); edges that are their badge's shade: \(shades) of \(levels.count)"
+            : (low.isEmpty ? "" : "under 3:1: \(low.joined(separator: ", ")); ") + "edges that are their badge's shade: \(shades) of \(levels.count)"
         return [("icon-ink-on-light", ok, detail)]
     }
 }
