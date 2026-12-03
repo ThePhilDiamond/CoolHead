@@ -42,31 +42,42 @@ public enum Whimsy {
             public let color: Int
             /// From the switch, rather than the rain.
             public let fromSwitch: Bool
+            /// Which piece it is, of `count`, whether or not the ones before it show yet: its own for its whole flight.
+            public let index: Int
         }
         /// Every piece showing `t` seconds after Whimsy was turned on, in a space `width` by `height` with the switch at
         /// (`width` − 18, `height` / 2). None before 0 or from `length` on.
         public static func pieces(at t: Double, width: Double, height: Double) -> [Piece] {
-            guard t >= 0, t < length else { return [] }
+            let all = flights(width: width, height: height)
+            return (0..<count).compactMap { piece($0, all[$0], at: t) }
+        }
+
+        /// Each piece's flight: where it starts, how it's thrown, when, how fast it spins, and its size.
+        public struct Flight: Sendable { public let fromSwitch: Bool; public let delay, x0, y0, vx, vy, spin, width, height: Double }
+        public static func flights(width: Double, height: Double) -> [Flight] {
             var seed: UInt64 = 0xC0FFEE
             func rnd() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double((seed >> 33) % 10_000) / 10_000 }
-            let fade = t > length - 0.6 ? (length - t) / 0.6 : 1
-            var out: [Piece] = []
-            for i in 0..<count {
+            return (0..<count).map { i in
                 let fromSwitch = i < burst
                 let angle = (-165 + 150 * rnd()) * .pi / 180, speed = 260 + 320 * rnd()
                 let delay = fromSwitch ? 0.0 : 0.1 + 0.9 * rnd()
                 let x0 = fromSwitch ? width - 18 : width * rnd(), y0 = fromSwitch ? height / 2 : -10.0
                 let vx = fromSwitch ? cos(angle) * speed : 20 * (rnd() - 0.5), vy = fromSwitch ? sin(angle) * speed : 30 * rnd()
                 let spin = 4 + 8 * rnd(), w = 4 + 2 * rnd(), h = 7 + 4 * rnd()
-                let u = t - delay
-                guard u > 0 else { continue }
-                // air slows each piece (k), gravity pulls it down (g): it rises, slows, and falls at a steady pace
-                let k = 2.4, g = 520.0, e = (1 - exp(-k * u)) / k
-                out.append(Piece(x: x0 + vx * e + 14 * sin(u * 5 + Double(i)), y: y0 + (vy - g / k) * e + g * u / k,
-                                 angle: spin * u, flip: cos(spin * u * 0.7), width: w, height: h, opacity: 0.95 * fade,
-                                 color: i % 6, fromSwitch: fromSwitch))
+                return Flight(fromSwitch: fromSwitch, delay: delay, x0: x0, y0: y0, vx: vx, vy: vy, spin: spin, width: w, height: h)
             }
-            return out
+        }
+        /// Piece `i` on its flight `f` at `t` seconds, or nil while it hasn't set off or once the confetti is gone.
+        public static func piece(_ i: Int, _ f: Flight, at t: Double) -> Piece? {
+            guard t >= 0, t < length else { return nil }
+            let u = t - f.delay
+            guard u > 0 else { return nil }
+            let fade = t > length - 0.6 ? (length - t) / 0.6 : 1
+            // air slows each piece (k), gravity pulls it down (g): it rises, slows, and falls at a steady pace
+            let k = 2.4, g = 520.0, e = (1 - exp(-k * u)) / k
+            return Piece(x: f.x0 + f.vx * e + 14 * sin(u * 5 + Double(i)), y: f.y0 + (f.vy - g / k) * e + g * u / k,
+                         angle: f.spin * u, flip: cos(f.spin * u * 0.7), width: f.width, height: f.height, opacity: 0.95 * fade,
+                         color: i % 6, fromSwitch: f.fromSwitch, index: i)
         }
     }
 }

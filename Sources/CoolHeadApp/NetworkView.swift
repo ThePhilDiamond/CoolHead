@@ -677,7 +677,12 @@ struct NetworkView: View {
             // all three symbols under the one shown, so the box is as tall as the tallest of them whichever it shows
             ZStack {
                 ForEach(["lightbulb", "checkmark.seal.fill", "info.circle"].filter { $0 != symbol }, id: \.self) { Image(systemName: $0).hidden() }
-                Image(systemName: symbol).foregroundStyle(tint)
+                if kind == .goodNews {
+                    // with Whimsy on, the seal draws itself in (GoodNewsSeal)
+                    Whimsical { Image(systemName: symbol).foregroundStyle(tint) } scene: { GoodNewsSeal(tint: tint) }
+                } else {
+                    Image(systemName: symbol).foregroundStyle(tint)
+                }
             }
             .font(.callout).accessibilityHidden(true)
             Text(words).font(.caption).fontWeight(kind == .goodNews ? .semibold : .regular)

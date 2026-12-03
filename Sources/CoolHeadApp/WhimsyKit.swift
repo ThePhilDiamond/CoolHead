@@ -1,5 +1,7 @@
 import CoolHeadCore
 import SwiftUI
+import QuartzCore
+import CoreImage
 
 /// For screenshots: COOLHEAD_SNAPSHOT_WHIMSY_T holds the word's shine and the confetti at that many seconds after Whimsy
 /// was turned on (the confetti shows from 0 to 2.6); COOLHEAD_SNAPSHOT_WHIMSY_HOVER=1 draws the word as the pointer rests
@@ -158,26 +160,100 @@ struct Sparkles: View {
     }
 }
 
-/// The confetti when Whimsy is turned on (Whimsy.Confetti): a burst from the switch, then a rain, gone in 2.6 seconds.
+/// The confetti when Whimsy is turned on (Whimsy.Confetti): a burst from the switch, then a rain, gone in 2.6 seconds;
+/// each piece a dab of watercolor, soft-edged, uneven, and see-through, with a faint rim where the paint pooled. Moved by
+/// Core Animation (ConfettiLayers), so the app does no work per frame; drawn still, at its moment, in a screenshot.
 struct ConfettiView: View {
     let start: Date
     /// The six colors, the network ring's rainbow.
     static let colors = [Color(red: 1, green: 0.18, blue: 0.33), Color(red: 1, green: 0.58, blue: 0), Color(red: 1, green: 0.84, blue: 0.04),
                          Color(red: 0.19, green: 0.82, blue: 0.35), Color(red: 0.04, green: 0.52, blue: 1), Color(red: 0.75, green: 0.35, blue: 0.95)]
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
-            let t = WhimsySnapshot.t ?? tl.date.timeIntervalSince(start)
-            Canvas { c, size in
-                for piece in Whimsy.Confetti.pieces(at: t, width: size.width, height: size.height) {
-                    var p = c
-                    p.translateBy(x: piece.x, y: piece.y); p.rotate(by: .radians(piece.angle)); p.scaleBy(x: piece.flip, y: 1)
-                    p.fill(Path(CGRect(x: -piece.width / 2, y: -piece.height / 2, width: piece.width, height: piece.height)),
-                           with: .color(Self.colors[piece.color].opacity(piece.opacity)))
-                }
+        Group {
+            if let t = WhimsySnapshot.t {
+                Canvas { c, size in Self.draw(&c, size: size, t: t) }
+            } else {
+                // in Settings, not the panel: it plays whether or not the panel is open
+                LayerSceneView(scene: ConfettiLayers(), running: true, from: Date().timeIntervalSince(start))
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// The confetti at `t` seconds, still: what a screenshot shows, and what ConfettiLayers' frames match.
+    static func draw(_ c: inout GraphicsContext, size: CGSize, t: Double) {
+        let pieces = Whimsy.Confetti.pieces(at: t, width: size.width, height: size.height)
+        let dabs = pieces.map { dab($0) }
+        // the washes all in one softened layer, so the softening is one pass, not one a piece; then the rims
+        c.drawLayer { soft in
+            soft.addFilter(.blur(radius: blur))
+            for (piece, dab) in zip(pieces, dabs) { soft.fill(dab, with: .color(colors[piece.color].opacity(wash * piece.opacity))) }
+        }
+        for (piece, dab) in zip(pieces, dabs) { c.stroke(dab, with: .color(colors[piece.color].opacity(rim * piece.opacity)), lineWidth: 0.6) }
+    }
+    /// The washes' softening, in points, and the wash's and the rim's strength.
+    static let blur = 0.9, wash = 0.45, rim = 0.35
+
+    /// Piece `i`'s dab of paint, around its own center, before it turns: an uneven oval, its own shape for its whole flight.
+    static func blob(width: Double, height: Double, _ i: Int) -> Path {
+        let w = width * 1.6, h = height * 1.1, n = 7
+        var blob = Path()
+        for k in 0...n {
+            let a = Double(k) / Double(n) * 2 * .pi, wobble = 1 + 0.18 * sin(a * 3 + Double(i))
+            let pt = CGPoint(x: cos(a) * w / 2 * wobble, y: sin(a) * h / 2 * wobble)
+            if k == 0 { blob.move(to: pt) } else { blob.addLine(to: pt) }
+        }
+        blob.closeSubpath()
+        return blob
+    }
+    /// How narrow a piece shows as it flips: 1 face on, 0.6 edge on.
+    static func narrow(_ flip: Double) -> Double { 0.6 + 0.4 * abs(flip) }
+    /// One dab of paint where the piece is: its blob, narrowing as it flips, turned as it turns.
+    static func dab(_ piece: Whimsy.Confetti.Piece) -> Path {
+        blob(width: piece.width, height: piece.height, piece.index).applying(CGAffineTransform(scaleX: narrow(piece.flip), y: 1)
+            .concatenating(CGAffineTransform(rotationAngle: piece.angle))
+            .concatenating(CGAffineTransform(translationX: piece.x, y: piece.y)))
+    }
+}
+
+/// The confetti moved by Core Animation (ConfettiView): each piece's flight from Whimsy.Confetti, sampled 30 times a second
+/// as ConfettiView's frames were, played straight between samples: where it is, how it's turned, how narrow, and how
+/// strong; the washes under one softening, the rims over them, as ConfettiView.draw.
+struct ConfettiLayers: LayerScene {
+    func build(_ root: CALayer, size: CGSize, scale: CGFloat, dark: Bool) {
+        let C = Whimsy.Confetti.self, flights = C.flights(width: size.width, height: size.height)
+        let frames = Int((C.length * 30).rounded()), times = (0...frames).map { Double($0) / 30 }
+        let soft = CALayer(); soft.frame = root.bounds
+        soft.filters = [CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: ConfettiView.blur])].compactMap { $0 }
+        let rims = CALayer(); rims.frame = root.bounds
+        root.addSublayer(soft); root.addSublayer(rims)
+        for (i, f) in flights.enumerated() {
+            let seen = times.map { C.piece(i, f, at: $0) }
+            // before it sets off and once it's gone it shows nothing, held where it starts or ends
+            guard let first = seen.compactMap({ $0 }).first, let last = seen.compactMap({ $0 }).last else { continue }
+            let at = seen.enumerated().map { n, p in p ?? (n == 0 || seen[..<n].allSatisfy { $0 == nil } ? first : last) }
+            let move = SceneLayers.keys("position", period: C.length, values: at.map { NSValue(point: CGPoint(x: $0.x, y: $0.y)) }, repeats: false)
+            let turn = SceneLayers.keys("transform.rotation.z", period: C.length, values: at.map { $0.angle }, repeats: false)
+            let strength = SceneLayers.keys("opacity", period: C.length, values: seen.map { $0?.opacity ?? 0 }, repeats: false)
+            let blob = ConfettiView.blob(width: f.width, height: f.height, i), color = ConfettiView.colors[i % 6]
+            for isRim in [false, true] {
+                let place = CALayer(); place.bounds = .zero; place.opacity = 0
+                place.add(move, forKey: "move"); place.add(turn, forKey: "turn"); place.add(strength, forKey: "strength")
+                let paint: CAShapeLayer
+                if isRim {
+                    // the rim's line keeps its width as the dab narrows, so the narrowing is in the path
+                    paint = SceneLayers.shape(blob, stroke: color.opacity(ConfettiView.rim), width: 0.6, roundJoin: false)
+                    paint.lineCap = .butt
+                    paint.add(SceneLayers.keys("path", period: C.length, values: at.map { blob.applying(CGAffineTransform(scaleX: ConfettiView.narrow($0.flip), y: 1)).cgPath }, repeats: false), forKey: "narrow")
+                } else {
+                    paint = SceneLayers.shape(blob, fill: color.opacity(ConfettiView.wash))
+                    paint.add(SceneLayers.keys("transform.scale.x", period: C.length, values: at.map { ConfettiView.narrow($0.flip) }, repeats: false), forKey: "narrow")
+                }
+                place.addSublayer(paint)
+                (isRim ? rims : soft).addSublayer(place)
+            }
+        }
     }
 }
 
