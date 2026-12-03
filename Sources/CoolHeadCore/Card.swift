@@ -280,7 +280,13 @@ public struct Fix: Identifiable {
     }
     /// What marks an option as done on a card (see `Card.after`): its id and what it acts on, so an id the card reuses
     /// for another target (Quit Slack, then Quit Xcode, both "quit") isn't taken as done.
-    public var doneKey: String { id + "|" + String(describing: kind) }
+    public var doneKey: String {
+        // a unit's option: by its unit and action only, since its times and cues are worked out again on every pass
+        if case .unit(let o) = kind { return id + "|unit|" + o.unit + "|" + o.action }
+        return id + "|" + String(describing: kind)
+    }
+    /// Added by a unit of another build (see EditionUnit), not one of the card's own.
+    public var fromUnit: Bool { if case .unit = kind { return true }; return false }
     /// Ends or closes something (a process, an app, a browser), whether or not anything is lost: the one-click rule never
     /// puts one of these in place of a task (see `Card.init`). Whether it's risky is `caution`.
     public var interrupts: Bool {
@@ -488,7 +494,8 @@ public struct Card {
         let left = fixes.filter { !done.contains($0.doneKey) }
         let own = displaced.flatMap { d in left.first { $0.id == d && !$0.caution } }
         let still = recommended.flatMap { r in left.first { $0.id == r.id } }
-        let next = recommended == nil ? nil : still ?? own ?? left.first { $0.kind.isAction && !$0.caution && !$0.holdBack && !(state == .unknown && $0.interrupts) }
+        // a unit's option is never the recommendation, here as in `adding`
+        let next = recommended == nil ? nil : still ?? own ?? left.first { $0.kind.isAction && !$0.fromUnit && !$0.caution && !$0.holdBack && !(state == .unknown && $0.interrupts) }
         var c = self
         c.fixes = Card.ordered(Card.marked(left).map { var f = $0; f.recommended = f.id == next?.id; return f })
         return c
@@ -593,7 +600,8 @@ public struct Card {
             case .guide: return false
             case .share: return false
             case .wait: return false
-            case .unit(let o): return o.doer == .coolHead   // Cool Head does it: it acts; a task for you only shows how
+            // judged by the card's own options, as the watcher judges a card a cause of heat before any unit joins (heatCause)
+            case .unit: return false
             }
         }
     }

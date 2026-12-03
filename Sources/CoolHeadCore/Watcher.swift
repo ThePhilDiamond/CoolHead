@@ -323,6 +323,14 @@ public final class Watcher {
     }
 
     public init() {}
+
+    /// For the selftest: a watcher that starts with nothing paused and no sync reminders, whatever this Mac has saved,
+    /// and never retires a Chrome limit, so a pass it runs (`land`) changes nothing saved.
+    static func blank() -> Watcher {
+        let w = Watcher()
+        w.pausedJobs = []; w.syncPauses = []; w.triedRetiringChromeLimit = true
+        return w
+    }
     static let launchUptime = ProcessInfo.processInfo.systemUptime
 
     // MARK: - Paused jobs and sync reminders (saved, see PauseStore)
@@ -2016,7 +2024,7 @@ public final class Watcher {
     public func performUnit(_ o: UnitOption, on card: LiveCard, until: Date?) -> Outcome {
         let r = Units.perform(o, on: card, until: until)
         // by the option's id, as the log names no app: a title can (see Protected.Reason.why)
-        log("Option unit-\(o.unit)-\(o.action) pressed for \(card.reportSubject): " + Watcher.said(r), about: card.cause)
+        log("Option unit/\(o.unit)/\(o.action) pressed for \(card.reportSubject): " + Watcher.said(r), about: card.cause)
         unitLines = Units.lines(now: Date())
         return r
     }

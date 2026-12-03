@@ -3013,15 +3013,20 @@ struct FixRow: View {
         }
     }
 
+    /// The first click on a Caution option: it says why it's risky, and a second click within 5 seconds goes ahead.
+    func arm() {
+        withAnimation(.easeOut(duration: 0.15)) { armed = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { withAnimation(.easeOut(duration: 0.15)) { armed = false } }
+    }
+
     var tileBody: some View {
         VStack(alignment: .leading, spacing: 6) {
                 Button {
-                    if hasChoices { withAnimation(.easeOut(duration: 0.15)) { choosing.toggle() } }
+                    // a Caution option with times to choose warns first too: its times show at the second click
+                    if hasChoices && guarded && !armed { arm() }
+                    else if hasChoices { withAnimation(.easeOut(duration: 0.15)) { choosing.toggle() } }
                     else if guideSteps != nil { withAnimation(.easeOut(duration: 0.15)) { showingSteps.toggle() } }
-                    else if guarded && !armed {
-                        withAnimation(.easeOut(duration: 0.15)) { armed = true }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { withAnimation(.easeOut(duration: 0.15)) { armed = false } }
-                    }
+                    else if guarded && !armed { arm() }
                     else { armed = false; run(fix) }
                 } label: { tileLabel }
                 .buttonStyle(OptionStyle(recommended: recommended, yours: fix.doer == .you))

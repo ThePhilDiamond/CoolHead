@@ -9,7 +9,12 @@ import Foundation
 /// (`@_spi(CoolHeadEditions)`): it is for Cool Head's own editions.
 ///
 /// Every call is made on the main thread: options as the watcher publishes its cards, the step and the lines as it
-/// publishes each pass, and carrying out an option or a line's undo when the person presses it.
+/// publishes each pass, and carrying out an option or a line's undo when the person presses it. So none may block:
+/// options, the step, and the lines are asked for every card on every pass, and must answer from what the unit already
+/// knows; anything slow (tmutil, launchctl) goes on a queue of its own, with the result read on a later pass.
+///
+/// The protocol and starting the units are `@_spi`; the values they pass (`UnitOption`, `ManagedLine`, `Fix.unit`) are
+/// public, since the app shows them, but only a unit makes them.
 @_spi(CoolHeadEditions) public protocol EditionUnit: AnyObject {
     /// Stable and unique among the units, in lowercase words joined by hyphens ("pause-backups"): it routes a pressed
     /// option or line back to this unit, and names the unit in the activity log.
@@ -56,7 +61,7 @@ public struct UnitOption: Equatable {
     /// Why it is marked Caution, in one sentence; nil when it isn't (see `Fix.cautionReason`).
     public let cautionReason: String?
     /// Times to choose from when it is pressed ("1 hour", "Until 8pm"), shown as the pause choices are; none means it
-    /// acts at once. Worked out when the card is published, so a choice never names a time already gone.
+    /// acts at once. Worked out each time the cards are published, so a time is at most one pass old when chosen.
     public let choices: [Choice]
 
     public struct Choice: Equatable {
@@ -75,7 +80,8 @@ public struct UnitOption: Equatable {
 extension Fix {
     /// A unit's option. Its id starts with the unit's, so it never takes the id of one of the card's own options.
     public static func unit(_ o: UnitOption, title: String, consequence: String) -> Fix {
-        Fix(id: "unit-\(o.unit)-\(o.action)", title: title, consequence: consequence, kind: .unit(o))
+        // joined with "/", which an id in words and hyphens never holds, so two units' ids can't run together
+        Fix(id: "unit/\(o.unit)/\(o.action)", title: title, consequence: consequence, kind: .unit(o))
     }
 }
 
@@ -86,7 +92,7 @@ public struct ManagedLine: Equatable, Identifiable {
     public let unit: String
     /// Which of its holds this is, in the unit's own words; unique within the unit.
     public let key: String
-    public var id: String { "unit-\(unit)-\(key)" }
+    public var id: String { "unit/\(unit)/\(key)" }
     /// What is held, in the present tense ("Time Machine backups are paused"); the panel adds the end time.
     public let line: String
     /// More about it, shown when the line opens.
@@ -136,8 +142,10 @@ public enum Units {
         guard !started.isEmpty else { return live }
         return live.map { lc in
             // only options a unit made for itself: one naming another unit, or a kind of the app's own, is left out
+            // and one option for each id, as the panel tells options apart by it
+            var ids = Set(lc.card.fixes.map(\.id))
             let extra = started.flatMap { u in u.options(for: lc, now: now).filter { f in
-                if case .unit(let o) = f.kind { return o.unit == u.id }
+                if case .unit(let o) = f.kind { return o.unit == u.id && ids.insert(f.id).inserted }
                 return false
             } }
             guard !extra.isEmpty else { return lc }
@@ -155,7 +163,9 @@ public enum Units {
 
     /// What the units hold now, each line under the unit that made it.
     static func lines(now: Date) -> [ManagedLine] {
-        started.flatMap { u in u.managed(now: now).filter { $0.unit == u.id } }
+        // one line for each id, as the panel tells lines apart by it
+        var ids = Set<String>()
+        return started.flatMap { u in u.managed(now: now).filter { $0.unit == u.id && ids.insert($0.id).inserted } }
     }
 
     /// Carries out a unit's option; a unit that isn't here (a card kept from another build, say) does nothing.

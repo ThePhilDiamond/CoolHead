@@ -21,7 +21,8 @@ extension Fixture {
             // it asks to be the recommendation, which a unit's option never is (see Card.adding)
             var pause = Fix.unit(mine, title: "Pause it for a while", consequence: "It carries on by itself at the time you choose.")
             pause.recommended = true
-            return [pause,
+            // the same option twice, which the registry keeps once
+            return [pause, pause,
                     Fix.unit(UnitOption(unit: "someone-else", action: "x", symbol: "xmark"), title: "Not mine", consequence: ""),
                     Fix(id: "stop", title: "Stop it", consequence: "", kind: .stop)]
         }
@@ -40,7 +41,8 @@ extension Fixture {
                             button: "Resume", undoTitle: "Resume now", undoIcon: "play", reportLine: "Test is paused", reportDoing: "Pausing a test")
             }
             let mine = holds.keys.sorted().map { line(id, $0, holds[$0] ?? nil) }
-            return mine.isEmpty ? [] : mine + [line("someone-else", "x", nil)]
+            // with a line naming another unit, and its first line again, which the registry leaves out
+            return mine.isEmpty ? [] : mine + [line("someone-else", "x", nil), mine[0]]
         }
         func release(_ line: ManagedLine) -> Watcher.Outcome {
             guard holds[line.key] != nil else { return .gone }
@@ -61,7 +63,7 @@ extension Fixture {
         let cards = [card("c1"), card("c2"), card("c3")]
 
         // the free build: no unit, so a pass leaves every card as it was and holds nothing of a unit's
-        let free = Watcher()
+        let free = Watcher.blank()
         let atStart = Units.count
         free.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
         let freeCard = free.cards.first { $0.id == "c1" }
@@ -71,17 +73,30 @@ extension Fixture {
         let a = TestUnit("test-a", onCards: ["c1", "c3"]), twin = TestUnit("test-a", onCards: ["c2"]), b = TestUnit("test-b", onCards: [])
         Units.start([a, twin, b])
         let started = Units.count == 2 && Units.all.first === a
-        let w = Watcher()
+        let w = Watcher.blank()
         w.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
         let c1 = w.cards.first { $0.id == "c1" }, c2 = w.cards.first { $0.id == "c2" }, c3 = w.cards.first { $0.id == "c3" }
         let added = c1?.card.fixes.first { if case .unit = $0.kind { return true }; return false }
         let unitOptions = c1?.card.fixes.filter { if case .unit = $0.kind { return true }; return false }.count ?? 0
-        let joins = started && added?.id == "unit-test-a-pause" && added?.recommended == false && unitOptions == 1
+        let joins = started && added?.id == "unit/test-a/pause" && added?.recommended == false && unitOptions == 1
             && c1?.card.recommended?.id == "cooler" && (c1?.card.fixes.count ?? 0) == 3
             && !(c1?.card.fixes.contains { $0.kind == .stop } ?? true)
             && added?.doer == .coolHead && added?.impact == "Helps" && added?.symbol() == "pause.circle"
             && added?.caution == false && keys(c2) == keys(cards[1]) && twin.steps == 0
             && c3?.card.recommended == nil && (c3?.card.fixes.count ?? 0) == 3
+
+        // the option made again on a later pass, with later times, is still the same option, so pressing it once clears it;
+        // with the card's own pick done, the next recommendation is one of the card's own, never a unit's; and a unit's
+        // option never makes a card count as a cause of heat (hasAction)
+        let later = Watcher.blank()
+        later.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now.addingTimeInterval(90))
+        let again = later.cards.first { $0.id == "c1" }?.card.fixes.first(where: \.fromUnit)
+        let sameKey = added != nil && again?.doneKey == added?.doneKey
+        let cleared = c1.map { c in added.map { a in !c.card.after([a.doneKey]).fixes.contains { $0.id == a.id } } ?? false } ?? false
+        let nextOwn = c1.map { c in c.card.after([c.card.recommended?.doneKey ?? ""]).recommended?.fromUnit == false } ?? false
+        let guideOnly = Card(state: .working, headline: "", explanation: "", fixes: [Fix.guide("how", "Show me how", "", steps: ["One"])])
+        let noHeat = added.map { !guideOnly.adding([$0]).hasAction } ?? false
+        let pressedOnce = sameKey && cleared && nextOwn && noHeat
 
         // pressed, with the time chosen: the unit that added it carries it out, and its line shows at once with that time
         let until = now.addingTimeInterval(3600)
@@ -89,7 +104,7 @@ extension Fixture {
         if case .unit(let o) = added?.kind, let c1 {
             if case .done = w.performUnit(o, on: c1, until: until) { acted = a.performed.count == 1 && a.performed[0].action == "pause" && a.performed[0].until == until }
             lineShown = w.unitLines.count == 1 && w.unitLines[0].ends == until && w.unitLines[0].shown == "Test is paused until \(Fmt.time(until))"
-                && w.unitLines[0].id == "unit-test-a-c1"
+                && w.unitLines[0].id == "unit/test-a/c1"
             otherLeftOut = !w.unitLines.contains { $0.unit == "someone-else" }
             let stranger = UnitOption(unit: "not-here", action: "pause", symbol: "pause.circle")
             if case .failed = w.performUnit(stranger, on: c1, until: until) { unknownRefused = true }
@@ -112,12 +127,13 @@ extension Fixture {
 
         // the free build again: no unit, so the same pass adds nothing
         Units.start([])
-        let after = Watcher()
+        let after = Watcher.blank()
         after.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
         let back = Units.count == 0 && keys(after.cards.first { $0.id == "c1" }) == keys(cards[0])
 
         return [
             ("units-none-in-free", atStart == 0 && freeSame && back, "units at start \(atStart); card unchanged \(freeSame); none again after the test \(back)"),
+            ("units-option-pressed-once", pressedOnce, "same option next pass \(sameKey); cleared once pressed \(cleared); next pick the card's own \(nextOwn); no heat cause from it \(noHeat)"),
             ("units-option-joins", joins, "added \(added?.id ?? "none"), \(unitOptions) unit option(s); recommended \(c1?.card.recommended?.id ?? "none"), with none of its own \(c3?.card.recommended?.id ?? "none"); other card unchanged \(keys(c2) == keys(cards[1]))"),
             ("units-option-acts", acts, "carried out \(acted); line shown \(lineShown); another unit's line left out \(otherLeftOut); unknown unit refused \(unknownRefused)"),
             ("units-step-ends", kept && ended, "kept before its time \(kept); ended after it \(ended)"),
