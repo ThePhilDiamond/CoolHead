@@ -29,7 +29,8 @@ public struct LiveCard: Identifiable {
     public let pid: pid_t?
     /// The process's start time, to check it is still the same process before acting on it.
     public var start: Date? = nil
-    public let card: Card
+    /// Set once the card is made, and again only where the units add their options (see `Units.addOptions`).
+    public internal(set) var card: Card
     public var details: [String]
     /// Nerdy stuff as slots, where the card's details were written from them: setting it writes `details`. Verbose
     /// mode shows its key readings on the card (`NerdyStuff.key`).
@@ -126,6 +127,7 @@ public final class Watcher {
     public func panelClosed() {
         showReport = false; panelSession += 1; notices = []; panelOpen = false; memoryCleared = nil; memoryNote = nil
         queue.async { [self] in panelSeen = false }
+        if let t = panelTask { Overhead.Tasks.shared.end(t); panelTask = nil }
     }
     /// Whether the panel is open now, so memory clearing is said only to someone who saw its card go.
     public private(set) var panelOpen = false
@@ -133,6 +135,8 @@ public final class Watcher {
     /// `interval`, so the panel never shows older figures than it did before calm samples.
     public func panelOpened() {
         panelOpen = true
+        // the panel open is set aside by Cool Head's watch of itself, like a task: even opened and closed between readings
+        if panelTask == nil { panelTask = Overhead.Tasks.shared.begin("its panel was open", window: true) }
         queue.async { [self] in panelSeen = true; freshenForPanel() }
     }
     /// A full sample for the open panel when the last is older than `interval`: now, or once half an interval has passed
@@ -144,6 +148,28 @@ public final class Watcher {
         let wait = interval / 2 - Double(at &- t) / 1e9
         if wait <= 0 { tick() } else { queue.asyncAfter(deadline: .now() + wait) { [self] in freshenForPanel() } }
     }
+    /// The panel's mark among Cool Head's tasks while it is open (see Overhead.Tasks); main thread only.
+    @ObservationIgnored private var panelTask: Int?
+
+    /// Cool Head's watch of itself against its own limits (see Overhead.SelfCheck), on the main thread; and its card, set
+    /// only when the card shows, goes, or changes what it is about, and at most once a minute for its figures, so a calm
+    /// Cool Head changes nothing the panel watches. Nil while one of its own tasks runs (`Overhead.Tasks.busy`), so the
+    /// card never offers a restart in the middle of one.
+    @ObservationIgnored public private(set) var selfCheck = Overhead.SelfCheck()
+    public private(set) var selfCard: LiveCard?
+    /// When `selfCard` was last set to a card, on the clock the readings use; and what it was set for: its id and the
+    /// limits its Restart names, so a limit set or lifted sets it again.
+    @ObservationIgnored private var selfCardAt: Double = 0
+    @ObservationIgnored private var selfCardKey: String?
+    /// The kinds of window of Cool Head's that have set its time aside, each logged once, so the Nerdy stuff says which.
+    @ObservationIgnored private var asideWindowsSaid: Set<String> = []
+    /// The first look is over (see `noteSample`), on the sampling queue: once over, never again.
+    @ObservationIgnored private var lookOver = false
+    /// Cool Head's own tasks that set the stretch aside, taken at each reading and kept until a reading of Cool Head's own
+    /// figures uses them (on the sampling queue).
+    @ObservationIgnored private var ownAside: [String] = []
+    /// Whether the log last said Cool Head's own CPU cannot be judged (see Overhead.SelfCheck.cpuBlind); main thread.
+    @ObservationIgnored private var cpuBlindSaid = false
 
     /// Memory no longer tight after its card was showing in the open panel: when, and the note of the option last used
     /// on the card. Without it the card went with its note, and the panel turned calm without a word, which a test user
@@ -378,7 +404,7 @@ public final class Watcher {
     /// The rule processes seen at the last full sample, by process and start, so a new one makes the next sample full.
     @ObservationIgnored private var ruledAtFull: Set<String> = []
     /// What the main thread showed after the last full sample, copied for the sampling queue: a card on the panel, the
-    /// first look, a sync reminder to come, a job paused; and whether the panel is open, set at once when it opens or closes.
+    /// first look, a sync reminder to come, a job paused or something a unit holds; and whether the panel is open, set at once when it opens or closes.
     @ObservationIgnored private var shownSeen = (cards: false, firstLook: true, syncDue: false, paused: false)
     @ObservationIgnored private var panelSeen = false
     /// The battery's heat level, charging, and power at the last full sample (see `CalmCheck.powerChanged`).
@@ -444,6 +470,14 @@ public final class Watcher {
     }
 
     public init() {}
+
+    /// For the selftest: a watcher that starts with nothing paused and no sync reminders, whatever this Mac has saved,
+    /// and never retires a Chrome limit, so a pass it runs (`land`) changes nothing saved.
+    static func blank() -> Watcher {
+        let w = Watcher()
+        w.pausedJobs = []; w.syncPauses = []; w.triedRetiringChromeLimit = true
+        return w
+    }
     static let launchUptime = ProcessInfo.processInfo.systemUptime
 
     // MARK: - Paused jobs and sync reminders (saved, see PauseStore)
@@ -476,6 +510,9 @@ public final class Watcher {
     /// since that runs launchctl.
     public private(set) var agentsOff: [BackgroundAgents.Agent] = []
     public private(set) var backupExcluded: [String] = []
+    /// What the units hold back, as lines in Managed by Cool Head (see EditionUnit): none in the free build. Set on
+    /// each publish, after each unit's step, and again after a unit's option or undo, so the panel shows the change at once.
+    public private(set) var unitLines: [ManagedLine] = []
     @ObservationIgnored private var agentsReadAt = Date.distantPast
     /// Each open app's memory and windows over the last hours, for spotting a leak (see Leaks).
     @ObservationIgnored let leaks = Leaks.Tracker()
@@ -1320,11 +1357,17 @@ public final class Watcher {
         ChipLoad.shared.sample(now: now)            // the chip's load: read here only, and shown by the dial from MacState
         let me = getpid()
         var seen = Set<pid_t>()
-        var own = 0.0, readCores = 0.0, ownCPU: Double?
+        var own = 0.0, readCores = 0.0, ownUsage: Proc.Usage?
+        // what set the stretch since the reading before aside, taken beside Cool Head's own reading below: its tasks
+        // (kept until a reading of Cool Head's own uses them, so none is lost if that reading fails), the first look
+        // (over or not before this reading), and a CPU limit it holds
+        for name in Overhead.Tasks.shared.take() where !ownAside.contains(name) { ownAside.append(name) }
+        let lookWasOver = lookOver, limiting = !limiter.isEmpty
         var unreadable: [pid_t] = []
         var readable: [pid_t] = []
         for pid in Proc.allPIDs() {
             guard let u = Proc.usage(pid) else { unreadable.append(pid); continue }
+            if pid == me { ownUsage = u }
             seen.insert(pid)
             readable.append(pid)
             var tr = tracks[pid] ?? Track(cpu: u.cpuSeconds, written: u.diskWritten)
@@ -1335,13 +1378,14 @@ public final class Watcher {
                 readCores += c
                 if pid == me { own = c }
             }
-            if pid == me { ownCPU = u.cpuSeconds }
             tr.cpu = u.cpuSeconds
             tr.written = u.diskWritten
             tr.footprint = u.footprint
             tracks[pid] = tr
         }
-        let gpuTimes = GPU.times()
+        let chip = GPU.reading()
+        var gpuTimes: [pid_t: UInt64] = [:]
+        for c in chip.connections.values { gpuTimes[c.pid, default: 0] &+= c.time }
         var state = MacState.read()
         state.chipLoad = ChipLoad.shared.value(now: now)
         state.readyNow = ReadyQueue.shared.sample(now: now)
@@ -1389,7 +1433,7 @@ public final class Watcher {
         }
         // Cool Head's own share since the last full sample, which this one publishes
         var ownShare = own
-        if full, let c = ownCPU {
+        if full, let c = ownUsage?.cpuSeconds {
             if let o = ownAtFull, ticked &- o.awake > 0 { ownShare = max(0, c - o.cpu) / (Double(ticked &- o.awake) / 1e9) }
             ownAtFull = (c, ticked)
         }
@@ -1430,6 +1474,17 @@ public final class Watcher {
             else if tr.cores < 0.25 && tr.gpu < GPU.quietShare { tr.busySince = nil }
             tracks[pid] = tr
         }
+        // Cool Head's own figures, for its watch of itself, at every sample, light or full: what set this stretch aside is
+        // known here (its tasks, the first look, a CPU limit it holds); a window open is known on the main thread. The
+        // first look is over before any light sample (it is a reason for a full one), so `lookWasOver` holds for those.
+        if let u = ownUsage {
+            let aside = ownAside + (lookWasOver ? [] : ["Cool Head took its first look after launch"])
+            let asideCPU = limiting ? ["Cool Head held an app to a CPU limit you set"] : []
+            ownAside = []
+            let mine = chip.connections.isEmpty || chip.skipped > 0 ? nil : chip.connections.filter { $0.value.pid == me }.mapValues(\.time)
+            let time = Double(ticked) / 1_000_000_000
+            DispatchQueue.main.async { [weak self] in self?.addSelf(time: time, usage: u, gpu: mine, aside: aside, asideCPU: asideCPU) }
+        }
         guard full else { return }
         // while anything is limited: what plays sound and what downloads, so a limited app runs freely meanwhile
         if !limiter.isEmpty {
@@ -1438,6 +1493,7 @@ public final class Watcher {
                          BusyWith.recordingNow() ?? [])
         }
         let look = noteSample(dt: dt, busySince: Watcher.busySince(tracks, me: me), now: now)
+        lookOver = lookOver || look.over
         // the first sample measures no usage, but memory and heat are read at once: their cards show now, with no "nothing
         // is working hard" (explained: true), which can't be known yet
         guard dt > 0 else { publish(state, macCards(state, now: now, explained: true), own: 0, ruled: ruled, look: look); return }
@@ -2060,6 +2116,62 @@ public final class Watcher {
         return (judging == 0 || minuteUp, judging)
     }
 
+    /// One reading of Cool Head's own figures into its watch of itself (see Overhead.SelfCheck), on the main thread, where
+    /// its windows are known: the panel is marked as a task, and any other window of its own on screen (Settings, About)
+    /// sets the stretch aside too. The status item's window, which shows the menu bar icon, is not one: it is always there.
+    /// The panel's mark ends here if no window is on screen, in case the panel closed without saying so.
+    @MainActor
+    func addSelf(time: Double, usage u: Proc.Usage, gpu: [UInt64: UInt64]?, aside tasks: [String], asideCPU: [String]) {
+        let shown = Watcher.shownWindows()
+        let w = Overhead.SelfCheck.windows(shown: shown, panelMarked: panelTask != nil)
+        if w.endPanelMark, let t = panelTask { Overhead.Tasks.shared.end(t); panelTask = nil }
+        let window = w.aside
+        if window {
+            for kind in shown where asideWindowsSaid.insert(kind).inserted {
+                log("Cool Head's watch of itself set time aside while a window of its own was open (\(kind))")
+            }
+        }
+        selfCheck.add(time: time, cpuSeconds: u.cpuSeconds, footprint: u.footprint, gpu: gpu,
+                      aside: tasks + (window ? ["a window of Cool Head's was open"] : []), asideCPU: asideCPU)
+        if selfCheck.cpuBlind != cpuBlindSaid {
+            cpuBlindSaid.toggle()
+            log(cpuBlindSaid ? "Cool Head's watch of itself cannot judge its own CPU now: a CPU limit it holds set aside most of the last half hour"
+                             : "Cool Head's watch of itself can judge its own CPU again")
+        }
+        // hidden while one of its own tasks runs; set when it shows, goes, or changes reason, and once a minute for its figures
+        let id = selfCheck.cardID(busy: Overhead.Tasks.shared.busy != nil)
+        let ending = Watcher.limitsLostOnRestart(Array(cooled.values), once: onceRules.map { ($0.key, $0.value.name, $0.value.level) },
+                                                 spedUp: Set(spedUp.keys))
+        let key = Overhead.SelfCheck.cardKey(id: id, limitsEnding: ending)
+        if Overhead.SelfCheck.cardDue(id: key, shown: selfCardKey, time: time, shownAt: selfCardAt) {
+            selfCard = id == nil ? nil : selfCheck.card(limitsEnding: ending)
+            selfCardKey = key
+            selfCardAt = time
+        }
+    }
+
+    /// The apps whose CPU limit a restart of Cool Head would end, by name, each once, since quitting lifts every limit and
+    /// only stored rules come back: first those set once from a card and held at a level (no rule), oldest first; then
+    /// the rules switched to This once with a level, by name, taken from the rules themselves and not from `cooled`, since
+    /// such a rule's line is gone while its app is in front, though the rule would slow it again once you leave it. One
+    /// sped up for now is left out, as nothing would slow it again before it quits. An app with no name is "an app".
+    static func limitsLostOnRestart(_ items: [CooledItem], once: [(key: String, name: String, level: CPUCap.Level?)],
+                                    spedUp: Set<String>) -> [String] {
+        let fromCards = items.filter { $0.rule == nil && $0.capLevel != nil }.sorted { $0.since < $1.since }.map(\.name)
+        let fromOnce = once.filter { $0.level != nil && !spedUp.contains($0.key) }.map(\.name).sorted()
+        var out: [String] = []
+        for n in (fromCards + fromOnce).map({ $0 == "It" || $0.isEmpty ? "an app" : $0 }) where !out.contains(n) { out.append(n) }
+        return out
+    }
+
+    /// The windows of this app's on screen, by kind, other than the status item's (at the menu bar's own level); none
+    /// where there is no app, as in the `coolhead` command.
+    @MainActor
+    static func shownWindows() -> [String] {
+        guard let app = NSApp else { return [] }
+        return app.windows.filter { $0.isVisible && $0.level != .statusBar }.map { String(describing: type(of: $0)) }
+    }
+
     /// Whether a warm Mac's heat has a cause on screen, so no "nothing is working hard" card: a busy program's card, or,
     /// during the first look, programs it's still watching, which can't have a card yet but are working hard.
     static func heatExplained(cards: Bool, look: (over: Bool, judging: Int)) -> Bool {
@@ -2078,94 +2190,128 @@ public final class Watcher {
     }
 
     /// `look`: this sample's part in the first look (see `noteSample`).
-    private func publish(_ state: MacState, _ live: [LiveCard], own: Double, ruled: [Ruled] = [], look: (over: Bool, judging: Int)) {
+    private func publish(_ state: MacState, _ found: [LiveCard], own: Double, ruled: [Ruled] = [], look: (over: Bool, judging: Int)) {
         let now = Date()
-        DispatchQueue.main.async { [self] in
-            mac = state
-            applyLook(look)
-            overhead = own
-            let pausedPIDs = Set(pausedJobs.map(\.pid))
-            let cooledNow = cooled
-            queue.async { [self] in ownPauses = pausedPIDs; cooledSeen = cooledNow }
-            refreshChromeLimit()
-            refreshHeldBack()
-            snoozed = snoozed.filter { $0.value.until > now }
-            // a waited-on card stays hidden (and the badge green) until its time, unless it gets meaningfully worse
-            func waitingOn(_ c: LiveCard) -> Bool { isWaitedOn(c, now: now) }
-            let before = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let after = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            for (id, c) in after where before[id] == nil && seenIDs.insert(id).inserted {
-                log(c.pid == nil ? "Card: \(c.reportSubject)" : "Card: \(c.reportSubject), \(CaseReport.stateWords(c.card.state))", about: c.cause)
-            }
-            for (id, c) in before where after[id] == nil && !live.contains(where: { $0.cause == c.cause }) {
-                log("Cleared: \(c.reportSubject)", about: c.cause); seenIDs.remove(id)
-            }
-            let hadMemoryCard = cards.contains { $0.causeKey == "memory" }
-            cards = Watcher.shownWithHistory(live, hidden: { dismissed.contains($0.id) || waitingOn($0) }, record: cardRecord, now: now)
-            // memory no longer tight while its card was in the open panel: the panel says so (MemoryCleared)
-            let hasMemoryCard = cards.contains { $0.causeKey == "memory" }
-            let cleared = Watcher.memoryClearedNext(memoryCleared, cardWasShown: hadMemoryCard, cardShown: hasMemoryCard, tight: state.memoryLevel != nil,
-                                                    panelOpen: panelOpen, note: memoryNote, now: now)
-            if cleared != memoryCleared { memoryCleared = cleared }
-            memoryNote = Watcher.memoryNoteKept(memoryNote, cardShown: hasMemoryCard)
-            // notify once for a card that has needed a look for 10 minutes; forget cards that went away
-            let ids = Set(live.filter(\.needsLook).map(\.id))
-            for c in live where c.needsLook {
-                if firstSeen[c.id] == nil { firstSeen[c.id] = now }
-                if !alerted.contains(c.id), now.timeIntervalSince(firstSeen[c.id]!) >= 600, !dismissed.contains(c.id), !waitingOn(c) {
-                    alerted.insert(c.id)
-                    onAlert?(c)
-                }
-            }
-            firstSeen = firstSeen.filter { ids.contains($0.key) }
-            // battery under 20% while a job drains it: say so once per job
-            let low = (state.batteryPercent ?? 100) < 20 && !state.onPower
-            let draining = live.filter { c in c.card.fixes.contains { $0.kind == .pauseJob } && !waitingOn(c) && !c.trusted }
-            for c in draining where low && batteryAlerted.insert(c.id).inserted {
-                onReminder?("Your battery is low and a job is draining it. Open Cool Head to pause it until you plug in.")
-            }
-            batteryAlerted = batteryAlerted.filter { id in draining.contains { $0.id == id } }
-            // plugged in: paused jobs carry on
-            if state.onPower && !pausedJobs.isEmpty {
-                let names = pausedJobs.map(\.name)
-                resumeAllPaused(why: "plugged in")
-                notices.append(Fmt.list(names) + (names.count == 1 ? " carries" : " carry") + " on: you plugged in.")
-            }
-            // paused jobs that have ended are forgotten
-            let pausedBefore = pausedJobs.count
-            pausedJobs.removeAll { j in Proc.bsd(j.pid).map { b in j.start.map { abs(b.start.timeIntervalSince1970 - $0) >= 1 } ?? false } ?? true }
-            if pausedJobs.count != pausedBefore { PauseStore.save(pausedJobs, "pausedJobs") }
-            // sync reminders that are due: notify once
-            var reminded = false
-            for i in syncPauses.indices where syncPauses[i].until <= now && !syncPauses[i].reminded {
-                syncPauses[i].reminded = true; reminded = true
-                onReminder?("Time to resume \(syncPauses[i].name) syncing.")
-            }
-            if reminded { PauseStore.save(syncPauses, "syncPauses") }
-            alerted = alerted.filter { ids.contains($0) }
-            // a pinned (cooled) process that has ended is unpinned; so is one its app put back to full speed (Chrome
-            // sets its own tabs' priority, and may when you switch to the tab)
-            for (k, item) in cooled {
-                let alive = Proc.bsd(item.pid).map { b in item.start.map { abs(b.start.timeIntervalSince($0)) < 1 } ?? true } ?? false
-                if !alive { cooled.removeValue(forKey: k); log("\(item.reportSubject) finished while running cooler"); continue }
-                if let pri = Proc.schedulingPriority(item.pid), pri > 4 {
-                    cooled.removeValue(forKey: k)
-                    // a rule's: slowed again below if it should be, without a note each time its app speeds it up
-                    if item.rule != nil { continue }
-                    log("\(item.reportSubject) was put back to full speed by its app (priority \(pri))")
-                    notices.append("\(item.name) is back to full speed: its app sped it up again, probably because you're using it.")
-                }
-            }
-            releaseProtected()
-            applyRules(ruled, now)
-            applyLimits(ruled, now)
-            noteRulesActed(live, ruled, now)
-            // for calm samples (fullSampleReason): what is on show, as the sampling queue reads it before the next sample; a
-            // sync reminder counts once it's due within a full sample's spacing, so it's said on time
-            let shown = (cards: !cards.isEmpty, firstLook: firstLook, syncDue: syncPauses.contains { !$0.reminded && $0.until.timeIntervalSince(now) <= Watcher.fullEvery }, paused: !pausedJobs.isEmpty)
-            queue.async { [self] in shownSeen = shown }
-            onPublish?()
+        DispatchQueue.main.async { [self] in land(state, found, own: own, ruled: ruled, look: look, now: now) }
+    }
+
+    /// What a pass found, taken in on the main thread: the cards, with the units' options added; what is held back,
+    /// kept up to date; and each unit's step. The selftest calls it directly, to run a pass through the units.
+    func land(_ state: MacState, _ found: [LiveCard], own: Double, ruled: [Ruled], look: (over: Bool, judging: Int), now: Date) {
+        // the units' options join the cards here, on the main thread, as every unit's call is made (see EditionUnit)
+        let live = Units.addOptions(found, now: now)
+        mac = state
+        applyLook(look)
+        overhead = own
+        let pausedPIDs = Set(pausedJobs.map(\.pid))
+        let cooledNow = cooled
+        queue.async { [self] in ownPauses = pausedPIDs; cooledSeen = cooledNow }
+        refreshChromeLimit()
+        refreshHeldBack()
+        snoozed = snoozed.filter { $0.value.until > now }
+        // a waited-on card stays hidden (and the badge green) until its time, unless it gets meaningfully worse
+        func waitingOn(_ c: LiveCard) -> Bool { isWaitedOn(c, now: now) }
+        let before = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let after = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for (id, c) in after where before[id] == nil && seenIDs.insert(id).inserted {
+            log(c.pid == nil ? "Card: \(c.reportSubject)" : "Card: \(c.reportSubject), \(CaseReport.stateWords(c.card.state))", about: c.cause)
         }
+        for (id, c) in before where after[id] == nil && !live.contains(where: { $0.cause == c.cause }) {
+            log("Cleared: \(c.reportSubject)", about: c.cause); seenIDs.remove(id)
+        }
+        let hadMemoryCard = cards.contains { $0.causeKey == "memory" }
+        cards = Watcher.shownWithHistory(live, hidden: { dismissed.contains($0.id) || waitingOn($0) }, record: cardRecord, now: now)
+        // memory no longer tight while its card was in the open panel: the panel says so (MemoryCleared)
+        let hasMemoryCard = cards.contains { $0.causeKey == "memory" }
+        let cleared = Watcher.memoryClearedNext(memoryCleared, cardWasShown: hadMemoryCard, cardShown: hasMemoryCard, tight: state.memoryLevel != nil,
+                                                panelOpen: panelOpen, note: memoryNote, now: now)
+        if cleared != memoryCleared { memoryCleared = cleared }
+        memoryNote = Watcher.memoryNoteKept(memoryNote, cardShown: hasMemoryCard)
+        // notify once for a card that has needed a look for 10 minutes; forget cards that went away
+        let ids = Set(live.filter(\.needsLook).map(\.id))
+        for c in live where c.needsLook {
+            if firstSeen[c.id] == nil { firstSeen[c.id] = now }
+            if !alerted.contains(c.id), now.timeIntervalSince(firstSeen[c.id]!) >= 600, !dismissed.contains(c.id), !waitingOn(c) {
+                alerted.insert(c.id)
+                onAlert?(c)
+            }
+        }
+        firstSeen = firstSeen.filter { ids.contains($0.key) }
+        // battery under 20% while a job drains it: say so once per job
+        let low = (state.batteryPercent ?? 100) < 20 && !state.onPower
+        let draining = live.filter { c in c.card.fixes.contains { $0.kind == .pauseJob } && !waitingOn(c) && !c.trusted }
+        for c in draining where low && batteryAlerted.insert(c.id).inserted {
+            onReminder?("Your battery is low and a job is draining it. Open Cool Head to pause it until you plug in.")
+        }
+        batteryAlerted = batteryAlerted.filter { id in draining.contains { $0.id == id } }
+        // plugged in: paused jobs carry on
+        if state.onPower && !pausedJobs.isEmpty {
+            let names = pausedJobs.map(\.name)
+            resumeAllPaused(why: "plugged in")
+            notices.append(Fmt.list(names) + (names.count == 1 ? " carries" : " carry") + " on: you plugged in.")
+        }
+        // paused jobs that have ended are forgotten
+        let pausedBefore = pausedJobs.count
+        pausedJobs.removeAll { j in Proc.bsd(j.pid).map { b in j.start.map { abs(b.start.timeIntervalSince1970 - $0) >= 1 } ?? false } ?? true }
+        if pausedJobs.count != pausedBefore { PauseStore.save(pausedJobs, "pausedJobs") }
+        // sync reminders that are due: notify once
+        var reminded = false
+        for i in syncPauses.indices where syncPauses[i].until <= now && !syncPauses[i].reminded {
+            syncPauses[i].reminded = true; reminded = true
+            onReminder?("Time to resume \(syncPauses[i].name) syncing.")
+        }
+        if reminded { PauseStore.save(syncPauses, "syncPauses") }
+        alerted = alerted.filter { ids.contains($0) }
+        // a pinned (cooled) process that has ended is unpinned; so is one its app put back to full speed (Chrome
+        // sets its own tabs' priority, and may when you switch to the tab)
+        for (k, item) in cooled {
+            let alive = Proc.bsd(item.pid).map { b in item.start.map { abs(b.start.timeIntervalSince($0)) < 1 } ?? true } ?? false
+            if !alive { cooled.removeValue(forKey: k); log("\(item.reportSubject) finished while running cooler"); continue }
+            if let pri = Proc.schedulingPriority(item.pid), pri > 4 {
+                cooled.removeValue(forKey: k)
+                // a rule's: slowed again below if it should be, without a note each time its app speeds it up
+                if item.rule != nil { continue }
+                log("\(item.reportSubject) was put back to full speed by its app (priority \(pri))")
+                notices.append("\(item.name) is back to full speed: its app sped it up again, probably because you're using it.")
+            }
+        }
+        releaseProtected()
+        applyRules(ruled, now)
+        applyLimits(ruled, now)
+        noteRulesActed(live, ruled, now)
+        // each unit's step on this pass, then what the units hold now
+        let lines = Units.pass(now: now)
+        if lines != unitLines { unitLines = lines }
+        // for calm samples (fullSampleReason): what is on show, as the sampling queue reads it before the next sample; a
+        // sync reminder counts once it's due within a full sample's spacing, so it's said on time; and what a unit holds,
+        // so its step ends it on time
+        let shown = (cards: !cards.isEmpty, firstLook: firstLook, syncDue: syncPauses.contains { !$0.reminded && $0.until.timeIntervalSince(now) <= Watcher.fullEvery },
+                     paused: !pausedJobs.isEmpty || !unitLines.isEmpty)
+        queue.async { [self] in shownSeen = shown }
+        onPublish?()
+    }
+
+    /// Carries out a unit's option pressed on this card (see EditionUnit), logs it as the app's own options are, and
+    /// shows what the units hold at once. Called on the main thread.
+    public func performUnit(_ o: UnitOption, on card: LiveCard, until: Date?) -> Outcome {
+        let r = Units.perform(o, on: card, until: until)
+        // by the option's id, as the log names no app: a title can (see Protected.Reason.why)
+        log("Option unit/\(o.unit)/\(o.action) pressed for \(card.reportSubject): " + Watcher.said(r), about: card.cause)
+        unitLines = Units.lines(now: Date())
+        return r
+    }
+
+    /// Undoes a unit's line in Managed by Cool Head, as `performUnit` carries out an option. Called on the main thread.
+    public func releaseUnit(_ line: ManagedLine) -> Outcome {
+        let r = Units.release(line)
+        log("\(line.undoTitle) pressed for \(line.reportLine): " + Watcher.said(r))
+        unitLines = Units.lines(now: Date())
+        return r
+    }
+
+    /// An outcome as the activity log says it.
+    static func said(_ o: Outcome) -> String {
+        switch o { case .done: return "done"; case .gone: return "already gone"; case .failed(let why): return "not done, \(why)" }
     }
 
     /// Dates the rules that changed what Cool Head did this sample, for the monthly tidy-up (RuleDates, RuleTidy), on

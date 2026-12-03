@@ -1039,6 +1039,10 @@ struct CardView: View {
         switch fix.kind {
         case .pauseJob:
             show(watcher.pauseJob(live))
+        case .unit(let o):
+            // carried out by the unit that added it (see EditionUnit); one that offers times waits for one to be chosen
+            if !o.choices.isEmpty && until == nil { return }
+            show(watcher.performUnit(o, on: live, until: until))
         case .pauseSync(let bundle, let name):
             // Cool Head can't pause a sync app itself: it opens it, and reminds you to resume (saved, so it survives a restart)
             guard let until else { return }
@@ -1168,6 +1172,56 @@ struct CardView: View {
                 pending = false
                 if noteFor == id { note = n.text; noteFailed = n.failed; acted = !n.failed }
                 if n.failed { Alerts.remind(n.text) }
+            }
+        case .restartCoolHead:
+            // Cool Head cannot open itself once it has quit, so a small shell waits for this copy to close, then opens
+            // the app again, as an update does (by its place on disk, or failing that by its bundle id); if it is still
+            // open after 30 seconds, nothing is opened, so two never run. Not while one of its own tasks runs, which the
+            // restart would cut short, and not from a copy macOS runs from a hidden place (App Translocation), which
+            // would open that hidden copy again
+            let path = Bundle.main.bundlePath
+            let refused = Overhead.restartRefused(busy: Overhead.Tasks.shared.busy, path: path)
+            if case .busy(let busy) = refused {
+                watcher.log("Restart Cool Head pressed, and not done: its own task is still running (\(busy))", about: live.cause)
+                note = "Cool Head did not restart: one of its own tasks is still running, and a restart would cut it short. Try again in a minute."
+                noteFailed = true
+            } else if refused == .place {
+                watcher.log("Restart Cool Head pressed, and not done: it runs " + (path.contains("/AppTranslocation/") ? "from a copy macOS moved to a hidden place (App Translocation)"
+                                                                                       : "from outside an app bundle"), about: live.cause)
+                note = "Cool Head cannot restart itself from where it runs now. Quit it from this card, then open it again from Applications."
+                noteFailed = true
+            } else {
+                watcher.log("Restart Cool Head pressed", about: live.cause)
+                let reopen = Process()
+                reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
+                reopen.arguments = ["-c", "i=0; while /bin/kill -0 \"$1\" 2>/dev/null; do i=$((i+1)); [ $i -ge 150 ] && exit 0; sleep 0.2; done; "
+                                    + "/usr/bin/open \"$0\" || { [ -n \"$2\" ] && /usr/bin/open -b \"$2\"; } "
+                                    // neither opened it: Cool Head has quit, so a notification says so
+                                    + "|| /usr/bin/osascript -e 'display notification \"Cool Head did not open again. Open it from Applications.\" with title \"Cool Head\"'",
+                                    path, String(getpid()), Bundle.main.bundleIdentifier ?? ""]
+                do {
+                    try reopen.run()
+                    note = "Restarting Cool Head. It opens again in a moment."; noteFailed = false; acted = true
+                    NSApp.terminate(nil)
+                    // still here: the quit was turned down; the shell is stopped, so a Quit pressed within its 30 seconds
+                    // does not open Cool Head again
+                    reopen.terminate()
+                    watcher.log("Restart Cool Head: the quit was turned down, so Cool Head did not restart", about: live.cause)
+                    note = "Cool Head did not restart: it could not close. Quit it from this card, then open it again from Applications."
+                    noteFailed = true; acted = false
+                } catch {
+                    watcher.log("Restart Cool Head: the shell that opens it again did not start (\(error.localizedDescription))", about: live.cause)
+                    note = "Cool Head could not restart itself. Quit it from this card, then open it again from Applications."; noteFailed = true
+                }
+            }
+        case .quitCoolHead:
+            if let busy = Overhead.Tasks.shared.busy {
+                watcher.log("Quit Cool Head pressed, and not done: its own task is still running (\(busy))", about: live.cause)
+                note = "Cool Head did not quit: one of its own tasks is still running, and quitting would cut it short. Try again in a minute."
+                noteFailed = true
+            } else {
+                watcher.log("Quit Cool Head pressed", about: live.cause)
+                NSApp.terminate(nil)
             }
         case .share:
             if !sharing { watcher.log("Send this case opened for \(live.reportSubject)", about: live.cause) }
@@ -1832,6 +1886,8 @@ extension View {
 /// sync app paused, Chrome's memory limit.
 enum FrozenItem: Identifiable {
     case cooled(Watcher.CooledItem), paused(PausedJob), sync(SyncPause), chrome(Int), agent(BackgroundAgents.Agent), backup(String)
+    /// Something a unit of another build holds back (see EditionUnit): the line carries its own words and undo.
+    case unit(ManagedLine)
     /// Something a rule is slowing: one line per rule, however many of its processes are slowed (an app's helpers count
     /// as the app). `every` is false once it's switched to This once (until it quits).
     case rule(Watcher.CooledItem, app: Bool, every: Bool)
@@ -1885,6 +1941,7 @@ enum FrozenItem: Identifiable {
         if let mb = w.chromeLimitMB { items.append(.chrome(mb)) }
         items += w.agentsOff.map { FrozenItem.agent($0) }
         items += w.backupExcluded.map { FrozenItem.backup($0) }
+        items += w.unitLines.map { FrozenItem.unit($0) }
         items += cooled.rules
         return items
     }
@@ -1910,6 +1967,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return "chrome"
         case .agent(let a): return "agent-" + a.label
         case .backup(let p): return "backup-" + p
+        case .unit(let l): return l.id
         case .rule(let c, _, _): return "rule-" + (c.rule ?? c.key)
         }
     }
@@ -1922,6 +1980,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return "memorychip"
         case .agent: return "power.circle"
         case .backup: return "clock.arrow.circlepath"
+        case .unit(let l): return l.icon
         case .rule(let c, _, _): return FrozenItem.icon(c.level)
         }
     }
@@ -1938,6 +1997,7 @@ enum FrozenItem: Identifiable {
         case .chrome(let mb): return "Cool Head's \(ChromeLimit.gb(mb)) limit for Chrome is still set"
         case .agent(let a): return a.owner == a.label ? "A background helper is turned off" : "\(a.owner)'s background helper is turned off"
         case .backup(let p): return "Time Machine skips \(FrozenItem.name(p)) in \(FrozenItem.project(p))"
+        case .unit(let l): return l.shown
         case .rule(let c, let app, let every):
             if c.fullSpeed { return "\(c.name) is at full speed until it quits" }
             if !every { return c.capLevel.map { "\(c.name) \(FrozenItem.phrase($0)) until it quits" } ?? "Slowing \(c.name) until it quits" }
@@ -1957,6 +2017,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return "Chrome's memory limit"
         case .agent(let a): return a.owner == a.label ? "Turning off a background helper" : "Turning off \(a.owner)'s background helper"
         case .backup: return "Skipping a build folder in Time Machine"
+        case .unit(let l): return l.reportDoing
         case .rule: return "Running something cooler every time"
         }
     }
@@ -1966,6 +2027,7 @@ enum FrozenItem: Identifiable {
         case .paused(let p): return "\(p.reportSubject) is paused until you plug in"
         case .backup: return "Time Machine skips a build folder"
         case .rule: return "Slowing something on Always cooler"
+        case .unit(let l): return l.reportLine
         case .sync, .chrome, .agent: return line
         }
     }
@@ -1985,6 +2047,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return "Chrome only applies it when an organization manages this Mac, so it does nothing here, and it makes Chrome say it's \u{201C}managed by your organization\u{201D}. Removing it changes nothing else."
         case .agent(let a): return "\(a.label) does not start by itself, even after a restart. Turning it back on starts it now if it's set to."
         case .backup(let p): return "It's build output, so it is not backed up. Backing it up again makes the next backup larger. \((p as NSString).abbreviatingWithTildeInPath)"
+        case .unit(let l): return l.detail
         case .rule(let c, _, true) where c.fullSpeed:
             return "Just for now: back to \((c.capLevel ?? .cooler).name) the next time it starts, or as soon as you move the slider."
         case .rule(let c, _, false):
@@ -2005,6 +2068,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return ("Remove the limit", "xmark")
         case .agent: return ("Turn it back on", "power")
         case .backup: return ("Back it up again", "arrow.uturn.backward")
+        case .unit(let l): return (l.undoTitle, l.undoIcon)
         case .rule: return ("Back to full speed until it quits", "hare")
         }
     }
@@ -2019,6 +2083,7 @@ enum FrozenItem: Identifiable {
         case .chrome: return "Remove limit"
         case .agent: return "Turn on"
         case .backup: return "Back it up"
+        case .unit(let l): return l.button
         case .rule: return "Speed up for now"
         }
     }
@@ -2301,6 +2366,7 @@ struct FrozenLine: View {
         case .chrome: if !watcher.removeChromeLimit() { failed = "That did not work: Chrome's settings did not change." }
         case .agent(let a): if !watcher.turnOnAgent(a) { failed = "That did not work: macOS did not turn it back on." }
         case .backup(let p): if !watcher.backUpAgain(p) { failed = "That did not work: Time Machine's setting did not change." }
+        case .unit(let l): if case .failed(let why) = watcher.releaseUnit(l) { failed = "That did not work: \(why)." }
         case .rule(let c, _, _): if case .failed(let why) = watcher.speedUpForNow(c) { failed = "That did not work: \(why)." }
         }
     }
@@ -2827,8 +2893,14 @@ struct FixRow: View {
         fix.kind == .stop || fix.kind == .forceQuit ? "Anything unsaved will be lost." : (fix.cautionReason ?? "This cannot be undone.")
     }
     var isSyncPause: Bool { if case .pauseSync = fix.kind { return true }; return false }
+    /// The times under an option that asks how long: pausing syncing, or a unit's option that offers times.
+    var timeChoices: [(String, Date)] {
+        if isSyncPause { return pauseChoices }
+        if case .unit(let o) = fix.kind { return o.choices.map { ($0.title, $0.until) } }
+        return []
+    }
     /// An option with a choice under it, shown as buttons once it's pressed: how long to pause syncing, or how far to limit.
-    var hasChoices: Bool { isSyncPause }
+    var hasChoices: Bool { !timeChoices.isEmpty }
     /// The CPU limit's gauge, shown under its option.
     var capOffer: CPUCap.Offer? { if case .cpuCap(let o) = fix.kind { return o }; return nil }
     /// For an option that shows how: the steps, shown under it once pressed.
@@ -2991,15 +3063,20 @@ struct FixRow: View {
         }
     }
 
+    /// The first click on a Caution option: it says why it's risky, and a second click within 5 seconds goes ahead.
+    func arm() {
+        withAnimation(.easeOut(duration: 0.15)) { armed = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { withAnimation(.easeOut(duration: 0.15)) { armed = false } }
+    }
+
     var tileBody: some View {
         VStack(alignment: .leading, spacing: 6) {
                 Button {
-                    if hasChoices { withAnimation(.easeOut(duration: 0.15)) { choosing.toggle() } }
+                    // a Caution option with times to choose warns first too: its times show at the second click
+                    if hasChoices && guarded && !armed { arm() }
+                    else if hasChoices { withAnimation(.easeOut(duration: 0.15)) { choosing.toggle() } }
                     else if guideSteps != nil { withAnimation(.easeOut(duration: 0.15)) { showingSteps.toggle() } }
-                    else if guarded && !armed {
-                        withAnimation(.easeOut(duration: 0.15)) { armed = true }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { withAnimation(.easeOut(duration: 0.15)) { armed = false } }
-                    }
+                    else if guarded && !armed { arm() }
                     else { armed = false; run(fix) }
                 } label: { tileLabel }
                 .buttonStyle(OptionStyle(recommended: recommended, yours: fix.doer == .you))
@@ -3016,10 +3093,10 @@ struct FixRow: View {
                         .accessibilityLabel(Fmt.plain(line))
                         .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                 }
-                if choosing && isSyncPause {
+                if choosing && hasChoices {
                     HStack(spacing: 6) {
                         Text("For").font(.callout).foregroundStyle(Ink.muted)
-                        ForEach(pauseChoices, id: \.0) { label, until in
+                        ForEach(timeChoices, id: \.0) { label, until in
                             Button(label) { choosing = false; runUntil(fix, until) }.panelButton().controlSize(.regular)
                         }
                     }

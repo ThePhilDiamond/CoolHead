@@ -74,6 +74,9 @@ enum GoldenRanking {
     memory-chrome-warning-unmoved · - · unknown · → tabs · tabs, restart, quit, saver, tabmemory
     memory-chrome-week · - · unknown · → tabs · tabs, restart, quit, saver, tabmemory
     virtual-machine · job · unknown · → lookup · lookup, stop, cooler, share
+    self-cpu · - · unknown · → restart · restart, quit, share
+    self-memory · - · unknown · → restart · restart, quit, share
+    self-graphics · - · unknown · → restart · restart, quit, share
     web-page-in-app · web-page-in-app · unknown · → quit · quit, lookup
     macos-service-for-app · served · unknown · → quit · quit, lookup
     storage-filling-icons · - · unknown · → icons · icons, restart, disk

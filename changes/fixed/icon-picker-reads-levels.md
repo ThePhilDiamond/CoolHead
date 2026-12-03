@@ -1,0 +1,1 @@
+- VoiceOver now says what each menu bar icon style looks like at each level in Settings, such as "All good: a green circle", and Cool Head for Chrome's toolbar icon choices do the same for screen readers, so the styles can be compared without seeing them.

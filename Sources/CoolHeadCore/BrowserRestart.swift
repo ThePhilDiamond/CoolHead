@@ -90,7 +90,10 @@ public enum BrowserRestart {
                                whileClosed: (@Sendable () -> Void)? = nil, log: @escaping (String) -> Void) async -> Outcome {
         await withCheckedContinuation { c in
             DispatchQueue.global(qos: .userInitiated).async {
-                c.resume(returning: restartBlocking(bundle: bundle, wait: wait, activate: activate, arguments: arguments, whileClosed: whileClosed, log: log))
+                // a task of Cool Head's own, set aside by its watch of itself (see Overhead.Tasks): it waits up to 20 seconds
+                c.resume(returning: Overhead.Tasks.shared.during("Cool Head restarted an app for you") {
+                    restartBlocking(bundle: bundle, wait: wait, activate: activate, arguments: arguments, whileClosed: whileClosed, log: log)
+                })
             }
         }
     }

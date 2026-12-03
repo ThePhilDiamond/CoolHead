@@ -105,7 +105,7 @@ test('Toolbar icon in Settings: three styles, the blue tile third, the stored on
     assert.deepEqual(r.checked, [want], String(stored));
   }
   const tile = iconPicker('badge').rows[2];
-  assert.equal(tile.attrs['aria-label'], 'Blue tile. Higher contrast');
+  assert.ok(tile.attrs['aria-label'].startsWith('Blue tile. Higher contrast. '));
   assert.equal([...tile.walk()].filter((e) => e.tagName === 'CANVAS').length, 3);
 });
 
@@ -113,4 +113,32 @@ test('choosing the blue tile asks for it by name', () => {
   const r = iconPicker('badge');
   r.rows[2].listeners.click();
   assert.deepEqual(r.asked.filter((a) => a[0] === 'iconStyle'), [['iconStyle', 'tile']]);
+});
+
+// The drawings are hidden from screen readers, so each row's name says what the style draws at each level, in the
+// columns' order; the badge and the melting snowflake say what Cool Head's own Settings say of them.
+test('each toolbar icon row tells a screen reader what it draws at each level', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const W = await import('../src/logic/words.js');
+  const { rows } = iconPicker('badge');
+  assert.deepEqual(rows.map((r) => r.attrs['aria-label']), [
+    'Status badge. Shapes and colors. A dripping snowflake with a mark at its top right. Memory fine: a green circle. Tight: a yellow triangle. Very tight: a red octagon.',
+    'Melting snowflake. Color-blind friendly. Memory fine: a whole snowflake. Tight: a melting snowflake. Very tight: a snowflake in flames.',
+    'Blue tile. Higher contrast. A white snowflake on a blue tile, with a mark at its top right. Memory fine: a green circle. Tight: a yellow triangle. Very tight: a red octagon.',
+  ]);
+  for (const r of rows) assert.equal(r.attrs['aria-describedby'], undefined, 'said in the name, not a description VoiceOver may skip');
+  for (const [style] of W.ICON_STYLES) assert.equal(new Set(W.ICON_LOOKS[style][1]).size, W.ICON_LEVELS.length, `${style}: a drawing per level`);
+  // the app's words for the same two styles (Sources/CoolHeadCore/IconPickerWords.swift), comments set aside
+  const swift = (await readFile(new URL('../../../Sources/CoolHeadCore/IconPickerWords.swift', import.meta.url), 'utf8'))
+    .split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  const strings = (s) => [...s.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]);
+  for (const [style, name, how] of W.ICON_STYLES.filter(([k]) => k !== 'tile')) {
+    const m = swift.match(new RegExp(`Style\\(key: "${style}",([\\s\\S]*?)\\]\\)`));
+    assert.ok(m, `the app has no style ${style}`);
+    const fields = m[1];
+    assert.equal(strings(fields.match(/name: ("[^"]*")/)[1])[0], name, `${style}'s name`);
+    assert.equal(strings(fields.match(/how: ("[^"]*")/)[1])[0], how, `${style}'s reason`);
+    assert.equal(strings(fields.match(/lead: ("[^"]*")/)[1])[0], W.ICON_LOOKS[style][0], `${style}'s lead`);
+    assert.deepEqual(strings(fields.match(/looks: \[([^\]]*)/)[1]), W.ICON_LOOKS[style][1], `${style}'s drawings`);
+  }
 });

@@ -67,9 +67,12 @@ public struct Fix: Identifiable {
         case keepOutOfBackup(String)     // keep this folder out of Time Machine backups (a sticky exclusion, as tmutil addexclusion); undo any time
         case stopAndTrash([String], String?)  // a program pretending to be macOS's (see Disguise): turn off its launch item (this plist), stop it, and move these files to the Trash
         case restartApp(String)          // a normal quit of the app at this bundle path, then open it again (a leak: see Leaks)
+        case restartCoolHead             // Cool Head quits and opens again: its own card (see Overhead.SelfCheck): quitApp refuses Cool Head, and restartApp could not open it once it had quit
+        case quitCoolHead                // Cool Head quits, and stays closed
         case unloadModels([String])      // ask Ollama to unload these models now (see Leftovers); the next question loads one again
         case chromeCompanion(String)     // ask Cool Head for Chrome to do this: a ChromeLink.Action's name, or "setup" (see ChromeCompanion)
         case deleteBuildData(String)     // delete the contents of Xcode's DerivedData folder, after asking; Xcode rebuilds what it needs
+        case unit(UnitOption)            // an option a unit of another build adds, carried out by that unit (see EditionUnit); its cues travel with it
     }
     public let id: String
     public let title: String
@@ -144,6 +147,7 @@ public struct Fix: Identifiable {
         case .keepOutOfBackup: return .coolHead
         case .stopAndTrash: return .coolHead
         case .restartApp: return .coolHead
+        case .restartCoolHead, .quitCoolHead: return .coolHead
         case .unloadModels: return .coolHead
         case .chromeCompanion(let a): return a == "openChatSettings" ? .you : .coolHead   // Gmail's settings open; you turn Chat off there
         case .deleteBuildData: return .coolHead
@@ -154,6 +158,7 @@ public struct Fix: Identifiable {
         case .openPage: return .you        // opens the settings page; you change it
         case .pauseSync: return .you       // opens the sync app; you pause it there (Cool Head only reminds you)
         case .share: return .you           // shows the report; you choose whether to send it
+        case .unit(let o): return o.doer   // as the unit made it
         }
     }
 
@@ -186,10 +191,12 @@ public struct Fix: Identifiable {
         case .keepOutOfBackup: return .fixesCause  // later backups skip what the job keeps rewriting
         case .stopAndTrash: return .fixesCause     // it can't run or start again unless put back from the Trash
         case .restartApp: return .fixesCause       // the memory it had built up is given back
+        case .restartCoolHead, .quitCoolHead: return .fixesCause   // what it built up, or the work stuck in it, is gone
         case .unloadModels: return .fixesCause     // the model's memory is free at once
         case .chromeCompanion(let a):
             return Fix.chromeTags[a] ?? .informs
         case .deleteBuildData: return .fixesCause  // the space is free at once
+        case .unit(let o): return o.result
         }
     }
     /// A picture for each kind of option, an SF Symbols name, so the list scans at a glance (the panel draws it). `cooled`:
@@ -213,6 +220,8 @@ public struct Fix: Identifiable {
         case .forceQuit: return "xmark.octagon"
         case .restartBrowser: return "arrow.clockwise.circle"
         case .restartApp: return "arrow.clockwise.circle"
+        case .restartCoolHead: return "arrow.clockwise.circle"
+        case .quitCoolHead: return "xmark.circle"
         case .stopAgent: return "power.circle"
         case .unloadModels: return "memorychip"
         // Gmail's settings, like the other settings pages; otherwise the sign that Cool Head and its Chrome extension work together
@@ -220,6 +229,7 @@ public struct Fix: Identifiable {
         case .deleteBuildData: return "trash"
         case .stopAndTrash: return "trash"
         case .keepOutOfBackup: return "clock.arrow.circlepath"
+        case .unit(let o): return o.symbol
         }
     }
 
@@ -276,7 +286,13 @@ public struct Fix: Identifiable {
     }
     /// What marks an option as done on a card (see `Card.after`): its id and what it acts on, so an id the card reuses
     /// for another target (Quit Slack, then Quit Xcode, both "quit") isn't taken as done.
-    public var doneKey: String { id + "|" + String(describing: kind) }
+    public var doneKey: String {
+        // a unit's option: by its unit and action only, since its times and cues are worked out again on every pass
+        if case .unit(let o) = kind { return id + "|unit|" + o.unit + "|" + o.action }
+        return id + "|" + String(describing: kind)
+    }
+    /// Added by a unit of another build (see EditionUnit), not one of the card's own.
+    public var fromUnit: Bool { if case .unit = kind { return true }; return false }
     /// Ends or closes something (a process, an app, a browser), whether or not anything is lost: the one-click rule never
     /// puts one of these in place of a task (see `Card.init`). Whether it's risky is `caution`.
     public var interrupts: Bool {
@@ -289,6 +305,7 @@ public struct Fix: Identifiable {
         case .keepOutOfBackup: return false
         case .stopAndTrash: return true
         case .restartApp: return true
+        case .restartCoolHead, .quitCoolHead: return true
         case .unloadModels: return false
         case .chromeCompanion: return false
         case .deleteBuildData: return false
@@ -303,6 +320,7 @@ public struct Fix: Identifiable {
         case .pauseJob: return false
         case .pauseSync: return false
         case .resume: return false
+        case .unit(let o): return o.interrupts
         }
     }
 
@@ -319,6 +337,7 @@ public struct Fix: Identifiable {
         case .stopAgent: return true       // what the helper does for its app (updates, sync, a licence check) isn't known, so stopping it may break something
         case .stopAndTrash: return true       // what the program was doing isn't known; it can be put back from the Trash
         case .restartApp: return false        // the app asks to save; one that loses more is marked losingWork() where it's made
+        case .restartCoolHead, .quitCoolHead: return false   // its card shows only with none of its own tasks running, so nothing is cut short
         case .unloadModels: return false      // nothing is lost: the next question loads it again
         case .chromeCompanion: return false   // asleep tabs stay in the tab bar; protected tabs stay awake
         case .deleteBuildData: return false   // nothing is lost: Xcode rebuilds it, at the cost of a slower next build
@@ -334,6 +353,7 @@ public struct Fix: Identifiable {
         case .pauseJob: return false
         case .pauseSync: return false
         case .resume: return false
+        case .unit(let o): return o.cautionReason != nil   // a unit says why whenever it marks one
         }
     }
 }
@@ -351,6 +371,7 @@ extension Fix {
         case .stopAgent: return "What it does for its app, such as updates or syncing, stops too, so the app may not work as it should."
         case .stopAndTrash: return "It ends at once, and anything that relies on it stops working until you put it back from the Trash."
         case .restartApp: return "What it's in the middle of stops, and reopening it may not pick up where it left off."
+        case .restartCoolHead, .quitCoolHead: return nil
         case .unloadModels: return nil
         case .chromeCompanion: return nil
         case .deleteBuildData: return nil
@@ -368,6 +389,7 @@ extension Fix {
         case .pauseJob: return nil
         case .pauseSync: return nil
         case .resume: return nil
+        case .unit(let o): return o.cautionReason
         }
     }
 }
@@ -401,6 +423,25 @@ public struct Card {
 
     public init(state: JobState, headline: String, explanation: String, fixes: [Fix]) {
         self.state = state; self.headline = headline; self.explanation = explanation
+        (self.fixes, displaced) = Card.arrange(fixes, state: state)
+    }
+
+    /// The same card with a unit's options added (see `Units.addOptions`), arranged by the same rules as the card's own,
+    /// with everything else it carries kept. A unit's option is never recommended in place of the card's own pick; the
+    /// one-click rule may still put it forward where the card's pick is a task for you, as it would one of the card's own.
+    func adding(_ extra: [Fix]) -> Card {
+        var c = self
+        let unrecommended = extra.map { f -> Fix in var f = f; f.recommended = false; return f }
+        let arranged = Card.arrange(fixes + unrecommended, state: state)
+        c.fixes = arranged.fixes
+        c.displaced = displaced ?? arranged.displaced
+        return c
+    }
+
+    /// The options in the order shown, with one recommendation at most, and the card's own pick where the one-click rule
+    /// put another in its place.
+    static func arrange(_ fixes: [Fix], state: JobState) -> (fixes: [Fix], displaced: String?) {
+        var displaced: String? = nil
         // Waiting isn't an option in the list: each card has a clock in its corner for that (10 minutes, 30 minutes or
         // an hour, never "until it's done"). The rest in one fixed order.
         var seen = false
@@ -427,7 +468,7 @@ public struct Card {
             displaced = rec.id
             for k in kept.indices { kept[k].recommended = k == i }
         }
-        self.fixes = Card.ordered(kept)
+        return (Card.ordered(kept), displaced)
     }
 
     /// What a quit says beside a restart of the same app, before its own consequence, in the cards' fixed "Use this
@@ -462,7 +503,8 @@ public struct Card {
         let left = fixes.filter { !done.contains($0.doneKey) }
         let own = displaced.flatMap { d in left.first { $0.id == d && !$0.caution } }
         let still = recommended.flatMap { r in left.first { $0.id == r.id } }
-        let next = recommended == nil ? nil : still ?? own ?? left.first { $0.kind.isAction && !$0.caution && !$0.holdBack && !(state == .unknown && $0.interrupts) }
+        // a unit's option is never the recommendation, here as in `adding`
+        let next = recommended == nil ? nil : still ?? own ?? left.first { $0.kind.isAction && !$0.fromUnit && !$0.caution && !$0.holdBack && !(state == .unknown && $0.interrupts) }
         var c = self
         c.fixes = Card.ordered(Card.marked(left).map { var f = $0; f.recommended = f.id == next?.id; return f })
         return c
@@ -526,12 +568,16 @@ public struct Card {
         case .stopAgent: return 4
         case .stopAndTrash: return 4
         case .restartApp: return 3     // closes the app, but it opens again: less loss than quitting
+        case .restartCoolHead: return 3
+        case .quitCoolHead: return 4
         case .unloadModels: return 1
         case .chromeCompanion: return 1
         case .deleteBuildData: return 1
         case .stop: return f.id == "stop" ? 5 : 4      // closing one tab or extension loses less than quitting its browser
         case .share: return 6
         case .wait: return 8
+        // as the app's own kinds: what closes something with the quits, a task for you with the tasks, else with the undoable
+        case .unit(let o): return o.interrupts ? 4 : o.doer == .you ? 2 : 1
         }
     }
 
@@ -556,6 +602,7 @@ public struct Card {
             case .keepOutOfBackup: return true
             case .stopAndTrash: return true
             case .restartApp: return true
+            case .restartCoolHead, .quitCoolHead: return true
             case .unloadModels: return true
             case .chromeCompanion: return true
             case .deleteBuildData: return true
@@ -565,6 +612,8 @@ public struct Card {
             case .guide: return false
             case .share: return false
             case .wait: return false
+            // judged by the card's own options, as the watcher judges a card a cause of heat before any unit joins (heatCause)
+            case .unit: return false
             }
         }
     }
