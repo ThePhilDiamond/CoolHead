@@ -109,7 +109,7 @@ public enum Decision {
         case .wait: return OptionFacts(helps: "gives it time to finish")
         // the rest need words for what they do in their card
         case .restartBrowser, .keepOutOfBackup, .restartApp, .restartCoolHead, .quitCoolHead, .unloadModels, .chromeCompanion, .deleteBuildData, .resume,
-             .pauseSync, .openApp, .reveal, .guide, .openPage:
+             .pauseSync, .openApp, .reveal, .guide, .openPage, .unit:
             return nil
         }
     }
