@@ -13,10 +13,10 @@ import Observation
 @MainActor @Observable
 final class Updater {
     static let shared = Updater()
-    /// The public half of the update-signing key (see docs/UPDATES.md). Changing it means older versions can't
-    /// verify newer updates, so it changes only if the private key is lost or exposed.
-    static let publicKey = "SGry6+624YcbH/CXiGNnZZv/iGwlkWfqjqCxg3JbNI8="
-    static let latestURL = URL(string: "https://api.github.com/repos/ThePhilDiamond/CoolHead/releases/latest")!
+    /// The public half of the update-signing key and where to look for the latest release: the edition's
+    /// (Edition.updates in CoolHeadCore; see docs/UPDATES.md).
+    static var publicKey: String { Edition.current.updates.publicKey }
+    static var latestURL: URL { Edition.current.updates.latest }
 
     enum Phase: Equatable { case idle, checking, upToDate, available(String), installing, failed(String) }
     var phase: Phase = .idle
