@@ -112,6 +112,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         case "brief":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 11.5) { [weak self] in self?.panel.close() }
+        case "times":
+            // temporary (open-time measurement): open, close, reopen after samples arrive while closed, close
+            for (t, open) in [(1.5, true), (4.5, false), (24.5, true), (27.5, false)] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in if open { self?.showPanel() } else { self?.panel.close() } }
+            }
         default: break
         }
         // for testing the whole update path: check and install at launch (COOLHEAD_UPDATE_TEST=1)
@@ -849,7 +854,8 @@ final class MenuPanel: NSPanel {
         controller.sizingOptions = []
         controller.view.translatesAutoresizingMaskIntoConstraints = true
         controller.view.autoresizingMask = [.width, .height]
-        // in the window only while the panel is open (see `attach`)
+        // in the window only while the panel is open (see `attach`); temporary: COOLHEAD_KEEP_IN_WINDOW=1 keeps it in, as before #206
+        if MenuPanel.keepIn { attach() }
         // keep the top edge under the icon as the content grows or shrinks: after the layout that measured it, at the
         // latest size reported, and only when the frame would change
         PanelSize.report = { [weak self] size in
@@ -863,6 +869,8 @@ final class MenuPanel: NSPanel {
     /// over 30 s, in a scratch copy), against 0.017 s taken out of it. Out of the window it does nothing; put back, one
     /// layout brings it up to date, sized (`show`). Its state is kept; its views' appear and disappear run at each open
     /// and close, and their tasks stop while it is closed, so the dials' readings (PanelReadings) stop with them.
+    static let keepIn = Snapshot.env["COOLHEAD_KEEP_IN_WINDOW"] == "1"
+
     private func attach() {
         guard let view = host?.view, view.superview == nil else { return }
         view.frame = effect.bounds
@@ -889,6 +897,12 @@ final class MenuPanel: NSPanel {
         }
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
+        if Snapshot.env["COOLHEAD_OPEN_PANEL"] != nil {
+            DispatchQueue.main.async {
+                let ms = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
+                FileHandle.standardError.write("Cool Head: the panel was shown in \(String(format: "%.1f", ms)) ms\n".data(using: .utf8)!)
+            }
+        }
         // close on a click anywhere else; a click on the icon is the icon's own (see IconClick)
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             let at = event.locationInWindow       // a click in another app has no window here, so this is on the screen
@@ -931,7 +945,7 @@ final class MenuPanel: NSPanel {
         // would not see it until the panel opens again (see `attach`)
         if let view = host?.view, view.superview != nil { view.layoutSubtreeIfNeeded() }
         super.close()
-        host?.view.removeFromSuperview()
+        if !MenuPanel.keepIn { host?.view.removeFromSuperview() }
     }
 
     override func cancelOperation(_ sender: Any?) { close() }     // Escape
