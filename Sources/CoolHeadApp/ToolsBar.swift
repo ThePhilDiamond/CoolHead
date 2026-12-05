@@ -333,13 +333,16 @@ struct Orbit: View {
     var on = false
     /// Whimsy on: the neon rainbow; off, plain dashes (docs/ANIMATION.md).
     let whimsy: Bool
+    /// A test carries on after the panel closes, and an animation in its window keeps drawing while it is closed, so
+    /// the dashes stop with the panel, as the lake does.
+    @ObservedObject private var focus = PanelFocus.shared
     /// Red, orange, yellow, green, blue, and violet, bright enough to read as neon on both the light and dark bar.
     static let rainbow = LinearGradient(colors: [Color(red: 1, green: 0.18, blue: 0.33), Color(red: 1, green: 0.58, blue: 0),
                                                  Color(red: 1, green: 0.84, blue: 0.04), Color(red: 0.19, green: 0.82, blue: 0.35),
                                                  Color(red: 0.04, green: 0.52, blue: 1), Color(red: 0.75, green: 0.35, blue: 0.95)],
                                         startPoint: .leading, endPoint: .trailing)
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { t in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: still || !focus.visible)) { t in
             let phase = Orbit.phase(t.date, still: still)
             let half = Ellipse().trim(from: near ? 0 : 0.5, to: near ? 0.5 : 1)
             ZStack {

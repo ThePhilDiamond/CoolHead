@@ -849,24 +849,18 @@ final class MenuPanel: NSPanel {
         controller.sizingOptions = []
         controller.view.translatesAutoresizingMaskIntoConstraints = true
         controller.view.autoresizingMask = [.width, .height]
-        // in the window only while the panel is open (see `attach`)
+        // in the window whether the panel is open or closed. Taken out while closed (#206), the closed panel worked
+        // about 0.2% to 0.4% of one core less on CI, but opening it took about twice as long (CI, 16 launches: shown
+        // in 85 to 143 ms against 42 to 76 at a first open, 45 to 124 against 18 to 62 at a reopen), as each open put
+        // it back and laid all of it out
+        controller.view.frame = effect.bounds
+        effect.addSubview(controller.view)
         // keep the top edge under the icon as the content grows or shrinks: after the layout that measured it, at the
         // latest size reported, and only when the frame would change
         PanelSize.report = { [weak self] size in
             self?.reported = size
             DispatchQueue.main.async { MainActor.assumeIsolated { if let self, let s = self.reported { self.fit(s) } } }
         }
-    }
-
-    /// The content is in the window only while the panel is open. A SwiftUI view in a window keeps working on what it
-    /// shows while the window is closed: set up as this panel, about 18 ms each time the watcher publishes (0.55 CPU s
-    /// over 30 s, in a scratch copy), against 0.017 s taken out of it. Out of the window it does nothing; put back, one
-    /// layout brings it up to date, sized (`show`). Its state is kept; its views' appear and disappear run at each open
-    /// and close, and their tasks stop while it is closed, so the dials' readings (PanelReadings) stop with them.
-    private func attach() {
-        guard let view = host?.view, view.superview == nil else { return }
-        view.frame = effect.bounds
-        effect.addSubview(view)
     }
 
     func show(under button: NSStatusBarButton) {
@@ -876,13 +870,13 @@ final class MenuPanel: NSPanel {
         PanelFocus.shared.opened += 1
         PanelFocus.shared.visible = true
         applyLook()
+        PanelReadings.shared.start()                                // the dials' chip temperature, while open
         let began = DispatchTime.now().uptimeNanoseconds
-        attach()
         // laid out before it shows, so the first frame already has the content's size: show runs from a click or a menu
         // item, never inside a layout pass, so the frame can be set here
         host?.view.layoutSubtreeIfNeeded()
         fit(reported ?? NSSize(width: PanelView.width, height: 300))
-        // for CI (scripts/check-overhead.sh): how long the content took to be ready, put back and brought up to date
+        // for CI (scripts/check-overhead.sh): how long the content took to be ready, laid out and sized
         if Snapshot.env["COOLHEAD_OPEN_PANEL"] != nil {
             let ms = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
             FileHandle.standardError.write("Cool Head: the panel was ready to show in \(String(format: "%.1f", ms)) ms\n".data(using: .utf8)!)
@@ -927,11 +921,9 @@ final class MenuPanel: NSPanel {
         MainActor.assumeIsolated { PanelFocus.shared.visible = false }      // the lake stops
         // every tool closes with the panel, so it always opens with none open; a network test started carries on
         MainActor.assumeIsolated { Tools.closeAll(Watcher.shared) }
-        // the content takes in the closing (the lake stopped, the tools closed) before it leaves the window, where it
-        // would not see it until the panel opens again (see `attach`)
-        if let view = host?.view, view.superview != nil { view.layoutSubtreeIfNeeded() }
+        // the content stays in the window, where its views don't disappear, so the dials' readings stop here
+        MainActor.assumeIsolated { PanelReadings.shared.stop() }
         super.close()
-        host?.view.removeFromSuperview()
     }
 
     override func cancelOperation(_ sender: Any?) { close() }     // Escape
