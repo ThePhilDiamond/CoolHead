@@ -1320,6 +1320,10 @@ public final class Watcher {
             .init(rule: r, name: o.name, level: o.level?.rawValue, running: o.running.sorted(), dates: o.dates)
         }
         c.spedUp = spedUp.sorted { $0.key < $1.key }.map { r, running in .init(rule: r, running: running.sorted(), at: spedUpAt[r] ?? Date()) }
+        c.ruled = cooled.values.filter { $0.rule != nil }.sorted { $0.key < $1.key }.compactMap { i in
+            guard let r = i.rule, let s = i.start else { return nil }
+            return .init(key: i.key, pid: i.pid, start: s.timeIntervalSince1970, rule: r, name: i.name, since: i.since, level: i.capLevel?.rawValue)
+        }
         return c
     }
 
@@ -1327,10 +1331,10 @@ public final class Watcher {
     /// (`beforeQuit`); a plain Quit leaves it false. Set on the main thread, read once at quit.
     @ObservationIgnored public var quittingToReopen = false
 
-    /// The lines set from a card (no rule, not an app's tools) as they would be saved, oldest first; one with no start
-    /// time is left out, as it couldn't be told from another process with its number.
+    /// The lines set from a card (no rule) as they would be saved, oldest first; one with no start time is left out, as
+    /// it couldn't be told from another process with its number. (An app's tools run cooler are never in `cooled`.)
     static func carriedItems(_ lines: [CooledItem]) -> [CarriedLimits.Item] {
-        lines.filter { $0.rule == nil && $0.toolsOf == nil }.sorted { $0.since < $1.since }.compactMap { i in
+        lines.filter { $0.rule == nil }.sorted { $0.since < $1.since }.compactMap { i in
             i.start.map { s in
                 .init(key: i.key, pid: i.pid, start: s.timeIntervalSince1970, name: i.name, reportSubject: i.reportSubject, since: i.since,
                       before: i.before, after: i.after, trustKey: i.trustKey, level: i.capLevel?.rawValue)
@@ -1346,24 +1350,24 @@ public final class Watcher {
     public func beforeQuit() {
         if quittingToReopen { saveCarried(); return }
         CarriedLimits.save(CarriedLimits())
-        let cards = cooled.values.filter { $0.rule == nil && $0.toolsOf == nil }
+        let cards = cooled.values.filter { $0.rule == nil }
         let once = cooled.values.filter { $0.rule.map { onceRules[$0] != nil } ?? false }
-        for i in cards + once { _ = setBackground(i.pid, false) }
+        let freed = (cards + once).filter { setBackground($0.pid, false) }.count
         if !cards.isEmpty || !once.isEmpty || !onceRules.isEmpty || !spedUp.isEmpty {
-            log("Quit, not to open again, so nothing is carried: \(cards.count) set from cards and \(once.count) slowed by This once set back to full speed")
+            log("Quit, not to open again, so nothing is carried: \(freed) of \(cards.count + once.count) set back to full speed (\(cards.count) set from cards, \(once.count) slowed by This once)")
         }
     }
 
-    /// Saves what `carriedNow` holds, for the next launch. A line it leaves out (no start time) is set back to full speed
-    /// now, since nothing would undo the background priority it would keep.
+    /// Saves what `carriedNow` holds, for the next launch. A line it leaves out (no start time, a card's or a rule's) is
+    /// set back to full speed now, since nothing would undo the background priority it would keep.
     func saveCarried() {
         let c = carriedNow()
         CarriedLimits.save(c)
-        let left = cooled.values.filter { $0.rule == nil && $0.toolsOf == nil && $0.start == nil }
-        for i in left { _ = setBackground(i.pid, false) }
+        let left = cooled.values.filter { $0.start == nil }
+        let freed = left.filter { setBackground($0.pid, false) }.count
         if !c.isEmpty || !left.isEmpty {
-            log("Saved for the next launch: \(c.items.count) set from cards, \(c.once.count) This once, \(c.spedUp.count) sped up for now"
-                + (left.isEmpty ? "" : "; \(left.count) with no start time not saved, set back to full speed"))
+            log("Saved for the next launch: \(c.items.count) set from cards, \(c.once.count) This once, \(c.spedUp.count) sped up for now, \(c.ruled.count) slowed by rules"
+                + (left.isEmpty ? "" : "; \(left.count) with no start time not saved, \(freed) of them set back to full speed"))
         }
     }
 
@@ -1372,12 +1376,16 @@ public final class Watcher {
     /// free as the next sample would; one on the protected list now isn't put back, and is set back to full speed, since
     /// the background priority it had kept through the quit would otherwise stay with no line to undo it. A rule switched
     /// to This once, or sped up for now, keeps only the processes still running, and ends now if none is; the next sample
-    /// slows what the rule covers, as before the restart. A limit whose level this version doesn't know comes back as
+    /// slows what the rule covers, as before the restart. What a rule had slowed comes back as the rule's line while the
+    /// rule still applies, so the samples after manage it as before (the app in front set back to full speed), and is set
+    /// back to full speed when the rule has ended, since nothing else would undo it. (A rule sped up for now has no lines.) The samples'
+    /// last list of ruled processes is set from what came back, so a change made before the first sample lands (a
+    /// limit set on a rule sped up for now, This once, Speed up for now) sees them. A limit whose level this version doesn't know comes back as
     /// running cooler with no limit, so its line still shows and can be set again. What couldn't be read, or put back,
     /// is said in the log; a copy that couldn't be read at all is also said at the top of the panel, since what it held
     /// may still be slowed.
     func restoreCarried(_ c: CarriedLimits) {
-        var items = 0, once = 0, fast = 0, refused = 0, unknownLevel = 0
+        var items = 0, once = 0, fast = 0, ruledBack = 0, ruledEnded = 0, refused = 0, unknownLevel = 0
         func known(_ stored: String?) -> CPUCap.Level? {
             guard let stored else { return nil }
             let l = CPUCap.Level(stored: stored)
@@ -1410,11 +1418,27 @@ public final class Watcher {
             spedUp[s.rule] = running; spedUpAt[s.rule] = s.at
             fast += 1
         }
+        let active = activeRules
+        for l in c.ruled where CarriedLimits.same(l.pid, start: l.start) {
+            guard active[l.rule] != nil else { _ = setBackground(l.pid, false); ruledEnded += 1; continue }
+            guard setBackground(l.pid, true) else { _ = setBackground(l.pid, false); refused += 1; continue }
+            cooled[l.key] = CooledItem(key: l.key, pid: l.pid, start: Date(timeIntervalSince1970: l.start), name: l.name,
+                                       reportSubject: "something on Always cooler", since: l.since, before: nil, after: nil,
+                                       rule: l.rule, trustKey: l.rule, capLevel: known(l.level))
+            ruledBack += 1
+        }
+        // what the samples last found, as far as what came back says: until the first sample lands
+        var seen = Set<String>()
+        lastRuled = (cooled.values.compactMap { i in i.rule.flatMap { r in i.start.map { Ruled(pid: i.pid, start: $0, key: r) } } }
+            + onceRules.flatMap { r, o in o.running.compactMap { CarriedLimits.ruled($0, key: r) } }
+            + spedUp.flatMap { r, ids in ids.compactMap { CarriedLimits.ruled($0, key: r) } })
+            .filter { seen.insert($0.id).inserted }
         if !c.isEmpty {
-            let gone = c.items.count - items - refused + c.once.count - once + c.spedUp.count - fast
+            let gone = c.items.count - items + c.once.count - once + c.spedUp.count - fast + c.ruled.count - ruledBack - ruledEnded - refused
             log("Put back from before the restart: \(items) of \(c.items.count) set from cards, \(once) of \(c.once.count) This once, "
-                + "\(fast) of \(c.spedUp.count) sped up for now; \(gone) had quit"
-                + (refused > 0 ? "; \(refused) on the list Cool Head leaves alone now, set back to full speed" : "")
+                + "\(fast) of \(c.spedUp.count) sped up for now, \(ruledBack) of \(c.ruled.count) slowed by rules; \(gone) had quit"
+                + (ruledEnded > 0 ? "; \(ruledEnded) slowed by a rule that has ended, set back to full speed" : "")
+                + (refused > 0 ? "; \(refused) that could not be slowed again (on the list Cool Head leaves alone, or refused by macOS), set back to full speed" : "")
                 + (unknownLevel > 0 ? "; \(unknownLevel) with a limit this version does not know, back with no limit" : ""))
         }
         if c.unread > 0 {
@@ -2270,9 +2294,9 @@ public final class Watcher {
 
     /// The apps whose CPU limit a restart of Cool Head would end, by name, each once, oldest first. A restart carries what
     /// is held for now to the copy that opens (`beforeQuit`, CarriedLimits): a line set from a card, This once, and sped
-    /// up for now. So what it ends is a line set once from a card and held at a level (no rule) that the save leaves out
-    /// (`carriedItems`, as `carriedNow` saves them): one whose start time wasn't known, or an app's tools run cooler. Read
-    /// from what the save keeps, so the two can't disagree. An app with no name is "an app".
+    /// up for now, and what rules slowed. So what it ends is a line set once from a card and held at a level (no rule)
+    /// that the save leaves out (`carriedItems`, as `carriedNow` saves them): one whose start time wasn't known. Read from
+    /// what the save keeps, so the two can't disagree. An app with no name is "an app".
     var limitsLostOnRestart: [String] { Watcher.limitsLostOnRestart(Array(cooled.values)) }
     static func limitsLostOnRestart(_ items: [CooledItem]) -> [String] {
         let carried = Set(carriedItems(items).map(\.key))
