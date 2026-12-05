@@ -88,9 +88,14 @@ extension Fixture {
                 .init(key: "\(p)-\(s)", pid: p, start: s, name: "x", reportSubject: "x", since: now, before: nil, after: nil, trustKey: nil, level: "slow")
             }
             c.items = [item(pid, start - 100), item(gonePid, goneStart)]
+            // and a rule's line on the same number with another start time, for a rule that still applies
+            let otherRule = "program:/Users/x/bin/carried-other"
+            CoolerRules.add(otherRule, name: "x")
+            c.ruled = [.init(key: "\(pid)-\(start - 100)", pid: pid, start: start - 100, rule: otherRule, name: "x", since: now)]
             let w = Watcher()
             w.restoreCarried(c)
-            let none = w.cooled.isEmpty && w.limiter.isEmpty
+            let none = w.cooled.isEmpty && w.limiter.isEmpty && (Proc.schedulingPriority(pid) ?? 0) > 4
+            CoolerRules.remove(otherRule)
             // an id matches only as the samples after the restart would match it: exactly
             let ids = !CarriedLimits.running("\(pid)-0") && !CarriedLimits.running("\(pid)-\(start - 100)") && CarriedLimits.running("\(pid)-\(start)")
                 && !CarriedLimits.running("\(pid)-\(start + 0.5)")
@@ -228,7 +233,7 @@ extension Fixture {
         {"items":[{"key":"123-1764700000.5","pid":123,"start":1764700000.5,"name":"Huddle","reportSubject":"Huddle","since":786400000,"trustKey":"app:com.example.huddle","level":"slow"}],
          "once":[{"rule":"program:/Users/x/bin/once","name":"once","level":"easy","running":["456-1764700001.25"]}],
          "spedUp":[{"rule":"program:/Users/x/bin/fast","running":["789-1764700002"],"at":786400100}],
-         "ruled":[{"key":"321-1764700003.75","pid":321,"start":1764700003.75,"rule":"app:com.example.slow","name":"Slow","since":786400200,"level":"easy"}]}
+         "ruled":[{"key":"321-1764700003.75","pid":321,"start":1764700003.75,"rule":"app:com.example.slow","name":"Slow","since":786400200}]}
         """#
         Trust.defaults.set(Data(today.utf8), forKey: CarriedLimits.defaultsKey)
         let read = CarriedLimits.take()
@@ -236,7 +241,7 @@ extension Fixture {
                                                 && $0.before == nil && $0.trustKey == "app:com.example.huddle" } == true
             && read.once.first.map { $0.level == "easy" && $0.running == ["456-1764700001.25"] && $0.dates == nil } == true
             && read.spedUp.first.map { $0.at == Date(timeIntervalSinceReferenceDate: 786400100) } == true
-            && read.ruled.first.map { $0.pid == 321 && $0.start == 1764700003.75 && $0.rule == "app:com.example.slow" && $0.level == "easy"
+            && read.ruled.first.map { $0.pid == 321 && $0.start == 1764700003.75 && $0.rule == "app:com.example.slow"
                                        && $0.since == Date(timeIntervalSinceReferenceDate: 786400200) } == true
         // a copy missing whole lists reads as having none of them, rather than being dropped
         Trust.defaults.set(Data(#"{"items":[{"key":"1-2.5","pid":1,"start":2.5,"name":"a","reportSubject":"a","since":0}]}"#.utf8), forKey: CarriedLimits.defaultsKey)
@@ -269,10 +274,16 @@ extension Fixture {
             var linesBack = false, keptBeforeSample = false, endedFreed = false, said = false
             if let b = sleeper() {
                 w.applyRules(ruled(a, laterRule) + ruled(b, laterRule) + ruled(c, fastToo), now)
-                let bSlowed = w.cooled.values.contains { $0.pid == b.processIdentifier && $0.rule == laterRule }
+                let bLine = w.cooled.values.first { $0.pid == b.processIdentifier && $0.rule == laterRule }
+                usleep(10_000)
                 let next = restart(w)
-                linesBack = bSlowed && next.cooled.values.contains { $0.pid == b.processIdentifier && $0.rule == laterRule }
+                // back as it was (since), at the rule's level, and in the samples' last list: b by its line (it isn't one of
+                // the processes This once was switched with), c by Speed up for now
+                let bBack = next.cooled.values.first { $0.pid == b.processIdentifier && $0.rule == laterRule }
+                let seeded = Set(next.lastRuled.map(\.id))
+                linesBack = bLine != nil && bBack?.since == bLine?.since && bBack?.capLevel == .slow
                     && next.cooled.values.contains { $0.pid == a.processIdentifier && $0.rule == laterRule }
+                    && bBack.map { seeded.contains($0.key) } == true && ruled(c, fastToo).allSatisfy { seeded.contains($0.id) }
                 // before any sample: a limit set on the rule sped up for now
                 _ = next.spedUpItems.first { $0.rule == fastToo }.map { next.setLimit($0, level: .easy) }
                 keptBeforeSample = next.carriedNow().once.map(\.rule) == [laterRule]
@@ -284,7 +295,9 @@ extension Fixture {
                 third.restoreCarried(CarriedLimits.take())
                 endedFreed = third.carriedNow().once.isEmpty && !third.cooled.values.contains { $0.pid == b.processIdentifier }
                     && (Proc.schedulingPriority(b.processIdentifier) ?? 0) > 4
-                said = third.activity.contains { $0.text.contains("; 1 slowed by a rule that has ended, set back to full speed") }
+                // a's This once and its line had quit; b's rule had ended; c is back under its rule, now every time at Easy
+                said = third.activity.contains { $0.text == "Put back from before the restart: 0 of 0 set from cards, 0 of 1 This once, 0 of 0 sped up for now, "
+                    + "1 of 3 slowed by rules; 2 had quit; 1 slowed by a rule that has ended, set back to full speed" }
                 for v in [w, next, third] { v.limiter.removeAll() }
                 Fixture.end(b)
             }
@@ -295,6 +308,38 @@ extension Fixture {
             _ = setpriority(4, id_t(c.processIdentifier), 0)
             Fixture.end(a); Fixture.end(c)
         } else { review.append(("carried-rule-lines", false, "could not start child processes")) }
+
+        // 9. a rule's line for the app in front is set back to full speed at launch, as the next sample would, and its
+        // process is still in the samples' last list (by This once); a copy holding only a rule's line is saved, and that
+        // line, on the protected list now, is set back to full speed and said
+        let frontApp = "/Applications/Carried Rule Check.app", frontRule = Trust.key(appPath: "/Applications/Carried Rule Check.app")
+        let keptOnly = "program:/Users/x/bin/carried-kept-only"
+        if let d = sleeper(), let e = sleeper() {
+            let w = Watcher()
+            let ld = card(d, trust: frontRule)
+            _ = w.limit(ld, level: .slow); w.addRule(ld)
+            _ = w.cooledList.first { $0.rule == frontRule }.map { w.setEveryTime($0, false) }
+            let dSlowed = (Proc.schedulingPriority(d.processIdentifier) ?? 99) <= 4 && w.cooled.values.contains { $0.pid == d.processIdentifier }
+            let next = restart(w, front: frontApp)
+            let frontFree = dSlowed && !next.cooled.values.contains { $0.pid == d.processIdentifier } && (Proc.schedulingPriority(d.processIdentifier) ?? 0) > 4
+                && ruled(d, frontRule).allSatisfy { r in next.lastRuled.contains { $0.id == r.id } } && !ruled(d, frontRule).isEmpty
+                && next.activity.contains { $0.text.contains("; 1 slowed by a rule for the app in front, set back to full speed") }
+            next.limiter.removeAll()
+            let v = Watcher()
+            let le = card(e, trust: keptOnly)
+            _ = v.setCooler(le, on: true); v.addRule(le)
+            let onlyRuled = v.carriedNow().items.isEmpty && v.carriedNow().once.isEmpty && v.carriedNow().ruled.count == 1
+            let ePid = e.processIdentifier
+            let refused = restart(v, protects: { $0 == ePid ? .macOS : Protected.reason(pid: $0) })
+            let protectedFree = onlyRuled && !refused.cooled.values.contains { $0.pid == ePid } && (Proc.schedulingPriority(ePid) ?? 0) > 4
+                && refused.activity.contains { $0.text.contains("0 of 1 slowed by rules; 0 had quit; 1 that could not be slowed again") }
+            review.append(("carried-rule-lines-edges", frontFree && protectedFree,
+                           "the app in front: at full speed, no line, still in the samples' list, and said \(frontFree); "
+                           + "a copy with only a rule's line, protected now: at full speed, no line, and said \(protectedFree)"))
+            refused.limiter.removeAll()
+            CoolerRules.remove(keptOnly)
+            Fixture.end(d); Fixture.end(e)
+        } else { review.append(("carried-rule-lines-edges", false, "could not start child processes")) }
 
         // 7. a plain Quit carries nothing, and removes what an earlier quit saved: a line set from a card and a process a
         // This once rule slowed are set back to full speed, as nothing would undo them after; a stored rule's line keeps
@@ -314,11 +359,13 @@ extension Fixture {
             _ = w.setCooler(lc, on: true); w.addRule(lc)
             func slow(_ p: Process) -> Bool { (Proc.schedulingPriority(p.processIdentifier) ?? 99) <= 4 }
             let slowedFirst = slow(a) && slow(b) && slow(c) && w.carriedNow().once.map(\.rule) == [onceRule]
+            // and a card line whose process has quit, which can't be set back: the log counts what was
+            if let f = sleeper() { _ = w.limit(card(f), level: .slow); _ = Fixture.end(f) }
             w.beforeQuit()
             w.limiter.removeAll()
             let nothingSaved = Trust.defaults.object(forKey: CarriedLimits.defaultsKey) == nil
             let fullSpeed = !slow(a) && !slow(b)
-                && w.activity.contains { $0.text == "Quit, not to open again, so nothing is carried: 2 of 2 set back to full speed (1 set from cards, 1 slowed by This once)" }
+                && w.activity.contains { $0.text == "Quit, not to open again, so nothing is carried: 2 of 3 set back to full speed (2 set from cards, 1 slowed by This once)" }
             let keptSlowed = slow(c)
             let next = Watcher()
             next.restoreCarried(CarriedLimits.take())

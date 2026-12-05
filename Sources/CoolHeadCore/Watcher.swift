@@ -299,7 +299,7 @@ public final class Watcher {
     }
     /// Whether a rule is kept for every time (stored), rather than switched to This once.
     public func isEveryTime(_ rule: String) -> Bool { CoolerRules.contains(rule) }
-    @ObservationIgnored private var lastRuled: [Ruled] = []
+    @ObservationIgnored var lastRuled: [Ruled] = []
     /// Each of your processes' rule key, kept while it runs, so a sample doesn't read every process's location again
     /// (on the sampling queue).
     @ObservationIgnored private var ruleKeys: [pid_t: (start: TimeInterval, scripts: Bool, key: String?)] = [:]
@@ -1322,7 +1322,7 @@ public final class Watcher {
         c.spedUp = spedUp.sorted { $0.key < $1.key }.map { r, running in .init(rule: r, running: running.sorted(), at: spedUpAt[r] ?? Date()) }
         c.ruled = cooled.values.filter { $0.rule != nil }.sorted { $0.key < $1.key }.compactMap { i in
             guard let r = i.rule, let s = i.start else { return nil }
-            return .init(key: i.key, pid: i.pid, start: s.timeIntervalSince1970, rule: r, name: i.name, since: i.since, level: i.capLevel?.rawValue)
+            return .init(key: i.key, pid: i.pid, start: s.timeIntervalSince1970, rule: r, name: i.name, since: i.since)
         }
         return c
     }
@@ -1358,12 +1358,12 @@ public final class Watcher {
         }
     }
 
-    /// Saves what `carriedNow` holds, for the next launch. A line it leaves out (no start time, a card's or a rule's) is
-    /// set back to full speed now, since nothing would undo the background priority it would keep.
+    /// Saves what `carriedNow` holds, for the next launch. A line it leaves out (a card's with no start time; a rule's
+    /// always has one) is set back to full speed now, since nothing would undo the background priority it would keep.
     func saveCarried() {
         let c = carriedNow()
         CarriedLimits.save(c)
-        let left = cooled.values.filter { $0.start == nil }
+        let left = cooled.values.filter { $0.rule == nil && $0.start == nil }
         let freed = left.filter { setBackground($0.pid, false) }.count
         if !c.isEmpty || !left.isEmpty {
             log("Saved for the next launch: \(c.items.count) set from cards, \(c.once.count) This once, \(c.spedUp.count) sped up for now, \(c.ruled.count) slowed by rules"
@@ -1378,14 +1378,15 @@ public final class Watcher {
     /// to This once, or sped up for now, keeps only the processes still running, and ends now if none is; the next sample
     /// slows what the rule covers, as before the restart. What a rule had slowed comes back as the rule's line while the
     /// rule still applies, so the samples after manage it as before (the app in front set back to full speed), and is set
-    /// back to full speed when the rule has ended, since nothing else would undo it. (A rule sped up for now has no lines.) The samples'
+    /// back to full speed when the rule has ended, since nothing else would undo it, or is for the app in front, as the
+    /// next sample would. Its level is the rule's now. (A rule sped up for now has no lines.) The samples'
     /// last list of ruled processes is set from what came back, so a change made before the first sample lands (a
     /// limit set on a rule sped up for now, This once, Speed up for now) sees them. A limit whose level this version doesn't know comes back as
     /// running cooler with no limit, so its line still shows and can be set again. What couldn't be read, or put back,
     /// is said in the log; a copy that couldn't be read at all is also said at the top of the panel, since what it held
     /// may still be slowed.
     func restoreCarried(_ c: CarriedLimits) {
-        var items = 0, once = 0, fast = 0, ruledBack = 0, ruledEnded = 0, refused = 0, unknownLevel = 0
+        var items = 0, once = 0, fast = 0, ruledBack = 0, ruledEnded = 0, ruledFront = 0, refused = 0, unknownLevel = 0
         func known(_ stored: String?) -> CPUCap.Level? {
             guard let stored else { return nil }
             let l = CPUCap.Level(stored: stored)
@@ -1421,10 +1422,11 @@ public final class Watcher {
         let active = activeRules
         for l in c.ruled where CarriedLimits.same(l.pid, start: l.start) {
             guard active[l.rule] != nil else { _ = setBackground(l.pid, false); ruledEnded += 1; continue }
+            guard l.rule != frontKey else { _ = setBackground(l.pid, false); ruledFront += 1; continue }
             guard setBackground(l.pid, true) else { _ = setBackground(l.pid, false); refused += 1; continue }
             cooled[l.key] = CooledItem(key: l.key, pid: l.pid, start: Date(timeIntervalSince1970: l.start), name: l.name,
                                        reportSubject: "something on Always cooler", since: l.since, before: nil, after: nil,
-                                       rule: l.rule, trustKey: l.rule, capLevel: known(l.level))
+                                       rule: l.rule, trustKey: l.rule, capLevel: activeLevels[l.rule])
             ruledBack += 1
         }
         // what the samples last found, as far as what came back says: until the first sample lands
@@ -1434,10 +1436,11 @@ public final class Watcher {
             + spedUp.flatMap { r, ids in ids.compactMap { CarriedLimits.ruled($0, key: r) } })
             .filter { seen.insert($0.id).inserted }
         if !c.isEmpty {
-            let gone = c.items.count - items + c.once.count - once + c.spedUp.count - fast + c.ruled.count - ruledBack - ruledEnded - refused
+            let gone = c.items.count - items + c.once.count - once + c.spedUp.count - fast + c.ruled.count - ruledBack - ruledEnded - ruledFront - refused
             log("Put back from before the restart: \(items) of \(c.items.count) set from cards, \(once) of \(c.once.count) This once, "
                 + "\(fast) of \(c.spedUp.count) sped up for now, \(ruledBack) of \(c.ruled.count) slowed by rules; \(gone) had quit"
                 + (ruledEnded > 0 ? "; \(ruledEnded) slowed by a rule that has ended, set back to full speed" : "")
+                + (ruledFront > 0 ? "; \(ruledFront) slowed by a rule for the app in front, set back to full speed" : "")
                 + (refused > 0 ? "; \(refused) that could not be slowed again (on the list Cool Head leaves alone, or refused by macOS), set back to full speed" : "")
                 + (unknownLevel > 0 ? "; \(unknownLevel) with a limit this version does not know, back with no limit" : ""))
         }

@@ -9,9 +9,9 @@ import Foundation
 /// - A rule switched to This once (Watcher's `onceRules`): it applies again, at its level, until the processes running
 ///   when it was switched have all quit, as before the restart.
 /// - A rule at full speed for now (Speed up for now): it stays at full speed until those processes quit.
-/// - What a rule had slowed (its lines): back as the rule's own line while the rule still applies, so the samples after
-///   the restart manage it as before (the app in front set back to full speed); set back to full speed when the rule has
-///   ended (This once, its first processes quit while Cool Head was off), since nothing else would undo it.
+/// - What a rule had slowed (its lines): back as the rule's own line, at the rule's level now, while the rule still
+///   applies, so the samples after the restart manage it as before; set back to full speed when the rule has ended (This
+///   once, its first processes quit while Cool Head was off), or is for the app in front, as the next sample would.
 ///
 /// A process is known by its number and its start time, so a number macOS has given to another program since is never
 /// taken for it. One whose start time wasn't known isn't carried, as it couldn't be told from another.
@@ -49,7 +49,8 @@ public struct CarriedLimits: Codable, Equatable {
         public var running: [String]
         public var at: Date
     }
-    /// A process a rule had slowed: its line's key (Watcher.Ruled.id), number, start time, rule, name, since, and level.
+    /// A process a rule had slowed: its line's key (Watcher.Ruled.id), number, start time, rule, name, and since. Its
+    /// level is the rule's, read again at launch, so it isn't kept here.
     public struct RuleLine: Codable, Equatable {
         public var key: String
         public var pid: Int32
@@ -57,7 +58,6 @@ public struct CarriedLimits: Codable, Equatable {
         public var rule: String
         public var name: String
         public var since: Date
-        public var level: String?
     }
     public var items: [Item] = []
     public var once: [Once] = []
