@@ -119,17 +119,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // for measuring the panel's own load on CI (scripts/check-overhead.sh): open it under the icon at launch and leave
         // it open, as nobody there clicks elsewhere (COOLHEAD_OPEN_PANEL=1); or open it for 10 seconds and close it, as
         // someone who looked and clicked away (COOLHEAD_OPEN_PANEL=brief), then, after the watch of the closed panel, open
-        // it twice more with its content out of its window: by a press and release on the icon 0.1 seconds apart at 120
-        // seconds, and with no press, as from the menu's Settings, at 130, each for 3 seconds
+        // it three more times with its content out of its window, each for 3 seconds: by a press on the icon held 0.1
+        // seconds at 125 seconds, by a tap of 5 ms at 135, and with no press, as from the menu's Settings, at 145
         switch ProcessInfo.processInfo.environment["COOLHEAD_OPEN_PANEL"] {
         case "1": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
         case "brief":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 11.5) { [weak self] in self?.panel.close() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in self?.pressIcon() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 123) { [weak self] in self?.panel.close() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 130) { [weak self] in self?.showPanel() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 133) { [weak self] in self?.panel.close() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 125) { [weak self] in self?.pressIcon(for: 0.1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 128) { [weak self] in self?.panel.close() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 135) { [weak self] in self?.pressIcon(for: 0.005) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 138) { [weak self] in self?.panel.close() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 145) { [weak self] in self?.showPanel() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 148) { [weak self] in self?.panel.close() }
         default: break
         }
         // for testing the whole update path: check and install at launch (COOLHEAD_UPDATE_TEST=1)
@@ -220,9 +222,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         panel.show(under: button)
     }
 
-    /// For CI only (COOLHEAD_OPEN_PANEL=brief): a press on the icon and its release 0.1 seconds later, given to the app as
-    /// a click's would be, so the press is seen (`iconPress`) and the release opens the panel (`clicked`).
-    private func pressIcon() {
+    /// For CI only (COOLHEAD_OPEN_PANEL=brief): a press on the icon and its release `held` seconds later, given to the app
+    /// as a click's would be, so the press is seen (`iconPress`) and the release opens the panel (`clicked`).
+    private func pressIcon(for held: TimeInterval) {
         guard let button = item.button, let window = button.window else { return }
         let at = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
         func post(_ type: NSEvent.EventType) {
@@ -232,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             NSApp.postEvent(e, atStart: false)
         }
         post(.leftMouseDown)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { post(.leftMouseUp) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + held) { post(.leftMouseUp) }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
@@ -901,11 +903,11 @@ final class MenuPanel: NSPanel {
 
     /// How long the panel stays closed before its content leaves the window: 2 minutes, or COOLHEAD_TAKE_OUT_AFTER
     /// seconds on CI (scripts/check-overhead.sh), so a run can watch the panel with its content out.
-    static let takeOutAfter = Snapshot.env["COOLHEAD_TAKE_OUT_AFTER"].flatMap(TimeInterval.init) ?? 120
+    static let takeOutAfter = Snapshot.env["COOLHEAD_TAKE_OUT_AFTER"].flatMap(TimeInterval.init).map { max($0, 1) } ?? 120
     /// Set from launch and at each close of the open panel; ended by an open, by a press on the icon (which sets it
     /// again, for a press that doesn't open it), or by firing. Read by nothing else.
     private var takeOutTimer: Timer?
-    /// When `prepare` last put the content back, for CI's line in `show`; cleared there and by `takeOut`.
+    /// When `prepare` began to put the content back (at the press), for CI's line in `show`; cleared there and by `takeOut`.
     private var preparedAt: UInt64?
 
     private func scheduleTakeOut() {
@@ -944,7 +946,8 @@ final class MenuPanel: NSPanel {
     /// leaves again after the same wait.
     func prepare() {
         guard !isVisible else { return }
-        if attach() { preparedAt = DispatchTime.now().uptimeNanoseconds }
+        let pressed = DispatchTime.now().uptimeNanoseconds
+        if attach() { preparedAt = pressed }
         scheduleTakeOut()
     }
 
@@ -964,14 +967,17 @@ final class MenuPanel: NSPanel {
         host?.view.layoutSubtreeIfNeeded()
         fit(reported ?? NSSize(width: PanelView.width, height: 300))
         // for CI (scripts/check-overhead.sh): how long the content took to be ready (put back if it was out, laid out, and
-        // sized), and to be shown, at the end of this turn of the main thread, where the window is drawn
+        // sized), and to be shown, at the end of this turn of the main thread, where the window is drawn, from the click
+        // (or the menu item); and, when the content went back at the press, from the press, which includes that work
         if Snapshot.env["COOLHEAD_OPEN_PANEL"] != nil {
             let ready = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
-            let how = putBack ? "its content put back as it opened"
-                : preparedAt.map { String(format: "its content put back at the press, %.0f ms before", Double(began - $0) / 1e6) }
-                ?? "its content in its window"
+            let pressed = preparedAt
             DispatchQueue.main.async {
-                let shown = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
+                let now = DispatchTime.now().uptimeNanoseconds
+                let shown = Double(now - began) / 1e6
+                let how = putBack ? "its content put back as it opened"
+                    : pressed.map { String(format: "its content put back at the press, and shown %.1f ms after the press", Double(now - $0) / 1e6) }
+                    ?? "its content in its window"
                 FileHandle.standardError.write(String(format: "Cool Head: the panel was ready to show in %.1f ms, and shown in %.1f ms, %@\n",
                                                       ready, shown, how).data(using: .utf8)!)
             }
