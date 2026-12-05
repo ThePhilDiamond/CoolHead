@@ -69,6 +69,12 @@ extension Fixture {
             // the rule has a limit, which its line comes back with
             CoolerRules.setLevel(keptRule, .easy)
             let cLine = w.cooled.values.first { $0.pid == pc }
+            // a crash part way through the launch, after the record is read and before the carried copy is put back: the
+            // record is still whole, though a rule's line has been put back
+            w.limiter.removeAll()
+            let partWay = Watcher()
+            partWay.recoverSlowed(except: CarriedLimits())
+            let whole = partWay.cooled.count == 1 && record() == ["\(pa)-card", "\(pb)-once", "\(pc)-rule"]
             let launched = crashAndLaunch(w)
             func cBack(_ v: Watcher) -> Bool {
                 v.cooled.count == 1 && v.cooled.values.first.map { $0.pid == pc && $0.rule == keptRule && $0.key == cLine?.key && $0.since == cLine?.since
@@ -83,8 +89,8 @@ extension Fixture {
             let secondCrash = slow(c) && cBack(next) && record() == ["\(pc)-rule"]
             next.applyRules(ruled(c, keptRule), now)
             let ruleTakes = cBack(next) && slow(c) && record() == ["\(pc)-rule"]
-            review.append(("slowed-after-crash-set-back", first && setBack && log && afresh && secondCrash && ruleTakes,
-                           "all three slowed and recorded \(first); after the crash: card and This once at full speed, the rule's back as its line \(setBack); "
+            review.append(("slowed-after-crash-set-back", first && whole && setBack && log && afresh && secondCrash && ruleTakes,
+                           "all three slowed and recorded \(first); a crash part way through the launch leaves the record whole \(whole); after the crash: card and This once at full speed, the rule's back as its line \(setBack); "
                            + "said \(log); record written afresh \(afresh); a second crash before any sample \(secondCrash); the first sample keeps it \(ruleTakes)"))
             next.removeRule(key: keptRule)
             for p in [a, b, c] { background(p, false); Fixture.end(p) }

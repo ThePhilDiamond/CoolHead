@@ -1463,6 +1463,10 @@ public final class Watcher {
 
     /// What was written last, so a change that leaves the record as it was writes nothing (on the main thread).
     @ObservationIgnored private var slowedSaved: [SlowedRecord.Entry]?
+    /// True while the launch reads the record and puts lines back (`recoverSlowed` until `restoreAtLaunch` ends): the
+    /// record isn't written then, so a crash part way through leaves it whole, with what it held and what the carried
+    /// copy holds, rather than only the lines put back so far.
+    @ObservationIgnored private var slowedHeld = false
 
     /// The record as it would be written now: each line with a start time, and where its slowing came from (a card, a
     /// rule switched to This once, or a stored rule). One with no start time is left out, as it couldn't be told from
@@ -1477,6 +1481,7 @@ public final class Watcher {
 
     /// Writes the record a crash leaves (`entries`, else `slowedNow`), when it differs from what was written last.
     func saveSlowed(_ entries: [SlowedRecord.Entry]? = nil) {
+        guard !slowedHeld else { return }
         let e = entries ?? slowedNow()
         guard e != slowedSaved else { return }
         SlowedRecord.save(e)
@@ -1484,13 +1489,14 @@ public final class Watcher {
     }
 
     /// At launch (on the main thread, after the app in front is known): what Cool Head had slowed when it last ended is
-    /// settled (`recoverSlowed`), then what a quit to open again carried is put back (`restoreCarried`), which writes the
-    /// record afresh from the lines that came back, so nothing in the old one is acted on again: it always sets the This
-    /// once rules (`setOnceRules`, even to none), and a launch's Watcher has written nothing yet, so that first save
-    /// always writes (the selftest's slowed-after-crash-set-back fails if it doesn't).
+    /// settled (`recoverSlowed`), then what a quit to open again carried is put back (`restoreCarried`), and only then is
+    /// the record written, afresh, from the lines that came back, so nothing in the old one is acted on again, and a crash
+    /// before then leaves the old one whole (`slowedHeld`).
     func restoreAtLaunch(_ carried: CarriedLimits) {
         recoverSlowed(except: carried)
         restoreCarried(carried)
+        slowedHeld = false
+        saveSlowed()
     }
 
     /// What the record says Cool Head had at background priority when it last ended, on the same process only (number
@@ -1505,6 +1511,7 @@ public final class Watcher {
     /// protected once it can be read); each of those is set back to full speed. Said in the log, counted from what macOS
     /// accepted.
     func recoverSlowed(except carried: CarriedLimits) {
+        slowedHeld = true
         let (record, unread, readable) = SlowedRecord.load()
         if !readable {
             log("At background priority when Cool Head last ended: its record could not be read, so what it had slowed was left as it was")
