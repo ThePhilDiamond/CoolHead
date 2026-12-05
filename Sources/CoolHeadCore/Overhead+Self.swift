@@ -321,8 +321,9 @@ extension Overhead {
             id.map { ([$0] + limitsEnding).joined(separator: "\u{1F}") }
         }
 
-        /// What Restart adds when it would end CPU limits Cool Head holds that are not kept as rules (`names`, the apps
-        /// held): quitting Cool Head lifts every limit, and only a rule comes back when it opens again. Nil for none.
+        /// What Restart adds when it would end CPU limits Cool Head holds (`names`, the apps held): a restart carries what
+        /// is held for now to the copy that opens, so these are only the ones it can't carry (Watcher.limitsLostOnRestart).
+        /// Nil for none, which is the usual case.
         public static func limitsEnd(_ names: [String]) -> String? {
             guard !names.isEmpty else { return nil }
             return names.count == 1 ? "The limit you set on \(names[0]) ends." : "The limits you set on \(Fmt.list(names)) end."

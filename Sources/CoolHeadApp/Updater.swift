@@ -126,6 +126,8 @@ final class Updater {
             // the quit carries what's held for now to the copy that opens (Watcher.beforeQuit)
             Watcher.shared.quittingToReopen = true
             NSApp.terminate(nil)
+            // still here: the quit was turned down, so a later Quit is a plain one
+            Watcher.shared.quittingToReopen = false
         } catch {
             phase = .failed((error as? Problem)?.message ?? "The update could not be installed: \(error.localizedDescription)")
             Watcher.shared.log("Update to \(version) failed")
