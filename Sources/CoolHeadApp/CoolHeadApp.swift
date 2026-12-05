@@ -106,12 +106,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         // for measuring the panel's own load on CI (scripts/check-overhead.sh): open it under the icon at launch and leave
         // it open, as nobody there clicks elsewhere (COOLHEAD_OPEN_PANEL=1); or open it for 10 seconds and close it, as
-        // someone who looked and clicked away (COOLHEAD_OPEN_PANEL=brief)
+        // someone who looked and clicked away (COOLHEAD_OPEN_PANEL=brief), then, after the watch of the closed panel, open
+        // it again for 3 seconds at 125 seconds, with its content out of its window
         switch ProcessInfo.processInfo.environment["COOLHEAD_OPEN_PANEL"] {
         case "1": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
         case "brief":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showPanel() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 11.5) { [weak self] in self?.panel.close() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 125) { [weak self] in self?.showPanel() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 128) { [weak self] in self?.panel.close() }
         default: break
         }
         // for testing the whole update path: check and install at launch (COOLHEAD_UPDATE_TEST=1)
@@ -853,12 +856,11 @@ final class MenuPanel: NSPanel {
         controller.sizingOptions = []
         controller.view.translatesAutoresizingMaskIntoConstraints = true
         controller.view.autoresizingMask = [.width, .height]
-        // in the window whether the panel is open or closed. Taken out while closed (#206), the closed panel worked
-        // about 0.2% to 0.4% of one core less on CI, but opening it took about twice as long (CI, 16 launches: shown
-        // in 85 to 143 ms against 42 to 76 at a first open, 45 to 124 against 18 to 62 at a reopen), as each open put
-        // it back and laid all of it out
+        // in the window from launch, so it is built while hidden and the first open finds it ready, then out of it once
+        // the panel has been closed a while (see `takeOut`)
         controller.view.frame = effect.bounds
         effect.addSubview(controller.view)
+        scheduleTakeOut()
         // keep the top edge under the icon as the content grows or shrinks: after the layout that measured it, at the
         // latest size reported, and only when the frame would change
         PanelSize.report = { [weak self] size in
@@ -867,7 +869,44 @@ final class MenuPanel: NSPanel {
         }
     }
 
+    /// How long the panel stays closed before its content leaves the window: 2 minutes, or COOLHEAD_TAKE_OUT_AFTER
+    /// seconds on CI (scripts/check-overhead.sh), so a run can watch the panel with its content out.
+    static let takeOutAfter = Snapshot.env["COOLHEAD_TAKE_OUT_AFTER"].flatMap(TimeInterval.init).map { max($0, 1) } ?? 120
+    /// Set from launch and at each close of the open panel; ended by an open or by firing. Read by nothing else.
+    private var takeOutTimer: Timer?
+
+    private func scheduleTakeOut() {
+        takeOutTimer?.invalidate()
+        takeOutTimer = Timer.scheduledTimer(withTimeInterval: Self.takeOutAfter, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.takeOut() }
+        }
+    }
+
+    /// A SwiftUI view in a window keeps working on what it shows while the window is closed: in a scratch copy of a
+    /// panel, 1.3 to 2.0 CPU seconds over 20 seconds of changes, the same with the view hidden, and 0.02 to 0.04 out of
+    /// the window (on CI, the closed panel worked about 0.2% to 0.4% of one core less out of it, #206). Out of the window
+    /// it does nothing, and its state is kept. But putting it back costs each open about 40 to 70 ms more on CI, and
+    /// before #206 the first open's building was done hidden at launch. So it stays in from launch and for 2 minutes
+    /// after each close, where an open finds it ready, and leaves only after that; put back, its views' appear runs
+    /// again, and one layout brings it up to date (`show`). Laid out once before it leaves, so it takes in what changed
+    /// last, as #206 did at the close.
+    private func takeOut() {
+        takeOutTimer = nil
+        guard !isVisible, let view = host?.view, view.superview != nil else { return }
+        view.layoutSubtreeIfNeeded()
+        view.removeFromSuperview()
+    }
+
+    /// Puts the content back in the window; true if it was out.
+    private func attach() -> Bool {
+        guard let view = host?.view, view.superview == nil else { return false }
+        view.frame = effect.bounds
+        effect.addSubview(view)
+        return true
+    }
+
     func show(under button: NSStatusBarButton) {
+        takeOutTimer?.invalidate(); takeOutTimer = nil
         anchor = button
         for source in CardSources.all { source.panelOpened() }     // each at most once a minute
         Watcher.shared.panelOpened()                                // so memory clearing is said only to the open panel
@@ -876,14 +915,21 @@ final class MenuPanel: NSPanel {
         applyLook()
         PanelReadings.shared.start()                                // the dials' chip temperature, while open
         let began = DispatchTime.now().uptimeNanoseconds
+        let putBack = attach()
         // laid out before it shows, so the first frame already has the content's size: show runs from a click or a menu
         // item, never inside a layout pass, so the frame can be set here
         host?.view.layoutSubtreeIfNeeded()
         fit(reported ?? NSSize(width: PanelView.width, height: 300))
-        // for CI (scripts/check-overhead.sh): how long the content took to be ready, laid out and sized
+        // for CI (scripts/check-overhead.sh): how long the content took to be ready (put back if it was out, laid out, and
+        // sized), and to be shown, at the end of this turn of the main thread, where the window is drawn
         if Snapshot.env["COOLHEAD_OPEN_PANEL"] != nil {
-            let ms = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
-            FileHandle.standardError.write("Cool Head: the panel was ready to show in \(String(format: "%.1f", ms)) ms\n".data(using: .utf8)!)
+            let ready = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
+            let how = putBack ? "its content put back as it opened" : "its content in its window"
+            DispatchQueue.main.async {
+                let shown = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
+                FileHandle.standardError.write(String(format: "Cool Head: the panel was ready to show in %.1f ms, and shown in %.1f ms, %@\n",
+                                                      ready, shown, how).data(using: .utf8)!)
+            }
         }
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
@@ -921,11 +967,13 @@ final class MenuPanel: NSPanel {
 
     override func close() {
         if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
-        if isVisible { Watcher.shared.panelClosed() }
+        // only an open panel's close starts the wait: a right-click closes it whether open or not, which would put off
+        // a take-out already due
+        if isVisible { Watcher.shared.panelClosed(); scheduleTakeOut() }
         MainActor.assumeIsolated { PanelFocus.shared.visible = false }      // the lake stops
         // every tool closes with the panel, so it always opens with none open; a network test started carries on
         MainActor.assumeIsolated { Tools.closeAll(Watcher.shared) }
-        // the content stays in the window, where its views don't disappear, so the dials' readings stop here
+        // the content stays in the window for a while, where its views don't disappear, so the dials' readings stop here
         MainActor.assumeIsolated { PanelReadings.shared.stop() }
         super.close()
     }

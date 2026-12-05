@@ -1,10 +1,11 @@
 #!/bin/sh
 # Runs the built app for a few minutes and checks it against its own limits (Sources/CoolHeadCore/Overhead.swift) with
 # the panel closed, from launch, so its first look counts; then measures it with the panel open and Whimsy on, its
-# busiest drawing, and with the panel closed after a brief open, and prints those figures, which have no limit yet. CI
+# busiest drawing, and with the panel closed after a brief open, its content out of the window, and prints those
+# figures, which have no limit yet, and how long the panel took to open with its content in the window and put back. CI
 # only: it writes Cool Head's settings and puts it in the menu bar, which on a person's Mac would change their own Cool
 # Head. Needs .build/release/coolhead and build/Cool Head.app (swift build -c release, scripts/build-app.sh).
-#   scripts/check-overhead.sh [seconds closed] [seconds open] [seconds closed after a brief open]
+#   scripts/check-overhead.sh [seconds closed] [seconds open] [seconds closed after a brief open, at most 90]
 set -eu
 if [ -z "${CI:-}" ]; then
   echo "This runs only on CI: it writes Cool Head's settings and shows it in the menu bar." >&2
@@ -15,6 +16,8 @@ ID=io.github.thephildiamond.coolhead
 CLOSED=${1:-180}
 OPEN=${2:-90}
 BRIEF=${3:-90}
+# the app opens the panel again at 125 seconds (COOLHEAD_OPEN_PANEL=brief), after the watch
+[ "$BRIEF" -le 90 ] || { echo "The watch after a brief open is at most 90 seconds, to end before the panel opens again." >&2; exit 2; }
 APPPID=""
 # what the app writes to stderr, for the time the panel took to be ready (MenuPanel.show)
 ERR=$(mktemp)
@@ -61,9 +64,9 @@ case "$out" in
 esac
 grep "the panel was ready" "$ERR" || true
 stop; APPPID=""; sleep 2
-echo "== The panel opened for 10 seconds, then closed, for $BRIEF seconds after, Whimsy on (no limit yet)"
+echo "== The panel opened for 10 seconds, then closed, its content out of the window 5 seconds later, for $BRIEF seconds after, Whimsy on (no limit yet)"
 : > "$ERR"
-launch COOLHEAD_OPEN_PANEL=brief
+launch COOLHEAD_OPEN_PANEL=brief COOLHEAD_TAKE_OUT_AFTER=5
 # open a few seconds in, and closed before the watch starts, so these are the closed panel's figures after an open,
 # beside the first figure, from a panel never opened
 sleep 5
@@ -73,5 +76,14 @@ sleep 14
 w=$(.build/release/coolhead overhead --app "$APP" --windows || true); echo "Windows at 20 seconds:"; echo "$w"
 case "$w" in *"counts as open"*) echo "The panel did not close, so these are not the closed panel's figures." >&2; status=1 ;; esac
 .build/release/coolhead overhead --app "$APP" --for "$BRIEF" || true
+# the panel opens again only after the watch, or these figures would include an open panel
+[ "$(grep -c "the panel was ready" "$ERR")" -le 1 ] \
+  || { echo "The panel opened again during the watch, so these are not the closed panel's figures alone." >&2; status=1; }
+# then it opens once more, with its content out of the window, which it puts back as it opens
+i=0
+while [ "$(grep -c "the panel was ready" "$ERR")" -lt 2 ] && [ "$i" -lt 45 ]; do sleep 1; i=$((i + 1)); done
+echo "How long the panel took to open, at launch and with its content put back (the target is 150 ms):"
 grep "the panel was ready" "$ERR" || true
+grep "the panel was ready" "$ERR" | sed -n 2p | grep -q "put back as it opened" \
+  || { echo "The panel did not open again with its content out of the window." >&2; status=1; }
 exit "$status"
