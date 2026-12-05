@@ -1202,7 +1202,10 @@ struct CardView: View {
                 do {
                     try reopen.run()
                     note = "Restarting Cool Head. It opens again in a moment."; noteFailed = false; acted = true
+                    // the quit carries what's held for now to the copy that opens (Watcher.beforeQuit)
+                    watcher.quittingToReopen = true
                     NSApp.terminate(nil)
+                    watcher.quittingToReopen = false
                     // still here: the quit was turned down; the shell is stopped, so a Quit pressed within its 30 seconds
                     // does not open Cool Head again
                     reopen.terminate()

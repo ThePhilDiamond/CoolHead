@@ -338,20 +338,18 @@ extension Fixture {
                        "shown \(watched.shown), figures kept for a minute \(watched.frozen), then set again \(watched.refreshed); hidden during a task \(watched.hidden), "
                        + "back after \(watched.back); panel marked \(watched.marked), mark ended with no window \(watched.ended)"))
 
-        // Restart names the CPU limits a restart would end: set once from a card and held at a level, oldest first, then
-        // the rules switched to This once with a level, by name, each app once, an unnamed app as "an app". Not a stored
-        // rule (it comes back), Cooler alone (no limit), or a This once rule sped up for now; a This once rule whose line
-        // is gone while its app is in front is still named. The card's Restart says so, with the Oxford comma from three,
+        // Restart names the CPU limits a restart would end: only what it can't carry to the copy that opens (Watcher.
+        // beforeQuit), as the save itself leaves it out (carriedItems): a line set once from a card and held at a level whose
+        // start time wasn't known, oldest first, each app once, an unnamed app as "an app".
+        // Not a card line with a start time (carried), a stored rule (it comes back), or Cooler alone (no limit); This once
+        // and sped up for now are carried, so never named. The card's Restart says so, with the Oxford comma from three,
         // and the card is set again when the list changes, even within its minute.
-        func item(_ name: String, _ at: Double, rule: String? = nil, level: CPUCap.Level? = .slow) -> Watcher.CooledItem {
-            Watcher.CooledItem(key: name + "\(at)", pid: 1, start: nil, name: name, reportSubject: name, since: Date(timeIntervalSince1970: at),
-                               before: nil, after: nil, rule: rule, capLevel: level)
+        func item(_ name: String, _ at: Double, rule: String? = nil, level: CPUCap.Level? = .slow, start: Bool = false) -> Watcher.CooledItem {
+            Watcher.CooledItem(key: name + "\(at)", pid: 1, start: start ? Date(timeIntervalSince1970: at) : nil, name: name, reportSubject: name,
+                               since: Date(timeIntervalSince1970: at), before: nil, after: nil, rule: rule, capLevel: level)
         }
         let lost = Watcher.limitsLostOnRestart([item("Zoom", 3), item("Slack", 1), item("Slack", 2), item("It", 4), item("Mail", 5, rule: "app:mail"),
-                                                item("Music", 6, rule: "app:music"), item("Notes", 7, level: nil)],
-                                               once: [("app:music", "Music", .slow), ("app:arc", "Arc", .easy), ("app:xcode", "Xcode", .slow),
-                                                      ("app:pages", "Pages", nil)],
-                                               spedUp: ["app:xcode"])
+                                                item("Music", 6, start: true), item("Notes", 7, level: nil)])
         let restartWords = { (names: [String]) in selfFeed(.memory).card(version: "0.23.0", limitsEnding: names)?.card.fixes.first?.consequence ?? "" }
         let wordsOne = restartWords(["Slack"]), wordsThree = restartWords(["Slack", "Zoom", "Music"]), wordsNone = restartWords([])
         let keyNone = Overhead.SelfCheck.cardKey(id: "self-memory", limitsEnding: [])
@@ -360,7 +358,7 @@ extension Fixture {
             && Overhead.SelfCheck.cardKey(id: nil, limitsEnding: ["Slack"]) == nil
             && Overhead.SelfCheck.cardDue(id: keySlack, shown: keyNone, time: 100, shownAt: 90)
             && !Overhead.SelfCheck.cardDue(id: keySlack, shown: keySlack, time: 100, shownAt: 90)
-        review.append(("self-restart-names-limits", lost == ["Slack", "Zoom", "an app", "Arc", "Music"] && keyed
+        review.append(("self-restart-names-limits", lost == ["Slack", "Zoom", "an app"] && keyed
                        && wordsOne == "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once. The limit you set on Slack ends."
                        && wordsThree.hasSuffix(" The limits you set on Slack, Zoom, and Music end.")
                        && wordsNone == "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once."
