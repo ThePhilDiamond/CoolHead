@@ -1358,12 +1358,13 @@ public final class Watcher {
         }
     }
 
-    /// Saves what `carriedNow` holds, for the next launch. A line it leaves out (a card's with no start time; a rule's
-    /// always has one) is set back to full speed now, since nothing would undo the background priority it would keep.
+    /// Saves what `carriedNow` holds, for the next launch. A line it leaves out (one with no start time: a card's, or a
+    /// rule's that began as a card's and was set to Every time) is set back to full speed now, since nothing would undo
+    /// the background priority it would keep.
     func saveCarried() {
         let c = carriedNow()
         CarriedLimits.save(c)
-        let left = cooled.values.filter { $0.rule == nil && $0.start == nil }
+        let left = cooled.values.filter { $0.start == nil }
         let freed = left.filter { setBackground($0.pid, false) }.count
         if !c.isEmpty || !left.isEmpty {
             log("Saved for the next launch: \(c.items.count) set from cards, \(c.once.count) This once, \(c.spedUp.count) sped up for now, \(c.ruled.count) slowed by rules"

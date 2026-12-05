@@ -108,8 +108,17 @@ extension Fixture {
             quitToReopen(v)
             let unsaved = v.cooled.count == 1 && v.carriedNow().items.isEmpty && slowedFirst && (Proc.schedulingPriority(pid) ?? 0) > 4
             v.limiter.removeAll(); _ = v.setCooler(nostart, on: false)
-            review.append(("carried-limit-other-process-not", none && ids && unsaved,
-                           "same number, other start, or quit: none put back \(none); ids read by number and start \(ids); a line with no start time not saved, and at full speed after the quit \(unsaved)"))
+            // and one that became a rule's line (Every time) still has no start time, so it too is at full speed after
+            let noStartRule = "program:/Users/x/bin/carried-nostart"
+            var nostartKept = card(a, trust: noStartRule); nostartKept.start = nil
+            let u = Watcher()
+            _ = u.limit(nostartKept, level: .slow); u.addRule(nostartKept)
+            let ruleLineFirst = u.cooled.values.contains { $0.pid == pid && $0.rule == noStartRule && $0.start == nil } && (Proc.schedulingPriority(pid) ?? 99) <= 4
+            quitToReopen(u)
+            let ruleLineFreed = ruleLineFirst && u.carriedNow().ruled.isEmpty && (Proc.schedulingPriority(pid) ?? 0) > 4
+            u.limiter.removeAll(); CoolerRules.remove(noStartRule)
+            review.append(("carried-limit-other-process-not", none && ids && unsaved && ruleLineFreed,
+                           "same number, other start, or quit: none put back \(none); ids read by number and start \(ids); a line with no start time not saved, and at full speed after the quit \(unsaved), a rule's too \(ruleLineFreed)"))
             Fixture.end(a)
         } else { review.append(("carried-limit-other-process-not", false, "could not start child processes")) }
 
@@ -295,6 +304,8 @@ extension Fixture {
                 third.restoreCarried(CarriedLimits.take())
                 endedFreed = third.carriedNow().once.isEmpty && !third.cooled.values.contains { $0.pid == b.processIdentifier }
                     && (Proc.schedulingPriority(b.processIdentifier) ?? 0) > 4
+                    // c is back under its stored rule at the level that rule has now (Easy, set after it came back)
+                    && third.cooled.values.first { $0.pid == c.processIdentifier }?.capLevel == .easy
                 // a's This once and its line had quit; b's rule had ended; c is back under its rule, now every time at Easy
                 said = third.activity.contains { $0.text == "Put back from before the restart: 0 of 0 set from cards, 0 of 1 This once, 0 of 0 sped up for now, "
                     + "1 of 3 slowed by rules; 2 had quit; 1 slowed by a rule that has ended, set back to full speed" }
