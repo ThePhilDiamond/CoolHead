@@ -345,10 +345,9 @@ struct RunningStrip: View {
         // (whole, melting, in flames) and the title's words say the same. None during the first look: no green before a reading
         .background(Color(nsColor: Badge.color(level)).opacity(looking ? 0 : 0.10))
         .background(BarFrost.bar)
-        // the strip appears at launch, in the panel's window before it is ever shown, and when the content goes back in
-        // the window at a press on the icon, and it doesn't disappear when the panel closes: so its readings start here
-        // only with the panel open (or for a screenshot), and the panel starts and stops them at each open and close
-        // (MenuPanel)
+        // the strip appears at launch, in the panel's window before it is ever shown, and doesn't disappear when the
+        // panel closes: so its readings start here only with the panel open (or for a screenshot), and the panel starts
+        // and stops them at each open and close (MenuPanel)
         .onAppear { if PanelFocus.shared.visible || Snapshot.env["COOLHEAD_SNAPSHOT"] != nil { load.start() } }
         .onDisappear { load.stop() }
     }

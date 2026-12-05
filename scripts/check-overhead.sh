@@ -16,7 +16,7 @@ ID=io.github.thephildiamond.coolhead
 CLOSED=${1:-180}
 OPEN=${2:-90}
 BRIEF=${3:-90}
-# the app opens the panel again at 125, 135, and 145 seconds (COOLHEAD_OPEN_PANEL=brief), after the watch
+# the app opens the panel again at 125 seconds (COOLHEAD_OPEN_PANEL=brief), after the watch
 [ "$BRIEF" -le 90 ] || { echo "The watch after a brief open is at most 90 seconds, to end before the panel opens again." >&2; exit 2; }
 APPPID=""
 # what the app writes to stderr, for the time the panel took to be ready (MenuPanel.show)
@@ -79,17 +79,11 @@ case "$w" in *"counts as open"*) echo "The panel did not close, so these are not
 # the panel opens again only after the watch, or these figures would include an open panel
 [ "$(grep -c "the panel was ready" "$ERR")" -le 1 ] \
   || { echo "The panel opened again during the watch, so these are not the closed panel's figures alone." >&2; status=1; }
-# then it opens three more times with its content out: by a press held 0.1 seconds and by a tap of 5 ms on the icon, each
-# of which should put the content back at the press, and with no press (from the menu's Settings), which puts it back
-# as it opens
+# then it opens once more, with its content out of the window, which it puts back as it opens
 i=0
-while [ "$(grep -c "the panel was ready" "$ERR")" -lt 4 ] && [ "$i" -lt 60 ]; do sleep 1; i=$((i + 1)); done
-echo "How long the panel took to open, the first at launch, then by a press, a tap, and with no press (the target is 150 ms):"
+while [ "$(grep -c "the panel was ready" "$ERR")" -lt 2 ] && [ "$i" -lt 45 ]; do sleep 1; i=$((i + 1)); done
+echo "How long the panel took to open, at launch and with its content put back (the target is 150 ms):"
 grep "the panel was ready" "$ERR" || true
-for n in 2 3; do
-  grep "the panel was ready" "$ERR" | sed -n "${n}p" | grep -q "put back at the press" \
-    || { echo "A press on the icon did not put the panel's content back before the click opened it." >&2; status=1; }
-done
-grep "the panel was ready" "$ERR" | sed -n 4p | grep -q "put back as it opened" \
+grep "the panel was ready" "$ERR" | sed -n 2p | grep -q "put back as it opened" \
   || { echo "The panel did not open again with its content out of the window." >&2; status=1; }
 exit "$status"
