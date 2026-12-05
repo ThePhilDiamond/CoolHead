@@ -445,7 +445,8 @@ final class PanelFocus: ObservableObject {
     static let onHold = "on-hold"
     /// Counts the panel's openings, so the frost is drawn fresh each time it opens.
     @Published var opened = 0
-    /// Whether the panel is on screen: the lake runs only while it is.
+    /// Whether the panel is on screen: the lake, the drawings, the test ring, and the dials' readings run only while it is,
+    /// as the panel's content stays in its window while closed, where an animation would keep drawing.
     @Published var visible = false
     /// Screenshots open the first card (COOLHEAD_SNAPSHOT_OPEN), unless Managed by Cool Head is shown open.
     static let snapshotCard = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_OPEN"] != nil

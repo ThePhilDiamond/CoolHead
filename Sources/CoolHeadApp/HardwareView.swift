@@ -441,7 +441,9 @@ final class PanelReadings: ObservableObject {
     func start() {
         guard timer == nil else { return }
         sample()
-        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in Task { @MainActor in self.sample() } }
+        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
+            Task { @MainActor in if self.timer != nil { self.sample() } }
+        }
     }
     func stop() { timer?.invalidate(); timer = nil }
 
@@ -449,7 +451,8 @@ final class PanelReadings: ObservableObject {
         // about a twentieth of a second, so off the main thread
         DispatchQueue.global(qos: .utility).async {
             let c = ChipTemperature.read()
-            DispatchQueue.main.async { self.chipC = c }
+            // a reading that lands after the panel closed is dropped, so the closed panel isn't redrawn for it
+            DispatchQueue.main.async { if self.timer != nil { self.chipC = c } }
         }
     }
 }
