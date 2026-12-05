@@ -1471,7 +1471,7 @@ public final class Watcher {
         cooled.values.compactMap { i -> SlowedRecord.Entry? in
             guard let s = i.start else { return nil }
             let from: SlowedRecord.From = i.rule.map { onceRules[$0] != nil ? .once : .rule } ?? .card
-            return .init(pid: i.pid, start: s.timeIntervalSince1970, from: from, rule: i.rule)
+            return .init(key: i.key, pid: i.pid, start: s.timeIntervalSince1970, from: from, rule: i.rule, since: i.since)
         }.sorted { ($0.pid, $0.start) < ($1.pid, $1.start) }
     }
 
@@ -1497,10 +1497,13 @@ public final class Watcher {
     /// and start time), unless the copy a quit to open again saved holds it: that copy decides it (`restoreCarried`).
     /// After a crash or a force quit nothing else would undo it, and its line doesn't come back, so one set from a card,
     /// or slowed by a rule switched to This once (never kept, so ended with Cool Head), is set back to full speed. One a
-    /// stored rule slowed is left to the rule, which slows it again on the first sample, with its line, unless the rule
-    /// wouldn't keep it slowed now: the rule has gone, it's for the app in front, or the process is on the protected
-    /// list now (not one that can't be read for a moment, which the rule takes again once it can); each of those is set
-    /// back too, as `restoreCarried` does a rule's carried line. Said in the log, counted from what macOS accepted.
+    /// stored rule slowed comes back as the rule's line, at the rule's level, from when it began, as `restoreCarried`
+    /// puts back a rule's carried line: so it is in the record again at once, and the app in front, the samples, and a
+    /// change in the panel manage it as before, rather than it waiting, unrecorded and with no line, for the first
+    /// sample. Unless the rule wouldn't keep it slowed now: the rule has gone, it's for the app in front, or the process
+    /// is on the protected list now (not one that can't be read for a moment, which comes back, and is let go if it is
+    /// protected once it can be read); each of those is set back to full speed. Said in the log, counted from what macOS
+    /// accepted.
     func recoverSlowed(except carried: CarriedLimits) {
         let (record, unread, readable) = SlowedRecord.load()
         if !readable {
@@ -1513,21 +1516,27 @@ public final class Watcher {
             carried.items.contains { $0.pid == e.pid && abs($0.start - e.start) < 1 } || carried.ruled.contains { $0.pid == e.pid && abs($0.start - e.start) < 1 }
         }
         let rules = CoolerRules.all
-        var cards = 0, once = 0, ruleGone = 0, ruleFront = 0, ruleProtected = 0, left = 0, kept = 0, gone = 0, failed = 0
+        var cards = 0, once = 0, ruleGone = 0, ruleFront = 0, ruleProtected = 0, lines = 0, kept = 0, gone = 0, failed = 0
         for e in record {
             guard CarriedLimits.same(e.pid, start: e.start) else { gone += 1; continue }
             if held(e) { kept += 1; continue }
-            // a stored rule's, kept slowed by its rule unless the rule wouldn't now
+            // a stored rule's, back as its line unless the rule wouldn't keep it slowed now
             enum Why { case card, once, ruleGone, ruleFront, ruleProtected }
             let why: Why
             switch e.from {
             case .card: why = .card
             case .once: why = .once
             case .rule:
-                if e.rule.map({ rules[$0] == nil }) ?? true { why = .ruleGone }
-                else if e.rule == frontKey { why = .ruleFront }
-                else if let r = protects(e.pid), r != .unknown { why = .ruleProtected }
-                else { left += 1; continue }
+                guard let r = e.rule, let name = rules[r] else { why = .ruleGone; break }
+                if r == frontKey { why = .ruleFront }
+                else if let p = protects(e.pid), p != .unknown { why = .ruleProtected }
+                else {
+                    // still at background priority from before: the line only, as `restoreCarried` keeps a rule's
+                    cooled[e.key] = CooledItem(key: e.key, pid: e.pid, start: Date(timeIntervalSince1970: e.start), name: name,
+                                               reportSubject: "something on Always cooler", since: e.since, before: nil, after: nil,
+                                               rule: r, trustKey: r, capLevel: CoolerRules.levels[r])
+                    lines += 1; continue
+                }
             }
             guard setBackground(e.pid, false) else { failed += 1; continue }
             switch why {
@@ -1545,7 +1554,7 @@ public final class Watcher {
             + (ruleGone > 0 ? ", \(ruleGone) slowed by a rule that has gone" : "")
             + (ruleFront > 0 ? ", \(ruleFront) slowed by a rule for the app in front" : "")
             + (ruleProtected > 0 ? ", \(ruleProtected) slowed by a rule but on the list Cool Head leaves alone" : "")
-            + "); \(left) slowed by rules, left to them; \(kept) carried by a quit to open again; \(gone) had quit"
+            + "); \(lines) slowed by rules, back as their lines; \(kept) carried by a quit to open again; \(gone) had quit"
             + (failed > 0 ? "; \(failed) macOS did not set back" : ""))
     }
 

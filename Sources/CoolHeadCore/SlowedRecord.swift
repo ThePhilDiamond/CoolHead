@@ -18,17 +18,21 @@ import Foundation
 /// line with no start time isn't kept, as it couldn't be told from another.
 public enum SlowedRecord {
     /// Where its slowing came from, which decides what the launch does with it: one set from a card, or slowed by a rule
-    /// switched to This once, is set back to full speed, since its line doesn't come back; one a stored rule slowed is
-    /// left to the rule, which slows it again on the first sample, unless the rule wouldn't keep it slowed now (it has
-    /// gone, is for the app in front, or the process is on the protected list now).
+    /// switched to This once, is set back to full speed, since its line doesn't come back; one a stored rule slowed comes
+    /// back as the rule's line, unless the rule wouldn't keep it slowed now (it has gone, is for the app in front, or the
+    /// process is on the protected list now).
     public enum From: String, Codable { case card, once, rule }
 
     public struct Entry: Codable, Equatable {
+        /// Its line's key (Watcher.key, or Watcher.Ruled.id), kept as it was, so a stored rule's line comes back the same.
+        public var key: String
         public var pid: Int32
         public var start: Double
         public var from: From
         /// The rule that slowed it (its key), for one slowed by a rule, This once or stored; nil for a card's.
         public var rule: String?
+        /// When its line began, so a stored rule's line comes back from then.
+        public var since: Date
     }
 
     static let defaultsKey = "slowedAtBackground"

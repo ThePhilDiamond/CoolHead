@@ -52,8 +52,9 @@ extension Fixture {
         let saying = "At background priority when Cool Head last ended: "
 
         // 1. after a crash: a line set from a card (with a limit) and a process a This once rule slowed are set back to
-        // full speed; a stored rule's is left to its rule, which takes it again, with its line, on the first sample; the
-        // record is written afresh at launch, so the next launch doesn't act on it again
+        // full speed; a stored rule's comes back as its line at launch, so the record keeps it and a second crash before
+        // any sample still finds it; the first sample keeps it; the record is written afresh at launch, so the next
+        // launch doesn't act on the rest again
         let onceRule = "program:/Users/x/bin/slowed-once", keptRule = "program:/Users/x/bin/slowed-kept"
         if let a = sleeper(), let b = sleeper(), let c = sleeper() {
             let w = Watcher()
@@ -65,16 +66,26 @@ extension Fixture {
             _ = w.setCooler(lc, on: true); w.addRule(lc)
             let (pa, pb, pc) = (a.processIdentifier, b.processIdentifier, c.processIdentifier)
             let first = slow(a) && slow(b) && slow(c) && record() == ["\(pa)-card", "\(pb)-once", "\(pc)-rule"]
-            let next = crashAndLaunch(w)
-            let setBack = full(a) && full(b) && slow(c) && next.cooled.isEmpty
-            let log = said(next) == saying + "2 of 3 set back to full speed (1 set from cards, 1 slowed by This once); 1 slowed by rules, left to them; "
+            // the rule has a limit, which its line comes back with
+            CoolerRules.setLevel(keptRule, .easy)
+            let cLine = w.cooled.values.first { $0.pid == pc }
+            let launched = crashAndLaunch(w)
+            func cBack(_ v: Watcher) -> Bool {
+                v.cooled.count == 1 && v.cooled.values.first.map { $0.pid == pc && $0.rule == keptRule && $0.key == cLine?.key && $0.since == cLine?.since
+                    && $0.name == "slowed-check" && $0.capLevel == .easy } == true && Set(v.lastRuled.map(\.id)) == Set(ruled(c, keptRule).map(\.id))
+            }
+            let setBack = full(a) && full(b) && slow(c) && cBack(launched)
+            let log = said(launched) == saying + "2 of 3 set back to full speed (1 set from cards, 1 slowed by This once); 1 slowed by rules, back as their lines; "
                 + "0 carried by a quit to open again; 0 had quit"
-            let afresh = Trust.defaults.object(forKey: SlowedRecord.defaultsKey) == nil
+            let afresh = record() == ["\(pc)-rule"]
+            // crashes again before any sample: still recorded, so it comes back again
+            let next = crashAndLaunch(launched)
+            let secondCrash = slow(c) && cBack(next) && record() == ["\(pc)-rule"]
             next.applyRules(ruled(c, keptRule), now)
-            let ruleTakes = next.cooled.values.contains { $0.pid == pc && $0.rule == keptRule } && slow(c) && record() == ["\(pc)-rule"]
-            review.append(("slowed-after-crash-set-back", first && setBack && log && afresh && ruleTakes,
-                           "all three slowed and recorded \(first); after the crash: card and This once at full speed, the rule's still slowed \(setBack); "
-                           + "said \(log); record written afresh \(afresh); the rule takes its process again \(ruleTakes)"))
+            let ruleTakes = cBack(next) && slow(c) && record() == ["\(pc)-rule"]
+            review.append(("slowed-after-crash-set-back", first && setBack && log && afresh && secondCrash && ruleTakes,
+                           "all three slowed and recorded \(first); after the crash: card and This once at full speed, the rule's back as its line \(setBack); "
+                           + "said \(log); record written afresh \(afresh); a second crash before any sample \(secondCrash); the first sample keeps it \(ruleTakes)"))
             next.removeRule(key: keptRule)
             for p in [a, b, c] { background(p, false); Fixture.end(p) }
         } else { review.append(("slowed-after-crash-set-back", false, "could not start child processes")) }
@@ -85,11 +96,11 @@ extension Fixture {
             let pid = a.processIdentifier, goneStart = start(gone), gonePid = gone.processIdentifier
             Fixture.end(gone)
             background(a, true)
-            SlowedRecord.save([.init(pid: pid, start: start(a) - 100, from: .card, rule: nil),
-                               .init(pid: gonePid, start: goneStart, from: .once, rule: onceRule)])
+            SlowedRecord.save([.init(key: "\(pid)-\(start(a) - 100)", pid: pid, start: start(a) - 100, from: .card, rule: nil, since: now),
+                               .init(key: "\(gonePid)-\(goneStart)", pid: gonePid, start: goneStart, from: .once, rule: onceRule, since: now)])
             let next = launch()
             let untouched = slow(a)
-            let log = said(next) == saying + "0 of 2 set back to full speed (0 set from cards, 0 slowed by This once); 0 slowed by rules, left to them; "
+            let log = said(next) == saying + "0 of 2 set back to full speed (0 set from cards, 0 slowed by This once); 0 slowed by rules, back as their lines; "
                 + "0 carried by a quit to open again; 2 had quit"
             background(a, false)
             var nostart = card(a); nostart.start = nil
@@ -103,9 +114,10 @@ extension Fixture {
         } else { review.append(("slowed-after-crash-other-process-not", false, "could not start child processes")) }
 
         // 3. a quit to open again: the copy it saved holds what was slowed, so the record leaves it to that copy (put back
-        // as before, nothing said); then a crash of the copy that opened sets back what came back
+        // as before, nothing said); a record holding one more than that copy (a card's, written by hand) has only that one
+        // set back, and said; then a crash of the copy that opened sets back what came back
         let onceToo = "program:/Users/x/bin/slowed-once-too"
-        if let a = sleeper(), let b = sleeper() {
+        if let a = sleeper(), let b = sleeper(), let x = sleeper() {
             let w = Watcher()
             _ = w.limit(card(a), level: .slow)
             let lb = card(b, trust: onceToo)
@@ -118,13 +130,21 @@ extension Fixture {
             let carried = slow(a) && slow(b) && next.cooled.values.contains { $0.pid == pa && $0.rule == nil }
                 && next.cooled.values.contains { $0.pid == pb && $0.rule == onceToo } && said(next) == nil
                 && record() == ["\(pa)-card", "\(pb)-once"]
-            let third = crashAndLaunch(next)
+            next.quittingToReopen = true; next.beforeQuit(); next.limiter.removeAll()
+            background(x, true)
+            let px = x.processIdentifier
+            SlowedRecord.save(SlowedRecord.load().entries + [.init(key: "\(px)-\(start(x))", pid: px, start: start(x), from: .card, rule: nil, since: now)])
+            let reopened = launch()
+            let mixed = full(x) && slow(a) && slow(b) && reopened.cooled.count == 2 && record() == ["\(pa)-card", "\(pb)-once"]
+                && said(reopened) == saying + "1 of 3 set back to full speed (1 set from cards, 0 slowed by This once); 0 slowed by rules, back as their lines; "
+                + "2 carried by a quit to open again; 0 had quit"
+            let third = crashAndLaunch(reopened)
             let crashAfter = full(a) && full(b) && said(third) == saying + "2 of 2 set back to full speed (1 set from cards, 1 slowed by This once); "
-                + "0 slowed by rules, left to them; 0 carried by a quit to open again; 0 had quit"
-            review.append(("slowed-after-crash-carried-not", recordKept && carried && crashAfter,
+                + "0 slowed by rules, back as their lines; 0 carried by a quit to open again; 0 had quit"
+            review.append(("slowed-after-crash-carried-not", recordKept && carried && mixed && crashAfter,
                            "record left at the quit to open again \(recordKept); carried copy put back, the record not acted on, nothing said \(carried); "
-                           + "a crash after that sets them back \(crashAfter)"))
-            for p in [a, b] { background(p, false); Fixture.end(p) }
+                           + "one more than the carried copy: only it set back, and said \(mixed); a crash after that sets them back \(crashAfter)"))
+            for p in [a, b, x] { background(p, false); Fixture.end(p) }
         } else { review.append(("slowed-after-crash-carried-not", false, "could not start child processes")) }
 
         // 4. a plain Quit sets back what a card and This once slowed itself, and keeps only a stored rule's in the record,
@@ -142,36 +162,44 @@ extension Fixture {
             let pc = c.processIdentifier
             let onlyRule = record() == ["\(pc)-rule"] && full(a) && full(b) && slow(c)
             let next = launch()
-            let log = said(next) == saying + "0 of 1 set back to full speed (0 set from cards, 0 slowed by This once); 1 slowed by rules, left to them; "
+            let log = said(next) == saying + "0 of 1 set back to full speed (0 set from cards, 0 slowed by This once); 1 slowed by rules, back as their lines; "
                 + "0 carried by a quit to open again; 0 had quit"
-            review.append(("slowed-after-plain-quit", onlyRule && log && slow(c),
-                           "after a plain Quit only the stored rule's is recorded, the others at full speed \(onlyRule); the next launch sets nothing back, said \(log)"))
+            let lineBack = slow(c) && next.cooled.values.map(\.pid) == [pc]
+            review.append(("slowed-after-plain-quit", onlyRule && log && lineBack,
+                           "after a plain Quit only the stored rule's is recorded, the others at full speed \(onlyRule); the next launch sets nothing back, said \(log); "
+                           + "the rule's back as its line \(lineBack)"))
             CoolerRules.remove(plainKept)
             for p in [a, b, c] { background(p, false); Fixture.end(p) }
         } else { review.append(("slowed-after-plain-quit", false, "could not start child processes")) }
 
         // 5. a stored rule's process is set back when the rule wouldn't keep it slowed now: it's for the app in front, the
         // process is on the protected list now, or the rule has gone (written by hand, as only a crash between two writes
-        // could leave it); one that can't be read for a moment is left to its rule
+        // could leave it); one that can't be read for a moment comes back as its line; and a rule's line that came back is
+        // set back the moment its app comes to the front, before any sample, as any rule's line is
         let frontApp = "/Applications/Slowed Record Check.app", frontRule = Trust.key(appPath: frontApp)
         let protRule = "program:/Users/x/bin/slowed-protected", unknownRule = "program:/Users/x/bin/slowed-unknown"
-        if let d = sleeper(), let e = sleeper(), let f = sleeper(), let g = sleeper() {
+        let laterApp = "/Applications/Slowed Later Check.app", laterRule = Trust.key(appPath: "/Applications/Slowed Later Check.app")
+        if let d = sleeper(), let e = sleeper(), let f = sleeper(), let g = sleeper(), let h = sleeper() {
             let w = Watcher()
-            for (p, r) in [(d, frontRule), (e, protRule), (g, unknownRule)] {
+            for (p, r) in [(d, frontRule), (e, protRule), (g, unknownRule), (h, laterRule)] {
                 let l = card(p, trust: r); _ = w.setCooler(l, on: true); w.addRule(l)
             }
             background(f, true)
-            SlowedRecord.save(SlowedRecord.load().entries + [.init(pid: f.processIdentifier, start: start(f), from: .rule, rule: "program:/Users/x/bin/slowed-gone")])
-            let (pe, pg) = (e.processIdentifier, g.processIdentifier)
+            let pf = f.processIdentifier
+            SlowedRecord.save(SlowedRecord.load().entries + [.init(key: "\(pf)-\(start(f))", pid: pf, start: start(f), from: .rule, rule: "program:/Users/x/bin/slowed-gone", since: now)])
+            let (pe, pg, ph) = (e.processIdentifier, g.processIdentifier, h.processIdentifier)
             let next = crashAndLaunch(w, front: frontApp, protects: { $0 == pe ? .macOS : $0 == pg ? .unknown : Protected.reason(pid: $0) })
-            let back = full(d) && full(e) && full(f) && slow(g)
-            let log = said(next) == saying + "3 of 4 set back to full speed (0 set from cards, 0 slowed by This once, 1 slowed by a rule that has gone, "
-                + "1 slowed by a rule for the app in front, 1 slowed by a rule but on the list Cool Head leaves alone); 1 slowed by rules, left to them; "
+            let back = full(d) && full(e) && full(f) && slow(g) && slow(h) && Set(next.cooled.values.map(\.pid)) == [pg, ph] && record() == ["\(pg)-rule", "\(ph)-rule"]
+            let log = said(next) == saying + "3 of 5 set back to full speed (0 set from cards, 0 slowed by This once, 1 slowed by a rule that has gone, "
+                + "1 slowed by a rule for the app in front, 1 slowed by a rule but on the list Cool Head leaves alone); 2 slowed by rules, back as their lines; "
                 + "0 carried by a quit to open again; 0 had quit"
-            review.append(("slowed-after-crash-rule-not-kept-now", back && log,
-                           "in front, protected now, rule gone: at full speed; cannot be read for a moment: left to its rule \(back); said \(log)"))
-            for r in [frontRule, protRule, unknownRule] { CoolerRules.remove(r) }
-            for p in [d, e, f, g] { background(p, false); Fixture.end(p) }
+            next.frontChanged(laterApp)
+            let frontLater = full(h) && !next.cooled.values.contains { $0.pid == ph } && record() == ["\(pg)-rule"]
+            review.append(("slowed-after-crash-rule-not-kept-now", back && log && frontLater,
+                           "in front, protected now, rule gone: at full speed; cannot be read for a moment, and another, back as their lines \(back); said \(log); "
+                           + "its app to the front before any sample: at full speed, no line, out of the record \(frontLater)"))
+            for r in [frontRule, protRule, unknownRule, laterRule] { CoolerRules.remove(r) }
+            for p in [d, e, f, g, h] { background(p, false); Fixture.end(p) }
         } else { review.append(("slowed-after-crash-rule-not-kept-now", false, "could not start child processes")) }
 
         // 6. the record follows the lines as they change, with where each came from: a card's, a stored rule's once it is
@@ -210,15 +238,19 @@ extension Fixture {
         // read (a kind a later one added) is left out and counted; a record that can't be read at all touches nothing, is
         // said, and is written afresh
         let today = #"""
-        [{"pid":123,"start":1764700000.5,"from":"card"},{"pid":456,"start":1764700001.25,"from":"once","rule":"program:/Users/x/bin/once"},
-         {"pid":789,"start":1764700002,"from":"rule","rule":"app:com.example.slow"}]
+        [{"key":"123-1764700000.5","pid":123,"start":1764700000.5,"from":"card","since":786400000},
+         {"key":"456-1764700001.25","pid":456,"start":1764700001.25,"from":"once","rule":"program:/Users/x/bin/once","since":786400100},
+         {"key":"789-1764700002.0","pid":789,"start":1764700002,"from":"rule","rule":"app:com.example.slow","since":786400200}]
         """#
         Trust.defaults.set(Data(today.utf8), forKey: SlowedRecord.defaultsKey)
         let read = SlowedRecord.load()
-        let format = read.unread == 0 && read.entries == [.init(pid: 123, start: 1764700000.5, from: .card, rule: nil),
-                                                          .init(pid: 456, start: 1764700001.25, from: .once, rule: "program:/Users/x/bin/once"),
-                                                          .init(pid: 789, start: 1764700002, from: .rule, rule: "app:com.example.slow")]
-        Trust.defaults.set(Data(#"[{"pid":1,"start":2.5,"from":"later"},{"pid":1,"start":2.5,"from":"card"}]"#.utf8), forKey: SlowedRecord.defaultsKey)
+        // dates are seconds since 1 January 2001, JSONEncoder's own; a rule left out (a card's) is nil
+        let format = read.unread == 0 && read.entries == [
+            .init(key: "123-1764700000.5", pid: 123, start: 1764700000.5, from: .card, rule: nil, since: Date(timeIntervalSinceReferenceDate: 786400000)),
+            .init(key: "456-1764700001.25", pid: 456, start: 1764700001.25, from: .once, rule: "program:/Users/x/bin/once", since: Date(timeIntervalSinceReferenceDate: 786400100)),
+            .init(key: "789-1764700002.0", pid: 789, start: 1764700002, from: .rule, rule: "app:com.example.slow", since: Date(timeIntervalSinceReferenceDate: 786400200))]
+        Trust.defaults.set(Data(#"[{"key":"1-2.5","pid":1,"start":2.5,"from":"later","since":0},{"key":"1-2.5","pid":1,"start":2.5,"from":"card","since":0}]"#.utf8),
+                           forKey: SlowedRecord.defaultsKey)
         let mixed = SlowedRecord.load()
         let oneBad = mixed.entries.count == 1 && mixed.unread == 1 && mixed.readable
             && launch().activity.contains { $0.text == saying + "1 entry of its record could not be read, and that process was left as it was" }
