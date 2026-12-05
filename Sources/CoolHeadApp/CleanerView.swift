@@ -10,6 +10,8 @@ import SwiftUI
 struct CleanerView: View {
     let close: () -> Void
     @ObservedObject var model = CleanerModel.shared
+    /// Whether the waiting box shows a scene: the dashed box then lies hidden under it, so it doesn't pulse (EnergyWeek the same).
+    @AppStorage(Whimsy.key) private var whimsy = false
     /// Screenshots can show Deep clean's list open (COOLHEAD_SNAPSHOT_CLEANER=open).
     @State private var showDeep = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CLEANER"] == "open"
     /// Which lists have their small items unfolded ("quick", "rebuilds", "check", "moved"); all, in an open screenshot.
@@ -39,11 +41,11 @@ struct CleanerView: View {
                 Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
                     .buttonStyle(.plain).foregroundStyle(Ink.muted).accessibilityLabel("Close")
             }
-            if CleanerView.snapshot {
+            if CleanerView.snapshot && !CleanerView.snapshotLooking {
                 Text("Made-up finds, not this Mac's").font(.caption.weight(.semibold)).foregroundStyle(Ink.warnText)
             }
-            if model.scanning && !CleanerView.snapshot {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Looking…").foregroundStyle(Ink.muted) }
+            if (model.scanning && !CleanerView.snapshot) || CleanerView.snapshotLooking {
+                looking
             } else {
                 let v = Cleaner.verdict(finds)
                 HStack(alignment: .top, spacing: 9) {
@@ -77,6 +79,37 @@ struct CleanerView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
         .onAppear { if !CleanerView.snapshot { model.scan() } }
     }
+
+    /// While the Cleaner looks: its words, and under them a large box, since the page grows once it has looked whether or
+    /// not it finds anything. With Whimsy on the box holds this week's scene (CleanerScene, the drive for now), which shows
+    /// it's working; with it off the box waits, faded and dashed, pulsing as the other pages' waiting boxes do.
+    var looking: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Looking…").foregroundStyle(Ink.muted) }
+            Whimsical { waitBox(drawing: false) } scene: { waitBox(drawing: true) }
+        }
+    }
+
+    /// The box while the Cleaner looks, the scene's size scaled to the page's width; `drawing`, with Whimsy on, holds the
+    /// week's scene in place of the dashed box, the scene fading into the page at its edges.
+    func waitBox(drawing: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10)
+        return Color.clear
+            .aspectRatio(DriveRule.size.width / DriveRule.size.height, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .background { if !drawing { shape.fill(Color.primary.opacity(0.03)).overlay(shape.strokeBorder(Ink.edge, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))).modifier(Pulse(on: !whimsy)) } }
+            .overlay {
+                if drawing {
+                    switch CleanerScene.ofWeek(Date()) {
+                    case .drive: DriveScene().clipShape(shape)
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    /// Screenshots only (COOLHEAD_SNAPSHOT_CLEANER=looking): the page as it is while the Cleaner looks.
+    static let snapshotLooking = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CLEANER"] == "looking"
 
     /// A clean button: the first click asks ("Move 3 items (1.2 GB) to the Trash?"), a second within 5 seconds goes ahead.
     func cleanButton(_ id: String, _ words: String, count: Int, bytes: UInt64, admin: Bool, prominent: Bool, run: @escaping () -> Void) -> some View {

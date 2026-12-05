@@ -149,9 +149,10 @@ final class SceneLayerView: NSView {
         return l
     }
 
-    /// The soft edges the scenes share: fading in from the top over `top` of the height, and at both sides over `sides` of
-    /// the width, as the drawn scenes' masks do. Returns the layer to build the scene in.
-    static func fades(_ root: CALayer, top: Double, sides: Double) -> CALayer {
+    /// The soft edges the scenes share: fading in from the top over `top` of the height, at both sides over `sides` of the
+    /// width, and out at the bottom over `bottom` of the height (none unless asked), as the drawn scenes' masks do. Returns
+    /// the layer to build the scene in.
+    static func fades(_ root: CALayer, top: Double, sides: Double, bottom: Double = 0) -> CALayer {
         let across = CAGradientLayer()
         across.frame = root.bounds; across.startPoint = CGPoint(x: 0, y: 0.5); across.endPoint = CGPoint(x: 1, y: 0.5)
         across.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
@@ -160,8 +161,8 @@ final class SceneLayerView: NSView {
         let inner = CALayer(); inner.frame = root.bounds; root.addSublayer(inner)
         let down = CAGradientLayer()
         down.frame = inner.bounds; down.startPoint = CGPoint(x: 0.5, y: 0); down.endPoint = CGPoint(x: 0.5, y: 1)
-        down.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
-        down.locations = [0, NSNumber(value: top), 1]
+        down.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor, (bottom > 0 ? NSColor.clear : NSColor.black).cgColor]
+        down.locations = [0, NSNumber(value: top), NSNumber(value: 1 - bottom), 1]
         inner.mask = down
         return inner
     }
