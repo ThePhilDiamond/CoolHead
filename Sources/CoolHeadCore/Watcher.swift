@@ -87,7 +87,8 @@ public struct LiveCard: Identifiable {
 }
 
 /// Samples every process on a timer and turns sustained load into cards.
-/// Nothing is written to disk but spells of tight memory (see PressureHistory): what else it needs while running stays in
+/// Nothing is written to disk but spells of tight memory (see PressureHistory), and the number and start time of each
+/// process it has slowed, so a crash doesn't leave one slowed (SlowedRecord): what else it needs while running stays in
 /// memory and is gone when it quits.
 @Observable
 public final class Watcher {
@@ -214,8 +215,9 @@ public final class Watcher {
     /// Short notes about something Cool Head noticed on its own (an app put a slowed process back to full speed),
     /// shown at the top of the panel until it next closes.
     public private(set) var notices: [String] = []
-    /// Processes put on background priority by "Run it cooler", by process number and start time.
-    public private(set) var cooled: [String: CooledItem] = [:]
+    /// Processes put on background priority by "Run it cooler", by process number and start time. Each change is kept
+    /// in the record a crash leaves (SlowedRecord, `saveSlowed`).
+    public private(set) var cooled: [String: CooledItem] = [:] { didSet { saveSlowed() } }
     /// A process running at background priority because the person chose "Run it cooler": pinned at the top of
     /// the panel until it ends or they set it back.
     public struct CooledItem: Identifiable {
@@ -284,6 +286,8 @@ public final class Watcher {
     private func setOnceRules(_ r: [String: (name: String, level: CPUCap.Level?, running: Set<String>, dates: RuleDates.Entry?)]) {
         onceRules = r
         onceLock.lock(); onceNames = r.mapValues(\.name); onceLock.unlock()
+        // a rule's lines are This once's now, or a stored rule's again: the record a crash leaves says which
+        saveSlowed()
     }
     /// A rule's line that stays while it's at full speed as an exception, so it's one move back.
     public var spedUpItems: [CooledItem] {
@@ -658,8 +662,9 @@ public final class Watcher {
             self?.frontChanged(app?.bundleURL?.path)
         }
         frontChanged(NSWorkspace.shared.frontmostApplication?.bundleURL?.path)
-        // what the last quit held for now, put back on the same processes (after `recover`, which lets everything run first)
-        restoreCarried(CarriedLimits.take())
+        // what a crash or a force quit left slowed, set back to full speed unless a rule keeps it; then what the last quit
+        // held for now, put back on the same processes (after `recover`, which lets everything run first)
+        restoreAtLaunch(CarriedLimits.take())
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now(), repeating: interval, leeway: .seconds(2))
         t.setEventHandler { [weak self] in self?.tick() }
@@ -1346,13 +1351,16 @@ public final class Watcher {
     /// for now is saved for the next launch to put back (`saveCarried`). A plain Quit carries nothing, and removes what an
     /// earlier quit saved: what it held for now ends here, as it always has, so each line set from a card and each process
     /// a This once rule slowed is set back to full speed, since nothing would undo the background priority it would keep.
-    /// A stored rule's lines keep theirs, as the rule slows them again at the next launch.
+    /// A stored rule's lines keep theirs, as the rule slows them again at the next launch, and they alone stay in the
+    /// record a crash would leave (SlowedRecord), so the next launch checks the rule still keeps them slowed. A quit to
+    /// open again leaves that record as it is, as the copy it saves decides those processes at the next launch.
     public func beforeQuit() {
         if quittingToReopen { saveCarried(); return }
         CarriedLimits.save(CarriedLimits())
         let cards = cooled.values.filter { $0.rule == nil }
         let once = cooled.values.filter { $0.rule.map { onceRules[$0] != nil } ?? false }
         let freed = (cards + once).filter { setBackground($0.pid, false) }.count
+        saveSlowed(slowedNow().filter { $0.from == .rule })
         if !cards.isEmpty || !once.isEmpty || !onceRules.isEmpty || !spedUp.isEmpty {
             log("Quit, not to open again, so nothing is carried: \(freed) of \(cards.count + once.count) set back to full speed (\(cards.count) set from cards, \(once.count) slowed by This once)")
         }
@@ -1449,6 +1457,112 @@ public final class Watcher {
             log("Put back from before the restart: \(c.unread) saved \(c.unread == 1 ? "entry" : "entries") could not be read, and \(c.unread == 1 ? "was" : "were") left out")
             notices.append("Cool Head could not read all the limits it held when it last quit, so an app it slowed may stay that way until it quits.")
         }
+    }
+
+    // MARK: - After a crash or a force quit (SlowedRecord)
+
+    /// What was written last, so a change that leaves the record as it was writes nothing (on the main thread).
+    @ObservationIgnored private var slowedSaved: [SlowedRecord.Entry]?
+    /// True while the launch reads the record and puts lines back (`recoverSlowed` until `restoreAtLaunch` ends): the
+    /// record isn't written then, so a crash part way through leaves it whole, with what it held and what the carried
+    /// copy holds, rather than only the lines put back so far.
+    @ObservationIgnored private var slowedHeld = false
+
+    /// The record as it would be written now: each line with a start time, and where its slowing came from (a card, a
+    /// rule switched to This once, or a stored rule). One with no start time is left out, as it couldn't be told from
+    /// another process with its number.
+    func slowedNow() -> [SlowedRecord.Entry] {
+        cooled.values.compactMap { i -> SlowedRecord.Entry? in
+            guard let s = i.start else { return nil }
+            let from: SlowedRecord.From = i.rule.map { onceRules[$0] != nil ? .once : .rule } ?? .card
+            return .init(key: i.key, pid: i.pid, start: s.timeIntervalSince1970, from: from, rule: i.rule, since: i.since)
+        }.sorted { ($0.pid, $0.start) < ($1.pid, $1.start) }
+    }
+
+    /// Writes the record a crash leaves (`entries`, else `slowedNow`), when it differs from what was written last.
+    func saveSlowed(_ entries: [SlowedRecord.Entry]? = nil) {
+        guard !slowedHeld else { return }
+        let e = entries ?? slowedNow()
+        guard e != slowedSaved else { return }
+        SlowedRecord.save(e)
+        slowedSaved = e
+    }
+
+    /// At launch (on the main thread, after the app in front is known): what Cool Head had slowed when it last ended is
+    /// settled (`recoverSlowed`), then what a quit to open again carried is put back (`restoreCarried`), and only then is
+    /// the record written, afresh, from the lines that came back, so nothing in the old one is acted on again, and a crash
+    /// before then leaves the old one whole (`slowedHeld`).
+    func restoreAtLaunch(_ carried: CarriedLimits) {
+        recoverSlowed(except: carried)
+        restoreCarried(carried)
+        slowedHeld = false
+        saveSlowed()
+    }
+
+    /// What the record says Cool Head had at background priority when it last ended, on the same process only (number
+    /// and start time), unless the copy a quit to open again saved holds it: that copy decides it (`restoreCarried`).
+    /// After a crash or a force quit nothing else would undo it, and its line doesn't come back, so one set from a card,
+    /// or slowed by a rule switched to This once (never kept, so ended with Cool Head), is set back to full speed. One a
+    /// stored rule slowed comes back as the rule's line, at the rule's level, from when it began, as `restoreCarried`
+    /// puts back a rule's carried line: so it is in the record again at once, and the app in front, the samples, and a
+    /// change in the panel manage it as before, rather than it waiting, unrecorded and with no line, for the first
+    /// sample. Unless the rule wouldn't keep it slowed now: the rule has gone, it's for the app in front, or the process
+    /// is on the protected list now (not one that can't be read for a moment, which comes back, and is let go if it is
+    /// protected once it can be read); each of those is set back to full speed. Said in the log, counted from what macOS
+    /// accepted.
+    func recoverSlowed(except carried: CarriedLimits) {
+        slowedHeld = true
+        let (record, unread, readable) = SlowedRecord.load()
+        if !readable {
+            log("At background priority when Cool Head last ended: its record could not be read, so what it had slowed was left as it was")
+        } else if unread > 0 {
+            log("At background priority when Cool Head last ended: \(unread) \(unread == 1 ? "entry" : "entries") of its record could not be read, "
+                + "and \(unread == 1 ? "that process was" : "those processes were") left as \(unread == 1 ? "it was" : "they were")")
+        }
+        func held(_ e: SlowedRecord.Entry) -> Bool {
+            carried.items.contains { $0.pid == e.pid && abs($0.start - e.start) < 1 } || carried.ruled.contains { $0.pid == e.pid && abs($0.start - e.start) < 1 }
+        }
+        let rules = CoolerRules.all
+        var cards = 0, once = 0, ruleGone = 0, ruleFront = 0, ruleProtected = 0, lines = 0, kept = 0, gone = 0, failed = 0
+        for e in record {
+            guard CarriedLimits.same(e.pid, start: e.start) else { gone += 1; continue }
+            if held(e) { kept += 1; continue }
+            // a stored rule's, back as its line unless the rule wouldn't keep it slowed now
+            enum Why { case card, once, ruleGone, ruleFront, ruleProtected }
+            let why: Why
+            switch e.from {
+            case .card: why = .card
+            case .once: why = .once
+            case .rule:
+                guard let r = e.rule, let name = rules[r] else { why = .ruleGone; break }
+                if r == frontKey { why = .ruleFront }
+                else if let p = protects(e.pid), p != .unknown { why = .ruleProtected }
+                else {
+                    // still at background priority from before: the line only, as `restoreCarried` keeps a rule's
+                    cooled[e.key] = CooledItem(key: e.key, pid: e.pid, start: Date(timeIntervalSince1970: e.start), name: name,
+                                               reportSubject: "something on Always cooler", since: e.since, before: nil, after: nil,
+                                               rule: r, trustKey: r, capLevel: CoolerRules.levels[r])
+                    lines += 1; continue
+                }
+            }
+            guard setBackground(e.pid, false) else { failed += 1; continue }
+            switch why {
+            case .card: cards += 1
+            case .once: once += 1
+            case .ruleGone: ruleGone += 1
+            case .ruleFront: ruleFront += 1
+            case .ruleProtected: ruleProtected += 1
+            }
+        }
+        // a quit to open again leaves a record that copy holds in full: nothing more to say
+        guard record.count > kept else { return }
+        let back = cards + once + ruleGone + ruleFront + ruleProtected
+        log("At background priority when Cool Head last ended: \(back) of \(record.count) set back to full speed (\(cards) set from cards, \(once) slowed by This once"
+            + (ruleGone > 0 ? ", \(ruleGone) slowed by a rule that has gone" : "")
+            + (ruleFront > 0 ? ", \(ruleFront) slowed by a rule for the app in front" : "")
+            + (ruleProtected > 0 ? ", \(ruleProtected) slowed by a rule but on the list Cool Head leaves alone" : "")
+            + "); \(lines) slowed by rules, back as their lines; \(kept) carried by a quit to open again; \(gone) had quit"
+            + (failed > 0 ? "; \(failed) macOS did not set back" : ""))
     }
 
     public var needsLook: Bool { level != .good }
