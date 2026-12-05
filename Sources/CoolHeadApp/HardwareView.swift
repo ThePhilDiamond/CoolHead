@@ -345,7 +345,10 @@ struct RunningStrip: View {
         // (whole, melting, in flames) and the title's words say the same. None during the first look: no green before a reading
         .background(Color(nsColor: Badge.color(level)).opacity(looking ? 0 : 0.10))
         .background(BarFrost.bar)
-        .onAppear { load.start() }
+        // the strip appears at launch, in the panel's window before it is ever shown, and doesn't disappear when the
+        // panel closes: so its readings start here only with the panel open (or for a screenshot), and the panel starts
+        // and stops them at each open and close (MenuPanel)
+        .onAppear { if PanelFocus.shared.visible || Snapshot.env["COOLHEAD_SNAPSHOT"] != nil { load.start() } }
         .onDisappear { load.stop() }
     }
 
@@ -433,11 +436,14 @@ final class PanelReadings: ObservableObject {
     @Published var chipC: Double?
     private var timer: Timer?
 
-    /// At each open of the panel (the dials' appear), so never a second timer beside the first.
+    /// At each open of the panel (MenuPanel.show) and when the dials appear, so never a second timer beside the first;
+    /// stopped when the panel closes (MenuPanel.close) and when the dials disappear.
     func start() {
         guard timer == nil else { return }
         sample()
-        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in Task { @MainActor in self.sample() } }
+        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
+            Task { @MainActor in if self.timer != nil { self.sample() } }
+        }
     }
     func stop() { timer?.invalidate(); timer = nil }
 
@@ -445,7 +451,8 @@ final class PanelReadings: ObservableObject {
         // about a twentieth of a second, so off the main thread
         DispatchQueue.global(qos: .utility).async {
             let c = ChipTemperature.read()
-            DispatchQueue.main.async { self.chipC = c }
+            // a reading that lands after the panel closed is dropped, so the closed panel isn't redrawn for it
+            DispatchQueue.main.async { if self.timer != nil { self.chipC = c } }
         }
     }
 }

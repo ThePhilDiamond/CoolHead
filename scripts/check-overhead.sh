@@ -64,8 +64,8 @@ stop; APPPID=""; sleep 2
 echo "== The panel opened for 10 seconds, then closed, for $BRIEF seconds after, Whimsy on (no limit yet)"
 : > "$ERR"
 launch COOLHEAD_OPEN_PANEL=brief
-# open a few seconds in, and closed before the watch starts, so these are the closed panel's figures after an open: the
-# panel's view is out of its window then (MenuPanel.attach), beside the first figure, from a panel never opened
+# open a few seconds in, and closed before the watch starts, so these are the closed panel's figures after an open,
+# beside the first figure, from a panel never opened
 sleep 5
 w=$(.build/release/coolhead overhead --app "$APP" --windows || true); echo "Windows at 6 seconds:"; echo "$w"
 case "$w" in *"counts as open"*) ;; *) echo "The panel did not open, so these are not figures after an open." >&2; status=1 ;; esac
