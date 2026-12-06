@@ -41,8 +41,8 @@ enum Lake {
     static let snapshotT = SceneTime.moment("COOLHEAD_SNAPSHOT_LAKE_T", upTo: period)
     /// No hard edges: the scene fades in over this much of its height at the top, and of its width at each side.
     static let fade = (top: 0.14, sides: 0.06)
-    /// How many moments of the throw the layers are given, evenly spaced (20 a second); Core Animation moves each thing
-    /// smoothly from one to the next.
+    /// How many moments of the throw are drawn for the layers, evenly spaced (20 a second); Core Animation shows each in
+    /// turn.
     static let keys = LakeRule.keys
 
     /// Cool Head blue for the water, light #1769D1 or dark #4A9EFF, given as fixed colors: Canvas drew the dynamic one in its
@@ -86,11 +86,16 @@ enum Lake {
                                  startPoint: .leading, endPoint: .trailing))
     }
 
-    /// The whole lake at `t`: what stands still, then the water, then everything that moves over it, as the layers stack
-    /// them.
+    /// The whole lake at `t`: what stands still, then what moves, as the layers stack them.
     static func draw(_ c: inout GraphicsContext, size: CGSize, t: Double, colors: Colors) {
         let plan = Plan(size: size, colors: colors)
         plan.drawStill(&c)
+        drawMoving(&c, plan: plan, t: t)
+    }
+
+    /// What moves at `t`: the water, then everything over it. The layers draw this once for each of their moments.
+    static func drawMoving(_ c: inout GraphicsContext, plan: Plan, t: Double) {
+        let size = CGSize(width: plan.W, height: plan.H)
         let water = plan.water(at: t)
         c.fill(water, with: .linearGradient(Gradient(colors: plan.waterWash), startPoint: CGPoint(x: 0, y: plan.sky.shore), endPoint: CGPoint(x: 0, y: size.height)))
         for m in plan.marks(at: t) {
@@ -107,8 +112,7 @@ enum Lake {
 
     /// Something drawn over the still picture at one moment: a path, set at `at`, filled or stroked in a color at a
     /// strength, over everything or on the water only (clipped to the water as it is then), and softened by `blur` points.
-    /// The moving part of the lake is a list of these, the same things in the same order at every moment, so the layers
-    /// can move each one from moment to moment.
+    /// The moving part of the lake is a list of these.
     struct Mark {
         enum Ink: Equatable { case fill, stroke(Double) }
         var path: Path
@@ -118,16 +122,6 @@ enum Lake {
         var ink: Ink
         var onWater = false
         var blur = 0.0
-    }
-
-    /// Whether two moments of one thing can be moved between: drawn the same way, and its shape made of the same kinds
-    /// of steps in the same order (lines, curves, and closes), which Core Animation needs to move one shape into another.
-    static func alike(_ a: Mark, _ b: Mark) -> Bool {
-        a.ink == b.ink && a.onWater == b.onWater && a.blur == b.blur && steps(a.path) == steps(b.path)
-    }
-    /// The kinds of steps a shape is drawn in, in order.
-    static func steps(_ p: Path) -> [CGPathElementType] {
-        var out: [CGPathElementType] = []; p.cgPath.applyWithBlock { out.append($0.pointee.type) }; return out
     }
 
     /// The stone, `s` times its size near the shore, tilted a little, its middle at x, y.
@@ -377,76 +371,22 @@ enum Lake {
     }
 }
 
-/// The lake's layers: what stands still drawn once as one picture, the water's wash under a shape that laps, and each
-/// thing that moves (Lake.Plan.marks) its own layer, given its places, shapes, and strengths at Lake.keys moments of the
-/// throw, which Core Animation moves between, over and over.
+/// The lake's layers: what stands still drawn once as one picture, and what moves (Lake.drawMoving) drawn once for each
+/// of Lake.keys moments of the throw, a flipbook one layer shows in turn, over and over. macOS shows a picture at a time,
+/// where moving each thing as its own shape cost it far more (6 December 2026, notes in the pull request).
 struct LakeLayers: LayerScene {
     func build(_ root: CALayer, size: CGSize, scale: CGFloat, dark: Bool) {
-        let plan = Lake.Plan(size: size, colors: Lake.Colors(dark: dark)), period = Lake.period
+        let plan = Lake.Plan(size: size, colors: Lake.Colors(dark: dark))
         let scene = SceneLayers.fades(root, top: Lake.fade.top, sides: Lake.fade.sides)
         scene.addSublayer(SceneLayers.image(size: size, scale: scale) { c, _ in plan.drawStill(&c) })
-
-        let times = (0...Lake.keys).map { Double($0) * period / Double(Lake.keys) }
-        let frames = times.map { plan.marks(at: $0) }
-        let waters = times.map { plan.water(at: $0).cgPath }
-        let whole = CGRect(origin: .zero, size: size)
-        /// `keyPath` held at its first value, or moved through them all if they differ.
-        func move(_ l: CALayer, _ keyPath: String, _ values: [Any], same: Bool) {
-            l.setValue(values[0], forKeyPath: keyPath)
-            if !same { l.add(SceneLayers.keys(keyPath, period: period, values: values), forKey: keyPath) }
+        let pages = (0..<Lake.keys).map { k in
+            SceneLayers.picture(size: size, scale: scale) { c, _ in Lake.drawMoving(&c, plan: plan, t: Double(k) * Lake.period / Double(Lake.keys)) }
         }
-        /// The water's shape as it laps, to show only what is on the water.
-        func waterShape() -> CAShapeLayer {
-            let l = CAShapeLayer(); l.frame = whole
-            move(l, "path", waters, same: false)
-            return l
-        }
-        let wash = CAGradientLayer()
-        wash.frame = whole
-        wash.colors = plan.waterWash.map { NSColor($0).cgColor }
-        wash.startPoint = CGPoint(x: 0.5, y: plan.sky.shore / size.height); wash.endPoint = CGPoint(x: 0.5, y: 1)
-        wash.mask = waterShape()
-        scene.addSublayer(wash)
-
-        // every moment must have the same things in the same order, each shape made of the same kinds of steps (or Core
-        // Animation jumps it from one moment to the next rather than moving it): if not, a mistake in Lake.Plan, stopped
-        // in a debug build and said on standard error, and the lake stands as it is at the start of the throw
-        let count = frames[0].count
-        let unlike = frames.indices.lazy.compactMap { k -> String? in
-            guard frames[k].count == count else { return "\(frames[k].count) things at moment \(k), \(count) at the start" }
-            return zip(frames[k], frames[0]).enumerated().first { !Lake.alike($0.element.0, $0.element.1) }.map { "thing \($0.offset) at moment \(k)" }
-        }.first
-        let alike = unlike == nil
-        if let unlike {
-            let said = "Cool Head: the lake's moving parts differ from moment to moment (\(unlike), \(Int(size.width)) points wide); it stands still.\n"
-            FileHandle.standardError.write(Data(said.utf8)); assertionFailure(said)
-        }
-        var onWater: CALayer?
-        for i in 0..<count {
-            let m = frames[0][i]
-            let l = CAShapeLayer()
-            l.anchorPoint = .zero; l.bounds = whole
-            switch m.ink {
-            case .fill: l.fillColor = NSColor(m.color).cgColor; l.strokeColor = nil
-            case .stroke(let w): l.fillColor = nil; l.strokeColor = NSColor(m.color).cgColor; l.lineWidth = w; l.lineCap = .round; l.lineJoin = .round
-            }
-            if m.blur > 0 {
-                if let soft = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: m.blur * Double(scale)]) { l.filters = [soft] }
-                else { FileHandle.standardError.write(Data("Cool Head: macOS has no Gaussian blur; the lake's light is drawn unsoftened.\n".utf8)) }
-            }
-            let these = alike ? frames.map { $0[i] } : [m]
-            let paths = these.map { $0.path.cgPath }, places = these.map { $0.at }, strengths = these.map { $0.strength }
-            move(l, "path", paths, same: paths.allSatisfy { $0 == paths[0] })
-            move(l, "position", places.map { NSValue(point: $0) }, same: places.allSatisfy { $0 == places[0] })
-            move(l, "opacity", strengths.map { Float($0) }, same: strengths.allSatisfy { $0 == strengths[0] })
-            if m.onWater {
-                // things on the water one after another share one layer, cut to the water as it laps
-                if onWater == nil { let g = CALayer(); g.frame = whole; g.mask = waterShape(); scene.addSublayer(g); onWater = g }
-                onWater?.addSublayer(l)
-            } else {
-                onWater = nil
-                scene.addSublayer(l)
-            }
-        }
+        let flip = CALayer()
+        flip.frame = CGRect(origin: .zero, size: size); flip.contentsScale = scale; flip.contents = pages.first ?? nil
+        // a page that came out empty leaves the flipbook to the next build, as an empty still piece does
+        if pages.contains(where: { $0 == nil }) { flip.name = SceneLayers.stillName; flip.contents = nil }
+        else { flip.add(SceneLayers.pages(pages.compactMap { $0 }, period: Lake.period), forKey: "contents") }
+        scene.addSublayer(flip)
     }
 }

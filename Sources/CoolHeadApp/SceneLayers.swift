@@ -131,11 +131,15 @@ final class SceneLayerView: NSView {
 @MainActor enum SceneLayers {
     /// A layer showing a still drawing, drawn once at the screen's scale.
     static func image(size: CGSize, scale: CGFloat, _ draw: @escaping (inout GraphicsContext, CGSize) -> Void) -> CALayer {
+        let l = CALayer()
+        l.frame = CGRect(origin: .zero, size: size); l.contentsScale = scale; l.contents = picture(size: size, scale: scale, draw); l.name = stillName
+        return l
+    }
+    /// A drawing as a picture at the screen's scale, or nil if macOS couldn't draw it.
+    static func picture(size: CGSize, scale: CGFloat, _ draw: @escaping (inout GraphicsContext, CGSize) -> Void) -> CGImage? {
         let r = ImageRenderer(content: Canvas { c, s in draw(&c, s) }.frame(width: size.width, height: size.height))
         r.scale = scale
-        let l = CALayer()
-        l.frame = CGRect(origin: .zero, size: size); l.contentsScale = scale; l.contents = r.cgImage; l.name = stillName
-        return l
+        return r.cgImage
     }
     /// The name every still piece's layer carries, so a view can tell one that came out empty.
     static let stillName = "still"
@@ -180,6 +184,15 @@ final class SceneLayerView: NSView {
         a.values = values; a.duration = period; a.calculationMode = .linear; a.beginTime = at(0)
         if repeats { a.repeatCount = .infinity } else { a.fillMode = .both }
         return kept(a)
+    }
+
+    /// A flipbook: `pages` shown in turn, evenly over `period` seconds from the scene's start, each held until the next
+    /// (never blended), then over again.
+    static func pages(_ pages: [CGImage], period: Double) -> CAKeyframeAnimation {
+        let a = keys("contents", period: period, values: pages)
+        // held, not blended: with no times given, Core Animation holds page k from k/n of the period until (k + 1)/n
+        a.calculationMode = .discrete
+        return a
     }
 
     /// `keyPath` sliding steadily from `from` to `to` every `period` seconds, then starting over, `phase` seconds into its
