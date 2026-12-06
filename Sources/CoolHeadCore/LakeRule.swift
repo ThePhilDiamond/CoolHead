@@ -22,8 +22,13 @@ public enum LakeRule {
     /// Triage.count.
     public static func cardsNeedALook(_ n: Int) -> String { n == 1 ? "1 card needs a look" : "\(n) cards need a look" }
 
-    /// Seconds between frames: 30 a second for the first look, 20 after, while the panel is open; none while it is closed.
-    public static func frameInterval(firstLook: Bool) -> Double { firstLook ? 1.0 / 30 : 1.0 / 20 }
+    /// One throw of the stone, and its ripples settling, in seconds: everything on the lake repeats on it.
+    public static let period = 3.4
+    /// How many moments of a throw the lake's layers are given, evenly spaced (20 a second), and the selftest samples.
+    public static let keys = 68
+
+    /// The angle a moment is at in the throw, for the motions that go round once (or twice) in it.
+    public static func phase(_ t: Double) -> Double { t * 2 * .pi / period }
 
     // MARK: - The sky and its reflection
 
@@ -106,5 +111,70 @@ public enum LakeRule {
             }
         }
         return spans
+    }
+
+    // MARK: - The water, lapping at the near shore
+
+    /// The water's curved shape inside its shores, and how it laps at the near shore: deepest in the middle and rising to
+    /// meet the far shore at each end. Each stretch of the near edge runs up the shore and draws back on its own, out of
+    /// step with the stretches beside it, twice in each throw, so small waves seem to arrive one after another along it.
+    public struct Water {
+        public let height: Double, shore: Double, left: Double, right: Double, deepest: Double
+        public init(_ s: Sky) { height = s.height; shore = s.shore; left = 14; right = s.width - 16; deepest = s.height - 4 }
+
+        /// How deep the water is at x, from 0 at its ends to 1 in the middle.
+        public func depth(_ x: Double) -> Double { sin(.pi * max(0, min(1, (x - left) / (right - left)))) }
+        /// Where x's stretch of the edge is in the lapping: stretches near each other are a little apart, so they run up
+        /// one after another.
+        public func stretch(_ x: Double) -> Double { x / 29 + 1.7 * sin(x / 11) }
+        /// How far the water has run up the shore at x, t seconds into the throw, from 0 (drawn back) to 1 (as far as it
+        /// reaches).
+        public func surge(_ x: Double, _ t: Double) -> Double {
+            let u = 0.5 + 0.5 * sin(LakeRule.phase(t) * 2 - stretch(x)); return u * u * (3 - 2 * u)
+        }
+        /// How fast the water at x is running in up the shore at t, from -1 to 1: above 0 while it runs in, and 0 or
+        /// below while it stands or draws back. Foam shows only while it runs in.
+        public func running(_ x: Double, _ t: Double) -> Double { cos(LakeRule.phase(t) * 2 - stretch(x)) }
+        /// The near edge at x, with the water run up the shore by `reach` (0 drawn back, 1 as far as it goes).
+        public func near(_ x: Double, reach: Double) -> Double {
+            let d = depth(x)
+            return shore + 1 + (deepest - shore - 1) * pow(d, 0.35) + d * (1.7 * reach - 0.4)
+        }
+        /// The near edge at x, t seconds into the throw.
+        public func near(_ x: Double, at t: Double) -> Double { near(x, reach: surge(x, t)) }
+        /// Where a thing on the near shore stands: at y, or farther forward, beyond where the water ever reaches, and
+        /// never below the scene's foot.
+        public func onShore(_ x: Double, _ y: Double) -> Double { min(height - 0.5, max(y, near(x, reach: 1) + 2)) }
+    }
+
+    // MARK: - The path of light
+
+    /// The path of light on the water under the sun or moon, as on a lake at sunset: only while some of it shows (its
+    /// reflection), and narrower and fainter as less of it shows. `centre` is under what the water reflects; `shows` is
+    /// how much of the sun's or moon's width shows, 0 to 1.
+    public struct Light: Equatable {
+        public let centre: Double, shows: Double
+        public init?(_ spans: [Span], radius: Double) {
+            guard let lo = spans.map(\.x0).min(), let hi = spans.map(\.x1).max() else { return nil }
+            centre = (lo + hi) / 2
+            shows = min(1, (spans.map { $0.x1 - $0.x0 }.max() ?? 0) / (2 * radius))
+        }
+    }
+
+    /// One row of the path of light: its height, its middle, and how far it reaches to each side of it.
+    public struct Band: Equatable { public let y: Double, mid: Double, left: Double, right: Double }
+
+    /// The path of light's rows, t seconds into the throw: narrow at the far shore and wider toward the viewer, each row
+    /// swaying left and right as a wave runs down it, its two edges uneven and each moving on its own.
+    public static func bands(_ l: Light, _ s: Sky, at t: Double) -> [Band] {
+        let reach = s.height - s.shore, rows = max(2, Int((reach - 4) / 1.7)), phase = phase(t)
+        return (0..<rows).map { row in
+            let d = Double(row) / Double(rows - 1), r = Double(row)
+            let mid = l.centre + (0.8 + 2.4 * d) * sin(phase - d * 4.5) + 0.7 * sin(phase * 2 + r * 1.9)
+            let half = (3 + 14 * d) * (0.5 + 0.5 * l.shows)
+            return Band(y: s.shore + 2 + (reach - 5) * d, mid: mid,
+                        left: half * (0.7 + 0.45 * (0.5 + 0.5 * sin(phase + r * 1.7))),
+                        right: half * (0.7 + 0.45 * (0.5 + 0.5 * sin(phase * 2 + r * 2.3 + 1))))
+        }
     }
 }

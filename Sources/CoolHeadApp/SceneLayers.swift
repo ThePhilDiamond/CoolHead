@@ -14,19 +14,22 @@ import CoolHeadCore
 
 /// A scene that moves by Core Animation while it can and is otherwise drawn still: in a screenshot it holds at
 /// COOLHEAD_SNAPSHOT_SCENE_T, or its still moment, and with Reduce motion at its still moment, drawn once by `held`, which
-/// draws from the same functions the layers move by. While it moves, its seconds count only while the panel shows it
+/// draws from the same functions the layers move by; or at its own screenshot moment (`moment`) when one is set. While it moves, its seconds count only while the panel shows it
 /// (`followsPanel`), as SceneClock's do; `from` is where its seconds start (the confetti, made a moment after the switch).
 struct MovingScene<Scene: LayerScene, Held: View>: View {
     let still: Double
     let scene: Scene
     var followsPanel = true
     var from: Double = 0
+    /// A screenshot moment named for this scene alone (the lake's COOLHEAD_SNAPSHOT_LAKE_T): held at it, ahead of
+    /// COOLHEAD_SNAPSHOT_SCENE_T and Reduce motion, whenever it is set.
+    var moment: Double? = nil
     @ViewBuilder let held: (Double) -> Held
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var focus = PanelFocus.shared
 
     var body: some View {
-        if let t = SceneTime.held(still: still, reduceMotion: reduceMotion) {
+        if let t = moment ?? SceneTime.held(still: still, reduceMotion: reduceMotion) {
             held(t)
         } else {
             LayerSceneView(scene: scene, running: !followsPanel || focus.visible, from: from)
@@ -103,8 +106,8 @@ final class SceneLayerView: NSView {
             clock.sublayers?.forEach { $0.removeFromSuperlayer() }
             clock.mask = nil
             scene.build(clock, size: size, scale: scale, dark: dark)
-            // every layer drawn at the screen's scale, so lines stay sharp on a Retina screen
-            func sharpen(_ l: CALayer) { l.contentsScale = scale; l.sublayers?.forEach(sharpen) }
+            // every layer drawn at the screen's scale, masks too, so lines and edges stay sharp on a Retina screen
+            func sharpen(_ l: CALayer) { l.contentsScale = scale; l.mask.map(sharpen); l.sublayers?.forEach(sharpen) }
             clock.sublayers?.forEach(sharpen)
         }
         // a still piece macOS couldn't draw (its image empty) is drawn again at the next turn, not left blank
@@ -128,11 +131,15 @@ final class SceneLayerView: NSView {
 @MainActor enum SceneLayers {
     /// A layer showing a still drawing, drawn once at the screen's scale.
     static func image(size: CGSize, scale: CGFloat, _ draw: @escaping (inout GraphicsContext, CGSize) -> Void) -> CALayer {
+        let l = CALayer()
+        l.frame = CGRect(origin: .zero, size: size); l.contentsScale = scale; l.contents = picture(size: size, scale: scale, draw); l.name = stillName
+        return l
+    }
+    /// A drawing as a picture at the screen's scale, or nil if macOS couldn't draw it.
+    static func picture(size: CGSize, scale: CGFloat, _ draw: @escaping (inout GraphicsContext, CGSize) -> Void) -> CGImage? {
         let r = ImageRenderer(content: Canvas { c, s in draw(&c, s) }.frame(width: size.width, height: size.height))
         r.scale = scale
-        let l = CALayer()
-        l.frame = CGRect(origin: .zero, size: size); l.contentsScale = scale; l.contents = r.cgImage; l.name = stillName
-        return l
+        return r.cgImage
     }
     /// The name every still piece's layer carries, so a view can tell one that came out empty.
     static let stillName = "still"
@@ -177,6 +184,15 @@ final class SceneLayerView: NSView {
         a.values = values; a.duration = period; a.calculationMode = .linear; a.beginTime = at(0)
         if repeats { a.repeatCount = .infinity } else { a.fillMode = .both }
         return kept(a)
+    }
+
+    /// A flipbook: `pages` shown in turn, evenly over `period` seconds from the scene's start, each held until the next
+    /// (never blended), then over again.
+    static func pages(_ pages: [CGImage], period: Double) -> CAKeyframeAnimation {
+        let a = keys("contents", period: period, values: pages)
+        // held, not blended: with no times given, Core Animation holds page k from k/n of the period until (k + 1)/n
+        a.calculationMode = .discrete
+        return a
     }
 
     /// `keyPath` sliding steadily from `from` to `to` every `period` seconds, then starting over, `phase` seconds into its
