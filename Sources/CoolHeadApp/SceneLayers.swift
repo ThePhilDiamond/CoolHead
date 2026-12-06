@@ -106,8 +106,8 @@ final class SceneLayerView: NSView {
             clock.sublayers?.forEach { $0.removeFromSuperlayer() }
             clock.mask = nil
             scene.build(clock, size: size, scale: scale, dark: dark)
-            // every layer drawn at the screen's scale, so lines stay sharp on a Retina screen
-            func sharpen(_ l: CALayer) { l.contentsScale = scale; l.sublayers?.forEach(sharpen) }
+            // every layer drawn at the screen's scale, masks too, so lines and edges stay sharp on a Retina screen
+            func sharpen(_ l: CALayer) { l.contentsScale = scale; l.mask.map(sharpen); l.sublayers?.forEach(sharpen) }
             clock.sublayers?.forEach(sharpen)
         }
         // a still piece macOS couldn't draw (its image empty) is drawn again at the next turn, not left blank

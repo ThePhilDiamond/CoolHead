@@ -17,7 +17,7 @@ struct LakeView: View {
     var body: some View {
         VStack(spacing: 4) {
             let colors = Lake.Colors(dark: scheme == .dark)
-            MovingScene(still: Lake.still, scene: LakeLayers(), moment: Lake.snapshotT) { t in Lake.picture(at: t, colors: colors) }
+            MovingScene(still: Lake.still, scene: LakeLayers(), moment: Lake.snapshotT) { t in Lake.picture(at: t.truncatingRemainder(dividingBy: Lake.period), colors: colors) }
                 .frame(height: Lake.height)
                 .accessibilityHidden(true)
             Text(LakeRule.caption(firstLook: firstLook)).font(.callout.weight(.medium)).foregroundStyle(Ink.muted)
@@ -43,7 +43,7 @@ enum Lake {
     static let fade = (top: 0.14, sides: 0.06)
     /// How many moments of the throw the layers are given, evenly spaced (20 a second); Core Animation moves each thing
     /// smoothly from one to the next.
-    static let keys = 68
+    static let keys = LakeRule.keys
 
     /// Cool Head blue for the water, light #1769D1 or dark #4A9EFF, given as fixed colors: Canvas drew the dynamic one in its
     /// light blue on a dark panel. `warm` is the sun's orange, or at night the moon's silver; `card` is the panel behind,
@@ -118,6 +118,16 @@ enum Lake {
         var ink: Ink
         var onWater = false
         var blur = 0.0
+    }
+
+    /// Whether two moments of one thing can be moved between: drawn the same way, and its shape made of the same kinds
+    /// of steps in the same order (lines, curves, and closes), which Core Animation needs to move one shape into another.
+    static func alike(_ a: Mark, _ b: Mark) -> Bool {
+        a.ink == b.ink && a.onWater == b.onWater && a.blur == b.blur && steps(a.path) == steps(b.path)
+    }
+    /// The kinds of steps a shape is drawn in, in order.
+    static func steps(_ p: Path) -> [CGPathElementType] {
+        var out: [CGPathElementType] = []; p.cgPath.applyWithBlock { out.append($0.pointee.type) }; return out
     }
 
     /// The stone, `s` times its size near the shore, tilted a little, its middle at x, y.
@@ -398,11 +408,19 @@ struct LakeLayers: LayerScene {
         wash.mask = waterShape()
         scene.addSublayer(wash)
 
-        // every moment must have the same things in the same order, or one thing would be moved into another's place:
-        // if not, said on standard error, and the lake stands as it is at the start of the throw
+        // every moment must have the same things in the same order, each shape made of the same kinds of steps (or Core
+        // Animation jumps it from one moment to the next rather than moving it): if not, a mistake in Lake.Plan, stopped
+        // in a debug build and said on standard error, and the lake stands as it is at the start of the throw
         let count = frames[0].count
-        let alike = frames.allSatisfy { f in f.count == count && zip(f, frames[0]).allSatisfy { $0.ink == $1.ink && $0.onWater == $1.onWater && $0.blur == $1.blur } }
-        if !alike { FileHandle.standardError.write(Data("Cool Head: the lake's moving parts differ from moment to moment; it stands still.\n".utf8)) }
+        let unlike = frames.indices.lazy.compactMap { k -> String? in
+            guard frames[k].count == count else { return "\(frames[k].count) things at moment \(k), \(count) at the start" }
+            return zip(frames[k], frames[0]).enumerated().first { !Lake.alike($0.element.0, $0.element.1) }.map { "thing \($0.offset) at moment \(k)" }
+        }.first
+        let alike = unlike == nil
+        if let unlike {
+            let said = "Cool Head: the lake's moving parts differ from moment to moment (\(unlike), \(Int(size.width)) points wide); it stands still.\n"
+            FileHandle.standardError.write(Data(said.utf8)); assertionFailure(said)
+        }
         var onWater: CALayer?
         for i in 0..<count {
             let m = frames[0][i]
@@ -412,7 +430,10 @@ struct LakeLayers: LayerScene {
             case .fill: l.fillColor = NSColor(m.color).cgColor; l.strokeColor = nil
             case .stroke(let w): l.fillColor = nil; l.strokeColor = NSColor(m.color).cgColor; l.lineWidth = w; l.lineCap = .round; l.lineJoin = .round
             }
-            if m.blur > 0 { l.filters = [CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: m.blur * Double(scale)])].compactMap { $0 } }
+            if m.blur > 0 {
+                if let soft = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: m.blur * Double(scale)]) { l.filters = [soft] }
+                else { FileHandle.standardError.write(Data("Cool Head: macOS has no Gaussian blur; the lake's light is drawn unsoftened.\n".utf8)) }
+            }
             let these = alike ? frames.map { $0[i] } : [m]
             let paths = these.map { $0.path.cgPath }, places = these.map { $0.at }, strengths = these.map { $0.strength }
             move(l, "path", paths, same: paths.allSatisfy { $0 == paths[0] })

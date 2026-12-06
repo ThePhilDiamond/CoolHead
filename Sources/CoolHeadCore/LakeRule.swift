@@ -24,6 +24,8 @@ public enum LakeRule {
 
     /// One throw of the stone, and its ripples settling, in seconds: everything on the lake repeats on it.
     public static let period = 3.4
+    /// How many moments of a throw the lake's layers are given, evenly spaced (20 a second), and the selftest samples.
+    public static let keys = 68
 
     /// The angle a moment is at in the throw, for the motions that go round once (or twice) in it.
     public static func phase(_ t: Double) -> Double { t * 2 * .pi / period }

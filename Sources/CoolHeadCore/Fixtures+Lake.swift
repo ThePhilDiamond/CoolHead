@@ -70,9 +70,10 @@ extension Fixture {
         review.append(("lake-reflection", rbad.isEmpty, rbad.isEmpty ? String(format: "sun %.0f points of light reflected, moon %.0f; a set sun none", lengths[false] ?? 0, lengths[true] ?? 0) : rbad.prefix(3).joined(separator: "; ")))
 
         // the water laps: over a throw, at every width, each stretch of the near edge runs all the way up the shore and
-        // all the way back, stays between the far waterline and the scene's foot, and is out of step with the stretch
-        // 20 points along; and the throw ends where it began, so the loop has no jump
-        let steps = stride(from: 0.0, to: LakeRule.period, by: LakeRule.period / 68).map { $0 }
+        // all the way back twice, stays between the far waterline and the scene's foot, and is out of step with the
+        // stretch 20 points along; and the edge ends the throw where it began, so it does not jump as the throw repeats
+        // (at the moments the layers are keyed at)
+        let steps = stride(from: 0.0, to: LakeRule.period, by: LakeRule.period / Double(LakeRule.keys)).map { $0 }
         var lbad: [String] = [], stretches = 0, apart = 0
         for width in [200.0, 408, 600] {
             let w = LakeRule.Water(LakeRule.Sky(width: width, height: 48, night: false))
@@ -80,6 +81,9 @@ extension Fixture {
                 stretches += 1
                 let surges = steps.map { w.surge(x, $0) }
                 if (surges.min() ?? 1) > 0.05 || (surges.max() ?? 0) < 0.95 { lbad.append("\(Int(width)) at \(Int(x)) runs only \(surges.min() ?? 0) to \(surges.max() ?? 0)") }
+                // each time it runs past halfway up the shore, counted round the throw
+                let laps = surges.indices.filter { surges[$0] >= 0.5 && surges[($0 + surges.count - 1) % surges.count] < 0.5 }.count
+                if laps != 2 { lbad.append("\(Int(width)) at \(Int(x)) laps \(laps) times a throw") }
                 for t in steps {
                     let y = w.near(x, at: t)
                     if y <= w.shore || y >= 48 { lbad.append("\(Int(width)) at \(Int(x)) the edge at \(y)") }
@@ -89,7 +93,7 @@ extension Fixture {
             }
         }
         if apart < stretches * 3 / 4 { lbad.append("only \(apart) of \(stretches) stretches are out of step with their neighbors") }
-        review.append(("lake-water-laps", lbad.isEmpty && stretches > 0, lbad.isEmpty ? "\(stretches) stretches at 200, 408, and 600 points each run fully up and back, inside the scene, \(apart) out of step with their neighbors" : lbad.prefix(3).joined(separator: "; ")))
+        review.append(("lake-water-laps", lbad.isEmpty && stretches > 0, lbad.isEmpty ? "\(stretches) stretches at 200, 408, and 600 points each run fully up and back twice, inside the scene, \(apart) out of step with their neighbors" : lbad.prefix(3).joined(separator: "; ")))
 
         // foam shows only while the water runs in: wherever the water is plainly rising up the shore, `running` is
         // above 0, and wherever it is plainly drawing back, at or below
@@ -103,24 +107,27 @@ extension Fixture {
         } }
         review.append(("lake-foam-runs-in", fbad.isEmpty && foamChecked > 0, fbad.isEmpty ? "\(foamChecked) moments: foam only while the water runs in" : fbad.prefix(3).joined(separator: "; ")))
 
-        // things on the near shore stand beyond the water's reach and never below the foot
+        // things on the near shore stand beyond the water's reach and never below the foot, across the whole scene (the
+        // grass and the reeds stand past the water's ends), at every width
         var sbad: [String] = []
-        for x in stride(from: fw.left, through: fw.right, by: 1) { for y in stride(from: 0.0, through: 60, by: 0.5) {
-            let at = fw.onShore(x, y)
-            if at < fw.near(x, reach: 1) + 2 - 1e-9 && at < 47.5 { sbad.append("\(Int(x)), \(y) stands at \(at), in the water's reach") }
-            if at > 47.5 { sbad.append("\(Int(x)), \(y) stands at \(at), below the foot") }
-        } }
-        review.append(("lake-stands-ashore", sbad.isEmpty, sbad.isEmpty ? "grass and reeds stand beyond the water's reach and above the foot" : sbad.prefix(3).joined(separator: "; ")))
+        for width in [200.0, 408, 600] {
+            let w = LakeRule.Water(LakeRule.Sky(width: width, height: 48, night: false)), foot = w.height - 0.5
+            for x in stride(from: 0, through: width, by: 1) { for y in stride(from: 0.0, through: 60, by: 0.5) {
+                let at = w.onShore(x, y)
+                if at < w.near(x, reach: 1) + 2 - 1e-9 && at < foot { sbad.append("\(Int(width)) at \(Int(x)), \(y) stands at \(at), in the water's reach") }
+                if at > foot { sbad.append("\(Int(width)) at \(Int(x)), \(y) stands at \(at), below the foot") }
+            } }
+        }
+        review.append(("lake-stands-ashore", sbad.isEmpty, sbad.isEmpty ? "grass and reeds stand beyond the water's reach and above the foot, across the scene at 200, 408, and 600 points" : sbad.prefix(3).joined(separator: "; ")))
 
-        // the path of light: under what the water reflects, narrow at the far shore and wider toward the viewer at every
-        // moment, swaying but never more than 5 points off its middle; none when the sun has set
+        // the path of light: under the sun (within a point of its middle) or under the moon's disc (its crescent lies
+        // to one side), narrow at the far shore and wider toward the viewer at every moment, swaying but never more than
+        // 5 points off its middle; none when the sun has set
         var pathBad: [String] = []
-        for night in [false, true] {
-            let s = LakeRule.Sky(width: 408, height: 48, night: night), spans = LakeRule.reflection(s)
-            guard let l = LakeRule.Light(spans, radius: s.radius), let lo = spans.map(\.x0).min(), let hi = spans.map(\.x1).max() else {
-                pathBad.append("\(night ? "moon" : "sun"): no path of light"); continue
-            }
-            if l.centre < lo || l.centre > hi { pathBad.append("its middle \(l.centre) is not under the reflection") }
+        for width in [200.0, 408, 600] { for night in [false, true] {
+            let s = LakeRule.Sky(width: width, height: 48, night: night), spans = LakeRule.reflection(s)
+            guard let l = LakeRule.Light(spans, radius: s.radius) else { pathBad.append("\(Int(width)) \(night ? "moon" : "sun"): no path of light"); continue }
+            if abs(l.centre - s.x) > (night ? s.radius : 1) { pathBad.append("\(Int(width)) \(night ? "moon" : "sun"): its middle \(l.centre) is not under it, at \(s.x)") }
             if l.shows <= 0 || l.shows > 1 { pathBad.append("shows \(l.shows)") }
             for t in steps {
                 let b = LakeRule.bands(l, s, at: t)
@@ -129,9 +136,9 @@ extension Fixture {
                 if b.contains(where: { abs($0.mid - l.centre) > 5 }) { pathBad.append("at \(t) s a row sways more than 5 points") }
                 if b.contains(where: { $0.y <= s.shore || $0.y >= 48 }) { pathBad.append("at \(t) s a row off the water") }
             }
-        }
+        } }
         if LakeRule.Light(LakeRule.reflection(set), radius: set.radius) != nil { pathBad.append("a set sun has a path of light") }
-        review.append(("lake-path-of-light", pathBad.isEmpty, pathBad.isEmpty ? "sun and moon: under the reflection, narrow far and wide near, swaying within 5 points; a set sun none" : pathBad.prefix(3).joined(separator: "; ")))
+        review.append(("lake-path-of-light", pathBad.isEmpty, pathBad.isEmpty ? "sun and moon at 200, 408, and 600 points: under them, narrow far and wide near, swaying within 5 points; a set sun none" : pathBad.prefix(3).joined(separator: "; ")))
         return review
     }
 
