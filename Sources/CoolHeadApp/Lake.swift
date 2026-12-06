@@ -78,7 +78,7 @@ enum Lake {
     static let touches: [(at: Double, p: Double)] = { var t = 0.0; return hops.map { t += $0.seconds; return (t, $0.to) } }()
 
     /// The whole lake still at `t` seconds into the throw, with its soft edges (Reduce motion and screenshots; LakeLayers
-    /// moves the same pieces).
+    /// shows the same drawing, once for each of its moments).
     static func picture(at t: Double, colors: Colors) -> some View {
         Canvas { c, size in draw(&c, size: size, t: t, colors: colors) }
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: fade.top), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom))
@@ -379,14 +379,22 @@ struct LakeLayers: LayerScene {
         let plan = Lake.Plan(size: size, colors: Lake.Colors(dark: dark))
         let scene = SceneLayers.fades(root, top: Lake.fade.top, sides: Lake.fade.sides)
         scene.addSublayer(SceneLayers.image(size: size, scale: scale) { c, _ in plan.drawStill(&c) })
-        let pages = (0..<Lake.keys).map { k in
-            SceneLayers.picture(size: size, scale: scale) { c, _ in Lake.drawMoving(&c, plan: plan, t: Double(k) * Lake.period / Double(Lake.keys)) }
+        var pages: [CGImage] = []
+        for k in 0..<Lake.keys {
+            guard let page = SceneLayers.picture(size: size, scale: scale, { c, _ in Lake.drawMoving(&c, plan: plan, t: Double(k) * Lake.period / Double(Lake.keys)) }) else { break }
+            pages.append(page)
         }
         let flip = CALayer()
-        flip.frame = CGRect(origin: .zero, size: size); flip.contentsScale = scale; flip.contents = pages.first ?? nil
-        // a page that came out empty leaves the flipbook to the next build, as an empty still piece does
-        if pages.contains(where: { $0 == nil }) { flip.name = SceneLayers.stillName; flip.contents = nil }
-        else { flip.add(SceneLayers.pages(pages.compactMap { $0 }, period: Lake.period), forKey: "contents") }
+        flip.frame = CGRect(origin: .zero, size: size); flip.contentsScale = scale
+        if pages.count == Lake.keys {
+            flip.contents = pages[0]
+            flip.add(SceneLayers.pages(pages, period: Lake.period), forKey: "contents")
+        } else {
+            // a page macOS couldn't draw: the rest aren't drawn, what moves is left out (the still picture shows alone),
+            // and the flipbook is left to the next build, as an empty still piece is
+            flip.name = SceneLayers.stillName
+            FileHandle.standardError.write(Data("Cool Head: page \(pages.count + 1) of \(Lake.keys) of the calm animation could not be drawn at \(Int(size.width)) by \(Int(size.height)) points; trying again.\n".utf8))
+        }
         scene.addSublayer(flip)
     }
 }
