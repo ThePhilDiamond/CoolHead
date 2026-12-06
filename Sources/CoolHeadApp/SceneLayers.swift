@@ -14,19 +14,22 @@ import CoolHeadCore
 
 /// A scene that moves by Core Animation while it can and is otherwise drawn still: in a screenshot it holds at
 /// COOLHEAD_SNAPSHOT_SCENE_T, or its still moment, and with Reduce motion at its still moment, drawn once by `held`, which
-/// draws from the same functions the layers move by. While it moves, its seconds count only while the panel shows it
+/// draws from the same functions the layers move by; or at its own screenshot moment (`moment`) when one is set. While it moves, its seconds count only while the panel shows it
 /// (`followsPanel`), as SceneClock's do; `from` is where its seconds start (the confetti, made a moment after the switch).
 struct MovingScene<Scene: LayerScene, Held: View>: View {
     let still: Double
     let scene: Scene
     var followsPanel = true
     var from: Double = 0
+    /// A screenshot moment named for this scene alone (the lake's COOLHEAD_SNAPSHOT_LAKE_T): held at it, ahead of
+    /// COOLHEAD_SNAPSHOT_SCENE_T and Reduce motion, whenever it is set.
+    var moment: Double? = nil
     @ViewBuilder let held: (Double) -> Held
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var focus = PanelFocus.shared
 
     var body: some View {
-        if let t = SceneTime.held(still: still, reduceMotion: reduceMotion) {
+        if let t = moment ?? SceneTime.held(still: still, reduceMotion: reduceMotion) {
             held(t)
         } else {
             LayerSceneView(scene: scene, running: !followsPanel || focus.visible, from: from)
