@@ -304,6 +304,7 @@ const on = {
     }
     // Saving shows in Save and close's place, and focus moves there, since the button is gone.
     ui.windowSaving = 'saving';
+    stayedEarly.clear();
     draw();
     root.querySelector('[data-key="window-saving"]')?.focus();
     announce(W.windowsSaving(view.windows.tabsHere));
@@ -320,6 +321,7 @@ const on = {
     if (r.saved) {
       ui.windowSaving = 'saved';
       ui.windowSaved = { said: r.said, name: r.name, windowId: r.windowId };
+      if (stayedEarly.has(r.windowId)) { stayedOpen(stayedEarly.get(r.windowId)); return; }
       draw();
       savedTimer = setTimeout(() => {
         if (ui.windowSaving !== 'saved') return;
@@ -509,11 +511,17 @@ chrome.storage.onChanged.addListener(soon);
 
 // The worker said a saved window stays open after all (its folder removed meanwhile, a late tab not added): this
 // popup, which said the window would close, says why instead.
-chrome.runtime.onMessage.addListener((m) => {
-  if (m?.type !== 'windowStayed' || ui.windowSaving !== 'saved' || ui.windowSaved?.windowId !== m.windowId) return;
-  announce(m.said);
-  notSaved(m.said, false);
+// It can arrive before the save's own answer does (a slow worker), so until then it is kept by window.
+const stayedEarly = new Map();
+function stayedOpen(said) {
+  announce(said);
+  notSaved(said, false);
   refresh().catch(console.error);
+}
+chrome.runtime.onMessage.addListener((m) => {
+  if (m?.type !== 'windowStayed') return;
+  if (ui.windowSaving === 'saving') stayedEarly.set(m.windowId, m.said);
+  else if (ui.windowSaving === 'saved' && ui.windowSaved?.windowId === m.windowId) stayedOpen(m.said);
 });
 
 // Escape closes the save dialog, back to the tool, rather than the whole popup; Tab stays inside the dialog, since

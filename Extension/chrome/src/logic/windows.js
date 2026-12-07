@@ -8,6 +8,8 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 
 // How long the save dialog shows a window saved before the window closes, so the person sees it worked.
 export const SAVED_CLOSE_MS = 2000;   // long enough to read, or hear, "Saved 12 tabs. Closing the window."
+// How long after that a close left by a stopped worker is still carried out; Chrome's soonest alarm is 30 seconds.
+export const SAVED_LATE_MS = 40000;
 
 // "24 November 2026", the way dates read everywhere else in Cool Head.
 export function dayText(at) {
@@ -20,6 +22,22 @@ export function savable(url) {
   if (!url) return false;
   if (/^chrome:\/\/(newtab|new-tab-page)\b/.test(url) || url === 'about:blank') return false;
   return /^(https?|file|ftp|chrome|chrome-extension):/.test(url);
+}
+
+// Whether `now` is the page saved at `saved`: the same address, or one a redirect gives it, http to https, www added
+// or dropped, or a closing slash. Port, path, query, and fragment must match, and https never counts as http.
+export function samePage(saved, now) {
+  if (saved === now) return true;
+  const parts = (url) => {
+    try {
+      const u = new URL(url);
+      if (!/^https?:$/.test(u.protocol)) return null;
+      return { secure: u.protocol === 'https:', rest: [u.username, u.password, u.host.replace(/^www\./, ''), u.pathname.replace(/\/$/, ''), u.search, u.hash].join('\n') };
+    } catch { return null; }
+  };
+  const a = parts(saved);
+  const b = parts(now);
+  return Boolean(a && b) && a.rest === b.rest && (b.secure || !a.secure);
 }
 
 function hostOf(url) {

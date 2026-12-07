@@ -246,3 +246,31 @@ test('a save that stayed open, then a second save: the first one\'s timer is gon
   await flush();
   assert.equal(key('window-said')?.textContent, W.WINDOWS_STAYED_GONE, 'the second stay is heard too');
 });
+
+test('the worker\'s word that the window stays open, arriving before the Save reply, is kept and shown with the reply', async () => {
+  await dialog();
+  H.hold = [];
+  await press();
+  H.onMessage({ type: 'windowStayed', windowId: 11, said: W.WINDOWS_STAYED });
+  H.onMessage({ type: 'windowStayed', windowId: 12, said: W.WINDOWS_STAYED_GONE });
+  await flush();
+  assert.equal(status(), W.windowsSaving(3), 'still saving until the reply says which window');
+  await letGo({ ...SAVED, windowId: 11 });
+  assert.equal(status(), null);
+  assert.equal(key('window-said')?.textContent, W.WINDOWS_STAYED, 'this window\'s reason, not the other\'s');
+  assert.ok(key('window-save'));
+  assert.equal(say.textContent, W.WINDOWS_STAYED, 'said aloud');
+  assert.equal(timers.filter((t) => t.live && t.ms === 3 * SAVED_CLOSE_MS).length, 0, 'nothing set to clear it');
+});
+
+test('a reason kept from one save is gone at the next', async () => {
+  await dialog();
+  H.hold = [];
+  await press();
+  H.onMessage({ type: 'windowStayed', windowId: 13, said: W.WINDOWS_STAYED });
+  await letGo({ said: W.WINDOWS_FAILED, saved: false });
+  H.hold = [];
+  await press();
+  await letGo({ ...SAVED, windowId: 13 });
+  assert.equal(status(), W.windowsSaved(2), 'the old message does not end this save');
+});
