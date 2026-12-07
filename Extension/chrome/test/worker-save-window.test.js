@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { install, loadWorker } from './fake-chrome.mjs';
 import * as Words from '../src/logic/words.js';
-import { SAVED_CLOSE_MS } from '../src/logic/windows.js';
+import { SAVED_CLOSE_MS, SAVED_LATE_MS, samePage } from '../src/logic/windows.js';
 
 const W = install();
 W.local.level = 'light'; W.local.levelChosen = true;
@@ -247,5 +247,189 @@ test('a second tab opened at a page the folder already holds is added too: each 
   W.tab({ windowId: win, url: 'https://once.example/' });
   await W.advance(SAVED_CLOSE_MS); await flush();
   assert.deepEqual((await urlsIn()).urls, ['https://once.example/', 'https://once.example/']);
+  assert.ok(!(await open(win)));
+});
+
+const folder = async () => { const f = await urlsIn(); return [f.title.split(' · ')[1], f.urls]; };
+function windowAt(...urls) {
+  const id = nextWin++;
+  W.win(id, 'normal', true);
+  return [id, ...urls.map((url, i) => W.tab({ windowId: id, active: i === 0, url }))];
+}
+
+test('a page redirected to https in that moment is saved once', async () => {
+  const [win, a, b] = windowAt('http://y.example/', 'http://z.example/docs?q=1');
+  await CH.act({ action: 'saveWindow', words: 'Redirected' });
+  a.url = 'https://www.y.example/';
+  b.url = 'https://z.example/docs/?q=1';
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  assert.deepEqual(await folder(), ['2 tabs', ['http://y.example/', 'http://z.example/docs?q=1']]);
+  assert.ok(!(await open(win)));
+});
+
+test('any other change of address keeps both: the saved page is never given up', async () => {
+  const [win, a, b] = windowAt('https://video.example/watch?v=AAA', 'http://x.example/article');
+  await CH.act({ action: 'saveWindow', words: 'Moved on' });
+  a.url = 'https://video.example/watch?v=BBB';
+  b.url = 'https://x.example/login?next=article';
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  assert.equal((await folder())[0], '4 tabs');
+  assert.ok(!(await open(win)));
+});
+
+test('an exact address is matched before a redirected one: a tab opened at the https page ahead of the http tab is the one added', async () => {
+  const [win] = windowAt('http://e.example/');
+  await CH.act({ action: 'saveWindow', words: 'Both kinds' });
+  W.tab({ windowId: win, url: 'https://e.example/', index: -1 });
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  assert.deepEqual(await folder(), ['2 tabs', ['http://e.example/', 'https://e.example/']]);
+});
+
+test('samePage: only what a redirect changes', () => {
+  const same = [['http://a.example/', 'https://a.example/'], ['https://a.example/x', 'https://www.a.example/x/'], ['file:///a', 'file:///a']];
+  const other = [['https://a.example/', 'http://a.example/'], ['http://a.example:3000/', 'http://a.example:8080/'], ['https://a.example/x', 'https://a.example/y'],
+    ['https://a.example/?v=1', 'https://a.example/?v=2'], ['https://a.example/#in', 'https://a.example/#out'], ['https://a.example/', 'https://b.example/'],
+    ['file:///a', 'file:///a/'], ['https://me@a.example/', 'https://a.example/'], ['https://me:one@a.example/', 'https://me:two@a.example/'], ['chrome://settings', 'chrome://settings/'], [undefined, 'https://a.example/']];
+  for (const [a, b] of same) assert.ok(samePage(a, b), `${a} ${b}`);
+  for (const [a, b] of other) assert.ok(!samePage(a, b), `${a} ${b}`);
+});
+
+// Chrome stops the worker: its timers go with it, and the next start is a new copy of worker.js.
+let starts = 0;
+async function restart({ after = 0, settle = true } = {}) {
+  W.timers.length = 0;
+  await W.advance(after);
+  await import(`../src/worker.js?start=${++starts}`);
+  if (settle) await W.settle(200);
+  return globalThis.coolHead;
+}
+const pending = async () => (await CH.store.load()).closingWindows.length;
+const run = async () => { await W.advance(0); await flush(); };
+
+test('the worker stopped before the close: its next start closes the window, once, and holds it until then', async () => {
+  const win = windowOf(2);
+  const before = await folders();
+  await globalThis.coolHead.act({ action: 'saveWindow', words: 'Stopped' });
+  const next = await restart();
+  assert.ok(await open(win));
+  const second = await next.act({ action: 'saveWindow', words: 'Again' });
+  assert.equal(second.said, Words.WINDOWS_SAVING_ALREADY, 'held again, so no second folder');
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  assert.ok(!(await open(win)), 'closed');
+  assert.equal(await folders(), before + 1);
+  assert.equal(await pending(), 0, 'nothing left waiting');
+});
+
+test('a start before the close is due closes as usual: a tab opened meanwhile is saved too', async () => {
+  const win = windowOf(1);
+  await globalThis.coolHead.act({ action: 'saveWindow', words: 'Early start' });
+  await restart();
+  W.tab({ windowId: win, url: 'https://soon.example/' });
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  assert.ok(!(await open(win)));
+  assert.equal((await urlsIn()).urls.length, 2);
+});
+
+test('a late start closes a window nobody has touched', async () => {
+  const win = windowOf(2);
+  await globalThis.coolHead.act({ action: 'saveWindow', words: 'Untouched' });
+  await restart({ after: 30000 });
+  await run();
+  assert.ok(!(await open(win)));
+});
+
+test('a late start leaves open a window used since, and adds nothing to its folder', async () => {
+  const uses = {
+    'a new tab': (win) => W.tab({ windowId: win, url: 'https://new.example/' }),
+    'another page': (win, [a]) => { a.url = 'https://elsewhere.example/'; },
+    'a page on its way': (win, [a]) => { a.pendingUrl = 'https://going.example/'; },
+    'a tab switched to': (win, [, b]) => { b.lastAccessed = W.clock() + 5000; },
+    'a tab closed': (win, [, b]) => chrome.tabs.remove(b.id),
+    'sound': (win, [a]) => { a.audible = true; },
+    'typing': async (win, [a]) => { await CH.store.save({ typing: { [a.id]: { 0: true } } }); },
+  };
+  for (const [what, use] of Object.entries(uses)) {
+    const win = windowOf(2);
+    await globalThis.coolHead.act({ action: 'saveWindow', words: 'Used' });
+    await use(win, W.tabs().filter((t) => t.windowId === win));
+    const held = (await urlsIn()).urls.length;
+    await restart({ after: 30000 });
+    await run();
+    assert.ok(await open(win), `left open: ${what}`);
+    assert.equal((await urlsIn()).urls.length, held, `nothing added: ${what}`);
+    assert.equal(await pending(), 0);
+    await chrome.windows.remove(win);
+  }
+});
+
+test('a late start without access to sites leaves the window open: typing there could not be seen', async () => {
+  const win = windowOf(2);
+  await globalThis.coolHead.act({ action: 'saveWindow', words: 'No access' });
+  const contains = chrome.permissions.contains;
+  chrome.permissions.contains = async (p) => !p.origins;
+  try { await restart({ after: 30000 }); await run(); } finally { chrome.permissions.contains = contains; }
+  assert.ok(await open(win));
+  await chrome.windows.remove(win);
+});
+
+test('a start long after leaves the window open and forgets the close', async () => {
+  const win = windowOf(1);
+  await globalThis.coolHead.act({ action: 'saveWindow', words: 'Long after' });
+  await restart({ after: SAVED_CLOSE_MS + SAVED_LATE_MS + 1 });
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  assert.ok(await open(win));
+  assert.equal(await pending(), 0);
+  await chrome.windows.remove(win);
+});
+
+test('a window that stayed open is forgotten first, so no later start closes it', async () => {
+  const win = windowOf(1);
+  await globalThis.coolHead.act({ action: 'saveWindow', words: 'Unread once' });
+  const real = chrome.tabs.query;
+  let asked = false;
+  chrome.tabs.query = (q) => { if (q.windowId !== win) return real(q); asked = true; return new Promise(() => {}); };   // stopped here
+  await W.advance(SAVED_CLOSE_MS); await flush();
+  chrome.tabs.query = real;
+  assert.ok(asked);
+  await restart();
+  await run();
+  assert.ok(await open(win));
+  assert.equal(await pending(), 0);
+  await chrome.windows.remove(win);
+});
+
+test('two closes left at once are carried out one after the other, so one window is left', async () => {
+  for (const w of await chrome.windows.getAll({})) await chrome.windows.remove(w.id);
+  const a = windowOf(1);
+  await globalThis.coolHead.act({ action: 'saveWindow', words: 'One' });
+  const b = windowOf(1);
+  await globalThis.coolHead.act({ action: 'saveWindow', words: 'Two' });
+  await restart({ after: 30000 });
+  for (const t of W.timers.splice(0)) t.fn();   // both at once, as Chrome would
+  await flush(); await flush();
+  const left = (await chrome.windows.getAll({})).map((w) => w.id);
+  assert.equal(left.length, 1);
+  assert.ok(![a, b].includes(left[0]), 'a new window, the saved ones closed');
+});
+
+test('a press the moment the new worker starts is refused too, and an alarm sees that a stopped worker starts again', async () => {
+  const win = windowOf(2);
+  const before = await folders();
+  const alarms = [];
+  const create = chrome.alarms.create;
+  chrome.alarms.create = (name, when) => alarms.push([name, when]);
+  try { await globalThis.coolHead.act({ action: 'saveWindow', words: 'At once' }); } finally { chrome.alarms.create = create; }
+  assert.deepEqual(alarms.filter(([n]) => n === 'close-saved'), [['close-saved', { delayInMinutes: 0.5 }]]);
+  // storage slow to answer what the new worker asks as it starts, so the press can't win by being quick
+  const get = chrome.storage.session.get;
+  let starting = true;
+  chrome.storage.session.get = async (keys) => { if (starting) await W.settle(100); return get(keys); };
+  const next = await restart({ settle: false });
+  starting = false;
+  const second = await next.act({ action: 'saveWindow', words: 'Pressed at once' });
+  chrome.storage.session.get = get;
+  assert.equal(second.said, Words.WINDOWS_SAVING_ALREADY);
+  assert.equal(await folders(), before + 1);
+  await W.advance(SAVED_CLOSE_MS); await flush();
   assert.ok(!(await open(win)));
 });

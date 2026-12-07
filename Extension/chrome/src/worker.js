@@ -14,7 +14,7 @@ import { rematch, keepRecord, windowOrdinals } from './logic/keep.js';
 import { restPlan, shouldWake, columns, move, withOpenTabs } from './logic/extensions.js';
 import { migrationPlan, suspenders, suspendedAt } from './logic/migrate.js';
 import { heldCounts, siteOf, siteRuleFor, heldReasons, risk } from './logic/reasons.js';
-import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn, mergeSteps, mergeChoices, windowName, SAVED_CLOSE_MS } from './logic/windows.js';
+import { savable, defaultWords, cleanWords, folderTitle, dayText, splitParent, urlsIn, pagesIn, mergeSteps, mergeChoices, windowName, samePage, SAVED_CLOSE_MS, SAVED_LATE_MS } from './logic/windows.js';
 import { report, sameReport, reportDue, REPORT_EVERY_MS } from './logic/protocol.js';
 import { buildView, buildStart, contextFrom, asleepCount } from './logic/view.js';
 import { toFold, midnightOf } from './logic/groups.js';
@@ -824,6 +824,7 @@ const saving = new Set();
 async function saveWindow(m) {
   const no = (said) => ({ said, saved: false });
   if (!(await hasBookmarks())) return no(W.WINDOWS_ASKS);
+  await resumed;   // a window a stopped worker left waiting to close is held again first
   const s = await store.load();
   const now = Date.now();
   const win = await windowToSave();
@@ -834,11 +835,49 @@ async function saveWindow(m) {
   try {
     const r = await saveNow(win, m, s, now);
     closing = r.saved;
-    if (closing) setTimeout(() => closeSaved(win.id, r.folder).catch(oops).finally(() => saving.delete(win.id)), SAVED_CLOSE_MS);
+    if (closing) await closeSoon(win.id, r.folder);
     const { folder, ...answer } = r;
     return closing ? { ...answer, windowId: win.id } : answer;
   } finally {
     if (!closing) saving.delete(win.id);
+  }
+}
+
+// The close waits in a timer, which ends if Chrome stops the worker first, so it is written down too: the next start
+// of the worker carries it out (resumeCloses), and the alarm, the soonest Chrome allows, makes sure there is one.
+// Session storage clears when Chrome quits or the extension reloads, as window and tab IDs end then.
+async function closeSoon(id, folder) {
+  const due = Date.now() + SAVED_CLOSE_MS;
+  await store.change((st) => ({ closingWindows: [...st.closingWindows, { windowId: id, due, folder }] })).catch(oops);
+  chrome.alarms.create('close-saved', { delayInMinutes: 0.5 });
+  setTimeout(() => finishClose(id, folder), SAVED_CLOSE_MS);
+}
+
+// One close at a time: two at once would each count the other's window as left, and could leave Chrome with none. The
+// note is removed before closing, so a window that stays open, or a stop partway, isn't taken up by a later start.
+let closes = Promise.resolve();
+const forgetClose = (id) => store.change((st) => ({ closingWindows: st.closingWindows.filter((c) => c.windowId !== id) }));
+function finishClose(id, folder, late = false) {
+  closes = closes
+    .then(() => forgetClose(id).catch(oops))
+    .then(() => closeSaved(id, folder, late))
+    .catch(oops)
+    .finally(() => saving.delete(id));
+}
+
+// What a worker that stopped left waiting to close. A start after it was due is `late`, and closes only a window
+// nobody has touched since; more than SAVED_LATE_MS after, the window is left open.
+async function resumeCloses() {
+  const { closingWindows } = await store.load();
+  for (const c of closingWindows) {
+    const wait = c.due - Date.now();
+    if (wait < -SAVED_LATE_MS) {
+      await forgetClose(c.windowId);
+      log('windows', 'A saved window was not closed in time, so it stays open');
+      continue;
+    }
+    saving.add(c.windowId);
+    setTimeout(() => finishClose(c.windowId, c.folder, wait <= 0), Math.max(0, wait));
   }
 }
 
@@ -862,15 +901,16 @@ async function saveNow(win, m, s, now) {
   await store.change((st) => ({ savedWindows: [...(st.savedWindows || []), { id: folder.id, savedAt: now }] }));
   log('windows', `Saved a window of ${pages.length} tabs as a bookmark folder`);
   return { said: W.windowsSaved(pages.length), saved: true, name: folder.title,
-    folder: { id: folder.id, urls: pages.map((p) => p.url), words, at: now } };
+    folder: { id: folder.id, urls: pages.map((p) => p.url), tabs: win.tabs.map((t) => [t.id, t.url || t.pendingUrl]), words, at: now } };
 }
 
 // Closes a saved window, opening a new one first if it was the last, so Chrome doesn't quit. A tab opened, or a page
 // moved to, in the moment since the folder was written goes into the folder first, so closing loses nothing. When it
 // can't close safely (the folder was removed meanwhile, a page can't be added, or Chrome can't say what the window
 // holds), the window stays open, and the popup, which said it would close, is told why. `saved` is the folder:
-// { id, urls, words, at }.
-async function closeSaved(id, saved) {
+// { id, urls, tabs: [[tab ID, address]], words, at }. A `late` close, one a stopped worker left, changes nothing and
+// leaves a window that has been used since, without a word: by then the popup is gone.
+async function closeSaved(id, saved, late = false) {
   const stay = (why, said) => {
     log('windows', why);
     chrome.runtime.sendMessage({ type: 'windowStayed', windowId: id, said }).catch(() => {});
@@ -881,15 +921,8 @@ async function closeSaved(id, saved) {
   if (!(await chrome.bookmarks.getChildren(saved.id).catch(() => null))) return stay('The saved window\'s folder was removed, so it stays open', W.WINDOWS_STAYED_GONE);
   const tabs = await tabsNow({ windowId: id }).catch(() => null);
   if (!tabs) return stay('Could not read the saved window\'s tabs, so it stays open', W.WINDOWS_STAYED_UNREAD);
-  const left = [...saved.urls];
-  const extra = [];
-  for (const t of tabs.sort((a, b) => a.index - b.index)) {
-    const url = t.url || t.pendingUrl;
-    if (!savable(url)) continue;
-    const at = left.indexOf(url);
-    if (at >= 0) left.splice(at, 1);
-    else extra.push({ url, title: t.title || host(url) });
-  }
+  if (late && !(await untouched(id, tabs, saved))) return log('windows', 'The saved window was used since, so it stays open');
+  const extra = notSaved(tabs, saved.urls);
   let added = 0;
   for (const p of extra) {
     if (!(await chrome.bookmarks.create({ parentId: saved.id, title: p.title, url: p.url }).catch(() => null))) break;
@@ -904,6 +937,34 @@ async function closeSaved(id, saved) {
   if (!normal || normal.length <= 1) await chrome.windows.create({ focused: true }).catch(() => {});
   await chrome.windows.remove(id).catch(() => {});
   log('windows', 'Closed the saved window');
+}
+
+// The pages in the window its folder doesn't hold, one saved address for each tab. Exact addresses are matched first;
+// then a page redirected since to the same address over https, with or without www, counts as held, since the saved
+// address leads there. Any other change of address is added: it may be another page, and the saved one is kept.
+function notSaved(tabs, urls) {
+  const left = [...urls];
+  let open = tabs.sort((a, b) => a.index - b.index)
+    .map((t) => ({ url: t.url || t.pendingUrl, title: t.title }))
+    .filter((t) => savable(t.url));
+  for (const same of [(a, b) => a === b, samePage]) {
+    open = open.filter((t) => {
+      const at = left.findIndex((u) => same(u, t.url));
+      if (at >= 0) left.splice(at, 1);
+      return at < 0;
+    });
+  }
+  return open.map((t) => ({ url: t.url, title: t.title || host(t.url) }));
+}
+
+// Whether the window is as it was saved: the same tabs, each at its page, none switched to since, and none with sound,
+// unsent typing, or a call. Without access to sites, typing can't be seen, so no window counts as untouched.
+async function untouched(id, tabs, saved) {
+  if (!(await chrome.permissions.contains(ALL_SITES).catch(() => false))) return false;
+  const was = new Map(saved.tabs);
+  const ctx = contextFrom(await store.load(), await tabsNow({}), id, Date.now());
+  return tabs.length === was.size && tabs.every((t) => was.has(t.id) && samePage(was.get(t.id), t.pendingUrl || t.url)
+    && !(t.lastAccessed > saved.at) && !t.audible && !risk(heldReasons(t, { ...ctx, sessionIds: null })));
 }
 
 // Opens a saved folder in a new window: its first page in front, the rest asleep until clicked. The folder is
@@ -1860,6 +1921,7 @@ chrome.alarms.get('tick').then((a) => { if (!a) chrome.alarms.create('tick', { p
 store.load().then((s) => { cachedLevel = s.level; }).catch(() => {});
 newBrowserRun().then(() => connectLink()).catch(oops);
 unmarkAwake().catch(oops);
+const resumed = resumeCloses().catch(oops);
 
 // For the browser tests (test/browser/run.mjs), which drive the worker through Chrome's debugging protocol.
 globalThis.coolHead = { sweep, gather, act, store, link, viewFor, unmarkAwake, answerLinkRequest };
