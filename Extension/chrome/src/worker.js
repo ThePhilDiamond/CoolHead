@@ -960,7 +960,7 @@ function notSaved(tabs, urls) {
 // Whether the window is as it was saved: the same tabs, each at its page, none switched to since, and none with sound,
 // unsent typing, or a call. Without access to sites, typing can't be seen, so no window counts as untouched.
 async function untouched(id, tabs, saved) {
-  if (!(await chrome.permissions.contains({ origins: ['<all_urls>'] }).catch(() => false))) return false;
+  if (!(await chrome.permissions.contains(ALL_SITES).catch(() => false))) return false;
   const was = new Map(saved.tabs);
   const ctx = contextFrom(await store.load(), await tabsNow({}), id, Date.now());
   return tabs.length === was.size && tabs.every((t) => was.has(t.id) && samePage(was.get(t.id), t.pendingUrl || t.url)
