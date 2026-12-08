@@ -184,7 +184,7 @@ extension Fixture {
         let endless: [(id: String, name: String, path: String, usually: String, line: String)] = [
             ("windowserver", "WindowServer", "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer",
              "It works harder with external displays, screen recording, or many windows open.",
-             "Usually: no set time, from Cool Head's catalogue (Test: CPU rises with a second display or a screen recording running). After a day without a break, Cool Head calls it probably stuck, as it does any part of macOS."),
+             "Usually: no set time, from Cool Head's catalogue (Test: CPU rises with a second display or a screen recording running). After a day without a break, Cool Head calls it probably stuck, and stuck if a restart does not clear it, as it does any part of macOS."),
             ("docker-vm", "com.docker.virtualization", "/Applications/Docker.app/Contents/MacOS/com.docker.virtualization",
              "It runs while your containers do, and for 5 minutes after the last one stops.",
              "Usually: no set time, so Cool Head never calls it longer than usual, from Cool Head's catalogue (Docker Desktop documentation: Resource Saver mode (on by default; stops the virtual machine 5 minutes after the last container stops))."),
@@ -209,6 +209,12 @@ extension Fixture {
             let line = NerdyStuff.busy(e, card: day, busySince: since, now: now).verdict.first { $0.hasPrefix("Usually: ") } ?? "none"
             if day.headline.hasSuffix("It is probably stuck.") != (x.id == "windowserver") || line != x.line {
                 noTime.append("\(x.id) after a day: \(day.headline) | \(line)")
+            }
+            // the same once a restart has not cleared it
+            let again = Card.make(e, now: now, busySince: since, background: .init(stuck: .init(since: since, afterRestart: true)))
+            let againLine = NerdyStuff.busy(e, card: again, busySince: since, now: now).verdict.first { $0.hasPrefix("Usually: ") } ?? "none"
+            if again.headline.hasSuffix("It is stuck.") != (x.id == "windowserver") || againLine != x.line {
+                noTime.append("\(x.id) after a restart: \(again.headline) | \(againLine)")
             }
         }
         review.append(("catalogue-no-set-time", noTime.isEmpty, noTime.isEmpty

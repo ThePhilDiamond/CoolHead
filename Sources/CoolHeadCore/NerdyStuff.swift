@@ -459,7 +459,7 @@ public struct NerdyStuff {
                 n.verdict.append("Usually: under \(Fmt.duration(hours * 3600))\(k.stretch == nil ? "" : " at a time"), \(from).")
             } else if BackgroundWork.canBeStuck(e) {
                 // no set time of its own, but the rule for all of macOS's work still applies (BackgroundWork.stuckAfter)
-                n.verdict.append("Usually: no set time, \(from). After a day without a break, Cool Head calls it probably stuck, as it does any part of macOS.")
+                n.verdict.append("Usually: no set time, \(from). After a day without a break, Cool Head calls it probably stuck, and stuck if a restart does not clear it, as it does any part of macOS.")
             } else {
                 n.verdict.append("Usually: no set time, so Cool Head never calls it longer than usual, \(from).")
             }
