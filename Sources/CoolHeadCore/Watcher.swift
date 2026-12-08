@@ -421,8 +421,6 @@ public final class Watcher {
     @ObservationIgnored var tracks: [pid_t: Track] = [:]
     /// How long the Mac has slept, for ending busy stretches (see BusyBreak), and the sleep-counting clock at the last tick.
     @ObservationIgnored private var busyBreak = BusyBreak()
-    /// When the last sleep long enough to end a macOS service's stretch ended: its stuck count starts no earlier.
-    @ObservationIgnored private(set) var lastBreak = Date.distantPast
     @ObservationIgnored private var lastContinuous: UInt64?
     /// When the last sample was taken, in the Mac's awake time: like the CPU time it divides, it stops while the Mac
     /// sleeps, so a rate after waking isn't spread over the whole sleep, and it never goes back, so a change of the
@@ -472,11 +470,16 @@ public final class Watcher {
         var written: UInt64
         var cores = 0.0            // smoothed cores in use
         var lastWritten: UInt64 = 0
-        var busySince: Date? { didSet { if busySince == nil { asleep = 0 } } }
+        var busySince: Date? { didSet { if busySince == nil { asleep = 0; broke = nil } } }
         /// How long the Mac slept during this stretch, and when the stretch would have begun without it: what cards
         /// count "busy for" from, so time asleep is never counted as work.
         var asleep: TimeInterval = 0
         var awakeSince: Date? { busySince?.addingTimeInterval(asleep) }
+        /// When the last sleep long enough to end a macOS service's stretch ended, and the sleep counted until then: the
+        /// stuck count (BackgroundWork) starts no earlier.
+        var broke: (at: Date, asleep: TimeInterval)? = nil
+        var serviceSince: Date? { busySince.map { max($0, broke?.at ?? $0) } }
+        var serviceAsleep: TimeInterval { asleep - (broke?.asleep ?? 0) }
         var footprint: UInt64 = 0
         var gpuTime: UInt64? = nil  // graphics-chip nanoseconds at the last tick
         var gpu = 0.0              // smoothed share of the graphics chip, 0 to 1
@@ -544,10 +547,10 @@ public final class Watcher {
         return ok
     }
     /// For one of macOS's own processes: its priority, a recent update, and whether it is stuck (see BackgroundWork).
-    func background(_ e: Evidence, _ busySince: Date?, _ state: MacState, _ now: Date) -> BackgroundWork.Reading? {
+    func background(_ e: Evidence, _ tr: Track, _ state: MacState, _ now: Date) -> BackgroundWork.Reading? {
         guard BackgroundWork.canBeStuck(e) else { return nil }
         if let r = backgroundReadings[e.pid], now.timeIntervalSince(r.at) < 30 { return r.reading }
-        let r = BackgroundWork.read(e, busySince: busySince, efficiencyCores: state.efficiencyCores, now: now, track: true)
+        let r = BackgroundWork.read(e, busySince: tr.serviceSince, asleep: tr.serviceAsleep, efficiencyCores: state.efficiencyCores, now: now, track: true)
         backgroundReadings = backgroundReadings.filter { now.timeIntervalSince($0.value.at) < 600 }
         backgroundReadings[e.pid] = (now, r)
         return r
@@ -1627,17 +1630,16 @@ public final class Watcher {
         guard let last = lastContinuous else { return }
         let elapsed = Double(continuous &- last) / 1_000_000_000
         let asleep = BusyBreak.asleep(elapsed: elapsed, awake: awake)
-        if asleep > 0 {
-            for pid in Array(tracks.keys) where tracks[pid]?.busySince != nil { tracks[pid]?.asleep += asleep }
+        let ended = busyBreak.add(elapsed: elapsed, awake: awake)
+        guard asleep > 0 else { return }
+        for pid in Array(tracks.keys) {
+            guard var tr = tracks[pid], tr.busySince != nil else { continue }
+            tr.asleep += asleep
+            if ended { tr.broke = (now, tr.asleep) }
+            tracks[pid] = tr
         }
-        if busyBreak.add(elapsed: elapsed, awake: awake) {
-            lastBreak = now
-            BackgroundWork.forget(defaults)
-        }
+        BackgroundWork.slept(asleep, ended: ended, defaults)
     }
-
-    /// The start a macOS service's stuck count may use: its stretch without the sleep, and nothing before a long one.
-    func stuckSince(_ tr: Track) -> Date? { tr.awakeSince.map { max($0, lastBreak) } }
 
     private func tick() {
         let now = Date()
@@ -1842,7 +1844,7 @@ public final class Watcher {
             let programs = ([(pid, e.path)] + e.ancestors.map { ($0.pid, $0.path) })
                 .prefix { NSRunningApplication(processIdentifier: $0.0)?.activationPolicy != .regular }.compactMap(\.1)
             let agent = e.mine ? BackgroundAgents.owner(of: Array(programs)) : nil
-            let disguise = Disguise.find(e), bg = background(e, stuckSince(tr), state, now)
+            let disguise = Disguise.find(e), bg = background(e, tr, state, now)
             let apps = AppBuild.facts(e, isWindowServer: Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == "windowserver")
             func make(_ busy: BusyWith?) -> Card {
                 Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
