@@ -91,6 +91,17 @@ extension Fixture {
             && quietBefore == nil && records["old"] == nil
         review.append(("background-stuck-across-restart", r4, "fresh \(String(describing: fresh)); a day \(String(describing: day1)); carried over a restart \(String(describing: carried)); quiet before the restart \(String(describing: quietBefore))"))
 
+        // probe: busy a few minutes, quiet a day, busy again is not a day without a break
+        records = [:]
+        _ = BackgroundWork.note("dasd", busySince: now.addingTimeInterval(-day - 5 * 60), now: now.addingTimeInterval(-day), boot: now.addingTimeInterval(-9 * day), records: &records)
+        let quietDay = BackgroundWork.note("dasd", busySince: now.addingTimeInterval(-5 * 60), now: now, boot: now.addingTimeInterval(-9 * day), records: &records)
+        review.append(("background-stuck-quiet-day", quietDay == nil, "quiet a day between two short stretches: \(String(describing: quietDay))"))
+
+        // probe: busy up to a restart, quiet two days after it, busy again did not carry on through the restart
+        records = ["dasd": .init(since: now.addingTimeInterval(-3 * day), last: now.addingTimeInterval(-2 * day - 600), boot: now.addingTimeInterval(-9 * day), restarted: false)]
+        let quietAfter = BackgroundWork.note("dasd", busySince: now.addingTimeInterval(-5 * 60), now: now, boot: now.addingTimeInterval(-2 * day), records: &records)
+        review.append(("background-stuck-quiet-after-restart", quietAfter == nil, "quiet two days after the restart: \(String(describing: quietAfter))"))
+
         // the stuck cards: a restart first; after a restart, a macOS update or telling Apple (never an action on macOS's own
         // processes); not for work expected after a recent update; not for anything outside macOS's folders, or a script one of
         // macOS's interpreters runs (the interpreter with no script is called stuck, so the script is what spares it)
