@@ -38,7 +38,9 @@ enum JobCard: ProcessCard {
             signs = [e.progress?.fraction.map { "is \(Fmt.percent($0)) done" } ?? (e.progress != nil ? "is making progress" : "is busy and still saving its work")]
         case .waiting: signs = ["is waiting for another job and is not using your Mac's power"]
         case .stalled:
-            signs = ["made no progress in \(CardTemplate.last(s.now.timeIntervalSince(e.progress?.lineTime ?? s.now)))"]
+            // after a short sleep the time is not the time on the clock, so it says which it is
+            let asleep = e.progress?.slept.after ?? 0
+            signs = ["made no progress in \(CardTemplate.last(e.progress?.quiet(now: s.now) ?? 0))" + (asleep >= 60 ? " while your Mac was awake" : "")]
             means = "it's stuck, using power without getting anywhere"
         case .unknown: signs = ["is still busy after \(Fmt.duration(s.busyFor)) without saying what it is doing"]
         case .starting: signs = ["only just started"]

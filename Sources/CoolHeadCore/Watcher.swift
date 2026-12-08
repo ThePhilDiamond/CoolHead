@@ -422,6 +422,7 @@ public final class Watcher {
     /// How long the Mac has slept, for ending busy stretches (see BusyBreak), and the sleep-counting clock at the last tick.
     @ObservationIgnored private var busyBreak = BusyBreak()
     @ObservationIgnored private var lastContinuous: UInt64?
+    @ObservationIgnored private var sleeps = SleepLog()
     /// When the last sample was taken, in the Mac's awake time: like the CPU time it divides, it stops while the Mac
     /// sleeps, so a rate after waking isn't spread over the whole sleep, and it never goes back, so a change of the
     /// Mac's clock can't make a sample look unmeasurable and clear every card.
@@ -1632,6 +1633,7 @@ public final class Watcher {
         let asleep = BusyBreak.asleep(elapsed: elapsed, awake: awake)
         let ended = busyBreak.add(elapsed: elapsed, awake: awake)
         guard asleep > 0 else { return }
+        sleeps.add(asleep, long: ended, woke: now)
         for pid in Array(tracks.keys) {
             guard var tr = tracks[pid], tr.busySince != nil else { continue }
             tr.asleep += asleep
@@ -1639,6 +1641,13 @@ public final class Watcher {
             tracks[pid] = tr
         }
         BackgroundWork.slept(asleep, ended: ended, defaults)
+    }
+
+    /// Notes on a process's evidence how long the Mac has slept since its last progress line and its last output, so a
+    /// job is never called stuck for time asleep.
+    func markSleep(_ e: inout Evidence) {
+        if let t = e.progress?.lineTime { e.progress?.slept = sleeps.since(t) }
+        if let t = e.lastOutput { e.outputSlept = sleeps.since(t) }
     }
 
     private func tick() {
@@ -1806,6 +1815,7 @@ public final class Watcher {
                 // your own busy work already at background priority: Run it cooler would do nothing (see RunCooler); not
                 // read once Cool Head has slowed it, so "Back to full speed" stays
                 var e = e
+                markSleep(&e)
                 if e.mine, e.coresNow >= 0.5, cooledSeen["\(pid)-\(e.start?.timeIntervalSince1970 ?? 0)"] == nil { e.atBackgroundPriority = backgroundPriority(pid, now) }
                 return (pid, tr, e)
             }

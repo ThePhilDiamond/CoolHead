@@ -11,6 +11,11 @@ public struct Progress {
     public let lineTime: Date         // when that line was written (the file's last change)
     /// The usual gap between its progress lines, in minutes, when the lines carry elapsed time ("9.2 min").
     public var typicalGapMinutes: Double? = nil
+    /// How long the Mac has slept since that line was written, as far as the watcher saw.
+    public var slept = SleptSince()
+
+    /// How long the job has gone without progress while the Mac was awake (see SleptSince).
+    func quiet(now: Date) -> TimeInterval { slept.awake(since: lineTime, now: now) }
 
     public var fraction: Double? {
         guard let d = done, let t = total, t > 0 else { return nil }
@@ -45,10 +50,10 @@ public struct Progress {
         return "\(who) is \(pct) done with something its log does not name."
     }
 
-    /// When the job should finish: its own estimate, counted from when it wrote the line.
+    /// When the job should finish: its own estimate, counted from when it wrote the line, later by any time asleep.
     public var finish: Date? {
         guard let m = minutesLeft else { return nil }
-        return lineTime.addingTimeInterval(m * 60)
+        return lineTime.addingTimeInterval(m * 60 + slept.all)
     }
 
     // "25600/26512 passages", "120 of 500 frames": a count needs a word after it, and must not be part of a date

@@ -27,3 +27,40 @@ struct BusyBreak {
         return false
     }
 }
+
+/// How long the Mac has slept since a moment, such as when a job wrote its last progress line (see SleepLog).
+public struct SleptSince: Equatable {
+    /// All of it.
+    var all: TimeInterval = 0
+    /// When the last sleep long enough to start a count again ended (see BusyBreak), if one did since.
+    var wake: Date? = nil
+    /// What it slept after `wake`; all of it without one.
+    var after: TimeInterval = 0
+
+    /// How long it has been since `t` with the Mac awake. After a long sleep it is counted from the wake, so a job has
+    /// its whole time to get going again before it is called stuck.
+    func awake(since t: Date, now: Date) -> TimeInterval { now.timeIntervalSince(wake ?? t) - after }
+}
+
+/// The sleeps the watcher has seen, for leaving them out of how long a job has been quiet. Kept while Cool Head runs, a
+/// week at most, so sleep from before it started is not known.
+struct SleepLog {
+    static let kept: TimeInterval = 7 * 24 * 3600
+    private var sleeps: [(woke: Date, asleep: TimeInterval, long: Bool)] = []
+
+    mutating func add(_ asleep: TimeInterval, long: Bool, woke: Date) {
+        sleeps.removeAll { woke.timeIntervalSince($0.woke) > SleepLog.kept }
+        sleeps.append((woke, asleep, long))
+    }
+
+    func since(_ t: Date) -> SleptSince {
+        var s = SleptSince()
+        for x in sleeps where x.woke > t {
+            // `t` can fall just after a wake and before the watcher noticed the sleep: only what came after `t` counts
+            let asleep = min(x.asleep, x.woke.timeIntervalSince(t))
+            s.all += asleep
+            if x.long { s.wake = x.woke; s.after = 0 } else { s.after += asleep }
+        }
+        return s
+    }
+}
