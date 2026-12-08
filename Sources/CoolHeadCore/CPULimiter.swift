@@ -35,6 +35,12 @@ public final class CPULimiter {
     static let minShare = 0.05
     /// How long without a cycle counts as running late: one and a half periods.
     static let lateAfter = 1.5 * period
+    /// How late a stop can run before it is recorded: a tenth of a period. A stop that runs late leaves the group running
+    /// that much longer, while the cycles around it can still come on time: on GitHub's build machines (7 December 2026)
+    /// a share of 5% gave 0.24 to 0.34 core and one of about 10% gave 0.5 core, where this Mac needs about 48%, so their
+    /// processes ran 20 to 45 ms past each stop, and a half second at 1.00 core showed no cycle overdue. On this Mac a
+    /// stop now and then runs 10 ms late; at Barely running's 5% that is three times its time running, so it counts.
+    static let lateStopAfter = 0.1 * period
     static let defaultsKey = "cpuLimited"
 
     private let queue = DispatchQueue(label: "coolhead.cpulimit", qos: .userInitiated)
@@ -43,15 +49,20 @@ public final class CPULimiter {
     private var measure: DispatchSourceTimer?
     private var ticks = 0
     /// When its cycle last ran, and when it was overdue: from when the next cycle was due to when it ran, each time it
-    /// came `lateAfter` or more after the last, on the clock that only moves forward (systemUptime), most often because
-    /// the Mac didn't run its thread. While overdue a group that was running ran on, and one that was stopped stayed
-    /// stopped; the next measured second corrects the share. Kept for 10 seconds and cleared when the cycle stops, for
-    /// the checks (overdue).
+    /// came `lateAfter` or more after the last, and from when a stop was due to when it ran, each time it ran
+    /// `lateStopAfter` or more late; on the clock that only moves forward (systemUptime), most often because the Mac
+    /// didn't run its thread. While overdue a group that was running ran on, and one that was stopped stayed stopped; the
+    /// next measured second corrects the share. Kept for 10 seconds and cleared when the cycle stops, for the checks
+    /// (overdue).
     private var lastCycle: TimeInterval?
     private var late: [(from: TimeInterval, to: TimeInterval)] = []
     /// Whether a process must never be limited (Protected.reason). One that can't be read for a moment leaves its
     /// group until it can be, when the next update brings it back. The selftest swaps in its own.
     var protects: (pid_t) -> Bool = { Protected.reason(pid: $0) != nil }
+    /// Run on the limiter's thread once its groups are continued, before their stops, with how long after the continue
+    /// the last stop is due: the selftest makes that thread late with it, as a Mac that doesn't run the thread would
+    /// (Fixture.cpuLimitRecordsLateStops). Nil, and never set, in the app.
+    var afterContinue: ((TimeInterval) -> Void)?
 
     public init() {}
 
@@ -69,9 +80,19 @@ public final class CPULimiter {
 
     public var isEmpty: Bool { queue.sync { groups.isEmpty } }
     public var snapshot: [String: Group] { queue.sync { groups } }
-    /// The times in the last 10 seconds its cycle was overdue. One still going on is added when it ends, at the next
-    /// cycle.
-    var overdue: [(from: TimeInterval, to: TimeInterval)] { queue.sync { late } }
+    /// The times in the last 10 seconds its cycle or a stop was overdue, each stretch once: a late cycle and the stops it
+    /// held up cover the same time, as do several groups' stops held up together (merged). One still going on is added
+    /// when it ends: at the next cycle, or when the stop runs.
+    var overdue: [(from: TimeInterval, to: TimeInterval)] { queue.sync { CPULimiter.merged(late) } }
+
+    /// Windows that overlap or touch, as one.
+    static func merged(_ windows: [(from: TimeInterval, to: TimeInterval)]) -> [(from: TimeInterval, to: TimeInterval)] {
+        var out: [(from: TimeInterval, to: TimeInterval)] = []
+        for w in windows.sorted(by: { $0.from < $1.from }) {
+            if let last = out.last, w.from <= last.to { out[out.count - 1].to = max(last.to, w.to) } else { out.append(w) }
+        }
+        return out
+    }
 
     /// Starts or changes a group's limit. Full speed removes it.
     public func set(_ key: String, pids: Set<pid_t>, trust: String?, root: pid_t, level: CPUCap.Level) {
@@ -153,12 +174,23 @@ public final class CPULimiter {
         lastCycle = at
         ticks += 1
         if ticks % Int(1 / CPULimiter.period) == 0 { measureLocked() }
+        var stops: [(key: String, due: TimeInterval, after: TimeInterval)] = []
         for (key, g) in groups where !g.held {
             for p in g.pids { kill(p, SIGCONT) }
             guard g.share < 0.995 else { continue }
-            queue.asyncAfter(deadline: .now() + CPULimiter.period * g.share) { [weak self] in
-                guard let self, let now = self.groups[key], !now.held else { return }
+            let after = CPULimiter.period * g.share
+            stops.append((key, ProcessInfo.processInfo.systemUptime + after, after))
+        }
+        if !stops.isEmpty { afterContinue?(stops.map(\.after).max() ?? 0) }
+        for stop in stops {
+            queue.asyncAfter(deadline: .now() + max(0, stop.due - ProcessInfo.processInfo.systemUptime)) { [weak self] in
+                guard let self, let now = self.groups[stop.key], !now.held else { return }
                 for p in now.pids { kill(p, SIGSTOP) }
+                // a stop that ran late left the group running for that long: recorded as overdue, as a late cycle is.
+                // Read once the stops are sent, since the group ran until then. Lateness after this (macOS delivering
+                // the signal late) is not seen here.
+                let ran = ProcessInfo.processInfo.systemUptime
+                if ran - stop.due >= CPULimiter.lateStopAfter { self.late.append((stop.due, ran)) }
             }
         }
     }

@@ -153,8 +153,85 @@ extension Fixture {
         // November 2026: Half speed after another limit held it to 0.37 core of about 0.95, and a rule's Half speed was
         // 0.1 from each launch, both from a measured "before")
         review.append(cpuLimitHoldsChecks())
+        review.append(cpuLimitRecordsLateStops())
+        // each stretch of lateness counted once: three groups' stops held up together, and a late stop inside a late
+        // cycle (a review held the thread 400 ms and read 0.695 s summed for 0.385 s late), against windows apart
+        let together = CPULimiter.merged([(0.025, 0.070), (0.025, 0.070), (0.025, 0.070), (0.125, 0.135)])
+        let nested = CPULimiter.merged([(0.100, 0.410), (0.025, 0.410)])
+        let total = { (w: [(from: TimeInterval, to: TimeInterval)]) in w.reduce(0.0) { $0 + $1.to - $1.from } }
+        // and windows that only touch are one stretch, and one inside another adds nothing
+        let touching = CPULimiter.merged([(0.210, 0.220), (0.200, 0.210)])
+        let inside = CPULimiter.merged([(0.300, 0.400), (0.320, 0.330)])
+        let once = together.count == 2 && abs(total(together) - 0.055) < 1e-9 && nested.count == 1 && abs(total(nested) - 0.385) < 1e-9
+            && touching.count == 1 && abs(total(touching) - 0.020) < 1e-9 && inside.count == 1 && abs(total(inside) - 0.100) < 1e-9
+            && CPULimiter.merged([]).isEmpty
+        review.append(("cpu-limit-counts-overdue-once", once, String(format: "three stops late together %.3f s, a stop inside a late cycle %.3f s, windows that touch %.3f s in %d, one inside another %.3f s",
+                                                                    total(together), total(nested), total(touching), touching.count, total(inside))))
         return review
     }
+    /// A stop that runs late is recorded as overdue, though the cycles around it come on time: the limiter's thread is
+    /// held once, right after it continues its groups, until 50 ms past the last group's stop, so the stops run late and
+    /// the next cycle, 100 ms after the last, is not late (that needs 150 ms). Two groups, so their stops, late together,
+    /// must read as one stretch. It shows the recording; that the stops are sent is for cpu-limit-holds-the-amount to show
+    /// (a limiter that never stops reads 1.00 core there).
+    static func cpuLimitRecordsLateStops() -> (String, Bool, String) {
+        let id = "cpu-limit-records-late-stops"
+        guard let a = busyLoop() else { return (id, false, "could not start a busy loop") }
+        defer { end(a) }
+        guard let b = busyLoop() else { return (id, false, "could not start a second busy loop") }
+        defer { end(b) }
+        let limiter = CPULimiter()
+        // set before the groups start, so the limiter's thread only ever reads it; it holds the thread once, when armed
+        let hold = Hold()
+        limiter.afterContinue = { hold.run(until: $0 + 0.05) }
+        for (key, p) in [("a", a), ("b", b)] {
+            let pid = p.processIdentifier
+            limiter.set(key, pids: [pid], trust: nil, root: pid, level: .barely)
+        }
+        defer { limiter.removeAll() }
+        // stops due at most 60 ms after the continue, so the hold ends at most 110 ms after it, before the next cycle is
+        // late, and only a late stop can cover the 30 ms after the last was due (the next cycle is due 100 ms after the
+        // continue); the share at most halves each measured second, so about a second from full speed
+        func widest() -> Double { max(limiter.snapshot["a"]?.share ?? 1, limiter.snapshot["b"]?.share ?? 1) }
+        let until = Date().addingTimeInterval(8)
+        while widest() > 0.6 && Date() < until { Thread.sleep(forTimeInterval: 0.1) }
+        let share = widest()
+        guard share <= 0.6 else {
+            return (id, false, String(format: "the limiter never narrowed both shares below 60%% in 8 s (%.0f%%), so there was no stop to make late", share * 100))
+        }
+        hold.arm()
+        Thread.sleep(forTimeInterval: 0.5)
+        guard let h = hold.held else { return (id, false, String(format: "share %.0f%%; the hold never ran: the limiter's cycle or its hook did not run", share * 100)) }
+        // a share that rose meanwhile leaves no stop, or a hold long enough to make the next cycle late
+        let after = widest()
+        guard after <= 0.6 else { return (id, false, String(format: "the share rose to %.0f%% during the check, so it could not show a late stop", after * 100)) }
+        let due = h.at + h.after, overdue = limiter.overdue
+        let covering = overdue.first { $0.from <= due + 0.005 && $0.to >= due + 0.03 }
+        let length = covering.map { $0.to - $0.from } ?? 0
+        // each stretch once: sorted, and none starting before the last one ended
+        let once = zip(overdue, overdue.dropFirst()).allSatisfy { $1.from > $0.to }
+        let ok = covering != nil && length <= 0.25 && once
+        return (id, ok, String(format: "shares up to %.0f%% (the last stop due %.0f ms after the continue); ", share * 100, h.after * 1000)
+                + (covering == nil ? "no overdue time recorded across the 30 ms after it was due" : String(format: "recorded overdue for %.3f s from when it was due", length))
+                + (once ? "" : String(format: "; %d windows overlap, so time is counted twice", overdue.count)))
+    }
+
+    /// Holds the limiter's thread once, once armed: when it held, on the clock that only moves forward, and how long after
+    /// the continue the stop was due.
+    private final class Hold: @unchecked Sendable {
+        private let lock = NSLock()
+        private var armed = false, done: (at: TimeInterval, after: TimeInterval)?
+        func arm() { lock.lock(); armed = true; lock.unlock() }
+        var held: (at: TimeInterval, after: TimeInterval)? { lock.lock(); defer { lock.unlock() }; return done }
+        func run(until after: TimeInterval) {
+            lock.lock()
+            guard armed, done == nil else { lock.unlock(); return }
+            done = (ProcessInfo.processInfo.systemUptime, after - 0.05)
+            lock.unlock()
+            Thread.sleep(forTimeInterval: after)
+        }
+    }
+
     /// A child process that keeps one core busy, limited to Barely running and then to Slow and steady, and a second
     /// group started at Slow and steady: each should settle at its level's amount.
     static func cpuLimitHoldsChecks() -> (String, Bool, String) {
@@ -181,7 +258,10 @@ extension Fixture {
         // the 4 seconds' use in range and the share at 11 and 13%. The limiter stops and continues the process from its
         // own thread, so while that thread doesn't run the process stays as it was, running or stopped (with its thread
         // starved on purpose, it went up to 1.95 s without a cycle on this Mac). The limiter records when its cycle was
-        // overdue (CPULimiter.overdue), and the check reads the clock on both sides of each CPU-time read, so it knows
+        // overdue, and when a stop ran late (CPULimiter.overdue, each stretch once: on CI processes ran 20 to 45 ms past
+        // their stops while the cycles came on time; 7 December 2026, a half second at 1.00 core with nothing recorded),
+        // and it says for how long in the 4 seconds it counted, so a run shows whether the limiter's lateness is what
+        // moved the reading. The check reads the clock on both sides of each CPU-time read, so it knows
         // how long each read took. A second of either can move a half second's reading by 2 core at most, all running
         // or all stopped, so a half second is allowed only as far beyond the band as twice that time. Being late is
         // routine on a runner (its first run of this check found the cycle overdue in nearly every half second), so a
@@ -191,7 +271,7 @@ extension Fixture {
         let reads = Int((window / step).rounded())
         struct Reading {
             var used = -1.0, seconds = 0.0, share = -1.0, steady = false, widest = 0.0, gone: String? = nil
-            var allowed = 0, overdue = 0.0, reading = 0.0, outside = false
+            var allowed = 0, overdue = 0.0, reading = 0.0, outside = false, late = 0.0
         }
         // times from the clock that only moves forward (systemUptime), not the wall clock, and how long the read took
         struct Read { var at: TimeInterval, cpu: Double, took: TimeInterval }
@@ -210,6 +290,7 @@ extension Fixture {
                 guard times.count > reads else { continue }
                 let span = Array(times.suffix(reads + 1)), overdue = limiter.overdue
                 r.allowed = 0; r.overdue = 0; r.reading = 0; r.outside = false
+                r.late = overdue.reduce(0.0) { $0 + max(0, min($1.to, span[reads].at) - max($1.from, span[0].at)) }
                 var worst = 0.0
                 for (a, b) in zip(span, span.dropFirst()) {
                     let x = rate(a, b), beyond = abs(x - amount) - swing
@@ -260,6 +341,7 @@ extension Fixture {
                 + (r.outside ? String(format: ", one half second at %.2f", r.widest) + (r.allowed == 0 ? "" : " beyond that")
                    : r.steady ? "" : ", too many half seconds needing allowance to judge")
                 + (r.share < 0 ? "" : ", the limiter set to run it " + String(format: "%.0f", r.share * 100) + "% of the time")
+                + String(format: " and recorded late for %.2f s of those 4", r.late)
         }
         return ("cpu-limit-holds-the-amount", ok,
                 "Barely running \(say(barely)); then Slow and steady \(say(change)); a fresh group at Slow and steady \(say(fresh))")
