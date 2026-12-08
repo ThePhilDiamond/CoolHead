@@ -452,9 +452,9 @@ public struct NerdyStuff {
         }
         // the rule behind the verdict, then what the card made of it, and which kind of card won
         n.verdict.append("Busy: 0.5 cores or more, or \(Int((GPU.busyShare * 100).rounded()))% of the graphics chip, for \(Int(Watcher.busyMinute)) seconds before a card shows.")
-        // a known macOS process: how long it usually takes, and where that comes from
+        // a known macOS process: how long it usually takes (or works at a time), and where that comes from
         if let k = Pattern.match(name: e.name, path: e.path, pid: e.pid) {
-            n.verdict.append("Usually: under \(Fmt.duration(k.usualHours * 3600)), from Cool Head's catalogue (\(k.source)).")
+            n.verdict.append("Usually: under \(Fmt.duration(k.usualHours * 3600))\(k.stretch == nil ? "" : " at a time"), from Cool Head's catalogue (\(k.source)).")
         }
         // which kind of card won, its score, and the factor that put it ahead of the closest
         if let ch = c.choice {

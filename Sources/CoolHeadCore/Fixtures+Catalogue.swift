@@ -109,9 +109,73 @@ extension Fixture {
             ? "Time Machine usual, long, and with a build folder: offered, not recommended; quiet and \(catalogueExamples(now).count - 1) other entries: none"
             : skipWrong.joined(separator: "; ")))
 
+        // work that goes on while something uses it (Pattern.stretch) is never said to "usually take" a time: once long, the
+        // card says it is still working after how long without a break, when it works, and what that means; every other entry keeps
+        // its usual time. Every entry, through a process that matches it (variedCards), not only the samples.
+        let ongoing = ["kernel-task", "sound", "displaylink", "local-ai-model"]
+        var stretchWrong: [String] = []
+        let marked = Pattern.catalogue.filter { $0.stretch != nil }.map(\.id)
+        if Set(marked) != Set(ongoing) { stretchWrong.append("marked \(marked), expected \(ongoing)") }
+        let varied = variedCards(now, samples: [:])
+        for k in Pattern.catalogue {
+            // variedCards' long is twice the usual time, at most 20 hours: entries that run until stopped (usualHours 1000)
+            // are never long, and say no time
+            guard k.usualHours * 2 <= 20 else { continue }
+            guard let long = varied.cards.first(where: { $0.0 == "catalogue \(k.id) long" })?.1 else { stretchWrong.append("\(k.id): no long card"); continue }
+            let text = long.explanation, why = long.diagnosis?.saw ?? ""
+            if let s = k.stretch {
+                if !text.hasPrefix("It is still \(s.working) after ") || !text.contains(" without a break. " + s.works)
+                    || text.contains("usually takes") || !why.hasSuffix("without a break, longer than it usually works at a time") {
+                    stretchWrong.append("\(k.id): \(text) | \(why)")
+                }
+            } else if !text.contains("it usually takes less than") || !why.hasSuffix("it usually takes") {
+                stretchWrong.append("\(k.id): \(text) | \(why)")
+            }
+        }
+        // Nerdy stuff's line says "at a time" for the same entries
+        let nerdy = catalogueExamples(now).compactMap { x -> String? in
+            guard let k = entry(x.id) else { return nil }
+            let n = NerdyStuff.busy(x.evidence, card: Card.make(x.evidence, now: now, busySince: now.addingTimeInterval(-x.long)),
+                                    busySince: now.addingTimeInterval(-x.long), now: now)
+            let line = n.verdict.first { $0.hasPrefix("Usually: ") } ?? "none"
+            return line.contains(" at a time, ") == (k.stretch != nil) ? nil : "\(x.id) Nerdy stuff: \(line)"
+        }
+        stretchWrong += nerdy
+        // kernel_task's words written out here, not read from its entry, so a changed entry shows up; then the cases that
+        // must not say it: quiet now, or busy for a time the watcher never measured (only since the process started)
+        let heat = { (cores: Double) in Evidence.sample(name: "kernel_task", path: nil, start: now.addingTimeInterval(-72 * 3600), cores: cores, pid: 0) }
+        let measured = Card.make(heat(2), now: now, busySince: now.addingTimeInterval(-2 * 3600))
+        if measured.explanation != "It is still working after 2 hours without a break. It works only while your Mac is hot, so this long means something keeps heating it." {
+            stretchWrong.append("kernel_task measured: \(measured.explanation)")
+        }
+        let heatNerdy = NerdyStuff.busy(heat(2), card: measured, busySince: now.addingTimeInterval(-2 * 3600), now: now)
+        if !(heatNerdy.verdict.contains { $0.hasPrefix("Usually: under 1 hour at a time, ") }) {
+            stretchWrong.append("kernel_task Nerdy stuff: \(heatNerdy.verdict.first { $0.hasPrefix("Usually: ") } ?? "none")")
+        }
+        let spotlight = { (cores: Double) in catalogueProcess("mds_stores", "/System/Library/Frameworks/CoreServices.framework/mds_stores", mine: false,
+                                                               start: now.addingTimeInterval(-48 * 3600), cores: cores) }
+        let notLong: [(String, Card)] = [
+            ("kernel_task unmeasured", Card.make(heat(2), now: now)),
+            ("kernel_task quiet", Card.make(heat(0.05), now: now, busySince: now.addingTimeInterval(-2 * 3600))),
+            ("Spotlight quiet", Card.make(spotlight(0.05), now: now, busySince: now.addingTimeInterval(-5 * 3600))),
+        ]
+        for (name, c) in notLong {
+            let said = c.explanation + " | " + (c.diagnosis?.saw ?? "")
+            if said.contains("still") || said.contains("without a break") || said.contains("longer than") || said.contains("usually takes less than") {
+                stretchWrong.append("\(name): \(said)")
+            }
+        }
+        // a sign the cases above are live: the same Spotlight, busy and measured, is still long
+        if !(Card.make(spotlight(1.5), now: now, busySince: now.addingTimeInterval(-5 * 3600)).diagnosis?.saw ?? "").contains("still busy after 5 hours") {
+            stretchWrong.append("Spotlight busy for 5 hours: not long")
+        }
+        review.append(("catalogue-ongoing-work", stretchWrong.isEmpty, stretchWrong.isEmpty
+            ? "\(marked.count) entries that work while something uses them say how long without a break, only while busy and measured; \(Pattern.catalogue.count - marked.count) others keep their usual time; a quiet card is never long"
+            : stretchWrong.joined(separator: "; ")))
+
         // every entry names its source, and its text follows the house style: no em dashes or exclamation marks
         let style = Pattern.catalogue.filter { k in
-            k.source.isEmpty || ([k.doing, k.usually, k.whenLong, k.risk ?? ""] + (k.steps ?? [])).contains { $0.contains("\u{2014}") || $0.contains("!") }
+            k.source.isEmpty || ([k.doing, k.usually, k.whenLong, k.risk ?? "", k.stretch?.works ?? ""] + (k.steps ?? [])).contains { $0.contains("\u{2014}") || $0.contains("!") }
         }.map(\.id)
         review.append(("catalogue-sources-and-style", style.isEmpty, style.isEmpty ? "\(Pattern.catalogue.count) entries name a source" : "check \(style)"))
         return review

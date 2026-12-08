@@ -29,6 +29,18 @@ public struct Pattern {
     /// say what to do (figure-once: a step that copies the risk says its figures twice). Read where the card shows steps
     /// (CatalogueCard's guide), so an entry with steps is one whose advice opens no app.
     public var steps: [String]? = nil
+    /// For work that goes on for as long as something uses it (sound, a screen being drawn, a model answering), not a
+    /// job that finishes: "usually takes" would be wrong for it, so a long card says how long it has been busy without a
+    /// break (busy the whole time; Watcher's busySince ends once it is quiet), then when it works and what a stretch
+    /// this long means for you. `usualHours` is then the longest it usually works at a time.
+    public var stretch: Stretch? = nil
+
+    public struct Stretch {
+        /// "working" or "working hard", as in "It is still working hard after 1 hour without a break."
+        public let working: String
+        /// When it works, and what a stretch this long means: "It works only while ..., so this long ...".
+        public let works: String
+    }
     /// Where the claim comes from: an Apple support article, a man page, or a test anyone can repeat.
     public let source: String
     /// True once someone has checked the source says what the entry says (link it in the pull request).
@@ -79,6 +91,7 @@ extension Pattern {
                 doing: "macOS is keeping the chip cool by holding it idle",
                 usually: "macOS does this when your Mac is hot. It is a sign of the heat, not the cause.", usualHours: 1,
                 whenLong: "Find what is heating the Mac",
+                stretch: Stretch(working: "working", works: "It works only while your Mac is hot, so this long means something keeps heating it."),
                 source: "Apple: If kernel_task is using a large percentage of your Mac CPU"),
         Pattern(id: "windowserver", names: ["WindowServer"], symptoms: [.heat, .battery],
                 doing: "macOS is drawing the screen", usually: "It works harder with external displays, screen recording, or many windows open.",
@@ -141,6 +154,7 @@ extension Pattern {
                 usually: "It works while apps play or record sound, and keeps your Mac awake while they do.", usualHours: 0.25,
                 endsOnItsOwn: false, whenLong: "Quit apps that add sound devices or effects",
                 risk: "The cause is probably a virtual microphone, or an app that hides the orange microphone dot. Its sound stops until you open it again.",
+                stretch: Stretch(working: "working hard", works: "It works only while apps play or record sound, so this long often means an app keeps sound running."),
                 source: "Forum reports: coreaudiod holds the Mac awake for an app with sound open, named by pmset -g assertions as Created for PID (Mozilla bug 1821102; Apple Developer Forums 130042); on macOS 15.4, coreaudiod at 150% CPU from Recording Indicator Utility and a Boom 3D virtual microphone (Apple Community 256028976). All versions in scope."),
         Pattern(id: "contacts-sync", names: ["peopled", "contactsd", "CallHistorySyncHelper"], symptoms: [.heat, .battery],
                 doing: "macOS is syncing your contacts",
@@ -166,6 +180,7 @@ extension Pattern {
                 usually: "It draws every frame on the processor, so it works while things move on those screens.", usualHours: 0.5,
                 endsOnItsOwn: false, whenLong: "Restart DisplayLink Manager",
                 risk: "Screens connected through DisplayLink turn off until it runs again.",
+                stretch: Stretch(working: "working hard", works: "It works while things move on your DisplayLink screens, so this long often means it needs a restart."),
                 source: "DisplayLink forum reports: DisplayLink Manager 14.1 to 15.0 at 60 to 180% CPU on macOS 15 to 26.3, about 13% on 14.0, and lower after restarting it (threads 69747, 67695). Likely, not certain."),
         Pattern(id: "local-ai-model", pathContains: ["Ollama.app/Contents/", "/Cellar/ollama/", "LM Studio.app/Contents/"],
                 symptoms: [.heat, .battery, .memory],
@@ -173,6 +188,7 @@ extension Pattern {
                 usually: "It works hard while it writes an answer, then keeps the model in memory for 5 minutes in Ollama, or an hour in LM Studio.", usualHours: 1,
                 whenLong: "Stop the model if you do not use it",
                 risk: "Quit the app, or unload the model in it. Anything that uses the model gets no answers until it loads again, which takes a few seconds.",
+                stretch: Stretch(working: "working hard", works: "It works hard only while it writes an answer, so this long means something keeps asking it, or it is stuck."),
                 source: "Ollama FAQ (keeps a model loaded 5 minutes after the last request; ollama stop unloads it); LM Studio docs (models loaded on request unload after 60 minutes idle; models loaded by hand stay)"),
     ]
 }
