@@ -1,0 +1,1 @@
+- A part of macOS is no longer called stuck after a break: quiet for over an hour, or the Mac asleep that long, starts the count again. "Still busy after …" on every card now starts again after such a sleep too.

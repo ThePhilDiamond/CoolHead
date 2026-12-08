@@ -91,16 +91,54 @@ extension Fixture {
             && quietBefore == nil && records["old"] == nil
         review.append(("background-stuck-across-restart", r4, "fresh \(String(describing: fresh)); a day \(String(describing: day1)); carried over a restart \(String(describing: carried)); quiet before the restart \(String(describing: quietBefore))"))
 
-        // probe: busy a few minutes, quiet a day, busy again is not a day without a break
-        records = [:]
-        _ = BackgroundWork.note("dasd", busySince: now.addingTimeInterval(-day - 5 * 60), now: now.addingTimeInterval(-day), boot: now.addingTimeInterval(-9 * day), records: &records)
-        let quietDay = BackgroundWork.note("dasd", busySince: now.addingTimeInterval(-5 * 60), now: now, boot: now.addingTimeInterval(-9 * day), records: &records)
-        review.append(("background-stuck-quiet-day", quietDay == nil, "quiet a day between two short stretches: \(String(describing: quietDay))"))
+        // a break of over an hour ends the stretch: quiet or unseen, or quiet after a restart; a shorter one doesn't, and a
+        // process Cool Head has timed itself keeps its own start however old the record is
+        let longUp = now.addingTimeInterval(-9 * day)
+        func quietFor(_ quiet: TimeInterval, timed: TimeInterval = 5 * 60) -> BackgroundWork.Stuck? {
+            var r: [String: BackgroundWork.Record] = ["dasd": .init(since: now.addingTimeInterval(-2 * day), last: now.addingTimeInterval(-quiet), boot: longUp, restarted: false)]
+            return BackgroundWork.note("dasd", busySince: now.addingTimeInterval(-timed), now: now, boot: longUp, records: &r)
+        }
+        let carriedOn = quietFor(3600), broken = quietFor(3601), quietDay = quietFor(day)
+        let timedItself = quietFor(2 * 3600, timed: 25 * 3600)
+        let r4a = carriedOn?.since == now.addingTimeInterval(-2 * day) && broken == nil && quietDay == nil
+            && timedItself?.since == now.addingTimeInterval(-25 * 3600)
+        review.append(("background-stuck-break", r4a, "quiet an hour \(String(describing: carriedOn)); a second more \(String(describing: broken)); a day \(String(describing: quietDay)); timed itself \(String(describing: timedItself))"))
+        let restart = now.addingTimeInterval(-2 * day)
+        func resumed(_ wait: TimeInterval) -> BackgroundWork.Stuck? {
+            var r: [String: BackgroundWork.Record] = ["dasd": .init(since: now.addingTimeInterval(-3 * day), last: restart.addingTimeInterval(-600), boot: longUp, restarted: false)]
+            return BackgroundWork.note("dasd", busySince: restart.addingTimeInterval(wait), now: restart.addingTimeInterval(wait + 60), boot: restart, records: &r)
+        }
+        let soon = resumed(3600), late = resumed(3601)
+        review.append(("background-stuck-resumed-after-restart", soon?.afterRestart == true && late == nil,
+                       "busy again an hour after the restart \(String(describing: soon)); a second later \(String(describing: late))"))
 
-        // probe: busy up to a restart, quiet two days after it, busy again did not carry on through the restart
-        records = ["dasd": .init(since: now.addingTimeInterval(-3 * day), last: now.addingTimeInterval(-2 * day - 600), boot: now.addingTimeInterval(-9 * day), restarted: false)]
-        let quietAfter = BackgroundWork.note("dasd", busySince: now.addingTimeInterval(-5 * 60), now: now, boot: now.addingTimeInterval(-2 * day), records: &records)
-        review.append(("background-stuck-quiet-after-restart", quietAfter == nil, "quiet two days after the restart: \(String(describing: quietAfter))"))
+        // the Mac asleep counts as a break too, its brief wakes included (BusyBreak); `slept` in minutes, `up` in seconds
+        func ends(_ steps: [(slept: Double, up: Double)]) -> [Bool] {
+            var b = BusyBreak()
+            return steps.map { b.add(elapsed: $0.slept * 60 + $0.up, awake: $0.up) }
+        }
+        let one = ends([(61, 5)]), short = ends([(59, 5)]), awakeOnly = ends(Array(repeating: (0, 30), count: 200))
+        // 15 minutes asleep, 30 seconds awake, as a closed Mac does all night: ends from the fifth sleep, and at each after
+        let dark = ends(Array(repeating: [(15.0, 5.0), (0.0, 30.0)], count: 24).flatMap { $0 })
+        let used = ends([(40, 5), (0, 300), (40, 5)]), glanced = ends([(40, 5), (0, 200), (40, 5)])
+        let darkRight = dark.enumerated().allSatisfy { $0.element == ($0.offset % 2 == 0 && $0.offset >= 8) }
+        let r4b = one == [true] && short == [false] && !awakeOnly.contains(true) && darkRight && used == [false, false, false] && glanced == [false, false, true]
+        review.append(("busy-break-sleep", r4b, "61 min \(one); 59 \(short); brief wakes \(dark); used between \(used); glanced at \(glanced)"))
+
+        // and the watcher then starts every stretch again and forgets the services' records
+        let suite = "coolhead-selftest-busy-break"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set(Data([1]), forKey: BackgroundWork.recordsKey)
+        let w = Watcher.blank()
+        w.tracks[1] = Watcher.Track(cpu: 0, written: 0, cores: 1, busySince: now.addingTimeInterval(-day))
+        let ns: UInt64 = 1_000_000_000
+        w.noteSleep(continuous: 100 * ns, awake: 5, defaults: defaults)
+        w.noteSleep(continuous: 105 * ns, awake: 5, defaults: defaults)
+        let kept5 = w.tracks[1]?.busySince != nil && defaults.data(forKey: BackgroundWork.recordsKey) != nil
+        w.noteSleep(continuous: (110 + 2 * 3600) * ns, awake: 5, defaults: defaults)
+        let ended = w.tracks[1]?.busySince == nil && w.tracks[1]?.cores == 1 && defaults.data(forKey: BackgroundWork.recordsKey) == nil
+        defaults.removePersistentDomain(forName: suite)
+        review.append(("busy-break-watcher", kept5 && ended, "awake: kept \(kept5); after two hours asleep: ended \(ended)"))
 
         // the stuck cards: a restart first; after a restart, a macOS update or telling Apple (never an action on macOS's own
         // processes); not for work expected after a recent update; not for anything outside macOS's folders, or a script one of

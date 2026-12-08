@@ -125,14 +125,20 @@ public enum BackgroundWork {
         public var restarted: Bool
     }
 
-    /// Notes that a macOS service is busy now, and says whether it is stuck. A record from an earlier boot counts only if
-    /// it was busy within the hour before this boot: it carried on until the restart and started again after it.
+    /// A break longer than this ends a stretch of work: the service quiet or unseen, or the Mac asleep (see BusyBreak).
+    public static let breakEnds: TimeInterval = 3600
+
+    /// Notes that a macOS service is busy now, and says whether it is stuck. A record counts only if the service was seen
+    /// busy within the last hour. One from an earlier boot counts only if it was busy within the hour before this boot and
+    /// again within the hour after it: it carried on until the restart and started again after it.
     public static func note(_ name: String, busySince: Date, now: Date, boot: Date, records: inout [String: Record]) -> Stuck? {
         var since = busySince, restarted = false
         if let r = records[name] {
             if r.boot < boot.addingTimeInterval(-60) {
-                if r.last >= boot.addingTimeInterval(-3600) { since = min(r.since, busySince); restarted = true }
-            } else {
+                if r.last >= boot.addingTimeInterval(-breakEnds), busySince <= boot.addingTimeInterval(breakEnds) {
+                    since = min(r.since, busySince); restarted = true
+                }
+            } else if now.timeIntervalSince(r.last) <= breakEnds {
                 since = min(r.since, busySince); restarted = r.restarted
             }
         }
@@ -143,6 +149,10 @@ public enum BackgroundWork {
     }
 
     public static let recordsKey = "macOSBusy"
+
+    /// Drops every record, once the Mac has slept long enough to end every stretch: a look during one of its brief wakes
+    /// would otherwise keep a record's start from before the sleep.
+    static func forget(_ defaults: UserDefaults) { defaults.removeObject(forKey: recordsKey) }
 
     /// The same, with the records kept in Cool Head's preferences.
     public static func note(_ name: String, busySince: Date, now: Date = Date()) -> Stuck? {

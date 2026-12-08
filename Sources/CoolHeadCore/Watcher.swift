@@ -418,7 +418,10 @@ public final class Watcher {
     @ObservationIgnored private var ownAtFull: (cpu: Double, awake: UInt64)?
     /// The launch settings the sample reads, once: reading the environment copies all of it.
     static let env = ProcessInfo.processInfo.environment
-    @ObservationIgnored private var tracks: [pid_t: Track] = [:]
+    @ObservationIgnored var tracks: [pid_t: Track] = [:]
+    /// How long the Mac has slept, for ending busy stretches (see BusyBreak), and the sleep-counting clock at the last tick.
+    @ObservationIgnored private var busyBreak = BusyBreak()
+    @ObservationIgnored private var lastContinuous: UInt64?
     /// When the last sample was taken, in the Mac's awake time: like the CPU time it divides, it stops while the Mac
     /// sleeps, so a rate after waking isn't spread over the whole sleep, and it never goes back, so a change of the
     /// Mac's clock can't make a sample look unmeasurable and clear every card.
@@ -1610,11 +1613,22 @@ public final class Watcher {
 
     // MARK: - Sampling
 
+    /// `continuous` counts time asleep and `awake` (seconds since the last tick) doesn't, so the difference is sleep.
+    /// After a long one, nothing has been busy "without a break": each stretch starts again, here and in BackgroundWork.
+    func noteSleep(continuous: UInt64, awake: TimeInterval, defaults: UserDefaults) {
+        defer { lastContinuous = continuous }
+        guard let last = lastContinuous,
+              busyBreak.add(elapsed: Double(continuous &- last) / 1_000_000_000, awake: awake) else { return }
+        for pid in Array(tracks.keys) { tracks[pid]?.busySince = nil }
+        BackgroundWork.forget(defaults)
+    }
+
     private func tick() {
         let now = Date()
         let ticked = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         let dt = lastTick.map { Double(ticked &- $0) / 1_000_000_000 } ?? 0
         lastTick = ticked
+        noteSleep(continuous: clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW), awake: dt, defaults: .standard)
         ChipLoad.shared.sample(now: now)            // the chip's load: read here only, and shown by the dial from MacState
         let me = getpid()
         var seen = Set<pid_t>()
