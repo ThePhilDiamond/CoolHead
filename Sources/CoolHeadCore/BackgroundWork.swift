@@ -124,7 +124,7 @@ public enum BackgroundWork {
         public var boot: Date
         public var restarted: Bool
         /// How long the Mac slept since `since`, which never counts as busy.
-        public var asleep: TimeInterval? = nil
+        public var asleep: TimeInterval = 0
     }
 
     /// A break longer than this ends a stretch of work: the service quiet or unseen, or the Mac asleep (see BusyBreak).
@@ -139,7 +139,7 @@ public enum BackgroundWork {
         var since = busySince, slept = asleep, restarted = false
         // a record's start, when it is the earlier one, brings the sleep counted since it
         func carry(_ r: Record) {
-            if r.since <= busySince { since = r.since; slept = max(r.asleep ?? 0, asleep) }
+            if r.since <= busySince { since = r.since; slept = max(r.asleep, asleep) }
         }
         if let r = records[name] {
             if r.boot < boot.addingTimeInterval(-60) {
@@ -150,26 +150,30 @@ public enum BackgroundWork {
                 carry(r); restarted = r.restarted
             }
         }
-        records[name] = Record(since: since, last: now, boot: boot, restarted: restarted, asleep: slept > 0 ? slept : nil)
+        records[name] = Record(since: since, last: now, boot: boot, restarted: restarted, asleep: slept)
         // forget services not busy for two days
         records = records.filter { now.timeIntervalSince($0.value.last) < 2 * 24 * 3600 }
         let awakeSince = since.addingTimeInterval(slept)
         return now.timeIntervalSince(awakeSince) >= stuckAfter ? Stuck(since: awakeSince, afterRestart: restarted) : nil
     }
 
-    public static let recordsKey = "macOSBusy"
+    public static let recordsKey = "macOSStretch"
+    /// Where records were kept before a break ended a stretch: their starts reach back through quiet and sleep, so they
+    /// are never read, and are removed.
+    static let oldRecordsKey = "macOSBusy"
 
     /// The Mac slept: every record's stretch leaves that out. After a sleep long enough to end every stretch, the records
     /// are dropped instead: a look during one of its brief wakes would otherwise keep a start from before the sleep.
     static func slept(_ asleep: TimeInterval, ended: Bool, _ defaults: UserDefaults) {
         if ended { defaults.removeObject(forKey: recordsKey); return }
         guard var records = saved(defaults) else { return }
-        records = records.mapValues { var r = $0; r.asleep = (r.asleep ?? 0) + asleep; return r }
+        records = records.mapValues { var r = $0; r.asleep += asleep; return r }
         defaults.set(try? JSONEncoder().encode(records), forKey: recordsKey)
     }
 
     static func saved(_ defaults: UserDefaults) -> [String: Record]? {
-        defaults.data(forKey: recordsKey).flatMap { try? JSONDecoder().decode([String: Record].self, from: $0) }
+        if defaults.object(forKey: oldRecordsKey) != nil { defaults.removeObject(forKey: oldRecordsKey) }
+        return defaults.data(forKey: recordsKey).flatMap { try? JSONDecoder().decode([String: Record].self, from: $0) }
     }
 
     /// The same, with the records kept in Cool Head's preferences.

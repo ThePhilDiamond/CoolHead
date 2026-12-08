@@ -126,15 +126,14 @@ extension Fixture {
         let r4b = one == [true] && short == [false] && !awakeOnly.contains(true) && darkRight && used == [false, false, false] && glanced == [false, false, true]
         review.append(("busy-break-sleep", r4b, "61 min \(one); 59 \(short); brief wakes \(dark); used between \(used); glanced at \(glanced)"))
 
-        // sleep never counts toward the day: not a record's, not a longer track's; a record saved before has none
-        func service(_ busy: Double, asleep: Double, record: (since: Double, asleep: Double?)) -> BackgroundWork.Stuck? {
-            var r: [String: BackgroundWork.Record] = ["dasd": .init(since: now.addingTimeInterval(-record.since * 3600), last: now.addingTimeInterval(-60), boot: longUp, restarted: false, asleep: record.asleep.map { $0 * 3600 })]
+        // sleep never counts toward the day: not a record's, not a longer track's
+        func service(_ busy: Double, asleep: Double, record: (since: Double, asleep: Double)) -> BackgroundWork.Stuck? {
+            var r: [String: BackgroundWork.Record] = ["dasd": .init(since: now.addingTimeInterval(-record.since * 3600), last: now.addingTimeInterval(-60), boot: longUp, restarted: false, asleep: record.asleep * 3600)]
             return BackgroundWork.note("dasd", busySince: now.addingTimeInterval(-busy * 3600), asleep: asleep * 3600, now: now, boot: longUp, records: &r)
         }
         let napped = service(0.5, asleep: 0, record: (25, 2)), enough = service(0.5, asleep: 0, record: (26, 2))
-        let longerTrack = service(30, asleep: 7, record: (2, nil))
-        let old = try? JSONDecoder().decode(BackgroundWork.Record.self, from: Data(#"{"since":0,"last":0,"boot":0,"restarted":false}"#.utf8))
-        let r4c = napped == nil && enough?.since == now.addingTimeInterval(-24 * 3600) && longerTrack == nil && old != nil && old?.asleep == nil
+        let longerTrack = service(30, asleep: 7, record: (2, 0))
+        let r4c = napped == nil && enough?.since == now.addingTimeInterval(-24 * 3600) && longerTrack == nil
         review.append(("background-stuck-sleep", r4c, "23 hours awake \(String(describing: napped)); 24 \(String(describing: enough)); a longer track 23 \(String(describing: longerTrack))"))
 
         // the watcher leaves sleep out of every busy stretch, short or long; only a long one drops the services' records
@@ -151,8 +150,11 @@ extension Fixture {
         var clock: UInt64 = 100
         func pass(_ seconds: UInt64) { clock += seconds; w.noteSleep(continuous: clock * ns, awake: 5, now: now, defaults: defaults) }
         func saved() -> TimeInterval? { BackgroundWork.saved(defaults)?["dasd"]?.asleep }
+        // records kept the old way are dropped unread
+        defaults.set(try? JSONEncoder().encode(["mds": record]), forKey: BackgroundWork.oldRecordsKey)
+        let oldGone = BackgroundWork.saved(defaults)?["mds"] == nil && defaults.object(forKey: BackgroundWork.oldRecordsKey) == nil
         pass(0); pass(7)
-        let awakeKept = w.tracks[1]?.awakeSince == began && saved() == nil
+        let awakeKept = w.tracks[1]?.awakeSince == began && saved() == 0
         pass(605)
         let nap = w.tracks[1]?.awakeSince == began.addingTimeInterval(600) && w.tracks[2]?.asleep == 0 && saved() == 600
             && w.tracks[1]?.serviceSince == began && w.tracks[1]?.serviceAsleep == 600
@@ -165,8 +167,8 @@ extension Fixture {
         w.tracks[1]?.busySince = nil
         let forgotten = w.tracks[1]?.asleep == 0 && w.tracks[1]?.broke == nil
         defaults.removePersistentDomain(forName: suite)
-        review.append(("busy-break-watcher", awakeKept && nap && night && later && forgotten,
-                       "awake \(awakeKept); a nap \(nap); a night \(night); a later nap \(later); ended stretch \(forgotten)"))
+        review.append(("busy-break-watcher", oldGone && awakeKept && nap && night && later && forgotten,
+                       "old records gone \(oldGone); awake \(awakeKept); a nap \(nap); a night \(night); a later nap \(later); ended stretch \(forgotten)"))
 
         // Nerdy stuff keeps the real start and says what it left out
         let service = macOSProcess("dasd", dasdPath, start: now.addingTimeInterval(-3 * day))
