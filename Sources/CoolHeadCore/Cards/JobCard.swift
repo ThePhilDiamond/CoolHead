@@ -114,7 +114,8 @@ enum JobCard: ProcessCard {
             if let p = e.progress {
                 // the headline gives how far, from the log; the line itself is in Nerdy stuff (Watcher's "Progress:"),
                 // so its figures aren't said again here, and a long machine-written line never fills the card
-                let verdict: CardTemplate.Verdict = p.finish.map { $0 > now ? .finishAt($0) : .almostDone } ?? .normal
+                // an estimate that ran out before a long sleep is not "almost done": the job may have been quiet for hours
+                let verdict: CardTemplate.Verdict = p.finish.map { $0 > now ? .finishAt($0) : p.slept.wake == nil ? .almostDone : .normal } ?? .normal
                 let reading: CardTemplate.Reading = p.fraction.map { .done($0) } ?? .working
                 return Card(state: s.state, CardTemplate(who, reading, verdict, evidence: evidence("Its own log reports this."), effect: effect),
                             fixes: [pauseFix, Card.wait(until: p.finish, now: now, recommended: !warm || cooler == nil), cool, gpuQuit, stop].compactMap { $0 })

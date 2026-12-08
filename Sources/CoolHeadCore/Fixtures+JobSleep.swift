@@ -84,6 +84,32 @@ extension Fixture {
         review.append(("job-sleep-finish", finishing.headline.contains(Fmt.time(finish)) && !finishing.headline.contains("almost done"),
                        "wanted \(Fmt.time(finish)): " + shown(finishing)))
 
+        // an estimate that ran out hours before the night is not "almost done" on waking
+        let out = Day(now, jobDefaults)
+        let outLine = out.now
+        out.up(6 * 60); out.sleep(8 * 60); out.up(1)
+        let ranOut = out.card(line: outLine, minutesLeft: 40)
+        review.append(("job-sleep-estimate-over", ranOut.state == .working && ranOut.headline == "Model is 24% done. This is normal.", shown(ranOut)))
+
+        // evidence the watcher gathers is marked: a real process with a progress line, then a night
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("coolhead-test-job-sleep-\(getpid()).log")
+        defer { try? FileManager.default.removeItem(at: log) }
+        let job = Process()
+        job.executableURL = URL(fileURLWithPath: "/bin/sh")
+        job.arguments = ["-c", "echo '120/500 epochs'; exec sleep 30"]
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        job.standardOutput = FileHandle(forWritingAtPath: log.path)
+        var gathered: Evidence?
+        if (try? job.run()) != nil {
+            for _ in 0..<50 where ((try? Data(contentsOf: log))?.isEmpty ?? true) { Thread.sleep(forTimeInterval: 0.1) }
+            let live = Day(Date(), jobDefaults)
+            live.sleep(8 * 60)
+            gathered = live.w.gather(job.processIdentifier, measured: (0, 0))
+            Fixture.end(job)
+        }
+        review.append(("job-sleep-gather", gathered?.progress?.slept.wake != nil && gathered?.outputSlept.wake != nil,
+                       "line \(String(describing: gathered?.progress?.slept)); output \(String(describing: gathered?.outputSlept))"))
+
         // another file written 15 minutes ago, awake, is still recent after a nap, though 55 minutes ago on the clock
         let saving = Day(now, jobDefaults)
         let savingLine = saving.now
@@ -95,11 +121,11 @@ extension Fixture {
         jobDefaults.removePersistentDomain(forName: jobSuite)
 
         // sleeps are kept a week
-        var log = SleepLog()
-        log.add(600, long: false, woke: now - 8 * 24 * 3600)
-        let before = log.since(now - 9 * 24 * 3600).all
-        log.add(300, long: false, woke: now)
-        let week = log.since(now - 9 * 24 * 3600).all
+        var kept = SleepLog()
+        kept.add(600, long: false, woke: now - 8 * 24 * 3600)
+        let before = kept.since(now - 9 * 24 * 3600).all
+        kept.add(300, long: false, woke: now)
+        let week = kept.since(now - 9 * 24 * 3600).all
         review.append(("job-sleep-week", before == 600 && week == 300, "\(before) then \(week)"))
         return review
     }
