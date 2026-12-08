@@ -12,8 +12,8 @@ extension Fixture {
 
         // the limits Phil approved on 1 December 2026, each CPU limit a share of one core
         review.append(("overhead-limits", Overhead.averageCPU == 0.02 && Overhead.minuteCPU == 0.08 && Overhead.memoryBytes == 150 * mb
-                       && Overhead.gpuNanoseconds == 0 && Overhead.sizeBytes == 50_000_000,
-                       "2% and 8% of one core, 150 MB of memory, no graphics chip, 50 MB for the app and extension"))
+                       && Overhead.gpuNanoseconds == 0 && Overhead.sizeBytes == 50_000_000 && Overhead.extensionMemoryMB == 250,
+                       "2% and 8% of one core, 150 MB of memory, no graphics chip, 50 MB for the app and extension, 250 MB for the extension's process"))
 
         // which programs are Cool Head's: the app and its Chrome helper, inside an app; not its command, which runs only
         // when someone types it, and nothing else

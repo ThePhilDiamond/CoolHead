@@ -21,6 +21,10 @@ public enum Overhead {
     public static let memoryBytes: UInt64 = 150 * 1_048_576
     /// Graphics-chip time with the panel closed: none.
     public static let gpuNanoseconds: UInt64 = 0
+    /// Cool Head for Chrome's own process, its resident memory at its highest in the Extension load check (a test Chrome
+    /// on Linux with 10 tabs for 5 minutes; Extension/chrome/tools/measure-load.mjs), in MB of 1,048,576 bytes. It read
+    /// 162 MB when the check was added (#195). Written as plain digits (no underscores or arithmetic), as the check reads it.
+    public static let extensionMemoryMB = 250
     /// The app and Cool Head for Chrome together, in MB as Finder counts them: a million bytes.
     public static let sizeBytes: UInt64 = 50_000_000
 

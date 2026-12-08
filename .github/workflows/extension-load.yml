@@ -1,5 +1,5 @@
 # Runs Cool Head for Chrome for 5 minutes in a test Chrome on Linux, holding only the extension, and checks its own
-# process stays within Cool Head's CPU limits (Extension/chrome/tools/measure-load.mjs). Linux runners are plentiful,
+# process stays within Cool Head's CPU and memory limits (Extension/chrome/tools/measure-load.mjs). Linux runners are plentiful,
 # so this adds no Mac job.
 name: Extension load
 
@@ -39,7 +39,11 @@ jobs:
           unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP/cft"
           "$RUNNER_TEMP/cft/chrome-linux64/chrome" --version
           echo "CFT=$RUNNER_TEMP/cft/chrome-linux64/chrome" >> "$GITHUB_ENV"
-      - name: Run Cool Head for Chrome for 5 minutes and check its CPU
+      # the limits the check reads and its verdict on them, before the 5-minute run that relies on both
+      - name: Test the load check's limits
+        working-directory: Extension/chrome
+        run: node --test test/load-limits.test.js
+      - name: Run Cool Head for Chrome for 5 minutes and check its CPU and memory
         working-directory: Extension/chrome
         env:
           CFT_NO_SANDBOX: '1'
