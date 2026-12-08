@@ -15,15 +15,15 @@ enum CatalogueCard: ProcessCard {
         let e = s.e
         guard let k = Pattern.match(name: e.name, path: e.path, pid: e.pid) else { return c }
         let updated = k.afterUpdate ? s.background?.update : nil
-        let long = isLong(s, k, updated: updated)
+        let usual = overrun(s, k, updated: updated)
         if let feed = k.id == "time-machine" && s.active ? s.backupFeed : nil {
             c.diagnosis = Diagnosis(saw: "Time Machine keeps copying \(feed.name), the build folder \(feed.who) writes, which changes every time it builds")
             c.optionFacts["backup"] = OptionFacts(helps: "stops Time Machine copying \(feed.name) again and again", undo: .anyTime,
                                                   stakes: .protected("it's build output, which a build makes again"))
-        } else if long {
+        } else if let usual {
             // work that goes on while something uses it has no usual length, only a usual stretch (Pattern.stretch)
             c.diagnosis = Diagnosis(saw: k.stretch == nil
-                ? "it is still busy after \(Fmt.duration(s.busyFor)), longer than the \(Fmt.duration(k.usualHours * 3600)) it usually takes"
+                ? "it is still busy after \(Fmt.duration(s.busyFor)), longer than the \(Fmt.duration(usual)) it usually takes"
                 : "it is still working after \(Fmt.duration(s.busyFor)) without a break, longer than it usually works at a time")
         } else {
             c.diagnosis = Diagnosis(saw: k.doing + (updated != nil ? ", which is normal after an update" : ", which is normal"))
@@ -31,7 +31,6 @@ enum CatalogueCard: ProcessCard {
         // what the catalogue's advice does, for each entry that has its own
         let advice: [String: OptionFacts] = [
             "kernel-task": OptionFacts(helps: "shows which app is making the heat that macOS is holding the chip back for"),
-            "docker-vm": OptionFacts(helps: "ends the virtual machine's load when nothing needs it"),
             "sound": OptionFacts(helps: "removes the likely cause: a virtual microphone, or an app that hides the microphone dot"),
             "contacts-sync": OptionFacts(helps: "removes the likely cause on macOS 26.4 and later"),
             "messages-sync": OptionFacts(helps: "pauses the syncing that keeps it busy", cost: "older messages may not show on this Mac until you turn it on again"),
@@ -57,9 +56,11 @@ enum CatalogueCard: ProcessCard {
     /// longer than it usually works at a time. Never after a macOS update (BackgroundWork), never while it is quiet (a
     /// card that says it is not busy now can't say it is still busy), and for ongoing work only when the watcher measured
     /// the stretch (busySince): without it, the time since the process started says nothing about a stretch without a break.
-    static func isLong(_ s: Situation, _ k: Pattern, updated: BackgroundWork.Update?) -> Bool {
-        updated == nil && s.active && (k.stretch == nil || s.busySince != nil)
-            && s.busyFor > k.usualHours * 3600 && s.busyFor >= 20 * 60
+    /// Returns the usual time it has run past, in seconds; nil when it has not, or when the entry has no set time.
+    static func overrun(_ s: Situation, _ k: Pattern, updated: BackgroundWork.Update?) -> TimeInterval? {
+        guard let usual = k.usualHours.map({ $0 * 3600 }), updated == nil, s.active, k.stretch == nil || s.busySince != nil,
+              s.busyFor > usual, s.busyFor >= 20 * 60 else { return nil }
+        return usual
     }
 
     /// Time Machine's own Skip This Backup, as steps: Cool Head never stops a backup itself. Time Machine copies what
@@ -74,16 +75,18 @@ enum CatalogueCard: ProcessCard {
         guard let k = Pattern.match(name: e.name, path: e.path, pid: e.pid), e.progress == nil else { return nil }
         // after a macOS update, indexing and analysis are expected for hours to days (see BackgroundWork)
         let updated = k.afterUpdate ? s.background?.update : nil
-        let long = isLong(s, k, updated: updated)
+        let usual = overrun(s, k, updated: updated)
+        let long = usual != nil
         // its busy threads at background priority: on the efficiency cores, little heat whatever % CPU says
         let cool = s.active && s.background?.cool == true ? "It runs at low priority, so it makes little heat." : nil
         // Time Machine copying a build's output: the build folder is the cause to fix (see BackupExclusions)
         let feed = k.id == "time-machine" && s.active ? s.backupFeed : nil
-        let evidence: [String] = long
-            ? k.stretch.map { ["It is still \($0.working) after \(Fmt.duration(s.busyFor)) without a break.", $0.works] }
-                ?? ["It started \(Fmt.duration(s.busyFor)) ago, and it usually takes less than \(Fmt.duration(k.usualHours * 3600))."]
-            : updated.map { ["You updated to macOS \($0.version) \(BackgroundWork.ago($0.date, now: s.now)).", "Work like this usually continues for hours or days after an update."] }
-                ?? [k.usually + (k.endsOnItsOwn ? " It stops on its own." : "")]
+        let evidence: [String] = usual.map { usual in
+            k.stretch.map { ["It is still \($0.working) after \(Fmt.duration(s.busyFor)) without a break.", $0.works] }
+                ?? ["It started \(Fmt.duration(s.busyFor)) ago, and it usually takes less than \(Fmt.duration(usual))."]
+        }
+            ?? updated.map { ["You updated to macOS \($0.version) \(BackgroundWork.ago($0.date, now: s.now)).", "Work like this usually continues for hours or days after an update."] }
+            ?? [k.usually + (k.endsOnItsOwn ? " It stops on its own." : "")]
         var fixes: [Fix] = feed.map { [$0.fix(recommended: true)] } ?? []
         // a backup running now can be skipped from Time Machine's own menu, before waiting it out
         let skip: [Fix] = k.id == "time-machine" && s.active ? [skipBackup] : []

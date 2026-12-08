@@ -118,9 +118,8 @@ extension Fixture {
         if Set(marked) != Set(ongoing) { stretchWrong.append("marked \(marked), expected \(ongoing)") }
         let varied = variedCards(now, samples: [:])
         for k in Pattern.catalogue {
-            // variedCards' long is twice the usual time, at most 20 hours: entries that run until stopped (usualHours 1000)
-            // are never long, and say no time
-            guard k.usualHours * 2 <= 20 else { continue }
+            // an entry with no set time is never long (catalogue-no-set-time)
+            guard k.usualHours != nil else { continue }
             guard let long = varied.cards.first(where: { $0.0 == "catalogue \(k.id) long" })?.1 else { stretchWrong.append("\(k.id): no long card"); continue }
             let text = long.explanation, why = long.diagnosis?.saw ?? ""
             if let s = k.stretch {
@@ -172,6 +171,49 @@ extension Fixture {
         review.append(("catalogue-ongoing-work", stretchWrong.isEmpty, stretchWrong.isEmpty
             ? "\(marked.count) entries that work while something uses them say how long without a break, only while busy and measured; \(Pattern.catalogue.count - marked.count) others keep their usual time; a quiet card is never long"
             : stretchWrong.joined(separator: "; ")))
+
+        // work with no set time (usualHours nil: a screen being drawn, a virtual machine): Nerdy stuff says there is none,
+        // and its card keeps its usual text however long it has run, measured by the watcher or only since it started.
+        // The sentences are written out here, not read from the entries.
+        var noTime: [String] = []
+        let untimed = Pattern.catalogue.filter { $0.usualHours == nil }.map(\.id)
+        if untimed != ["windowserver", "docker-vm"] { noTime.append("with no set time: \(untimed)") }
+        // a large number standing in for "no time" is what printed "under 1000 hours"
+        noTime += Pattern.catalogue.filter { ($0.usualHours ?? 1) > 24 }.map { "\($0.id): a usual time of \($0.usualHours ?? 0) hours" }
+        let long = 2000.0 * 3600
+        let endless: [(id: String, name: String, path: String, usually: String, line: String)] = [
+            ("windowserver", "WindowServer", "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer",
+             "It works harder with external displays, screen recording, or many windows open.",
+             "Usually: no set time, from Cool Head's catalogue (Test: CPU rises with a second display or a screen recording running). After a day without a break, Cool Head calls it probably stuck, as it does any part of macOS."),
+            ("docker-vm", "com.docker.virtualization", "/Applications/Docker.app/Contents/MacOS/com.docker.virtualization",
+             "It runs while your containers do, and for 5 minutes after the last one stops.",
+             "Usually: no set time, so Cool Head never calls it longer than usual, from Cool Head's catalogue (Docker Desktop documentation: Resource Saver mode (on by default; stops the virtual machine 5 minutes after the last container stops))."),
+        ]
+        for x in endless {
+            let e = catalogueProcess(x.name, x.path, start: now.addingTimeInterval(-long), cores: 1)
+            for (how, since) in [("measured", now.addingTimeInterval(-long)), ("since it started", nil)] as [(String, Date?)] {
+                let c = Card.make(e, now: now, busySince: since)
+                let said = c.headline + " " + c.explanation + " | " + (c.diagnosis?.saw ?? "")
+                if c.state != .working || !c.headline.hasSuffix("This is normal.") || !c.explanation.hasPrefix(x.usually)
+                    || said.contains("usually takes") || said.contains("longer than") || c.fixes.contains(where: { $0.id == "advice" }) {
+                    noTime.append("\(x.id) \(how): \(said)")
+                }
+                if x.id == "docker-vm" && !c.fixes.contains(where: { $0.id == "quit" }) { noTime.append("docker-vm \(how): no Quit option") }
+                let line = NerdyStuff.busy(e, card: c, busySince: since, now: now).verdict.first { $0.hasPrefix("Usually: ") } ?? "none"
+                if line != x.line { noTime.append("\(x.id) \(how) Nerdy stuff: \(line)") }
+            }
+            // after a day, what each line says happens: macOS's own is called probably stuck, with the same line in its
+            // Nerdy stuff; Docker's, even handed the same reading, keeps its usual card
+            let since = now.addingTimeInterval(-30 * 3600)
+            let day = Card.make(e, now: now, busySince: since, background: .init(stuck: .init(since: since, afterRestart: false)))
+            let line = NerdyStuff.busy(e, card: day, busySince: since, now: now).verdict.first { $0.hasPrefix("Usually: ") } ?? "none"
+            if day.headline.hasSuffix("It is probably stuck.") != (x.id == "windowserver") || line != x.line {
+                noTime.append("\(x.id) after a day: \(day.headline) | \(line)")
+            }
+        }
+        review.append(("catalogue-no-set-time", noTime.isEmpty, noTime.isEmpty
+            ? "\(untimed.count) entries with no set time say so in Nerdy stuff, and keep their usual card after 2000 hours"
+            : noTime.joined(separator: "; ")))
 
         // every entry names its source, and its text follows the house style: no em dashes or exclamation marks
         let style = Pattern.catalogue.filter { k in

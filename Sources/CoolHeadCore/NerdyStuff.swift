@@ -454,7 +454,15 @@ public struct NerdyStuff {
         n.verdict.append("Busy: 0.5 cores or more, or \(Int((GPU.busyShare * 100).rounded()))% of the graphics chip, for \(Int(Watcher.busyMinute)) seconds before a card shows.")
         // a known macOS process: how long it usually takes (or works at a time), and where that comes from
         if let k = Pattern.match(name: e.name, path: e.path, pid: e.pid) {
-            n.verdict.append("Usually: under \(Fmt.duration(k.usualHours * 3600))\(k.stretch == nil ? "" : " at a time"), from Cool Head's catalogue (\(k.source)).")
+            let from = "from Cool Head's catalogue (\(k.source))"
+            if let hours = k.usualHours {
+                n.verdict.append("Usually: under \(Fmt.duration(hours * 3600))\(k.stretch == nil ? "" : " at a time"), \(from).")
+            } else if BackgroundWork.canBeStuck(e) {
+                // no set time of its own, but the rule for all of macOS's work still applies (BackgroundWork.stuckAfter)
+                n.verdict.append("Usually: no set time, \(from). After a day without a break, Cool Head calls it probably stuck, as it does any part of macOS.")
+            } else {
+                n.verdict.append("Usually: no set time, so Cool Head never calls it longer than usual, \(from).")
+            }
         }
         // which kind of card won, its score, and the factor that put it ahead of the closest
         if let ch = c.choice {

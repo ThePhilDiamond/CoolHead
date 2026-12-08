@@ -536,7 +536,7 @@ public final class Watcher {
     }
     /// For one of macOS's own processes: its priority, a recent update, and whether it is stuck (see BackgroundWork).
     func background(_ e: Evidence, _ busySince: Date?, _ state: MacState, _ now: Date) -> BackgroundWork.Reading? {
-        guard e.script == nil, let p = e.path, CaseReport.isMacOS(p) else { return nil }
+        guard BackgroundWork.canBeStuck(e) else { return nil }
         if let r = backgroundReadings[e.pid], now.timeIntervalSince(r.at) < 30 { return r.reading }
         let r = BackgroundWork.read(e, busySince: busySince, efficiencyCores: state.efficiencyCores, now: now, track: true)
         backgroundReadings = backgroundReadings.filter { now.timeIntervalSince($0.value.at) < 600 }

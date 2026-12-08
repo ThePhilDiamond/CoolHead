@@ -114,6 +114,9 @@ public enum BackgroundWork {
 
     // MARK: stuck
 
+    /// Only macOS's own programs are ever called stuck (a script macOS's interpreter runs is yours, not macOS's).
+    public static func canBeStuck(_ e: Evidence) -> Bool { e.script == nil && e.path.map(CaseReport.isMacOS) == true }
+
     /// What is kept per service: when it began, when it was last seen busy, and the boot it was seen in.
     public struct Record: Codable, Equatable {
         public var since: Date
@@ -207,7 +210,7 @@ public enum BackgroundWork {
     }
 
     public static func stuckCard(_ e: Evidence, _ r: Reading?, now: Date) -> Card? {
-        guard let s = r?.stuck, let path = e.path, CaseReport.isMacOS(path), e.script == nil else { return nil }
+        guard let s = r?.stuck, canBeStuck(e) else { return nil }
         if r?.update != nil, Pattern.match(name: e.name, path: e.path, pid: e.pid)?.afterUpdate == true { return nil }
         let long = span(now.timeIntervalSince(s.since))
         if !s.afterRestart {
