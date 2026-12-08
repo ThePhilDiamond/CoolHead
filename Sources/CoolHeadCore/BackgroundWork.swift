@@ -123,31 +123,63 @@ public enum BackgroundWork {
         public var last: Date
         public var boot: Date
         public var restarted: Bool
+        /// How long the Mac slept since `since`, which never counts as busy.
+        public var asleep: TimeInterval = 0
     }
 
-    /// Notes that a macOS service is busy now, and says whether it is stuck. A record from an earlier boot counts only if
-    /// it was busy within the hour before this boot: it carried on until the restart and started again after it.
-    public static func note(_ name: String, busySince: Date, now: Date, boot: Date, records: inout [String: Record]) -> Stuck? {
-        var since = busySince, restarted = false
+    /// A break longer than this ends a stretch of work: the service quiet or unseen, or the Mac asleep (see BusyBreak).
+    public static let breakEnds: TimeInterval = 3600
+
+    /// Notes that a macOS service is busy now, and says whether it is stuck. A record counts only if the service was seen
+    /// busy within the last hour, or if its stretch (busySince) was already under way
+    /// when it last was. One from an earlier boot counts only if it was busy within the hour before this boot and again
+    /// within the hour after it: it carried on until the restart and started again after it.
+    /// `asleep`: how long the Mac slept since busySince. A day means a day awake, and the Stuck given back says so.
+    public static func note(_ name: String, busySince: Date, asleep: TimeInterval = 0, now: Date, boot: Date, records: inout [String: Record]) -> Stuck? {
+        var since = busySince, slept = asleep, restarted = false
+        // a record's start, when it is the earlier one, brings the sleep counted since it
+        func carry(_ r: Record) {
+            if r.since <= busySince { since = r.since; slept = max(r.asleep, asleep) }
+        }
         if let r = records[name] {
             if r.boot < boot.addingTimeInterval(-60) {
-                if r.last >= boot.addingTimeInterval(-3600) { since = min(r.since, busySince); restarted = true }
-            } else {
-                since = min(r.since, busySince); restarted = r.restarted
+                if r.last >= boot.addingTimeInterval(-breakEnds), busySince <= boot.addingTimeInterval(breakEnds) {
+                    carry(r); restarted = true
+                }
+            } else if now.timeIntervalSince(r.last) <= breakEnds || busySince <= r.last {
+                carry(r); restarted = r.restarted
             }
         }
-        records[name] = Record(since: since, last: now, boot: boot, restarted: restarted)
+        records[name] = Record(since: since, last: now, boot: boot, restarted: restarted, asleep: slept)
         // forget services not busy for two days
         records = records.filter { now.timeIntervalSince($0.value.last) < 2 * 24 * 3600 }
-        return now.timeIntervalSince(since) >= stuckAfter ? Stuck(since: since, afterRestart: restarted) : nil
+        let awakeSince = since.addingTimeInterval(slept)
+        return now.timeIntervalSince(awakeSince) >= stuckAfter ? Stuck(since: awakeSince, afterRestart: restarted) : nil
     }
 
-    public static let recordsKey = "macOSBusy"
+    public static let recordsKey = "macOSStretch"
+    /// Where records were kept before a break ended a stretch: their starts reach back through quiet and sleep, so they
+    /// are never read, and are removed.
+    static let oldRecordsKey = "macOSBusy"
+
+    /// The Mac slept: every record's stretch leaves that out. After a sleep long enough to end every stretch, the records
+    /// are dropped instead: a look during one of its brief wakes would otherwise keep a start from before the sleep.
+    static func slept(_ asleep: TimeInterval, ended: Bool, _ defaults: UserDefaults) {
+        if ended { defaults.removeObject(forKey: recordsKey); return }
+        guard var records = saved(defaults) else { return }
+        records = records.mapValues { var r = $0; r.asleep += asleep; return r }
+        defaults.set(try? JSONEncoder().encode(records), forKey: recordsKey)
+    }
+
+    static func saved(_ defaults: UserDefaults) -> [String: Record]? {
+        if defaults.object(forKey: oldRecordsKey) != nil { defaults.removeObject(forKey: oldRecordsKey) }
+        return defaults.data(forKey: recordsKey).flatMap { try? JSONDecoder().decode([String: Record].self, from: $0) }
+    }
 
     /// The same, with the records kept in Cool Head's preferences.
-    public static func note(_ name: String, busySince: Date, now: Date = Date()) -> Stuck? {
-        var records = (UserDefaults.standard.data(forKey: recordsKey).flatMap { try? JSONDecoder().decode([String: Record].self, from: $0) }) ?? [:]
-        let stuck = note(name, busySince: busySince, now: now, boot: boot, records: &records)
+    public static func note(_ name: String, busySince: Date, asleep: TimeInterval = 0, now: Date = Date()) -> Stuck? {
+        var records = saved(.standard) ?? [:]
+        let stuck = note(name, busySince: busySince, asleep: asleep, now: now, boot: boot, records: &records)
         UserDefaults.standard.set(try? JSONEncoder().encode(records), forKey: recordsKey)
         return stuck
     }
@@ -231,11 +263,11 @@ public enum BackgroundWork {
 
     /// Everything above, for one of macOS's own processes on this Mac. `track` keeps the record that tells a restart
     /// apart (the watcher); a one-off look (`coolhead why`) doesn't.
-    public static func read(_ e: Evidence, busySince: Date?, efficiencyCores: Int, now: Date = Date(), track: Bool) -> Reading {
+    public static func read(_ e: Evidence, busySince: Date?, asleep: TimeInterval = 0, efficiencyCores: Int, now: Date = Date(), track: Bool) -> Reading {
         var r = Reading()
         r.cool = cool(threads(e.pid), efficiencyCores: efficiencyCores)
         if let u = lastUpdate(now: now), now.timeIntervalSince(u.date) < afterUpdate { r.update = u }
-        if track, let s = busySince { r.stuck = note(e.name, busySince: s, now: now) }
+        if track, let s = busySince { r.stuck = note(e.name, busySince: s, asleep: asleep, now: now) }
         return r
     }
 }

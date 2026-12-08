@@ -424,7 +424,7 @@ public struct NerdyStuff {
 
     /// A busy process's Nerdy stuff, from what Cool Head gathered about it (see Evidence).
     /// `alsoBusy`: the other busiest processes by cores, biggest first, as name and cores.
-    public static func busy(_ e: Evidence, card c: Card, busySince: Date?, now: Date, alsoBusy: [(String, Double)] = [],
+    public static func busy(_ e: Evidence, card c: Card, busySince: Date?, asleep: TimeInterval = 0, now: Date, alsoBusy: [(String, Double)] = [],
                             log: [Watcher.LogEntry] = [], key: String = "", origin: Origin? = nil) -> NerdyStuff {
         var n = NerdyStuff()
         n.moved = c.facts
@@ -438,7 +438,8 @@ public struct NerdyStuff {
         if e.memoryBytes > 0 { n.saw.append(Reading("Memory (footprint)", Fmt.bytes(e.memoryBytes), .rusage, at: now)) }
         if let g = e.gpuShare { n.saw.append(Reading("Graphics chip", "\(Int((g * 100).rounded()))% of its time", .gpu, at: now)) }
         if let s = busySince {
-            n.saw.append(Reading("Busy since", "\(Fmt.time(s)), \(Fmt.duration(now.timeIntervalSince(s)))", .coolHead))
+            let slept = asleep >= 60 ? ", not counting \(Fmt.duration(asleep)) your Mac was asleep" : ""
+            n.saw.append(Reading("Busy since", "\(Fmt.time(s)), \(Fmt.duration(now.timeIntervalSince(s) - asleep))\(slept)", .coolHead))
         }
         if let p = e.progress {
             n.saw.append(Reading("Progress", shown(p.line), .ownFile, at: p.lineTime,

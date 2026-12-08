@@ -24,6 +24,7 @@ enum CatalogueCard: ProcessCard {
             // work that goes on while something uses it has no usual length, only a usual stretch (Pattern.stretch)
             c.diagnosis = Diagnosis(saw: k.stretch == nil
                 ? "it is still busy after \(Fmt.duration(s.busyFor)), longer than the \(Fmt.duration(usual)) it usually takes"
+                : s.slept ? "it has been working for \(Fmt.duration(s.busyFor)) while your Mac was awake, longer than it usually works at a time"
                 : "it is still working after \(Fmt.duration(s.busyFor)) without a break, longer than it usually works at a time")
         } else {
             c.diagnosis = Diagnosis(saw: k.doing + (updated != nil ? ", which is normal after an update" : ", which is normal"))
@@ -82,8 +83,11 @@ enum CatalogueCard: ProcessCard {
         // Time Machine copying a build's output: the build folder is the cause to fix (see BackupExclusions)
         let feed = k.id == "time-machine" && s.active ? s.backupFeed : nil
         let evidence: [String] = usual.map { usual in
-            k.stretch.map { ["It is still \($0.working) after \(Fmt.duration(s.busyFor)) without a break.", $0.works] }
-                ?? ["It started \(Fmt.duration(s.busyFor)) ago, and it usually takes less than \(Fmt.duration(usual))."]
+            // after a sleep, neither "without a break" nor "started ... ago" is true: the time is said to be the Mac's awake time
+            k.stretch.map { [s.slept ? "It has been \($0.working) for \(Fmt.duration(s.busyFor)) while your Mac was awake."
+                                     : "It is still \($0.working) after \(Fmt.duration(s.busyFor)) without a break.", $0.works] }
+                ?? [(s.slept ? "It has been busy for \(Fmt.duration(s.busyFor)) while your Mac was awake" : "It started \(Fmt.duration(s.busyFor)) ago")
+                    + ", and it usually takes less than \(Fmt.duration(usual))."]
         }
             ?? updated.map { ["You updated to macOS \($0.version) \(BackgroundWork.ago($0.date, now: s.now)).", "Work like this usually continues for hours or days after an update."] }
             ?? [k.usually + (k.endsOnItsOwn ? " It stops on its own." : "")]

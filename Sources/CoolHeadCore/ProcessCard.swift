@@ -30,6 +30,8 @@ public struct Situation {
     /// Who the card is about, in a word or two (see `Card.subject`).
     public let who: String
     public let busyFor: TimeInterval
+    /// The Mac slept during this busy stretch, which `busyFor` leaves out: a sentence about how long says so.
+    public let slept: Bool
     public let state: JobState
     /// The share of the graphics chip it keeps busy (see GPU).
     public let gpu: Double
@@ -61,8 +63,9 @@ public struct Situation {
     public init(_ e: Evidence, now: Date = Date(), busySince: Date? = nil, warm: Bool = false, gameRunning: String? = nil,
                 frontApp: String? = nil, battery: Int? = nil, syncFeed: SyncFeed? = nil, agent: BackgroundAgents.Agent? = nil,
                 backupFeed: BackupFeed? = nil, disguise: Disguise.Finding? = nil, background: BackgroundWork.Reading? = nil,
-                apps: AppBuild.Facts? = nil, busyWith: BusyWith? = nil) {
+                apps: AppBuild.Facts? = nil, busyWith: BusyWith? = nil, asleep: TimeInterval = 0) {
         self.busyWith = busyWith
+        slept = asleep >= 60
         self.e = e; self.now = now; self.busySince = busySince; self.warm = warm; self.gameRunning = gameRunning
         self.frontApp = frontApp; self.battery = battery; self.syncFeed = syncFeed; self.agent = agent
         self.backupFeed = backupFeed; self.disguise = disguise; self.background = background; self.apps = apps
