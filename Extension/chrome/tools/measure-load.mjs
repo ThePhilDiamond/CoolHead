@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Cool Head for Chrome's own load: runs a test Chrome (Chrome for Testing) holding only the extension, on a throwaway
 // profile, with the mock host playing a running Cool Head, opens tabs of a local test site and brings one forward every
-// 15 seconds, as a person moves between tabs, and reads the extension's own process every 5 seconds. Judges its CPU
-// against Cool Head's own limits, read from Sources/CoolHeadCore/Overhead.swift so they're written in one place, and
-// prints its memory, which has no limit of its own yet. Never touches your own Chrome.
+// 15 seconds, as a person moves between tabs, and reads the extension's own process every 5 seconds. Judges its CPU and
+// its memory at its highest against Cool Head's own limits, read from Sources/CoolHeadCore/Overhead.swift so they're
+// written in one place (tools/load-limits.mjs). Never touches your own Chrome.
 //   CFT=<Chrome for Testing binary> node tools/measure-load.mjs <scratch folder> [seconds] [tabs]
 // On Linux CI, CFT_NO_SANDBOX=1 adds --no-sandbox, which the runner's kernel needs; the profile only opens local pages.
 import { spawn, execFileSync } from 'node:child_process';
@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readLimits, overLimits } from './load-limits.mjs';
 
 const EXT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = path.resolve(EXT, '../..');
@@ -26,14 +27,8 @@ const SCRATCH = path.resolve(scratchArg);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Cool Head's limits, from the one place they're written; a missing one is an error, never a default
-function limit(name) {
-  const m = fs.readFileSync(path.join(ROOT, 'Sources/CoolHeadCore/Overhead.swift'), 'utf8')
-    .match(new RegExp(`public static let ${name} = ([0-9.]+)\\s*$`, 'm'));
-  const v = m ? Number(m[1]) : NaN;
-  if (!Number.isFinite(v) || v <= 0) { console.error(`Could not read ${name} from Overhead.swift.`); process.exit(1); }
-  return v;
-}
-const AVERAGE = limit('averageCPU'), MINUTE = limit('minuteCPU');
+let LIMITS;
+try { LIMITS = readLimits(ROOT); } catch (e) { console.error(e.message); process.exit(1); }
 
 // a local test site; nothing leaves the machine
 const server = http.createServer((req, res) => {
@@ -147,14 +142,14 @@ for (let i = 0; i < readings.length; i++) {
 const pct = (x) => `${(x * 100).toFixed(2)}%`, limitPct = (x) => `${+(x * 100).toFixed(2)}%`;
 const mb = (b) => `${Math.round(b / 1048576)} MB`;
 console.log(`${(await json('/json/version')).Browser} on ${process.platform}, ${TABS} tabs, ${Math.round(span)} s watched, extension process ${[...seen].join(', ') || 'none'}`);
-console.log(`CPU on average: ${pct(average)} of one core (limit ${limitPct(AVERAGE)})`);
-console.log(`CPU in its busiest minute: ${minute === null ? 'not measured' : pct(minute)} of one core (limit ${limitPct(MINUTE)})`);
-console.log(`Memory (resident): ${mb(memory)} now, ${mb(peak)} at its highest (no limit yet)`);
+console.log(`CPU on average: ${pct(average)} of one core (limit ${limitPct(LIMITS.average)})`);
+console.log(`CPU in its busiest minute: ${minute === null ? 'not measured' : pct(minute)} of one core (limit ${limitPct(LIMITS.minute)})`);
+console.log(`Memory (resident): ${mb(memory)} now, ${mb(peak)} at its highest (limit ${mb(LIMITS.memory)})`);
 const why = seen.size === 0 ? 'no extension process was found.'
   : !lastFound ? 'the extension had no process at the last reading.'
     : unread ? `${unread} readings could not read the extension's process.`
     : minute === null ? 'it was watched for under a minute.' : null;
 if (why) { console.log(`Not judged: ${why}`); process.exit(1); }
-const over = [average >= AVERAGE && `CPU on average ${pct(average)}`, minute >= MINUTE && `CPU in its busiest minute ${pct(minute)}`].filter(Boolean);
-console.log(over.length ? `Past a limit: ${over.join('; ')}.` : 'Within its CPU limits.');
+const over = overLimits({ average, minute, peak }, LIMITS, pct, mb);
+console.log(over.length ? `Past a limit: ${over.join('; ')}.` : 'Within its CPU and memory limits.');
 process.exit(over.length ? 1 : 0);
