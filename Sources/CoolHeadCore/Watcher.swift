@@ -1848,7 +1848,8 @@ public final class Watcher {
             let apps = AppBuild.facts(e, isWindowServer: Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == "windowserver")
             func make(_ busy: BusyWith?) -> Card {
                 Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
-                          syncFeed: feed, agent: agent, backupFeed: backup, disguise: disguise, background: bg, apps: apps, busyWith: busy)
+                          syncFeed: feed, agent: agent, backupFeed: backup, disguise: disguise, background: bg, apps: apps, busyWith: busy,
+                          asleep: tr.asleep)
             }
             var c = make(nil)
             guard c.state != .quiet else { continue }

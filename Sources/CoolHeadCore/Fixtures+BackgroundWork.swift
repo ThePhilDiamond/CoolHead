@@ -175,7 +175,22 @@ extension Fixture {
                 .saw.first { $0.name == "Busy since" }?.value ?? ""
         }
         let plain = busyLine(0), withSleep = busyLine(2 * 3600)
-        review.append(("busy-break-nerdy", plain.hasSuffix(", 3 hours") && withSleep.hasSuffix(", 1 hour, not counting 2 hours asleep"), plain + " | " + withSleep))
+        review.append(("busy-break-nerdy", plain.hasSuffix(", 3 hours") && withSleep.hasSuffix(", 1 hour, not counting 2 hours your Mac was asleep"), plain + " | " + withSleep))
+
+        // after a sleep, the catalogue's two sentences about how long say it is the Mac's awake time; under a minute, no change
+        let said = { (name: String, path: String, hours: Double, asleep: TimeInterval) -> String in
+            let c = Card.make(macOSProcess(name, path, start: now.addingTimeInterval(-3 * day)), now: now,
+                              busySince: now.addingTimeInterval(-hours * 3600), asleep: asleep)
+            return c.explanation + " | " + (c.diagnosis?.saw ?? "")
+        }
+        let audio = { said("coreaudiod", "/usr/sbin/coreaudiod", 2, $0) }, spot = { said("mds_stores", mds.path ?? "", 9, $0) }
+        let stretchAwake = audio(8 * 3600), stretchPlain = audio(59), finiteAwake = spot(8 * 3600), finitePlain = spot(0)
+        let r4d = stretchAwake.hasPrefix("It has been working hard for 2 hours while your Mac was awake. It works only while apps play or record sound")
+            && stretchAwake.hasSuffix("it has been working for 2 hours while your Mac was awake, longer than it usually works at a time")
+            && stretchPlain.hasPrefix("It is still working hard after 2 hours without a break.") && stretchPlain.contains("it is still working after 2 hours without a break")
+            && finiteAwake.hasPrefix("It has been busy for 9 hours while your Mac was awake, and it usually takes less than ")
+            && finitePlain.hasPrefix("It started 9 hours ago, and it usually takes less than ")
+        review.append(("busy-break-words", r4d, [stretchAwake, finiteAwake].joined(separator: " || ")))
 
         // the stuck cards: a restart first; after a restart, a macOS update or telling Apple (never an action on macOS's own
         // processes); not for work expected after a recent update; not for anything outside macOS's folders, or a script one of
