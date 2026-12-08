@@ -176,14 +176,28 @@ extension Fixture {
         // first open, as a person would: no arguments
         let config = NSWorkspace.OpenConfiguration(); config.activates = false
         NSWorkspace.shared.openApplication(at: url, configuration: config) { _, _ in }
-        let opened = until(10) { lines().count == 1 } && until(5) { !running().isEmpty }
-        let firstPID = running().first?.processIdentifier
+        // and finished launching: before then macOS often won't send it the request to quit (8 December 2026: of 20
+        // copies asked the moment they appeared, 15 were refused, the failure "the quit request could not be sent")
+        func launched() -> Bool { let r = running(); return !r.isEmpty && r.allSatisfy(\.isFinishedLaunching) }
+        // and seen from a background thread, where restartBlocking looks (see visibleOffMain below)
+        func ready() -> Bool {
+            launched() && offMain { NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                .contains { $0.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path } }
+        }
+        let opened = until(10) { lines().count == 1 } && until(5) { ready() }
+        // the first copy by number and start time, as restartBlocking watches it, so a number reused by a new process
+        // isn't taken for it
+        let first = running().first.map { ($0.processIdentifier, Proc.bsd($0.processIdentifier)?.start) }
+        let firstPID = first?.0
         var steps: [String] = []
         let restarted = offMain { BrowserRestart.restartBlocking(bundle: app, wait: 10, activate: false, log: { steps.append($0) }) }
         let back = until(10) { lines().count == 2 } && until(5) { running().contains { $0.processIdentifier != firstPID } }
         let l = lines()
         let args = l.count == 2 && !l[0].contains(BrowserRestart.argument) && l[1] == BrowserRestart.argument
-        let oldGone = firstPID.map { Proc.bsd($0) == nil } ?? false
+        // read once, as soon as the new copy is seen: restartBlocking reopens only once the first copy has gone, so one
+        // still running here would be a restart that reopened too soon, which waiting would hide
+        let left = first.flatMap { pid, start in Proc.bsd(pid).flatMap { b in (start.map { abs(b.start.timeIntervalSince($0)) < 1 } ?? true) ? b : nil } }
+        let oldGone = first != nil && left == nil
         // while it declines to quit (as a browser asking about a download would), it is left open and not reopened.
         // First wait until the reopened copy is visible from a background thread, where restartBlocking looks: right
         // after opening, it can be seen from the main thread a moment before (GitHub's build machine, 15 November 2026:
@@ -192,13 +206,13 @@ extension Fixture {
             offMain { NSRunningApplication.runningApplications(withBundleIdentifier: id)
                 .contains { $0.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path } }
         }
-        _ = until(10) { visibleOffMain() }
+        let readyToDecline = until(10) { ready() }
         FileManager.default.createFile(atPath: refuse.path, contents: nil)
         let declined = offMain { BrowserRestart.restartBlocking(bundle: app, wait: 3, activate: false) }
         let leftAlone = declined == .stillOpen && lines().count == 2 && !running().isEmpty
         // quit and reopen with no arguments, as for a leaking app that isn't a browser (see Leaks)
         try? FileManager.default.removeItem(at: refuse)
-        _ = until(10) { visibleOffMain() }
+        let readyForPlain = until(10) { ready() }
         let plain = offMain { BrowserRestart.restartBlocking(bundle: app, wait: 10, activate: false, arguments: []) }
         let plainBack = until(10) { lines().count == 3 } && lines().last == ""
         // tidy up: let it quit, and check there is then nothing to restart. The reopened copy can become visible a moment
@@ -217,7 +231,7 @@ extension Fixture {
         let ok = opened && { if case .restarted = restarted { return true }; return false }() && back && args && oldGone && leftAlone && quit && none
             && { if case .restarted = plain { return plainBack }; return false }()
         return ("restart-browser-really-works", ok,
-                "opened \(opened); \(restarted) (\(steps.joined(separator: ", "))); reopened \(back) with \(l.last ?? "nothing"); old copy gone \(oldGone); declining to quit: \(declined), not reopened \(leftAlone); quit and reopened plain \(plain), with no arguments \(plainBack); tidied \(quit) \(none)")
+                "opened \(opened); \(restarted) (\(steps.joined(separator: ", "))); reopened \(back) with \(l.last ?? "nothing"); old copy gone \(oldGone)\(left.map { b in String(format: " (still running as %@, number %d, started %.1f s before the check, %@)", b.name, b.pid, Date().timeIntervalSince(b.start), b.stopped ? "stopped" : "not stopped") } ?? ""); declining to quit\(readyToDecline ? "" : " (it had not finished launching after 10 seconds)"): \(declined), not reopened \(leftAlone); quit and reopened plain\(readyForPlain ? "" : " (it had not finished launching after 10 seconds)") \(plain), with no arguments \(plainBack); tidied \(quit) \(none)")
     }
 
     /// No sample cards of its own for `coolhead wording`.
