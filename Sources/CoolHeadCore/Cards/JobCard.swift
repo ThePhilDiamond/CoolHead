@@ -38,7 +38,9 @@ enum JobCard: ProcessCard {
             signs = [e.progress?.fraction.map { "is \(Fmt.percent($0)) done" } ?? (e.progress != nil ? "is making progress" : "is busy and still saving its work")]
         case .waiting: signs = ["is waiting for another job and is not using your Mac's power"]
         case .stalled:
-            signs = ["made no progress in \(CardTemplate.last(s.now.timeIntervalSince(e.progress?.lineTime ?? s.now)))"]
+            // after a short sleep the time is not the time on the clock, so it says which it is
+            let asleep = e.progress?.slept.after ?? 0
+            signs = ["made no progress in \(CardTemplate.last(e.progress?.quiet(now: s.now) ?? 0))" + (asleep >= 60 ? " while your Mac was awake" : "")]
             means = "it's stuck, using power without getting anywhere"
         case .unknown: signs = ["is still busy after \(Fmt.duration(s.busyFor)) without saying what it is doing"]
         case .starting: signs = ["only just started"]
@@ -112,7 +114,8 @@ enum JobCard: ProcessCard {
             if let p = e.progress {
                 // the headline gives how far, from the log; the line itself is in Nerdy stuff (Watcher's "Progress:"),
                 // so its figures aren't said again here, and a long machine-written line never fills the card
-                let verdict: CardTemplate.Verdict = p.finish.map { $0 > now ? .finishAt($0) : .almostDone } ?? .normal
+                // an estimate that ran out before a long sleep is not "almost done": the job may have been quiet for hours
+                let verdict: CardTemplate.Verdict = p.finish.map { $0 > now ? .finishAt($0) : p.slept.wake == nil ? .almostDone : .normal } ?? .normal
                 let reading: CardTemplate.Reading = p.fraction.map { .done($0) } ?? .working
                 return Card(state: s.state, CardTemplate(who, reading, verdict, evidence: evidence("Its own log reports this."), effect: effect),
                             fixes: [pauseFix, Card.wait(until: p.finish, now: now, recommended: !warm || cooler == nil), cool, gpuQuit, stop].compactMap { $0 })

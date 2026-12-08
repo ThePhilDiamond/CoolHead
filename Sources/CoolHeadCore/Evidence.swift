@@ -32,11 +32,13 @@ public struct Evidence {
     public let ancestors: [Ancestor]            // parent first, up to launchd
     public let writing: [String]                // regular files open for writing
     public let locks: [Lock]
-    public let progress: Progress?
+    public var progress: Progress?
     /// Bytes it wrote to disk during the sample: a sign it is still producing something.
     public let bytesWrittenDuringSample: UInt64
     /// The latest change to any file it is writing.
     public let lastOutput: Date?
+    /// How long the Mac has slept since `lastOutput`, as far as the watcher saw.
+    public var outputSlept = SleptSince()
     /// The last line of the file it most recently wrote (usually its log).
     public let lastLine: String?
     /// True when a file other than a log changed in the last 10 minutes: it seems to save results as it goes.

@@ -24,13 +24,13 @@ public enum Health {
         if let l = e.lastLine?.lowercased(), l.contains("waiting"), e.coresNow < 0.1, (e.gpuShare ?? 0) < 0.1 { return .waiting }
         if let p = e.progress {
             // stalled: quiet for longer than the limit and than three of its own usual gaps between progress lines,
-            // and not writing anything now. A job that reports itself done, or is still writing (saving a large
+            // and not writing anything now, with time asleep left out of both (see SleptSince). A job that reports itself done, or is still writing (saving a large
             // result, say), is working, however long ago its last progress line was.
             let limit = max(stallMinutes, 3 * (p.typicalGapMinutes ?? 0))
-            let writingNow = e.bytesWrittenDuringSample > 0 || (e.lastOutput.map { now.timeIntervalSince($0) < limit * 60 } ?? false)
+            let writingNow = e.bytesWrittenDuringSample > 0 || (e.lastOutput.map { e.outputSlept.awake(since: $0, now: now) < limit * 60 } ?? false)
                 && e.lastOutput != p.lineTime
             if p.fraction == 1 || writingNow { return .working }
-            return now.timeIntervalSince(p.lineTime) > limit * 60 ? .stalled : .working
+            return p.quiet(now: now) > limit * 60 ? .stalled : .working
         }
         if e.bytesWrittenDuringSample > 0 || (e.lastOutput.map { now.timeIntervalSince($0) < 600 } ?? false) {
             return busy || ran < 600 ? .working : .quiet

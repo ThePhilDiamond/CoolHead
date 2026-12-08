@@ -422,6 +422,7 @@ public final class Watcher {
     /// How long the Mac has slept, for ending busy stretches (see BusyBreak), and the sleep-counting clock at the last tick.
     @ObservationIgnored private var busyBreak = BusyBreak()
     @ObservationIgnored private var lastContinuous: UInt64?
+    @ObservationIgnored private var sleeps = SleepLog()
     /// When the last sample was taken, in the Mac's awake time: like the CPU time it divides, it stops while the Mac
     /// sleeps, so a rate after waking isn't spread over the whole sleep, and it never goes back, so a change of the
     /// Mac's clock can't make a sample look unmeasurable and clear every card.
@@ -1632,6 +1633,7 @@ public final class Watcher {
         let asleep = BusyBreak.asleep(elapsed: elapsed, awake: awake)
         let ended = busyBreak.add(elapsed: elapsed, awake: awake)
         guard asleep > 0 else { return }
+        sleeps.add(asleep, long: ended, woke: now)
         for pid in Array(tracks.keys) {
             guard var tr = tracks[pid], tr.busySince != nil else { continue }
             tr.asleep += asleep
@@ -1639,6 +1641,20 @@ public final class Watcher {
             tracks[pid] = tr
         }
         BackgroundWork.slept(asleep, ended: ended, defaults)
+    }
+
+    /// Evidence for a process as the watcher's cards read it: every one it gathers is marked with sleep.
+    func gather(_ pid: pid_t, measured: (cores: Double, written: UInt64), gpu: Double? = nil, readFiles: Bool = true) -> Evidence? {
+        var e = Evidence.gather(pid: pid, measured: measured, gpu: gpu, readFiles: readFiles)
+        if e != nil { markSleep(&e!) }
+        return e
+    }
+
+    /// Notes on a process's evidence how long the Mac has slept since its last progress line and its last output, so a
+    /// job is never called stuck for time asleep.
+    func markSleep(_ e: inout Evidence) {
+        if let t = e.progress?.lineTime { e.progress?.slept = sleeps.since(t) }
+        if let t = e.lastOutput { e.outputSlept = sleeps.since(t) }
     }
 
     private func tick() {
@@ -1802,7 +1818,7 @@ public final class Watcher {
             .sorted { max($0.value.cores, $0.value.gpu) > max($1.value.cores, $1.value.gpu) }.prefix(5)
         var live: [LiveCard] = []
         let gathered = busy.compactMap { pid, tr in
-            Evidence.gather(pid: pid, measured: (tr.cores, tr.lastWritten), gpu: gpuTimes[pid] != nil ? tr.gpu : nil).map { e -> (pid_t, Track, Evidence) in
+            gather(pid, measured: (tr.cores, tr.lastWritten), gpu: gpuTimes[pid] != nil ? tr.gpu : nil).map { e -> (pid_t, Track, Evidence) in
                 // your own busy work already at background priority: Run it cooler would do nothing (see RunCooler); not
                 // read once Cool Head has slowed it, so "Back to full speed" stays
                 var e = e
@@ -1958,7 +1974,7 @@ public final class Watcher {
             guard stuckFor >= min(Hang.threshold(h.kind, suspendedInShell: false), Hang.threshold(h.kind, suspendedInShell: true)) else { continue }
             let cores = tracks[pid]?.cores ?? (table[pid]?.cpu ?? 0) / 100
             // touching the files of a process waiting on a drive could leave Cool Head waiting too
-            guard let e = Evidence.gather(pid: pid, measured: (cores, 0), readFiles: h.kind != .diskWait) else { continue }
+            guard let e = gather(pid, measured: (cores, 0), readFiles: h.kind != .diskWait) else { continue }
             let terminal = h.kind == .paused ? Hang.terminalApp(e, pid: pid) : nil
             guard stuckFor >= Hang.threshold(h.kind, suspendedInShell: terminal != nil) else { continue }
             if pids == nil { pids = Proc.allPIDs() }
@@ -2327,7 +2343,7 @@ public final class Watcher {
                 MemoryAdvice.group(pid: pid, path: Proc.path(pid), args: Proc.args(pid), footprint: tr.footprint)
             })
             for i in groups.indices.prefix(3) where groups[i].kind == .job {
-                if let p = groups[i].pid { groups[i].evidence = Evidence.gather(pid: p, measured: (tracks[p]?.cores ?? 0, 0), gpu: tracks[p].flatMap { $0.gpuTime != nil ? $0.gpu : nil }) }
+                if let p = groups[i].pid { groups[i].evidence = gather(p, measured: (tracks[p]?.cores ?? 0, 0), gpu: tracks[p].flatMap { $0.gpuTime != nil ? $0.gpu : nil }) }
             }
             let models = groups.prefix(3).contains(where: MemoryAdvice.isOllama) ? Leftovers.loadedRecently(now: now) : nil
             // whether memory is what slows the Mac now, kept with this spell; and how often it has this week

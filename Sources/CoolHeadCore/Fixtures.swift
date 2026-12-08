@@ -491,10 +491,10 @@ public struct Fixture {
 extension Evidence {
     /// A made-up process for examples and tests.
     static func sample(name: String, path: String?, args: [String] = [], cwd: String? = nil, start: Date, cores: Double,
-                       progress: Progress? = nil, lastLine: String? = nil, pid: pid_t = 99999) -> Evidence {
+                       progress: Progress? = nil, lastLine: String? = nil, pid: pid_t = 99999, lastOutput: Date? = nil) -> Evidence {
         Evidence(pid: pid, name: name, path: path, args: args, cwd: cwd, start: start, mine: true, coresNow: cores,
                  coresAverage: cores, performanceShare: nil, memoryBytes: 500_000_000, ancestors: [], writing: [], locks: [],
-                 progress: progress, bytesWrittenDuringSample: 0, lastOutput: progress?.lineTime, lastLine: lastLine ?? progress?.line,
+                 progress: progress, bytesWrittenDuringSample: 0, lastOutput: lastOutput ?? progress?.lineTime, lastLine: lastLine ?? progress?.line,
                  savesAsItGoes: false, workStart: start)
     }
 }
