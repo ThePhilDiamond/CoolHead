@@ -21,6 +21,37 @@ public enum CrashLoops {
         public var last: Date
         /// Some of its crashes were its helpers' ("Google Chrome Helper (Renderer)"), counted with it.
         public var helpers = false
+        /// Another app with the same name crashes in a loop too, so its cards say each one's bundle ID.
+        public var sameName = false
+        /// The name its card shows: the app's, with its bundle ID when another app shares the name.
+        public var shown: String { sameName ? app + (bundle.map { " (\($0))" } ?? "") : app }
+        /// What its card's ID and cause are made from: what it shows, or, for crashes that could not be told apart
+        /// beside apps of the same name, a key of their own, so a wait on the plain name never hides them.
+        var key: String { sameName && bundle == nil ? app + " (no bundle ID)" : shown }
+    }
+
+    /// Which app a crash is counted with: its app's name (a helper's under its app's, see `parent`) and that app's bundle
+    /// ID, in lowercase (macOS ignores case in bundle IDs), so two apps that share a name are two runs, not one. An app's
+    /// report without a bundle ID goes with the one bundle its name crashed under, if there is one. A helper goes with the
+    /// app whose bundle ID is its own or starts it ("com.google.Chrome" for "com.google.Chrome.helper.renderer"), the
+    /// longest if several do; failing that, with the only app of its name that crashed. Otherwise its bundle is nil: it
+    /// cannot be told which app it belongs to (see `loops`).
+    struct Key: Hashable {
+        var app: String
+        var bundle: String?
+    }
+
+    static func keys(_ crashes: [Crash]) -> [Key] {
+        // the bundle IDs each name's own reports give; a helper's are under its own name, so never counted as its app's
+        var bundles: [String: Set<String>] = [:]
+        for c in crashes { if let b = c.bundle { bundles[c.app, default: []].insert(b.lowercased()) } }
+        return crashes.map { c in
+            let name = parent(c.app), own = bundles[name] ?? [], b = c.bundle?.lowercased()
+            let only = own.count == 1 ? own.first : nil
+            if c.app == name { return Key(app: name, bundle: b ?? only) }
+            let starts = b.map { b in own.filter { b == $0 || b.hasPrefix($0 + ".") } } ?? []
+            return Key(app: name, bundle: starts.max { $0.count < $1.count } ?? only)
+        }
     }
 
     /// Cool Head's own threshold, not Apple's: 5 or more crashes of one app in the last 24 hours. One crash is
@@ -72,14 +103,43 @@ public enum CrashLoops {
 
     /// Apps with `minimum` or more crashes in the `window` before `now`, most crashes first. macOS's own (a `com.apple.`
     /// bundle ID) aren't counted: the card's advice, updating the app, is for apps you installed.
+    ///
+    /// Each app of a name is counted on its own (see `keys`). Crashes that cannot be told apart, beside two or more apps
+    /// of their name, are counted together; and if no app of that name then reaches `minimum`, though one would with
+    /// them, the name is counted as one, as before apps were told apart, so a real loop never goes unshown because a
+    /// second app of its name crashed once.
     public static func loops(_ crashes: [Crash], now: Date) -> [Loop] {
-        let groups = Dictionary(grouping: recent(crashes, now: now).filter { !isTestTool($0) }) { parent($0.app) }
-        return groups.compactMap { name, g -> Loop? in
-            guard g.count >= minimum, let first = g.map(\.time).min(), let last = g.map(\.time).max() else { return nil }
-            return Loop(app: name, bundle: g.filter { $0.app == name }.compactMap(\.bundle).min(), count: g.count, first: first, last: last,
-                        helpers: g.contains { $0.app != name })
-        }.sorted { ($0.count, $0.app) > ($1.count, $1.app) }
+        let counted = recent(crashes, now: now).filter { !isTestTool($0) }
+        // a bundle ID as the app's own reports spell it (one spelling if they differ in case)
+        var spelling: [String: String] = [:]
+        for c in counted where parent(c.app) == c.app {
+            if let b = c.bundle { let low = b.lowercased(); spelling[low] = min(spelling[low] ?? b, b) }
+        }
+        func loop(_ app: String, _ bundle: String?, _ g: [Crash]) -> Loop? {
+            guard let first = g.map(\.time).min(), let last = g.map(\.time).max() else { return nil }
+            return Loop(app: app, bundle: bundle.map { spelling[$0] ?? $0 }, count: g.count, first: first, last: last,
+                        helpers: g.contains { $0.app != app })
+        }
+        var loops: [Loop] = []
+        for (name, all) in Dictionary(grouping: zip(keys(counted), counted), by: { $0.0.app }) {
+            let byBundle = Dictionary(grouping: all.compactMap { k, c in k.bundle.map { ($0, c) } }, by: \.0).mapValues { $0.map(\.1) }
+            let loose = all.filter { $0.0.bundle == nil }.map(\.1)
+            var found = byBundle.filter { $0.value.count >= minimum }.compactMap { loop(name, $0.key, $0.value) }
+            if loose.count >= minimum { found += [loop(name, nil, loose)].compactMap { $0 } }
+            else if found.isEmpty, !loose.isEmpty, (byBundle.values.map(\.count).max() ?? 0) + loose.count >= minimum {
+                found += [loop(name, nil, all.map(\.1))].compactMap { $0 }
+            }
+            loops += found
+        }
+        loops.sort(by: before)
+        let names = Dictionary(grouping: loops, by: \.app)
+        for i in loops.indices { loops[i].sameName = (names[loops[i].app]?.count ?? 0) > 1 }
+        return loops
     }
+
+    /// Most crashes first, then by name and bundle ID, so the same crashes give the same cards in the same order on every
+    /// reading, whatever order they were grouped in.
+    static func before(_ a: Loop, _ b: Loop) -> Bool { (a.count, a.app, a.bundle ?? "") > (b.count, b.app, b.bundle ?? "") }
 
     /// Test tools' crashes in the window, by tool (helpers with their app), most first.
     public static func testTools(_ crashes: [Crash], now: Date) -> [(name: String, count: Int)] {
@@ -118,6 +178,7 @@ public enum CrashLoops {
     public static func cards(_ loops: [Loop], now: Date) -> [LiveCard] {
         loops.map { l in
             let includes = l.helpers ? "The count includes the programs \(l.app) runs as parts of it. " : ""
+            let name = l.shown
             let once = oneTime(l.first, l.last), span = Fmt.range(l.first, l.last)
             // when they took place, the day first (Fmt.range): a run within one minute is one time, said as a burst so it
             // does not read as one crash ("yesterday at 11:50pm, all within a minute")
@@ -130,15 +191,15 @@ public enum CrashLoops {
             let reports = Fix.openApp("console", "See the crash reports", bundle: console, steps: "Choose Crash Reports, then \(l.app).")
             let card = stopped
                 ? Card(state: .quiet,
-                       CardTemplate(l.app, .words("crashed \(l.count) times \(when), then stopped"), nil,
+                       CardTemplate(name, .words("crashed \(l.count) times \(when), then stopped"), nil,
                                     evidence: [includes + "It needs nothing now. If it starts crashing again, this card warns you."]),
                        fixes: [reports])
                 : Card(state: .unknown,
-                       CardTemplate(l.app, .words("crashed \(l.count) times\(once ? " " + when : going)"), .moreThanUsual,
+                       CardTemplate(name, .words("crashed \(l.count) times\(once ? " " + when : going)"), .moreThanUsual,
                                     evidence: [includes + "An app that crashes this often cannot stay open, and macOS writes a report each time, which takes about a minute of work."],
                                     effect: ["Update it first, and if it keeps crashing, reinstall it or tell its developer."]),
                        fixes: [Card.lookUp("\(l.app) keeps crashing on Mac", recommended: true), reports])
-            var c = LiveCard(id: "crash-loop-\(l.app)", pid: nil, card: card, details: [])
+            var c = LiveCard(id: "crash-loop-\(l.key)", pid: nil, card: card, details: [])
             c.nerdy = NerdyStuff.facts([], source: .reports,
                                          verdict: ["Shown when an app that is not macOS's own crashes \(minimum) times or more in \(Fmt.duration(window)), its helpers counted with it; calm once \(Fmt.duration(stoppedAfter)) passes with no crash."],
                                          card: c.card, before: [
@@ -148,8 +209,8 @@ public enum CrashLoops {
                                             + (stopped ? [.init("Counted as stopped", "\(Fmt.at(l.last.addingTimeInterval(stoppedAfter), sayToday: true)), "
                                                                 + "\(stoppedAfter == 3600 ? "an hour" : Fmt.duration(stoppedAfter)) after the latest crash", .reports)] : []),
                                          identity: ["App: \(l.app)" + (l.bundle.map { ", \($0)" } ?? "")])
-            c.causeKey = "crash-loop-\(l.app)"
-            c.displaySubject = l.app
+            c.causeKey = "crash-loop-\(l.key)"
+            c.displaySubject = name
             c.reportSubject = "an app that keeps crashing"
             return c
         }

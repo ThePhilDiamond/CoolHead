@@ -157,18 +157,95 @@ extension Fixture {
         review.append(("crash-helper-names", n1, zip(names, parents).map { "'\($0)' -> '\($1)'" }.joined(separator: ", ")))
 
         // the card's ID is the app's name: the same whether its helpers crash before it, after it, or alone, and whether
-        // the app itself crashed; two bundles of one name give the same one in either order; an empty bundle is none
+        // the app itself crashed; an empty bundle is none
         let helpersOnly = crashes("Google Chrome Helper (Renderer)", bundle: "com.google.Chrome.helper.renderer", 5, every: 600, now: now)
         let withApp = helpersOnly + crashes("Google Chrome", bundle: "com.google.Chrome", 1, every: 600, ago: 60, now: now)
         let ids = [helpersOnly, withApp, withApp.reversed()].compactMap { CrashLoops.cards($0, now: now).first }
         let dockers = crashes("Docker", bundle: "com.other.docker", 3, every: 600, now: now) + crashes("Docker", bundle: "com.docker.docker", 3, every: 600, now: now)
-        let bundles = [dockers, dockers.reversed()].map { CrashLoops.loops($0, now: now).first?.bundle }
         let empty = CrashLoops.parseHeader(crashHeader("toolB", bundle: "", t))
         let i1a: Bool = ids.count == 3 && ids.allSatisfy { $0.id == "crash-loop-Google Chrome" && $0.causeKey == "crash-loop-Google Chrome" && $0.displaySubject == "Google Chrome" }
         let i1b: Bool = CrashLoops.loops(withApp.reversed(), now: now).first?.bundle == "com.google.Chrome" && CrashLoops.loops(helpersOnly, now: now).first?.bundle == nil
-        let i1c: Bool = bundles == ["com.docker.docker", "com.docker.docker"] && empty != nil && empty?.bundle == nil
+        let i1c: Bool = empty != nil && empty?.bundle == nil
         let i1 = i1a && i1b && i1c
-        review.append(("crash-loop-ids", i1, ids.map(\.id).joined(separator: ", ") + "; Docker bundles \(bundles.map { $0 ?? "none" }); empty bundle \(empty?.bundle ?? "none")"))
+        review.append(("crash-loop-ids", i1, ids.map(\.id).joined(separator: ", ") + "; empty bundle \(empty?.bundle ?? "none")"))
+
+        // two apps that share a name are two runs, told apart by bundle ID: 3 crashes each is no loop (counted as one
+        // app's 6 before), and 5 each is two cards, in either order, each naming its bundle ID; a helper goes with the app
+        // whose bundle ID starts its own, and with neither when it has none; an app's report without a bundle ID goes with
+        // its name's only bundle, and an app alone keeps its plain name
+        let docker = crashes("Docker", bundle: "com.docker.docker", 5, every: 600, now: now)
+        let otherDocker = crashes("Docker", bundle: "com.other.docker", 5, every: 600, ago: 300, now: now)
+        let pair = [docker + otherDocker, (docker + otherDocker).reversed()].map { CrashLoops.cards($0, now: now) }
+        let sna = pair.allSatisfy { cs in
+            cs.map(\.id).sorted() == ["crash-loop-Docker (com.docker.docker)", "crash-loop-Docker (com.other.docker)"]
+                && cs.allSatisfy { $0.card.headline.hasPrefix("Docker (com.") && $0.card.headline.contains(" crashed 5 times") && $0.displaySubject == $0.id.replacingOccurrences(of: "crash-loop-", with: "") }
+        }
+        let realChrome = crashes("Google Chrome", bundle: "com.google.Chrome", 1, every: 600, ago: 60, now: now)
+            + crashes("Google Chrome Helper (Renderer)", bundle: "com.google.Chrome.helper.renderer", 5, every: 600, now: now)
+        let lookalike = crashes("Google Chrome", bundle: "com.example.chrome", 5, every: 600, ago: 120, now: now)
+        let helped = CrashLoops.loops(realChrome + lookalike, now: now)
+        let snb = helped.count == 2 && helped.contains { $0.bundle == "com.google.Chrome" && $0.count == 6 && $0.helpers && $0.sameName }
+            && helped.contains { $0.bundle == "com.example.chrome" && $0.count == 5 && !$0.helpers && $0.sameName }
+        let unknownHelper = crashes("Docker Helper", bundle: "", 5, every: 600, ago: 30, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+        let withHelper = CrashLoops.loops(docker + otherDocker + unknownHelper, now: now)
+        let snc = withHelper.count == 3 && withHelper.filter { $0.bundle != nil }.allSatisfy { $0.count == 5 && !$0.helpers }
+            && withHelper.contains { $0.bundle == nil && $0.helpers && $0.shown == "Docker" }
+        let unbundled = crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 3, every: 600, now: now)
+            + crashes("Backblaze", bundle: "", 2, every: 600, ago: 120, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+        let joined = CrashLoops.loops(unbundled, now: now)
+        let snd = joined.count == 1 && joined.first?.count == 5 && joined.first?.bundle == "com.backblaze.bzbmenu" && joined.first?.sameName == false
+            && CrashLoops.cards(unbundled, now: now).first?.id == "crash-loop-Backblaze"
+        let sne = CrashLoops.loops(dockers, now: now).isEmpty && CrashLoops.loops(dockers.reversed(), now: now).isEmpty
+        // a helper goes with the longest bundle ID that starts its own: Code Insiders' helper is not counted with Code
+        let nested = crashes("Code", bundle: "com.coolhead-test.code", 5, every: 600, now: now)
+            + crashes("Code", bundle: "com.coolhead-test.code.insiders", 1, every: 600, ago: 60, now: now)
+            + crashes("Code Helper (Plugin)", bundle: "com.coolhead-test.code.insiders.helper", 5, every: 600, ago: 120, now: now)
+        let nestedLoops = CrashLoops.loops(nested, now: now)
+        let snf = nestedLoops.count == 2 && nestedLoops.contains { $0.bundle == "com.coolhead-test.code.insiders" && $0.count == 6 && $0.helpers }
+            && nestedLoops.contains { $0.bundle == "com.coolhead-test.code" && $0.count == 5 && !$0.helpers }
+        // crashes that cannot be told apart never hide a loop: a second app of the name crashing once leaves the first's
+        // loop shown, counted whole as before (a report without a bundle ID, an Electron helper); a helper whose bundle
+        // ID is its app's own joins it; case in a bundle ID is ignored; beside a loop of its name, such crashes are a
+        // card of their own, with an ID of its own
+        let stray = crashes("Foo", bundle: "com.coolhead-test.foo", 3, every: 600, now: now)
+            + crashes("Foo", bundle: "", 2, every: 600, ago: 60, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+            + crashes("Foo", bundle: "com.coolhead-test.foo2", 1, every: 600, ago: 120, now: now)
+        let electron = crashes("Foo", bundle: "com.coolhead-test.foo", 3, every: 600, now: now)
+            + crashes("Foo Helper", bundle: "com.github.Electron.helper", 2, every: 600, ago: 60, now: now)
+            + crashes("Foo", bundle: "com.coolhead-test.foo.beta", 1, every: 600, ago: 120, now: now)
+        let ownBundle = crashes("Foo", bundle: "com.coolhead-test.a", 3, every: 600, now: now)
+            + crashes("Foo", bundle: "com.coolhead-test.a.b", 3, every: 600, ago: 60, now: now)
+            + crashes("Foo Helper", bundle: "com.coolhead-test.a.b", 2, every: 600, ago: 120, now: now)
+        let cased = crashes("Foo", bundle: "com.coolhead-test.Foo", 3, every: 600, now: now) + crashes("Foo", bundle: "com.coolhead-test.foo", 2, every: 600, ago: 60, now: now)
+        let beside = crashes("Foo", bundle: "com.coolhead-test.a", 5, every: 600, now: now)
+            + crashes("Foo", bundle: "com.coolhead-test.b", 1, every: 600, ago: 60, now: now)
+            + crashes("Foo", bundle: "", 5, every: 600, ago: 120, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+        // beside a loop of its name, fewer than 5 such crashes are not a card, nor counted with the name again; and with
+        // no loop, a name is counted as one only if they could take one of its apps to 5 (3, 3 and 1 could not)
+        let besideFew = crashes("Foo", bundle: "com.coolhead-test.a", 5, every: 600, now: now)
+            + crashes("Foo", bundle: "com.coolhead-test.b", 1, every: 600, ago: 60, now: now)
+            + crashes("Foo", bundle: "", 4, every: 600, ago: 120, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+        let tooFew = crashes("Foo", bundle: "com.coolhead-test.a", 3, every: 600, now: now)
+            + crashes("Foo", bundle: "com.coolhead-test.b", 3, every: 600, ago: 60, now: now)
+            + crashes("Foo", bundle: "", 1, every: 600, ago: 120, now: now).map { CrashLoops.Crash(app: $0.app, bundle: nil, time: $0.time) }
+        let sni = CrashLoops.loops(besideFew, now: now).map(\.count) == [5] && CrashLoops.loops(tooFew, now: now).isEmpty
+        let looseLoops = [stray, electron, ownBundle, cased].map { CrashLoops.loops($0, now: now) }
+        let besideCards = CrashLoops.cards(beside, now: now)
+        let snh = looseLoops[0].map(\.count) == [6] && looseLoops[1].map(\.count) == [6] && looseLoops[1].first?.helpers == true
+            && looseLoops[2].count == 1 && looseLoops[2].first?.bundle == "com.coolhead-test.a.b" && looseLoops[2].first?.count == 5
+            && looseLoops[3].count == 1 && looseLoops[3].first?.count == 5 && looseLoops[3].first?.bundle == "com.coolhead-test.Foo"
+            && besideCards.map(\.id).sorted() == ["crash-loop-Foo (com.coolhead-test.a)", "crash-loop-Foo (no bundle ID)"]
+            && besideCards.contains { $0.card.headline.hasPrefix("Foo crashed 5 times") }
+        // the same crashes give the same cards in the same order, whichever order they are read in
+        let sng = pair[0].map(\.id) == pair[1].map(\.id)
+        // and two loops of one name with as many crashes are put in order by bundle ID, not left to how they were grouped
+        let tiedA = CrashLoops.Loop(app: "Docker", bundle: "com.docker.docker", count: 5, first: now, last: now)
+        var tiedB = tiedA; tiedB.bundle = "com.other.docker"
+        let sngTie = CrashLoops.before(tiedB, tiedA) && !CrashLoops.before(tiedA, tiedB)
+        review.append(("crash-loop-same-name", sna && snb && snc && snd && sne && snf && sng && sngTie && snh && sni,
+                       "two Dockers: \(pair.first?.map(\.card.headline) ?? []); Chrome and a lookalike: \(helped.map { "\($0.shown) \($0.count)" }); "
+                       + "with a helper of neither: \(withHelper.map { "\($0.shown) \($0.count)" }); without a bundle ID: \(joined.map { "\($0.shown) \($0.count)" }); "
+                       + "3 each: \(CrashLoops.loops(dockers, now: now).count) loops; Code and Code Insiders: \(nestedLoops.map { "\($0.shown) \($0.count)" }); order \(pair.map { $0.map(\.id) }); not told apart: \(looseLoops.map { $0.map { "\($0.shown) \($0.count)" } }), beside a loop: \(besideCards.map(\.id)); 4 beside a loop: \(CrashLoops.loops(besideFew, now: now).map(\.count)); 3, 3, and 1: \(CrashLoops.loops(tooFew, now: now).map(\.count))"))
 
         // a run whose latest crash is exactly the line old still needs a look
         let atLine = CrashLoops.cards(crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter, now: now), now: now).first

@@ -1,0 +1,1 @@
+- Two different apps with the same name are no longer counted as one when they crash. Each is counted on its own, so 3 crashes of each is not a loop, and when both crash in a loop, each card's title names the app's bundle ID: "Docker (com.docker.docker) crashed 5 times starting at 11:03pm, the latest at 11:43pm." An app that crashes alone keeps its plain name.
