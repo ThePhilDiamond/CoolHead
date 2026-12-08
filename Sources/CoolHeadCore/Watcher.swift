@@ -8,10 +8,10 @@ import Observation
 extension Watcher {
     /// A busy process's card with its Nerdy stuff from its slots, as the panel shows it: made here for the watcher and
     /// the selftest alike, so the check runs the app's own code (verbose mode's key readings come from these slots).
-    static func busyCard(_ e: Evidence, pid: pid_t, card c: Card, busySince: Date?, now: Date, alsoBusy: [(String, Double)],
+    static func busyCard(_ e: Evidence, pid: pid_t, card c: Card, busySince: Date?, asleep: TimeInterval = 0, now: Date, alsoBusy: [(String, Double)],
                          log: [LogEntry], origin: NerdyStuff.Origin? = nil) -> LiveCard {
         var lc = LiveCard(id: "\(pid)-\(c.state.rawValue)", pid: pid, start: e.start, card: c, details: [])
-        lc.nerdy = NerdyStuff.busy(e, card: c, busySince: busySince, now: now, alsoBusy: alsoBusy, log: log, key: "pid-\(pid)", origin: origin)
+        lc.nerdy = NerdyStuff.busy(e, card: c, busySince: busySince, asleep: asleep, now: now, alsoBusy: alsoBusy, log: log, key: "pid-\(pid)", origin: origin)
         return lc
     }
 
@@ -421,6 +421,8 @@ public final class Watcher {
     @ObservationIgnored var tracks: [pid_t: Track] = [:]
     /// How long the Mac has slept, for ending busy stretches (see BusyBreak), and the sleep-counting clock at the last tick.
     @ObservationIgnored private var busyBreak = BusyBreak()
+    /// When the last sleep long enough to end a macOS service's stretch ended: its stuck count starts no earlier.
+    @ObservationIgnored private(set) var lastBreak = Date.distantPast
     @ObservationIgnored private var lastContinuous: UInt64?
     /// When the last sample was taken, in the Mac's awake time: like the CPU time it divides, it stops while the Mac
     /// sleeps, so a rate after waking isn't spread over the whole sleep, and it never goes back, so a change of the
@@ -470,7 +472,11 @@ public final class Watcher {
         var written: UInt64
         var cores = 0.0            // smoothed cores in use
         var lastWritten: UInt64 = 0
-        var busySince: Date?
+        var busySince: Date? { didSet { if busySince == nil { asleep = 0 } } }
+        /// How long the Mac slept during this stretch, and when the stretch would have begun without it: what cards
+        /// count "busy for" from, so time asleep is never counted as work.
+        var asleep: TimeInterval = 0
+        var awakeSince: Date? { busySince?.addingTimeInterval(asleep) }
         var footprint: UInt64 = 0
         var gpuTime: UInt64? = nil  // graphics-chip nanoseconds at the last tick
         var gpu = 0.0              // smoothed share of the graphics chip, 0 to 1
@@ -1614,21 +1620,31 @@ public final class Watcher {
     // MARK: - Sampling
 
     /// `continuous` counts time asleep and `awake` (seconds since the last tick) doesn't, so the difference is sleep.
-    /// After a long one, nothing has been busy "without a break": each stretch starts again, here and in BackgroundWork.
-    func noteSleep(continuous: UInt64, awake: TimeInterval, defaults: UserDefaults) {
+    /// It is left out of every busy stretch; after over an hour of it, macOS's own services start their stuck count again
+    /// (see BusyBreak and BackgroundWork).
+    func noteSleep(continuous: UInt64, awake: TimeInterval, now: Date, defaults: UserDefaults) {
         defer { lastContinuous = continuous }
-        guard let last = lastContinuous,
-              busyBreak.add(elapsed: Double(continuous &- last) / 1_000_000_000, awake: awake) else { return }
-        for pid in Array(tracks.keys) { tracks[pid]?.busySince = nil }
-        BackgroundWork.forget(defaults)
+        guard let last = lastContinuous else { return }
+        let elapsed = Double(continuous &- last) / 1_000_000_000
+        let asleep = BusyBreak.asleep(elapsed: elapsed, awake: awake)
+        if asleep > 0 {
+            for pid in Array(tracks.keys) where tracks[pid]?.busySince != nil { tracks[pid]?.asleep += asleep }
+        }
+        if busyBreak.add(elapsed: elapsed, awake: awake) {
+            lastBreak = now
+            BackgroundWork.forget(defaults)
+        }
     }
+
+    /// The start a macOS service's stuck count may use: its stretch without the sleep, and nothing before a long one.
+    func stuckSince(_ tr: Track) -> Date? { tr.awakeSince.map { max($0, lastBreak) } }
 
     private func tick() {
         let now = Date()
         let ticked = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         let dt = lastTick.map { Double(ticked &- $0) / 1_000_000_000 } ?? 0
         lastTick = ticked
-        noteSleep(continuous: clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW), awake: dt, defaults: .standard)
+        noteSleep(continuous: clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW), awake: dt, now: now, defaults: .standard)
         ChipLoad.shared.sample(now: now)            // the chip's load: read here only, and shown by the dial from MacState
         let me = getpid()
         var seen = Set<pid_t>()
@@ -1780,7 +1796,7 @@ public final class Watcher {
         let warm = state.thermal != "nominal"
         // suspects: using half a core or half the graphics chip, for over a minute
         let busy = tracks.filter { $0.key != me && ($0.value.cores >= 0.5 || $0.value.gpu >= GPU.busyShare)
-                && now.timeIntervalSince($0.value.busySince ?? now) >= Watcher.busyMinute }
+                && now.timeIntervalSince($0.value.awakeSince ?? now) >= Watcher.busyMinute }
             .sorted { max($0.value.cores, $0.value.gpu) > max($1.value.cores, $1.value.gpu) }.prefix(5)
         var live: [LiveCard] = []
         let gathered = busy.compactMap { pid, tr in
@@ -1826,10 +1842,10 @@ public final class Watcher {
             let programs = ([(pid, e.path)] + e.ancestors.map { ($0.pid, $0.path) })
                 .prefix { NSRunningApplication(processIdentifier: $0.0)?.activationPolicy != .regular }.compactMap(\.1)
             let agent = e.mine ? BackgroundAgents.owner(of: Array(programs)) : nil
-            let disguise = Disguise.find(e), bg = background(e, tr.busySince, state, now)
+            let disguise = Disguise.find(e), bg = background(e, stuckSince(tr), state, now)
             let apps = AppBuild.facts(e, isWindowServer: Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == "windowserver")
             func make(_ busy: BusyWith?) -> Card {
-                Card.make(e, now: now, busySince: tr.busySince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
+                Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
                           syncFeed: feed, agent: agent, backupFeed: backup, disguise: disguise, background: bg, apps: apps, busyWith: busy)
             }
             var c = make(nil)
@@ -1856,7 +1872,7 @@ public final class Watcher {
             // all of them, so the line for the rest counts every one (the list shows five)
             let others = tracks.filter { $0.key != pid && $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
                 .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
-            var lc = Watcher.busyCard(e, pid: pid, card: c, busySince: tr.busySince, now: now, alsoBusy: others, log: activity,
+            var lc = Watcher.busyCard(e, pid: pid, card: c, busySince: tr.busySince, asleep: tr.asleep, now: now, alsoBusy: others, log: activity,
                                       origin: Origins.read(e))
             lc.recordID = cardRecord.id(e, kind: CardRecord.busyKind(e))
             lc.pauseGroup = pauseGroup
@@ -1868,10 +1884,10 @@ public final class Watcher {
                 || c.fixes.contains { $0.kind == .pauseJob }                  // draining the battery counts too
             lc.trustKey = Trust.key(e)
             lc.trustName = e.browserPart != nil ? (e.app ?? Card.subject(e)) : Card.subject(e)   // trusting a tab trusts the browser
-            Watcher.applyTrust(&lc, thermal: state.thermal, busyFor: now.timeIntervalSince(tr.busySince ?? now))
+            Watcher.applyTrust(&lc, thermal: state.thermal, busyFor: now.timeIntervalSince(tr.awakeSince ?? now))
             if let pr = Proc.schedulingPriority(pid), pr > 4 { lastPriority[pid] = pr }
             if c.fixes.contains(where: { $0.kind == .share }) {
-                lc.report = (CaseReport.title(e, card: c), CaseReport.make(e, card: c, mac: state, busySince: tr.busySince, now: now))
+                lc.report = (CaseReport.title(e, card: c), CaseReport.make(e, card: c, mac: state, busySince: tr.awakeSince, now: now))
             }
             live.append(lc)
         }
@@ -1883,7 +1899,7 @@ public final class Watcher {
         live += macCards(state, now: now, explained: explained)
         if Watcher.env["COOLHEAD_DEBUG"] != nil {
             let top = tracks.sorted { $0.value.cores > $1.value.cores }.prefix(3)
-                .map { "\($0.key):\(String(format: "%.2f", $0.value.cores)) gpu \(String(format: "%.2f", $0.value.gpu)) since \($0.value.busySince.map { Int(now.timeIntervalSince($0)) } ?? -1)s" }
+                .map { "\($0.key):\(String(format: "%.2f", $0.value.cores)) gpu \(String(format: "%.2f", $0.value.gpu)) since \($0.value.awakeSince.map { Int(now.timeIntervalSince($0)) } ?? -1)s" }
             FileHandle.standardError.write("t+\(Int(ProcessInfo.processInfo.systemUptime - Watcher.launchUptime))s tick full=\(reason ?? "") busy=\(busy.count) cards=\(live.map { $0.card.headline.prefix(50) }) top=\(top)\n".data(using: .utf8)!)
         }
 

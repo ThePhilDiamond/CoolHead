@@ -129,7 +129,7 @@ public enum BackgroundWork {
     public static let breakEnds: TimeInterval = 3600
 
     /// Notes that a macOS service is busy now, and says whether it is stuck. A record counts only if the service was seen
-    /// busy within the last hour. One from an earlier boot counts only if it was busy within the hour before this boot and
+    /// busy within the last hour, or if its stretch (busySince) was already under way when it last was. One from an earlier boot counts only if it was busy within the hour before this boot and
     /// again within the hour after it: it carried on until the restart and started again after it.
     public static func note(_ name: String, busySince: Date, now: Date, boot: Date, records: inout [String: Record]) -> Stuck? {
         var since = busySince, restarted = false
@@ -138,7 +138,7 @@ public enum BackgroundWork {
                 if r.last >= boot.addingTimeInterval(-breakEnds), busySince <= boot.addingTimeInterval(breakEnds) {
                     since = min(r.since, busySince); restarted = true
                 }
-            } else if now.timeIntervalSince(r.last) <= breakEnds {
+            } else if now.timeIntervalSince(r.last) <= breakEnds || busySince <= r.last {
                 since = min(r.since, busySince); restarted = r.restarted
             }
         }

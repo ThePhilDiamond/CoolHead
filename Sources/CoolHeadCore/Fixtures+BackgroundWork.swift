@@ -99,9 +99,10 @@ extension Fixture {
             return BackgroundWork.note("dasd", busySince: now.addingTimeInterval(-timed), now: now, boot: longUp, records: &r)
         }
         let carriedOn = quietFor(3600), broken = quietFor(3601), quietDay = quietFor(day)
+        // unseen for two hours (the sixth busiest, say) but timed all along: nothing broke
         let timedItself = quietFor(2 * 3600, timed: 25 * 3600)
         let r4a = carriedOn?.since == now.addingTimeInterval(-2 * day) && broken == nil && quietDay == nil
-            && timedItself?.since == now.addingTimeInterval(-25 * 3600)
+            && timedItself?.since == now.addingTimeInterval(-2 * day)
         review.append(("background-stuck-break", r4a, "quiet an hour \(String(describing: carriedOn)); a second more \(String(describing: broken)); a day \(String(describing: quietDay)); timed itself \(String(describing: timedItself))"))
         let restart = now.addingTimeInterval(-2 * day)
         func resumed(_ wait: TimeInterval) -> BackgroundWork.Stuck? {
@@ -125,20 +126,39 @@ extension Fixture {
         let r4b = one == [true] && short == [false] && !awakeOnly.contains(true) && darkRight && used == [false, false, false] && glanced == [false, false, true]
         review.append(("busy-break-sleep", r4b, "61 min \(one); 59 \(short); brief wakes \(dark); used between \(used); glanced at \(glanced)"))
 
-        // and the watcher then starts every stretch again and forgets the services' records
+        // the watcher leaves sleep out of every busy stretch, short or long; only a long one drops the services' records
+        // and moves their stuck count's start; a stretch that ends forgets its sleep
         let suite = "coolhead-selftest-busy-break"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set(Data([1]), forKey: BackgroundWork.recordsKey)
         let w = Watcher.blank()
-        w.tracks[1] = Watcher.Track(cpu: 0, written: 0, cores: 1, busySince: now.addingTimeInterval(-day))
+        let began = now.addingTimeInterval(-30 * 3600)
+        w.tracks[1] = Watcher.Track(cpu: 0, written: 0, cores: 1, busySince: began)
+        w.tracks[2] = Watcher.Track(cpu: 0, written: 0)
         let ns: UInt64 = 1_000_000_000
-        w.noteSleep(continuous: 100 * ns, awake: 5, defaults: defaults)
-        w.noteSleep(continuous: 105 * ns, awake: 5, defaults: defaults)
-        let kept5 = w.tracks[1]?.busySince != nil && defaults.data(forKey: BackgroundWork.recordsKey) != nil
-        w.noteSleep(continuous: (110 + 2 * 3600) * ns, awake: 5, defaults: defaults)
-        let ended = w.tracks[1]?.busySince == nil && w.tracks[1]?.cores == 1 && defaults.data(forKey: BackgroundWork.recordsKey) == nil
+        w.noteSleep(continuous: 100 * ns, awake: 5, now: now, defaults: defaults)
+        w.noteSleep(continuous: 107 * ns, awake: 5, now: now, defaults: defaults)
+        let awakeKept = w.tracks[1]?.awakeSince == began
+        w.noteSleep(continuous: 712 * ns, awake: 5, now: now, defaults: defaults)
+        let nap = w.tracks[1]?.awakeSince == began.addingTimeInterval(600) && w.tracks[2]?.asleep == 0
+            && defaults.data(forKey: BackgroundWork.recordsKey) != nil && w.stuckSince(w.tracks[1]!) == began.addingTimeInterval(600)
+        w.noteSleep(continuous: (717 + 7200) * ns, awake: 5, now: now, defaults: defaults)
+        let night = w.tracks[1]?.busySince == began && w.tracks[1]?.awakeSince == began.addingTimeInterval(7800)
+            && defaults.data(forKey: BackgroundWork.recordsKey) == nil && w.stuckSince(w.tracks[1]!) == now
+        w.tracks[1]?.busySince = nil
+        let forgotten = w.tracks[1]?.asleep == 0
         defaults.removePersistentDomain(forName: suite)
-        review.append(("busy-break-watcher", kept5 && ended, "awake: kept \(kept5); after two hours asleep: ended \(ended)"))
+        review.append(("busy-break-watcher", awakeKept && nap && night && forgotten,
+                       "awake \(awakeKept); a nap \(nap); a night \(night); ended stretch \(forgotten)"))
+
+        // Nerdy stuff keeps the real start and says what it left out
+        let service = macOSProcess("dasd", dasdPath, start: now.addingTimeInterval(-3 * day))
+        let busyLine = { (asleep: TimeInterval) in
+            NerdyStuff.busy(service, card: Card.make(service, now: now), busySince: now.addingTimeInterval(-3 * 3600), asleep: asleep, now: now)
+                .saw.first { $0.name == "Busy since" }?.value ?? ""
+        }
+        let plain = busyLine(0), withSleep = busyLine(2 * 3600)
+        review.append(("busy-break-nerdy", plain.hasSuffix(", 3 hours") && withSleep.hasSuffix(", 1 hour, not counting 2 hours asleep"), plain + " | " + withSleep))
 
         // the stuck cards: a restart first; after a restart, a macOS update or telling Apple (never an action on macOS's own
         // processes); not for work expected after a recent update; not for anything outside macOS's folders, or a script one of
