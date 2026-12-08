@@ -6,7 +6,7 @@ enum CatalogueCard: ProcessCard {
     static let name = "a program we know by name"
     static let id = "catalogue"
     static let kind = CardKind.explanation
-    static let rule = "Catalogue.swift: macOS's own processes, what each does and how long it usually takes"
+    static let rule = "Catalogue.swift: macOS's own processes, what each does and how long it usually takes, or how long it works at a time"
     static func confidence(_ s: Situation) -> Confidence { .named("we know this program and what usually helps it") }
     static let samples = ["spotlight-normal", "spotlight-long", "kernel-task-long", "docker-vm", "windowserver-old-electron", "time-machine-build"]
 
@@ -15,13 +15,16 @@ enum CatalogueCard: ProcessCard {
         let e = s.e
         guard let k = Pattern.match(name: e.name, path: e.path, pid: e.pid) else { return c }
         let updated = k.afterUpdate ? s.background?.update : nil
-        let long = updated == nil && s.busyFor > k.usualHours * 3600 && s.busyFor >= 20 * 60
+        let long = isLong(s, k, updated: updated)
         if let feed = k.id == "time-machine" && s.active ? s.backupFeed : nil {
             c.diagnosis = Diagnosis(saw: "Time Machine keeps copying \(feed.name), the build folder \(feed.who) writes, which changes every time it builds")
             c.optionFacts["backup"] = OptionFacts(helps: "stops Time Machine copying \(feed.name) again and again", undo: .anyTime,
                                                   stakes: .protected("it's build output, which a build makes again"))
         } else if long {
-            c.diagnosis = Diagnosis(saw: "it is still busy after \(Fmt.duration(s.busyFor)), longer than the \(Fmt.duration(k.usualHours * 3600)) it usually takes")
+            // work that goes on while something uses it has no usual length, only a usual stretch (Pattern.stretch)
+            c.diagnosis = Diagnosis(saw: k.stretch == nil
+                ? "it is still busy after \(Fmt.duration(s.busyFor)), longer than the \(Fmt.duration(k.usualHours * 3600)) it usually takes"
+                : "it is still working after \(Fmt.duration(s.busyFor)) without a break, longer than it usually works at a time")
         } else {
             c.diagnosis = Diagnosis(saw: k.doing + (updated != nil ? ", which is normal after an update" : ", which is normal"))
         }
@@ -50,6 +53,15 @@ enum CatalogueCard: ProcessCard {
         return c
     }
 
+    /// Busy longer than the entry usually takes, or for work that goes on while something uses it (Pattern.stretch),
+    /// longer than it usually works at a time. Never after a macOS update (BackgroundWork), never while it is quiet (a
+    /// card that says it is not busy now can't say it is still busy), and for ongoing work only when the watcher measured
+    /// the stretch (busySince): without it, the time since the process started says nothing about a stretch without a break.
+    static func isLong(_ s: Situation, _ k: Pattern, updated: BackgroundWork.Update?) -> Bool {
+        updated == nil && s.active && (k.stretch == nil || s.busySince != nil)
+            && s.busyFor > k.usualHours * 3600 && s.busyFor >= 20 * 60
+    }
+
     /// Time Machine's own Skip This Backup, as steps: Cool Head never stops a backup itself. Time Machine copies what
     /// this backup would have at its next one, so nothing is lost; the menu item's name and Control Center's Show in
     /// Menu Bar are macOS's own words (TimeMachine.menu and ControlCenterSettings.appex, macOS 26).
@@ -62,13 +74,14 @@ enum CatalogueCard: ProcessCard {
         guard let k = Pattern.match(name: e.name, path: e.path, pid: e.pid), e.progress == nil else { return nil }
         // after a macOS update, indexing and analysis are expected for hours to days (see BackgroundWork)
         let updated = k.afterUpdate ? s.background?.update : nil
-        let long = updated == nil && s.busyFor > k.usualHours * 3600 && s.busyFor >= 20 * 60
+        let long = isLong(s, k, updated: updated)
         // its busy threads at background priority: on the efficiency cores, little heat whatever % CPU says
         let cool = s.active && s.background?.cool == true ? "It runs at low priority, so it makes little heat." : nil
         // Time Machine copying a build's output: the build folder is the cause to fix (see BackupExclusions)
         let feed = k.id == "time-machine" && s.active ? s.backupFeed : nil
         let evidence: [String] = long
-            ? ["It started \(Fmt.duration(s.busyFor)) ago, and it usually takes less than \(Fmt.duration(k.usualHours * 3600))."]
+            ? k.stretch.map { ["It is still \($0.working) after \(Fmt.duration(s.busyFor)) without a break.", $0.works] }
+                ?? ["It started \(Fmt.duration(s.busyFor)) ago, and it usually takes less than \(Fmt.duration(k.usualHours * 3600))."]
             : updated.map { ["You updated to macOS \($0.version) \(BackgroundWork.ago($0.date, now: s.now)).", "Work like this usually continues for hours or days after an update."] }
                 ?? [k.usually + (k.endsOnItsOwn ? " It stops on its own." : "")]
         var fixes: [Fix] = feed.map { [$0.fix(recommended: true)] } ?? []
