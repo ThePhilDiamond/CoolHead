@@ -17,8 +17,10 @@ public struct Pattern {
     /// When this is expected: "after a macOS update or when many files change".
     /// When it's normal, as a full sentence, written by hand.
     public let usually: String
-    /// Busy longer than this, it is worth a look.
-    public let usualHours: Double
+    /// Busy longer than this, it is worth a look. Nil for work with no set time (a screen being drawn, a virtual
+    /// machine): its catalogue card never says it is longer than usual, and Nerdy stuff says there is no set time. macOS's
+    /// own are still called stuck after a day, like all of macOS's work (BackgroundWork.canBeStuck).
+    public let usualHours: Double?
     /// False for things that run until stopped (a virtual machine), so the card doesn't promise an end.
     public var endsOnItsOwn = true
     /// What to do when it has gone on longer than usual.
@@ -95,7 +97,7 @@ extension Pattern {
                 source: "Apple: If kernel_task is using a large percentage of your Mac CPU"),
         Pattern(id: "windowserver", names: ["WindowServer"], symptoms: [.heat, .battery],
                 doing: "macOS is drawing the screen", usually: "It works harder with external displays, screen recording, or many windows open.",
-                usualHours: 1000, endsOnItsOwn: false, source: "Test: CPU rises with a second display or a screen recording running"),
+                usualHours: nil, endsOnItsOwn: false, source: "Test: CPU rises with a second display or a screen recording running"),
         Pattern(id: "time-machine", names: ["backupd", "backupd-helper"], symptoms: [.heat, .slow],
                 doing: "Time Machine is backing up", usually: "A backup can take a while after many files change, and it stops on its own.", usualHours: 3, endsOnItsOwn: false,
                 source: "Apple: Back up your Mac with Time Machine"),
@@ -138,7 +140,7 @@ extension Pattern {
         // no containers have run for 5 minutes. The entry had said the machine keeps running after they stop.
         Pattern(id: "docker-vm", pathContains: ["Docker.app/Contents/", "com.docker."], symptoms: [.heat, .battery, .memory],
                 doing: "Docker's virtual machine is running", usually: "It runs while your containers do, and for 5 minutes after the last one stops.",
-                usualHours: 1000, whenLong: "Quit Docker if no containers are running",
+                usualHours: nil, whenLong: "Quit Docker if no containers are running",
                 risk: "This stops every container.",
                 source: "Docker Desktop documentation: Resource Saver mode (on by default; stops the virtual machine 5 minutes after the last container stops)",
                 checked: true, quitLosesWork: true),

@@ -92,7 +92,8 @@ extension Fixture {
         review.append(("background-stuck-across-restart", r4, "fresh \(String(describing: fresh)); a day \(String(describing: day1)); carried over a restart \(String(describing: carried)); quiet before the restart \(String(describing: quietBefore))"))
 
         // the stuck cards: a restart first; after a restart, a macOS update or telling Apple (never an action on macOS's own
-        // processes); not for work expected after a recent update; not for anything outside macOS's folders
+        // processes); not for work expected after a recent update; not for anything outside macOS's folders, or a script one of
+        // macOS's interpreters runs (the interpreter with no script is called stuck, so the script is what spares it)
         let dasd = macOSProcess("dasd", dasdPath, start: now.addingTimeInterval(-3 * day))
         let stuck = BackgroundWork.Stuck(since: now.addingTimeInterval(-30 * 3600), afterRestart: false)
         let stuckRestart = BackgroundWork.Stuck(since: now.addingTimeInterval(-3 * day), afterRestart: true)
@@ -100,6 +101,9 @@ extension Fixture {
         let second = Card.make(dasd, now: now, busySince: now.addingTimeInterval(-3600), background: .init(stuck: stuckRestart))
         let spotlightUpdating = Card.make(mds, now: now, busySince: now.addingTimeInterval(-30 * 3600), background: .init(update: update, stuck: stuck))
         let notMacOS = BackgroundWork.stuckCard(catalogueProcess("dasd", "/Users/x/dasd", start: now, cores: 1), .init(stuck: stuck), now: now)
+        let python = { (args: [String]) in Evidence.sample(name: "python3", path: "/usr/bin/python3", args: args, start: now, cores: 1) }
+        let script = BackgroundWork.stuckCard(python(["python3", "export.py"]), .init(stuck: stuck), now: now)
+        let interpreter = BackgroundWork.stuckCard(python(["python3"]), .init(stuck: stuck), now: now)
         let words = { (c: Card) in (c.headline + " " + c.explanation).split(separator: " ").count }
         let r5 = first.headline == "dasd is still busy after more than a day. It is probably stuck." && first.recommended?.id == "restart"
             && second.headline == "dasd is still busy after 3 days and a restart. It is stuck." && second.recommended?.id == "update"
@@ -107,6 +111,7 @@ extension Fixture {
             && ![first, second].contains { c in c.fixes.contains { $0.interrupts } }
             && [first, second].allSatisfy { words($0) <= 45 } && second.explanation.contains("Cool Head does not know the cause")
             && spotlightUpdating.headline.contains("This is normal after an update") && notMacOS == nil
+            && script == nil && interpreter != nil
         review.append(("background-stuck-card", r5, first.headline + " / " + second.headline + " " + second.explanation))
 
         // on this Mac, for real: a busy loop of Cool Head's own, run at background priority with taskpolicy, reads as

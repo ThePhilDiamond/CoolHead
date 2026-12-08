@@ -529,7 +529,7 @@ extension Fixture {
             let e = catalogueProcess(name, path, mine: false, start: now.addingTimeInterval(-48 * 3600), cores: 1)
             guard Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == k.id else { unmatched.append(k.id); continue }
             varied.append(("catalogue \(k.id) calm", Card.make(e, now: now, busySince: now.addingTimeInterval(-300))))
-            varied.append(("catalogue \(k.id) long", Card.make(e, now: now, busySince: now.addingTimeInterval(-min(k.usualHours * 2, 20) * 3600))))
+            varied.append(("catalogue \(k.id) long", Card.make(e, now: now, busySince: now.addingTimeInterval(-min(k.usualHours.map { $0 * 2 } ?? 20, 20) * 3600))))
         }
         for x in catalogueExamples(now) where unmatched.contains(x.id) {
             unmatched.removeAll { $0 == x.id }
