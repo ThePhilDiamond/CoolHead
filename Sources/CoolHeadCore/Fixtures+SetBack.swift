@@ -318,6 +318,32 @@ extension Fixture {
             return (kept, "rule removed over a line of its own: \(line)")
         }
 
+        // a rule that has gone without being removed from the panel (its record cleared elsewhere) is reached by the next sample
+        check("set-back-front-then-rule-gone") { top, go in
+            let w = watcher(), path = "/Applications/coolhead-test-set-back.app", key = Trust.key(appPath: path)
+            _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
+            guard let s = go() else { return none }
+            w.frontChanged(path)
+            let front = full(top) && slow(s.child) && slow(s.deep)
+            CoolerRules.remove(key)
+            w.applyRules([], Date())
+            return (front && full(s.child) && full(s.deep), "in front, only the app \(front); rule gone, then a sample: \(told(top, s))")
+        }
+
+        // the timer itself: the watcher's own hook sets back again on the main thread, with no sample
+        check("set-back-timer-fires") { top, go in
+            let w = watcher()
+            w.secondSettingDelay = 0.05
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go(), let start = Proc.bsd(top)?.start.timeIntervalSince1970 else { return none }
+            guard Thread.isMainThread else { return (false, "the selftest is not on the main thread, where the timer runs") }
+            _ = w.toolsStore.setBack([top: start], set: { p, on in p == s.deep ? true : w.setBackground(p, on) }, leave: [])
+            let dropped = slow(s.deep)
+            let until = Date().addingTimeInterval(10)
+            while w.toolsStore.settingBackAgain && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            return (dropped && full(s.deep), "dropped \(dropped), then \(pri(s.deep)) with no sample")
+        }
+
         // the second setting back is done by a timer, not only by a sample: told when something waits, and the watcher
         // does it
         check("set-back-again-by-timer") { top, go in

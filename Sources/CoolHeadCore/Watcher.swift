@@ -1094,13 +1094,14 @@ public final class Watcher {
 
     /// What a release set back is set back once more 1.5 seconds on (macOS drops a change made while a program is
     /// starting), on the main thread, where the lines are kept; a sample does it too if this hasn't.
+    var secondSettingDelay: TimeInterval = 1.5
     private func wireSecondSetting() {
         toolsStore.needsAgain = { [weak self] in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self?.finishSettingBack() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (self?.secondSettingDelay ?? 1.5)) { self?.finishSettingBack() }
         }
     }
     func finishSettingBack() {
-        toolsStore.setBackAgain(set: { setBackground($0, $1) }, heldElsewhere: heldElsewhere, after: 1)
+        toolsStore.setBackAgain(set: { setBackground($0, $1) }, heldElsewhere: heldElsewhere, after: secondSettingDelay * 0.66)
     }
 
     /// Every program held by something other than an app's tools: its own Run it cooler, or a rule (on the main thread).
