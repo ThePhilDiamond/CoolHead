@@ -54,8 +54,8 @@ test('the list is the same width, closed or open, scrolling or not, and its marg
     assert.ok(Math.max(...w) - Math.min(...w) < 0.5, `width changed at ${height}px: ${[...new Set(w)]}`);
   }
   for (const x of r) {
-    assert.ok(Math.abs(x.left - 16) < 1.5, `left margin ${x.left} (${where(x)})`);
-    assert.ok(Math.abs(x.rightMargin - 16) < 1.5, `right margin ${x.rightMargin} (${where(x)})`);
+    assert.ok(Math.abs(x.left - 16) < 0.5, `left margin ${x.left} (${where(x)})`);
+    assert.ok(Math.abs(x.rightMargin - 16) < 0.5, `right margin ${x.rightMargin} (${where(x)})`);
     // the middle's own width less its inside is the bar's room on each side (both edges reserve it, scrolling or not)
     assert.equal(2 * parseFloat(x.cssSbw), x.sbw, `the measured bar width is not the real one (${where(x)})`);
   }

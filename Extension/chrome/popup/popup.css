@@ -69,7 +69,7 @@ svg { flex: none; }
 .flake { width: 40px; height: 44px; color: var(--text); }
 .flake .drip { fill: var(--drip); stroke: none; }
 
-.middle { padding: 14px max(6px, calc(16px - var(--sbw, 0px))) 16px; display: flex; flex-direction: column; gap: 12px; }
+.middle { padding: 14px max(0px, calc(16px - var(--sbw, 0px))) 16px; display: flex; flex-direction: column; gap: 12px; }
 .middle > * { flex-shrink: 0; }
 .lede { color: var(--muted); margin: 0; }
 .lede.strong { color: var(--text); }

@@ -4,7 +4,7 @@
 // screen are in merge-layout.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { H, root, key, click, flush } from './popup-harness.mjs';
+import { H, root, say, key, click, flush } from './popup-harness.mjs';
 
 const { buildView } = await import('../src/logic/view.js');
 const { LOCAL_DEFAULTS, SESSION_DEFAULTS } = await import('../src/store.js');
@@ -44,7 +44,7 @@ test('the row says expanded and names what it controls; closed it says collapsed
 test('open, closed, open again: the same place each time, focus into the choice and back on the row', async () => {
   for (let n = 0; n < 2; n++) {
     await click('merge');
-    assert.equal(focused(), 'merge-cancel', 'focus in the choice');
+    assert.equal(focused(), 'merge-2', 'focus on the first window\'s Merge here, in view and first in Tab order');
     const list = siblings(byId('merge-card'));
     assert.equal(list[list.indexOf(byId('merge-card')) - 1], key('merge'));
     assert.equal(list[list.indexOf(byId('merge-card')) + 1], key('start'));
@@ -52,6 +52,56 @@ test('open, closed, open again: the same place each time, focus into the choice 
     assert.equal(byId('merge-card'), null);
     assert.equal(focused(), 'merge', 'focus back on the Merge row');
   }
+});
+
+test('the choice is a named group, not a landmark, and opening it is said aloud', async () => {
+  await click('merge');
+  const card = byId('merge-card');
+  assert.equal(card.tagName, 'DIV');
+  assert.equal(card.getAttribute('role'), 'group');
+  assert.equal(byId(card.getAttribute('aria-labelledby')).textContent, 'Merge another window into this one');
+  await flush(); await flush();
+  assert.match(say.textContent, /^Merge another window into this one\. Its tabs go after/);
+  await click('merge');
+});
+
+test('with no other window, focus goes to Cancel and the line says so', async () => {
+  const keep = H.view.merge;
+  H.view.merge = { others: [] };
+  await click('merge');
+  assert.equal(focused(), 'merge-cancel');
+  await flush(); await flush();
+  assert.match(say.textContent, /nothing to merge/);
+  await click('merge');
+  H.view.merge = keep;
+});
+
+test('a Merge here that fails, or is answered too late, still leaves the choice closed on the screen', async () => {
+  const reply = H.reply;
+  await click('merge');
+  H.reply = () => { throw new Error('the worker did not answer'); };
+  const before = console.error; console.error = () => {};
+  await click('merge-2');
+  console.error = before;
+  H.reply = reply;
+  assert.equal(byId('merge-card'), null, 'drawn closed');
+  assert.equal(key('merge').getAttribute('aria-expanded'), 'false');
+  await click('merge');
+  assert.ok(byId('merge-card'), 'the next press opens it');
+  await click('merge');
+});
+
+test('a window that closes while its Merge here is focused sends focus to the Merge row', async () => {
+  await click('merge');
+  assert.equal(focused(), 'merge-2');
+  const full = H.view;
+  H.view = { ...full, merge: { others: [{ id: 3, title: 'Third', n: 5 }] } };
+  H.storageChanged();
+  await new Promise((r) => setTimeout(r, 600));
+  assert.ok(!key('merge-2'), 'that window is gone from the choice');
+  assert.equal(focused(), 'merge', 'not the first button of the page');
+  await click('merge');
+  H.view = full;
 });
 
 test('Session is still its own row after the choice closes, and does not open Merge', async () => {

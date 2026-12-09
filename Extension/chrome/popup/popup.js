@@ -201,6 +201,8 @@ async function runTool(m, from) {
     root.querySelector(`[data-key="${r.undo ? 'undo' : from}"]`)?.focus({ preventScroll: true });
   } finally {
     ui.busy = false;
+    // A tool that failed, or whose result came too late to show, still closed Merge's choice: draw it closed
+    if (!ui.merge && root.querySelector('[data-key="merge-cancel"]')) draw();
   }
 }
 
@@ -227,8 +229,14 @@ const on = {
   mergeOpen() {
     ui.merge = !ui.merge;
     draw();
-    root.querySelector(`[data-key="${ui.merge ? 'merge-cancel' : 'merge'}"]`)?.focus({ preventScroll: true });
-    if (ui.merge) showMerge(root);
+    // Opened: focus goes to the first window's Merge here (Cancel when there is no other window), so Tab walks the
+    // choice in order and the focus is in view; closed: back on the Merge row. Opening is said aloud, as focus leaves the row.
+    const first = view?.merge?.others?.[0];
+    root.querySelector(`[data-key="${ui.merge ? (first ? `merge-${first.id}` : 'merge-cancel') : 'merge'}"]`)?.focus({ preventScroll: true });
+    if (ui.merge) {
+      showMerge(root);
+      announce(`${W.MERGE_TITLE}. ${first ? W.MERGE_LINE : W.MERGE_NONE}`);
+    }
   },
   merge(from) { runTool({ action: 'merge', from }, 'merge').catch(console.error); },
   // Undo, by the worker's token; offline it answers with the token again, so Undo stays offered. Focus goes back to

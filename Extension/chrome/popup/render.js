@@ -575,7 +575,7 @@ function toolSaid(ui, on) {
 // It sits in the tools list, directly under the Merge row (the .lcard's own divider lines frame it).
 function mergeCard(view, on) {
   const others = view.merge?.others || [];
-  return h('section', { class: 'card mergepanel', id: 'merge-card', 'aria-labelledby': 'mg-h' },
+  return h('div', { class: 'card mergepanel', id: 'merge-card', role: 'group', 'aria-labelledby': 'mg-h' },
     h('div', { class: 'head' }, h('h2', { id: 'mg-h', text: W.MERGE_TITLE })),
     h('p', { text: others.length ? W.MERGE_LINE : W.MERGE_NONE }),
     others.length ? h('ul', { class: 'sitelist' }, others.map((o) => h('li', { class: 'ext' },
@@ -840,7 +840,8 @@ export function render(root, view, ui, on) {
     const again = root.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
     // The control may be gone (a closed tab's row, an answered question): focus goes to the section it was in,
     // or the first control, never lost to the page.
-    const fallback = focusKey.match(/^(keep|sleep|close)-/) ? root.querySelector('[data-key="protected"]') : null;
+    const fallback = focusKey.match(/^(keep|sleep|close)-/) ? root.querySelector('[data-key="protected"]')
+      : focusKey.match(/^merge-(\d+|cancel)$/) ? root.querySelector('[data-key="merge"]') : null;
     // Without scrolling: focus() alone brings the control into view, which jumped the list back to the top whenever
     // the focused control was above where the person had scrolled.
     (again || fallback || root.querySelector('main button, main input'))?.focus({ preventScroll: true });
