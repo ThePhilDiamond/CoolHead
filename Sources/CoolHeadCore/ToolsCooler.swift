@@ -235,8 +235,13 @@ public final class ToolsCooler: @unchecked Sendable {
     /// priority, though it inherited the slower speed. Setting one that was never slowed changes nothing. `done`: what was
     /// set; `back`: how many of those were slow as far as can be told; `failed`: what macOS wouldn't set back. `leave`:
     /// not set, and not looked under.
-    private static func letGo(_ roots: [Int32: Double], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, leave: Set<pid_t> = [])
-        -> (done: [Int32: Double], back: Int, failed: [Int32: Double]) {
+    /// `slowedAt`: when a root was slowed (seconds since 1970), for a root whose slowing is known and unbroken. What started
+    /// under it more than a second before that can't have inherited the slower speed (whoever slowed it, it wasn't this),
+    /// so it is not set, and nor is what is under it.
+    private static func letGo(_ roots: [Int32: Double], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, leave: Set<pid_t> = [],
+                              slowedAt: [Int32: Double] = [:])
+        -> (done: [Int32: Double], back: Int, failed: [Int32: Double], skipped: Set<pid_t>) {
+        var skipped = Set<pid_t>()
         var done: [Int32: Double] = [:], failed: [Int32: Double] = [:], back = 0
         let alive = roots.filter { same($0.key, $0.value) && !leave.contains($0.key) }
         for (p, st) in alive where !heldElsewhere.contains(p) {
@@ -245,18 +250,26 @@ public final class ToolsCooler: @unchecked Sendable {
         var seen = Set(alive.keys)
         // a few looks are plenty; a limit, so a tool that never stops starting programs can't hold this up
         for _ in 0..<8 {
-            let new = descendants(of: seen, parent: parents().filter { !leave.contains($0.key) }).subtracting(seen)
+            let parent = parents()
+            let new = descendants(of: seen, parent: parent.filter { !leave.contains($0.key) }).subtracting(seen).subtracting(skipped)
             if new.isEmpty { break }
             seen.formUnion(new)
             for p in new.subtracting(heldElsewhere) {
                 guard let st = start(p) else { continue }
+                // started before the root it is under was slowed: not inherited, so not ours to set back
+                // (or under one that started before: that one isn't slowed by it, so what is under it isn't either)
+                if !slowedAt.isEmpty {
+                    var chain = [p], q = parent[p] ?? 0, hops = 0
+                    while q > 1, alive[q] == nil, hops < 64 { chain.append(q); q = parent[q] ?? 0; hops += 1 }
+                    if let at = slowedAt[q], chain.contains(where: { (start($0) ?? .infinity) < at - 1 }) { skipped.insert(p); continue }
+                }
                 let slow = (Proc.schedulingPriority(p) ?? 99) <= 4
                 if set(p, false) { done[p] = st; if slow { back += 1 } }
                 // refused (another user's program, say) counts only if it is slow
                 else if slow { failed[p] = st }
             }
         }
-        return (done, back, failed)
+        return (done, back, failed, skipped)
     }
 
     /// Under the lock.
@@ -272,11 +285,12 @@ public final class ToolsCooler: @unchecked Sendable {
     /// started, except `leave` (held slow by something else) and what those started; set back once more a moment later,
     /// as a release is (`again`, under the lowest of the roots' numbers). The roots macOS accepted, and how many programs
     /// it kept slow.
-    func setBack(_ roots: [Int32: Double], set: (pid_t, Bool) -> Bool, leave: Set<pid_t>) -> (accepted: Set<pid_t>, kept: Int) {
+    func setBack(_ roots: [Int32: Double], set: (pid_t, Bool) -> Bool, leave: Set<pid_t>, slowedAt: [Int32: Double] = [:]) -> (accepted: Set<pid_t>, kept: Int) {
         guard let first = roots.keys.min() else { return ([], 0) }
-        let r = Self.letGo(roots, set: set, heldElsewhere: [], leave: leave)
+        let r = Self.letGo(roots, set: set, heldElsewhere: [], leave: leave, slowedAt: slowedAt)
         lock.lock(); defer { lock.unlock() }
-        note(again: r.done, app: first, leave: leave)
+        // what was left alone is left alone the second time too
+        note(again: r.done, app: first, leave: leave.union(r.skipped))
         return (Set(r.done.keys).intersection(roots.keys), r.failed.count)
     }
 

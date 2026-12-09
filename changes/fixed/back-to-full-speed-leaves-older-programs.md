@@ -1,0 +1,1 @@
+- Back to full speed no longer sets back a program that started before you slowed the one above it. Such a program cannot have been slowed by Cool Head (something else, such as a command run by hand, slowed it), so it is left as it was. Before, it was set back along with everything else under the program.
