@@ -468,12 +468,10 @@ extension Fixture {
         outer.executableURL = URL(fileURLWithPath: "/bin/sh")
         outer.arguments = ["-c", "/bin/sh -c 'while [ ! -f \(go) ]; do /bin/sleep 0.1; done; /usr/bin/tail -f /dev/null & wait' & /usr/bin/tail -f /dev/null & /usr/bin/tail -f /dev/null & wait"]
         func pri(_ p: pid_t?) -> Int { p.flatMap(Proc.schedulingPriority) ?? -1 }
-        // the tail a tool starts once told to go: waited for (up to 3 seconds), never read after a fixed pause, which on a
-        // busy Mac came too soon, found nothing (or the waiting loop's sleep), and failed the check
         // a stand-in's own children once each runs its program: `tails` tails and `shells` shells (its waiting loop's sleep
         // not counted). By program, not by count: a child just forked runs the shell until it becomes a tail, so a count
-        // alone took it for the tool's shell. Waited for in the same way; what is there after 3 seconds otherwise, so the
-        // check fails with what it found
+        // alone took it for the tool's shell. Waited for, never read after a fixed pause; what is there after 3 seconds
+        // otherwise, so the check fails with what it found
         func kidsOnce(_ parent: pid_t, tails: Int, shells: Int) -> [pid_t] {
             let deadline = Date().addingTimeInterval(3)
             var kids: [pid_t] = []
@@ -485,14 +483,21 @@ extension Fixture {
             } while Date() < deadline
             return kids
         }
+        // the tail a tool starts once told to go, waited for until it also reads at background priority. macOS shows the
+        // program a slowed one starts by its own name before giving it the priority it inherits (a millisecond or two later,
+        // up to over half a second on a very busy Mac), and a slowed tool on a very busy Mac can take more than 3 seconds to start
+        // it at all; either failed these checks. A tail that never reads slowed is handed back after the 60 seconds, so the
+        // check still fails
         func laterTail(of parent: pid_t?) -> pid_t? {
             guard let parent else { return nil }
-            let deadline = Date().addingTimeInterval(3)
-            while Date() < deadline {
-                if let t = Proc.children(of: parent).first(where: { Proc.path($0) == "/usr/bin/tail" }) { return t }
+            let deadline = Date().addingTimeInterval(60)
+            var tail: pid_t?
+            repeat {
+                tail = Proc.children(of: parent).first { Proc.path($0) == "/usr/bin/tail" }
+                if (0...4).contains(pri(tail)) { break }
                 usleep(20_000)
-            }
-            return nil
+            } while Date() < deadline
+            return tail
         }
         var liveNote = "could not start the test shell", liveOK = false
         if Fixture.start(outer) {
@@ -544,8 +549,8 @@ extension Fixture {
             }
             defaults?.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(atPath: dir)
-            liveOK = r.slowed == 1 && r.of == 2 && slowedNow.0 <= 4 && slowedNow.1 <= 4 && slowedNow.2 > 4 && slowedNow.3 > 4 && slowedNow.4 > 4
-                && idleAfterSample <= 4 && back?.back == 2 && back?.failed == 0 && afterUndo.0 > 4 && afterUndo.1 <= 4 && afterUndo.2 > 4
+            liveOK = r.slowed == 1 && r.of == 2 && slowedNow.0 <= 4 && (0...4).contains(slowedNow.1) && slowedNow.2 > 4 && slowedNow.3 > 4 && slowedNow.4 > 4
+                && idleAfterSample <= 4 && back?.back == 2 && back?.failed == 0 && afterUndo.0 > 4 && (0...4).contains(afterUndo.1) && afterUndo.2 > 4
                 && saved == 1 && orphanedBefore <= 4 && orphanedAfter > 4 && orphanChildAfter > 4 && notes == ["Test quit, so the tools it started are back to full speed."]
                 && store.all.isEmpty && crashOK
             liveNote = "slowed \(r.slowed) of \(r.of); busy \(slowedNow.0), its later child \(slowedNow.1), idle \(slowedNow.2), protected \(slowedNow.3), app \(slowedNow.4); idle after it turned busy \(idleAfterSample); Speed up set \(back.map { "\($0.back), \($0.failed) kept" } ?? "nil"): busy \(afterUndo.0), held child \(afterUndo.1), idle \(afterUndo.2); after the app quit \(orphanedBefore) then \(orphanedAfter), what it started \(orphanChildAfter) (\(notes)); after a crash \(crashOK)"
