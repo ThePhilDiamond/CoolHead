@@ -15,8 +15,13 @@ extension Fixture {
 
         func pri(_ p: pid_t) -> Int { Proc.schedulingPriority(p) ?? -1 }
         func slow(_ p: pid_t) -> Bool { (0...4).contains(pri(p)) }
-        func full(_ p: pid_t) -> Bool { pri(p) > 4 }
-        func wait(_ done: () -> Bool) { for _ in 0..<100 where !done() { usleep(50_000) } }
+        // waited for, never read after a fixed pause: on a busy Mac a program shows its inherited priority late, and a
+        // slowed shell can take over 3 seconds to start anything (#228)
+        func wait(_ seconds: Double = 60, _ done: () -> Bool) {
+            let deadline = Date().addingTimeInterval(seconds)
+            while !done() && Date() < deadline { usleep(20_000) }
+        }
+        func full(_ p: pid_t) -> Bool { wait(1) { pri(p) > 4 }; return pri(p) > 4 }
         func watcher() -> Watcher { let w = Watcher(); w.toolsStore = ToolsCooler(defaults: nil); return w }
         func card(_ p: pid_t, trust: String? = nil) -> LiveCard {
             var c = LiveCard(id: "setback\(p)", pid: p, start: Proc.bsd(p)?.start,
@@ -45,7 +50,8 @@ extension Fixture {
                     return deep != nil
                 }
                 guard let child, let deep else { return nil }
-                usleep(200_000)
+                // a slowed top's children inherit it, though they may read normal for a moment
+                if slow(top) { wait { slow(child) && slow(deep) } }
                 return (child, deep)
             }
             out.append((id, ok, note))
@@ -140,6 +146,19 @@ extension Fixture {
             // no sample follows, so the second setting back is done at the quit, and nothing is said about tools
             let settled = !w.toolsStore.settingBackAgain && !w.activity.contains { $0.text.hasPrefix("Tools running cooler back") }
             return (settled && full(top) && full(s.child) && full(s.deep), "second setting back done, no tools line \(settled); \(told(top, s))")
+        }
+
+        // a change macOS dropped at the quit, on the line's own process too: its line is still listed (beforeQuit leaves it),
+        // yet the second setting back reaches it
+        check("set-back-at-quit-dropped") { top, go in
+            let w = watcher()
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go() else { return none }
+            w.beforeQuit()
+            for p in [top, s.deep] { _ = setpriority(4, id_t(p), 0x1000) }       // as if the first setting back had not held
+            let dropped = slow(top) && slow(s.deep)
+            w.toolsBackToFullSpeed(why: "Cool Head quit")
+            return (dropped && full(top) && full(s.deep), "put back to slow \(dropped); then \(told(top, s))")
         }
 
         // a quit to open again, for a line that can't be carried (no start time)

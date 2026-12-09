@@ -1120,7 +1120,9 @@ public final class Watcher {
             else if let s = t.start?.timeIntervalSince1970 ?? ToolsCooler.start(t.pid) { roots[t.pid] = s }
         }
         let leave = heldElsewhere.union(tools).union(also).subtracting(roots.keys)
-        return done.union(toolsStore.setBack(roots, set: { setBackground($0, $1) }, leave: leave))
+        let r = toolsStore.setBack(roots, set: { setBackground($0, $1) }, leave: leave)
+        if r.kept > 0 { log("Back to full speed: macOS kept \(r.kept) of the programs set back, or started by them, slow") }
+        return done.union(r.accepted)
     }
 
     /// Puts back to full speed everything a rule slowed, for one rule or (nil) for rules that no longer exist, with what
