@@ -897,7 +897,9 @@ public final class Watcher {
         if on { toolsStore.slowing(p) }
         // recorded before it is slowed (and cleared once its line is in `cooled`, or it is refused)
         if on, let s = c.start { pendingSlow[Watcher.key(c)] = .init(key: Watcher.key(c), pid: p, start: s.timeIntervalSince1970, from: .card, rule: nil, since: Date()) }
-        defer { if on { pendingSlow[Watcher.key(c)] = nil } }
+        // kept when macOS accepted it but its priority hasn't moved yet (it may move late): slow with no line is then still recorded
+        var keepPending = false
+        defer { if on && !keepPending { pendingSlow[Watcher.key(c)] = nil } }
         if on { slowingHook?(p) }
         guard setpriority(4 /* PRIO_DARWIN_PROCESS */, id_t(p), on ? 0x1000 /* PRIO_DARWIN_BG */ : 0) == 0 else {
             let why = String(cString: strerror(errno))
@@ -908,11 +910,12 @@ public final class Watcher {
         // another process, so it isn't used). macOS may take a moment to move it, so look twice.
         var pri: Int?
         let before = cooled[Watcher.key(c)]?.before ?? lastPriority[p]
-        if let first = Proc.schedulingPriority(p) {
+        if let first = readPriority(p) {
             var pri0 = first
             defer { pri = pri0 }
-            if (pri0 <= 4) != on { usleep(300_000); pri0 = Proc.schedulingPriority(p) ?? pri0 }
+            if (pri0 <= 4) != on { usleep(300_000); pri0 = readPriority(p) ?? pri0 }
             guard (pri0 <= 4) == on else {
+                keepPending = on
                 log("\(what) pressed for \(c.reportSubject): set, but its priority stayed at \(pri0)", about: c.cause)
                 return .failed("macOS accepted it, but the process's priority did not change (\(pri0))")
             }
@@ -926,8 +929,13 @@ public final class Watcher {
             return .done("Slowing \(name)\(change) to keep your Mac cool. It's still working, just more slowly. Speed it up any time from the top of this panel.")
         }
         cooled.removeValue(forKey: Watcher.key(c))
+        pendingSlow[Watcher.key(c)] = nil
         limiter.remove(Watcher.key(c))
-        setBackWithStarted([(p, c.start)])
+        // one macOS refuses is recorded again by `setBackWithStarted` and tried again at each sample
+        guard setBackWithStarted([(p, c.start)]).contains(p) else {
+            log("Back to full speed pressed for \(c.reportSubject): macOS kept it slow for now; Cool Head tries again", about: c.cause)
+            return .failed("macOS kept it slow for now; Cool Head keeps trying every few seconds")
+        }
         return .done("\(name) is back to full speed.")
     }
 
@@ -1115,6 +1123,7 @@ public final class Watcher {
     /// It never slows one on the protected list (Protected), process by process, so a rule, or a group of processes,
     /// can't slow one by mistake; full speed is always allowed.
     func setBackground(_ pid: pid_t, _ on: Bool) -> Bool {
+        if refuseSetting.contains(pid) { return false }
         if on {
             if protects(pid) != nil { return false }
             toolsStore.slowing(pid)
@@ -1146,6 +1155,12 @@ public final class Watcher {
     /// Called with the program's number just before it is slowed, once it is recorded; for the selftest, to see the record
     /// (or stop the world) at that moment.
     @ObservationIgnored var slowingHook: ((pid_t) -> Void)?
+    /// The selftest's: programs macOS "refuses" to change (`setBackground`), and the priority reader.
+    @ObservationIgnored var refuseSetting: Set<pid_t> = []
+    @ObservationIgnored var readPriority: (pid_t) -> Int? = { Proc.schedulingPriority($0) }
+    /// Ruled programs whose slowing macOS refused, by line key: not recorded again before each try, which would write the
+    /// record twice a sample. Cleared when it is slowed, or the program is gone from the samples.
+    @ObservationIgnored private var ruleRefused: Set<String> = []
 
     var hasSetBackAlone: Bool { setBackAlone.values.contains { !$0.isEmpty } }
 
@@ -1187,11 +1202,18 @@ public final class Watcher {
         let leave = skip.subtracting(roots.keys)
         let r = toolsStore.setBack(roots, set: { setBackground($0, $1) }, leave: leave)
         // dropped once set back or gone; one macOS kept slow stays recorded, to be tried again
-        if !inheritedSlow.isEmpty {
-            var left = inheritedSlow
-            for (c, st) in kids where r.accepted.contains(c) || !ToolsCooler.same(c, st) { left[c] = nil }
-            if left != inheritedSlow { inheritedSlow = left }
+        var left = inheritedSlow
+        for (c, st) in kids where r.accepted.contains(c) || !ToolsCooler.same(c, st) { left[c] = nil }
+        // one macOS refused is recorded again, with no program held above it, so the next sample tries again (and a crash
+        // before then leaves it in the record)
+        var refused = 0
+        for t in these where tools.contains(t.pid) == false {
+            guard let st = t.start?.timeIntervalSince1970 ?? roots[t.pid], !r.accepted.contains(t.pid), ToolsCooler.same(t.pid, st) else { continue }
+            if left[t.pid] == nil { left[t.pid] = Inherited(start: st, root: -1, rootStart: 0) }
+            refused += 1
         }
+        if left != inheritedSlow { inheritedSlow = left }
+        _ = refused
         if r.kept > 0 { log("Back to full speed: macOS kept \(r.kept) of the programs set back, or started by them, slow") }
         return done.union(r.accepted)
     }
@@ -1270,6 +1292,7 @@ public final class Watcher {
     func applyRules(_ ruled: [Ruled], _ now: Date) {
         lastRuled = ruled
         let running = Set(ruled.map(\.id))
+        ruleRefused.formIntersection(running)
         // a rule switched to This once ends when what was running then has all quit
         let once = onceRules.filter { !$0.value.running.isDisjoint(with: running) }
         if once.count != onceRules.count { setOnceRules(once) }
@@ -1286,13 +1309,14 @@ public final class Watcher {
             if slow, existing == nil {
                 // recorded before it is slowed, unless it would be refused (the protected list), which would write and clear
                 // it on every sample
-                if protects(r.pid) == nil {
+                if protects(r.pid) == nil && !ruleRefused.contains(r.id) {
                     pendingSlow[r.id] = .init(key: r.id, pid: r.pid, start: r.start.timeIntervalSince1970,
                                               from: onceRules[r.key] != nil ? .once : .rule, rule: r.key, since: now)
                 }
                 defer { pendingSlow[r.id] = nil }
                 slowingHook?(r.pid)
-                guard setBackground(r.pid, true) else { continue }
+                guard setBackground(r.pid, true) else { ruleRefused.insert(r.id); continue }
+                ruleRefused.remove(r.id)
                 setBackAlone[r.key]?[r.pid] = nil
                 cooled[r.id] = CooledItem(key: r.id, pid: r.pid, start: r.start, name: rules[r.key] ?? "It", reportSubject: "something on Always cooler",
                                           since: now, before: nil, after: nil, rule: r.key, trustKey: r.key)
@@ -1542,7 +1566,7 @@ public final class Watcher {
         // a stored rule's lines stay slow, and what started under them; everything else was set back just above
         let now = slowedNow()
         let ruleRoots = Set(now.filter { $0.from == .rule }.map(\.pid))
-        saveSlowed(now.filter { $0.from == .rule || ($0.from == .child && $0.root.map(ruleRoots.contains) == true) })
+        saveSlowed(now.filter { $0.from == .rule || ($0.from == .child && ($0.root == -1 || $0.root.map(ruleRoots.contains) == true)) })
         if !cards.isEmpty || !once.isEmpty || !onceRules.isEmpty || !spedUp.isEmpty {
             log("Quit, not to open again, so nothing is carried: \(freed) of \(cards.count + once.count) set back to full speed (\(cards.count) set from cards, \(once.count) slowed by This once)")
         }
@@ -1713,6 +1737,7 @@ public final class Watcher {
         enum Why { case card, once, ruleGone, ruleFront, ruleProtected, liftedGone, orphan }
         slowedHeld = true
         let (record, unread, readable) = SlowedRecord.load()
+        if !readable || unread > 0 { SlowedRecord.keepUnread() }
         if !readable {
             log("At background priority when Cool Head last ended: its record could not be read, so what it had slowed was left as it was")
         } else if unread > 0 {

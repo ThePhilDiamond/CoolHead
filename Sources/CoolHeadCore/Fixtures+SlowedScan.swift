@@ -139,6 +139,66 @@ extension Fixture {
             return (recorded && full(top) && full(s.deep), "recorded at the quit \(recorded); \(told(top, s))")
         }
 
+        // 1e. a set-back macOS refuses is recorded again and tried again at the next sample, not forgotten
+        check("slowed-set-back-refused-retried") { top, _, go in
+            let w = watcher()
+            _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
+            guard go() != nil else { return none }
+            w.refuseSetting = [top]
+            w.removeRule(key: key)
+            let recorded = kinds().contains("\(top)-child") && slow(top)
+            w.refuseSetting = []
+            w.noteInherited()
+            return (recorded && full(top) && rec().isEmpty, "rule removed, macOS refused: still recorded and slow \(recorded); next sample: \(pri(top)), record \(kinds())")
+        }
+
+        // 1f. the same at a launch: what the record says to set back and macOS refuses stays recorded
+        if let a = sleeper() {
+            let pa = a.processIdentifier
+            background(a, true)
+            SlowedRecord.save([.init(key: "c", pid: pa, start: start(a), from: .card, rule: nil, since: now)])
+            let next = watcher()
+            next.refuseSetting = [pa]
+            next.restoreAtLaunch(CarriedLimits.take())
+            let kept = slow(a) && kinds() == ["\(pa)-child"]
+            next.refuseSetting = []
+            next.noteInherited()
+            out.append(("slowed-launch-set-back-refused-retried", kept && full(a) && rec().isEmpty, "refused at launch, still recorded \(kept); next sample \(pri(a)), record \(kinds())"))
+            Fixture.end(a)
+        } else { out.append(("slowed-launch-set-back-refused-retried", false, "could not start child processes")) }
+
+        // 1g. macOS shows the new priority late: Run it cooler says it failed, and the program stays recorded (a launch sets
+        // it back); setting it back clears the record
+        if let a = sleeper() {
+            let w = watcher(), pa = a.processIdentifier
+            w.readPriority = { _ in 31 }
+            var failed = false
+            if case .failed = w.setCooler(card(pa), on: true) { failed = true }
+            let recorded = kinds() == ["\(pa)-card"] && slow(a)
+            w.readPriority = { Proc.schedulingPriority($0) }
+            _ = w.setCooler(card(pa), on: false)
+            out.append(("slowed-late-priority-recorded", failed && recorded && full(a) && rec().isEmpty, "said it failed \(failed); slow and still recorded \(recorded); then set back: \(pri(a)), record \(kinds())"))
+            Fixture.end(a)
+        } else { out.append(("slowed-late-priority-recorded", false, "could not start child processes")) }
+
+        // 1h. a ruled program macOS refuses to slow is not written to the record twice at each sample
+        if let a = sleeper() {
+            let w = watcher(), pa = a.processIdentifier
+            let line = card(pa, trust: key)
+            _ = w.setCooler(line, on: true); w.addRule(line); _ = w.setCooler(line, on: false)
+            SlowedRecord.save([])
+            w.refuseSetting = [pa]
+            let ruled = [Watcher.Ruled(pid: pa, start: Date(timeIntervalSince1970: start(a)), key: key)]
+            w.applyRules(ruled, Date().addingTimeInterval(600))
+            Trust.defaults.set(Data("unchanged".utf8), forKey: SlowedRecord.defaultsKey)
+            w.applyRules(ruled, Date().addingTimeInterval(700))
+            let quiet = Trust.defaults.data(forKey: SlowedRecord.defaultsKey) == Data("unchanged".utf8)
+            w.refuseSetting = []
+            w.removeRule(key: key); CoolerRules.remove(key)
+            out.append(("slowed-refused-rule-no-churn", quiet && w.cooled.isEmpty, "the record untouched by a second sample \(quiet)"))
+            Fixture.end(a)
+        } else { out.append(("slowed-refused-rule-no-churn", false, "could not start child processes")) }
+
         // 2. the program that started them has ended while the line is still held: found at the next sample and set back,
         // since nothing could reach them through their parent
         check("slowed-child-parent-ended") { top, sh, go in
@@ -332,12 +392,13 @@ extension Fixture {
             let deadStart = start(dead), deadPid = dead.processIdentifier
             Fixture.end(dead)
             for p in [a, b, c] { background(p, true) }
-            SlowedRecord.save([])
+            SlowedRecord.save([]); Trust.defaults.removeObject(forKey: SlowedRecord.unreadKey)
             let missing = crashAndLaunch(nil)
             let ok1 = slow(a) && said(missing) == nil && Trust.defaults.object(forKey: SlowedRecord.defaultsKey) == nil
             Trust.defaults.set(Data("not a record".utf8), forKey: SlowedRecord.defaultsKey)
             let broken = crashAndLaunch(nil)
-            let ok2 = slow(a) && said(broken)?.contains("could not be read") == true
+            let kept = Trust.defaults.data(forKey: SlowedRecord.unreadKey) == Data("not a record".utf8)
+            let ok2 = slow(a) && said(broken)?.contains("could not be read") == true && kept
             var json = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode([SlowedRecord.Entry(key: "child-\(pb)", pid: pb, start: start(b), from: .child, rule: nil,
                                                                                                           since: now, root: deadPid, rootStart: deadStart)]))) as? [[String: Any]] ?? []
             json.append(["key": "x", "pid": 1, "start": 1, "from": "a-kind-later", "since": 0])
@@ -349,7 +410,7 @@ extension Fixture {
             let older = crashAndLaunch(nil)
             let ok4 = full(c) && said(older)?.contains("1 set from cards") == true
             out.append(("slowed-record-missing-or-corrupt", ok1 && ok2 && ok3 && ok4,
-                        "missing: left alone, nothing said \(ok1); unreadable: left alone, said \(ok2); one unreadable beside a readable one: the readable acted on \(ok3); an entry from before the new fields \(ok4)"))
+                        "missing: left alone, nothing said \(ok1); unreadable: left alone, said, and a copy kept \(ok2); one unreadable beside a readable one: the readable acted on \(ok3); an entry from before the new fields \(ok4)"))
             for p in [a, b, c] { background(p, false); Fixture.end(p) }
         } else { out.append(("slowed-record-missing-or-corrupt", false, "could not start child processes")) }
 

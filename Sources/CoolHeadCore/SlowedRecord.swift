@@ -55,6 +55,15 @@ public enum SlowedRecord {
         Trust.defaults.set(data, forKey: defaultsKey)
     }
 
+    static let unreadKey = "slowedAtBackground.unread"
+
+    /// Keeps a copy of a record (or part of one) that couldn't be read, once, since the launch writes the record afresh
+    /// and would erase it: a newer version's entries after a downgrade, or a damaged file, are then still there to look at.
+    static func keepUnread() {
+        guard let data = Trust.defaults.data(forKey: defaultsKey), Trust.defaults.data(forKey: unreadKey) == nil else { return }
+        Trust.defaults.set(data, forKey: unreadKey)
+    }
+
     /// Every entry that can be read, how many couldn't (an entry of a kind a later version added, say), and whether the
     /// record could be read at all, so the launch can say so. What can't be read is left as it is: nothing is set back by
     /// mistake.
