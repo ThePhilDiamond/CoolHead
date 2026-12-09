@@ -1,0 +1,251 @@
+import Foundation
+
+/// Checks that a process Cool Head sets back to full speed for good takes what it started while slowed with it
+/// (Watcher.setBackWithStarted), and that what something else holds slow stays slow. Each uses a test shell that, once
+/// told to, starts a shell which starts a `tail`: slowing the first before that, both inherit it.
+extension Fixture {
+    static func setBackSamples(_ now: Date) -> [(String, Card)] { [] }
+
+    static func setBackChecks(_ now: Date) -> [(String, Bool, String)] {
+        let suite = "coolhead.selftest.\(UUID().uuidString)"
+        let saved = Trust.defaults
+        if let d = UserDefaults(suiteName: suite) { Trust.defaults = d }
+        defer { Trust.defaults = saved; UserDefaults.standard.removePersistentDomain(forName: suite) }
+        var out: [(String, Bool, String)] = []
+
+        func pri(_ p: pid_t) -> Int { Proc.schedulingPriority(p) ?? -1 }
+        func slow(_ p: pid_t) -> Bool { (0...4).contains(pri(p)) }
+        // waited for, never read after a fixed pause: on a busy Mac a program shows its inherited priority late, and a
+        // slowed shell can take over 3 seconds to start anything (#228)
+        func wait(_ seconds: Double = 60, _ done: () -> Bool) {
+            let deadline = Date().addingTimeInterval(seconds)
+            while !done() && Date() < deadline { usleep(20_000) }
+        }
+        func full(_ p: pid_t) -> Bool { wait(1) { pri(p) > 4 }; return pri(p) > 4 }
+        func watcher() -> Watcher { let w = Watcher(); w.toolsStore = ToolsCooler(defaults: nil); return w }
+        func card(_ p: pid_t, trust: String? = nil) -> LiveCard {
+            var c = LiveCard(id: "setback\(p)", pid: p, start: Proc.bsd(p)?.start,
+                             card: Card(state: .working, headline: "", explanation: "", fixes: []), details: [])
+            c.displaySubject = "set-back-check"; c.trustKey = trust; c.trustName = "set-back-check"
+            return c
+        }
+
+        /// A check with a fresh test tree: `top` is running, and `go` has it start `child`, which starts `deep`.
+        func check(_ id: String, _ body: (_ top: pid_t, _ go: () -> (child: pid_t, deep: pid_t)?) -> (Bool, String)) {
+            let flag = NSTemporaryDirectory() + "coolhead-test-set-back-\(UUID().uuidString)"
+            defer { try? FileManager.default.removeItem(atPath: flag) }
+            let sh = Process()
+            sh.executableURL = URL(fileURLWithPath: "/bin/sh")
+            sh.arguments = ["-c", "while [ ! -f \(flag) ]; do /bin/sleep 0.05; done; /bin/sh -c '/usr/bin/tail -f /dev/null & wait' & wait"]
+            guard Fixture.start(sh) else { out.append((id, false, "could not start the test shell")); return }
+            defer { Fixture.end(sh) }
+            usleep(200_000)
+            let top = sh.processIdentifier
+            let (ok, note) = body(top) {
+                FileManager.default.createFile(atPath: flag, contents: nil)
+                var child: pid_t?, deep: pid_t?
+                wait {
+                    child = Proc.children(of: top).first { Proc.path($0) != "/bin/sleep" }
+                    deep = child.flatMap { c in Proc.children(of: c).first { Proc.path($0) == "/usr/bin/tail" } }
+                    return deep != nil
+                }
+                guard let child, let deep else { return nil }
+                // a slowed top's children inherit it, though they may read normal for a moment
+                if slow(top) { wait { slow(child) && slow(deep) } }
+                return (child, deep)
+            }
+            out.append((id, ok, note))
+        }
+        let none = (false, "the test shell started nothing")
+        func told(_ top: pid_t, _ s: (child: pid_t, deep: pid_t)) -> String { "top \(pri(top)), child \(pri(s.child)), its child \(pri(s.deep))" }
+
+        // Back to full speed on a card's line
+        check("set-back-card") { top, go in
+            let w = watcher()
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go() else { return none }
+            let before = slow(s.child) && slow(s.deep)
+            _ = w.setCooler(card(top), on: false)
+            return (before && full(top) && full(s.child) && full(s.deep), "inherited \(before); then \(told(top, s))")
+        }
+
+        // a rule removed
+        check("set-back-rule-removed") { top, go in
+            let w = watcher(), key = "program:/Users/x/bin/set-back"
+            _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
+            guard let s = go() else { return none }
+            let before = slow(s.child) && slow(s.deep)
+            w.removeRule(key: key)
+            return (before && full(top) && full(s.child) && full(s.deep), "inherited \(before); then \(told(top, s))")
+        }
+
+        // what has a line of its own stays slow, and so does what it started
+        check("set-back-leaves-own-line") { top, go in
+            let w = watcher()
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go() else { return none }
+            _ = w.setCooler(card(s.child), on: true)
+            _ = w.setCooler(card(top), on: false)
+            let kept = full(top) && slow(s.child) && slow(s.deep)
+            // nor does the second setting back reach under it
+            w.toolsStore.againAfter = 0
+            _ = w.toolsStore.keepUp(busy: [], set: { w.setBackground($0, $1) }, heldElsewhere: w.heldElsewhere)
+            let still = slow(s.child) && slow(s.deep)
+            let line = told(top, s)
+            _ = w.setCooler(card(s.child), on: false)
+            return (kept && still && full(s.child) && full(s.deep), "\(line); after the second setting back still \(still); its own Back to full speed \(full(s.deep))")
+        }
+
+        // what an app's tools hold stays slow, with what it started
+        check("set-back-leaves-tools") { top, go in
+            let w = watcher()
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go() else { return none }
+            let held = w.toolsStore.slow(app: top, name: "SetBack", bundle: "/nonexistent.app", members: [s.child], set: { w.setBackground($0, $1) }).slowed == 1
+            _ = w.setCooler(card(top), on: false)
+            let ok = held && full(top) && slow(s.child) && slow(s.deep)
+            let line = told(top, s)
+            _ = w.toolsStore.release(app: top, set: { w.setBackground($0, $1) })
+            return (ok, "held by tools \(held); \(line)")
+        }
+        // a line whose own process an app's tools hold too (here as this selftest's) is set back alone: the rest is theirs
+        check("set-back-line-tools-hold-too") { top, go in
+            let w = watcher()
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go() else { return none }
+            let held = w.toolsStore.slow(app: getpid(), name: "SetBack", bundle: "/nonexistent.app", members: [top], set: { w.setBackground($0, $1) }).slowed == 1
+            _ = w.setCooler(card(top), on: false)
+            let ok = held && full(top) && slow(s.child) && slow(s.deep)
+            let line = told(top, s)
+            _ = w.toolsStore.release(app: getpid(), set: { w.setBackground($0, $1) })
+            return (ok, "held by tools \(held); \(line)")
+        }
+
+        // a rule's app coming to the front lifts only the app itself, and removing the rule later still reaches the rest
+        check("set-back-front-lifts-alone") { top, go in
+            let w = watcher(), path = "/Applications/coolhead-test-set-back.app", key = Trust.key(appPath: path)
+            _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
+            guard let s = go(), let start = Proc.bsd(top)?.start else { return none }
+            w.frontChanged(path)
+            let front = full(top) && slow(s.child) && slow(s.deep)
+            w.frontChanged(nil)
+            w.applyRules([Watcher.Ruled(pid: top, start: start, key: key)], Date().addingTimeInterval(600))
+            let again = slow(top)
+            w.removeRule(key: key)
+            return (front && again && full(top) && full(s.child) && full(s.deep),
+                    "in front, only the app \(front); slowed again \(again); removed: \(told(top, s))")
+        }
+
+        // a plain Quit
+        check("set-back-at-quit") { top, go in
+            let w = watcher()
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go() else { return none }
+            w.beforeQuit()
+            w.toolsBackToFullSpeed(why: "Cool Head quit")
+            // no sample follows, so the second setting back is done at the quit, and nothing is said about tools
+            let settled = !w.toolsStore.settingBackAgain && !w.activity.contains { $0.text.hasPrefix("Tools running cooler back") }
+            return (settled && full(top) && full(s.child) && full(s.deep), "second setting back done, no tools line \(settled); \(told(top, s))")
+        }
+
+        // a change macOS dropped at the quit, on the line's own process too: its line is still listed (beforeQuit leaves it),
+        // yet the second setting back reaches it
+        check("set-back-at-quit-dropped") { top, go in
+            let w = watcher()
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go() else { return none }
+            w.beforeQuit()
+            for p in [top, s.deep] { _ = setpriority(4, id_t(p), 0x1000) }       // as if the first setting back had not held
+            let dropped = slow(top) && slow(s.deep)
+            w.toolsBackToFullSpeed(why: "Cool Head quit")
+            return (dropped && full(top) && full(s.deep), "put back to slow \(dropped); then \(told(top, s))")
+        }
+
+        // a quit to open again, for a line that can't be carried (no start time)
+        check("set-back-at-reopen-no-start") { top, go in
+            let w = watcher()
+            var c = card(top); c.start = nil
+            _ = w.setCooler(c, on: true)
+            guard let s = go() else { return none }
+            w.quittingToReopen = true
+            w.beforeQuit()
+            return (full(top) && full(s.child) && full(s.deep), told(top, s))
+        }
+
+        // after a crash; what the carried copy holds stays slow
+        check("set-back-after-crash") { top, go in
+            let w = watcher()
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go() else { return none }
+            let next = watcher()
+            next.recoverSlowed(except: CarriedLimits())
+            return (full(top) && full(s.child) && full(s.deep), told(top, s))
+        }
+        check("set-back-after-crash-leaves-carried") { top, go in
+            let w = watcher()
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go() else { return none }
+            _ = w.setCooler(card(s.child), on: true)
+            var carried = CarriedLimits()
+            carried.items = Watcher.carriedItems(w.cooled.values.filter { $0.pid == s.child })
+            let next = watcher()
+            next.recoverSlowed(except: carried)
+            return (carried.items.count == 1 && full(top) && slow(s.child) && slow(s.deep), told(top, s))
+        }
+        // a rule for the app in front, found in the record at launch, is let go for now: the app alone
+        check("set-back-after-crash-front-alone") { top, go in
+            let w = watcher(), path = "/Applications/coolhead-test-set-back.app", key = Trust.key(appPath: path)
+            _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
+            guard let s = go() else { return none }
+            let next = watcher()
+            next.frontChanged(path)
+            next.recoverSlowed(except: CarriedLimits())
+            let ok = full(top) && slow(s.child) && slow(s.deep)
+            let line = told(top, s)
+            CoolerRules.remove(key)
+            return (ok, line)
+        }
+
+        // what a quit to open again carried, but can't come back: a rule that has ended, and one on the protected list now
+        for (id, refused) in [("set-back-carried-rule-ended", false), ("set-back-carried-refused", true)] {
+            check(id) { top, go in
+                let w = watcher()
+                _ = w.setCooler(card(top), on: true)
+                guard let s = go(), let start = Proc.bsd(top)?.start.timeIntervalSince1970 else { return none }
+                var c = CarriedLimits()
+                let next = watcher()
+                if refused {
+                    c.items = Watcher.carriedItems(Array(w.cooled.values))
+                    next.protects = { $0 == top ? .macOS : nil }
+                } else {
+                    c.ruled = [.init(key: "\(top)-\(start)", pid: top, start: start, rule: "program:/Users/x/bin/set-back-gone", name: "x", since: now)]
+                }
+                next.restoreCarried(c)
+                return (next.cooled.isEmpty && full(top) && full(s.child) && full(s.deep), told(top, s))
+            }
+        }
+
+        // one found to be on the protected list while Cool Head holds it
+        check("set-back-protected") { top, go in
+            let w = watcher()
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go() else { return none }
+            w.protects = { $0 == top ? .macOS : nil }
+            w.releaseProtected()
+            return (w.cooled.isEmpty && full(top) && full(s.child) && full(s.deep), told(top, s))
+        }
+
+        // macOS drops a change made while a program is starting, so what was set back is set back once more
+        check("set-back-again") { top, go in
+            let w = watcher()
+            _ = w.setCooler(card(top), on: true)
+            guard let s = go(), let start = Proc.bsd(top)?.start.timeIntervalSince1970 else { return none }
+            _ = w.toolsStore.setBack([top: start], set: { p, on in p == s.deep ? true : w.setBackground(p, on) }, leave: [])
+            let dropped = slow(s.deep)
+            w.toolsStore.againAfter = 0
+            _ = w.toolsStore.keepUp(busy: [], set: { w.setBackground($0, $1) })
+            return (dropped && full(s.deep), "dropped at first \(dropped), then \(pri(s.deep))")
+        }
+        return out
+    }
+}

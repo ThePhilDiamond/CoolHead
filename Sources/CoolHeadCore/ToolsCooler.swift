@@ -259,12 +259,29 @@ public final class ToolsCooler: @unchecked Sendable {
         again[app] = (Date(), (before?.programs ?? [:]).merging(done) { _, new in new }, (before?.leave ?? []).union(leave).subtracting(done.keys))
     }
 
+    /// Programs run cooler one by one (the watcher's own lines), back for good: `roots` still running and everything they
+    /// started, except `leave` (held slow by something else) and what those started; set back once more a moment later,
+    /// as a release is (`again`, under the lowest of the roots' numbers). The roots macOS accepted, and how many programs
+    /// it kept slow.
+    func setBack(_ roots: [Int32: Double], set: (pid_t, Bool) -> Bool, leave: Set<pid_t>) -> (accepted: Set<pid_t>, kept: Int) {
+        guard let first = roots.keys.min() else { return ([], 0) }
+        let r = Self.letGo(roots, set: set, heldElsewhere: [], leave: leave)
+        lock.lock(); defer { lock.unlock() }
+        note(again: r.done, app: first, leave: leave)
+        return (Set(r.done.keys).intersection(roots.keys), r.failed.count)
+    }
+
+    /// Every program an app's tools hold slow now (not one being set back).
+    var held: Set<pid_t> { lock.lock(); defer { lock.unlock() }; return Set(groups.values.filter { !$0.releasing }.flatMap { $0.slowed.keys }) }
+
     /// The second setting back, for each release `after` or more ago. Under the lock throughout, so tools being slowed
     /// again aren't set back after it; `set(_, false)` must not call back into this store.
-    private func setBackAgain(set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, after: TimeInterval) {
+    private func setBackAgain(set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, after: TimeInterval, listIsStale: Bool = false) {
         lock.lock(); defer { lock.unlock() }
         for (app, a) in again where Date().timeIntervalSince(a.at) >= after {
-            _ = Self.letGo(a.programs, set: set, heldElsewhere: heldElsewhere, leave: a.leave)
+            // at a quit the list still names the lines just set back (kept until then); what is set back here was ours, and
+            // anything slowed since was taken off by `slowing`
+            _ = Self.letGo(a.programs, set: set, heldElsewhere: listIsStale ? heldElsewhere.subtracting(a.programs.keys) : heldElsewhere, leave: a.leave)
             again.removeValue(forKey: app)
         }
     }
@@ -302,7 +319,7 @@ public final class ToolsCooler: @unchecked Sendable {
         }
         if settingBackAgain {
             usleep(300_000)
-            setBackAgain(set: set, heldElsewhere: heldElsewhere, after: 0)
+            setBackAgain(set: set, heldElsewhere: heldElsewhere, after: 0, listIsStale: true)
         }
         return total
     }
