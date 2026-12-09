@@ -896,7 +896,11 @@ public final class Watcher {
         if on, let no = refuses(p, what, c) { return no }
         if on { toolsStore.slowing(p) }
         // recorded before it is slowed (and cleared once its line is in `cooled`, or it is refused)
-        if on, let s = c.start { pendingSlow[Watcher.key(c)] = .init(key: Watcher.key(c), pid: p, start: s.timeIntervalSince1970, from: .card, rule: nil, since: Date()) }
+        // when it is slowed, for dating what it starts: before macOS is asked; unknown (so nothing is left alone for starting
+        // earlier) when it is slow already (by inheritance, or a slowing whose priority came late), or has a line
+        let slowedAtFirst = cooled[Watcher.key(c)]?.since ?? pendingSlow[Watcher.key(c)]?.since
+            ?? ((on ? (readPriority(p) ?? 99) <= 4 : false) ? Date.distantPast : Date())
+        if on, let s = c.start { pendingSlow[Watcher.key(c)] = .init(key: Watcher.key(c), pid: p, start: s.timeIntervalSince1970, from: .card, rule: nil, since: slowedAtFirst) }
         // kept when macOS accepted it but its priority hasn't moved yet (it may move late): slow with no line is then still recorded
         var keepPending = false
         defer { if on && !keepPending { pendingSlow[Watcher.key(c)] = nil } }
@@ -924,15 +928,17 @@ public final class Watcher {
         log("\(what) pressed for \(c.reportSubject): applied", about: c.cause)
         if on {
             cooled[Watcher.key(c)] = CooledItem(key: Watcher.key(c), pid: p, start: c.start, name: name, reportSubject: c.reportSubject,
-                                                since: Date(), before: before, after: pri, trustKey: c.trustKey)
+                                                since: slowedAtFirst, before: before, after: pri, trustKey: c.trustKey)
             let change = (before != nil && pri != nil) ? " (priority \(before!) → \(pri!))" : ""
             return .done("Slowing \(name)\(change) to keep your Mac cool. It's still working, just more slowly. Speed it up any time from the top of this panel.")
         }
+        // a card's only: a rule's may have been lifted and slowed again
+        let slowedSince = cooled[Watcher.key(c)].flatMap { $0.rule == nil ? $0.since : nil }
         cooled.removeValue(forKey: Watcher.key(c))
         pendingSlow[Watcher.key(c)] = nil
         limiter.remove(Watcher.key(c))
         // one macOS refuses is recorded again by `setBackWithStarted` and tried again at each sample
-        guard setBackWithStarted([(p, c.start)]).contains(p) else {
+        guard setBackWithStarted([(p, c.start)], slowedAt: slowedSince.map { [p: $0] } ?? [:]).contains(p) else {
             log("Back to full speed pressed for \(c.reportSubject): macOS kept it slow for now; Cool Head tries again", about: c.cause)
             return .failed("macOS kept it slow for now; Cool Head keeps trying every few seconds")
         }
@@ -1185,7 +1191,7 @@ public final class Watcher {
     /// app is in front: the rule slows the app again after, but not what it had already started. The ones of `these` that
     /// macOS accepted.
     @discardableResult
-    func setBackWithStarted(_ these: [(pid: pid_t, start: Date?)], also: Set<pid_t> = []) -> Set<pid_t> {
+    func setBackWithStarted(_ these: [(pid: pid_t, start: Date?)], also: Set<pid_t> = [], slowedAt: [pid_t: Date] = [:]) -> Set<pid_t> {
         let tools = toolsStore.held
         var roots: [Int32: Double] = [:], done = Set<pid_t>()
         for t in these {
@@ -1200,7 +1206,7 @@ public final class Watcher {
             roots[c] = k.start; kids[c] = k.start
         }
         let leave = skip.subtracting(roots.keys)
-        let r = toolsStore.setBack(roots, set: { setBackground($0, $1) }, leave: leave)
+        let r = toolsStore.setBack(roots, set: { setBackground($0, $1) }, leave: leave, slowedAt: slowedAt.mapValues(\.timeIntervalSince1970))
         // dropped once set back or gone; one macOS kept slow stays recorded, to be tried again
         var left = inheritedSlow
         for (c, st) in kids where r.accepted.contains(c) || !ToolsCooler.same(c, st) { left[c] = nil }
@@ -1244,11 +1250,14 @@ public final class Watcher {
         for k in strays.keys { next[k] = nil }
         if !roots.isEmpty {
             let parent = ToolsCooler.parents()
+            let cardSince = Dictionary(cooled.values.filter { $0.rule == nil }.map { ($0.pid, $0.since.timeIntervalSince1970) }, uniquingKeysWith: { a, _ in a })
             // each under the nearest held program above it, so one held under another is never set back with the outer one
             for d in ToolsCooler.descendants(of: Set(roots.keys), parent: parent) where next[d] == nil && !skip.contains(d) && roots[d] == nil
                 && (Proc.schedulingPriority(d) ?? 99) <= 4 {
-                var q = parent[d] ?? 0, hops = 0
-                while q > 1, roots[q] == nil, hops < 64 { q = parent[q] ?? 0; hops += 1 }
+                var chain = [d], q = parent[d] ?? 0, hops = 0
+                while q > 1, roots[q] == nil, hops < 64 { chain.append(q); q = parent[q] ?? 0; hops += 1 }
+                // what started before a card's slowing can't have inherited it (it was slowed by something else)
+                if let at = cardSince[q], chain.contains(where: { (ToolsCooler.start($0) ?? .infinity) < at - 1 }) { continue }
                 if let rootStart = roots[q], let st = ToolsCooler.start(d) { next[d] = Inherited(start: st, root: q, rootStart: rootStart) }
             }
         }
@@ -1570,7 +1579,9 @@ public final class Watcher {
         let ended = cards + once
         // a slowing macOS showed late, with no line: set back too, as nothing would at the next launch
         let late = pendingSlow.values.filter { p in !ended.contains { $0.pid == p.pid } }.map { ($0.pid, Optional(Date(timeIntervalSince1970: $0.start))) }
-        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + late + takeAlone(nil, all: true).map { ($0.pid, $0.start) })
+        // only a line set from a card has an unbroken slowing to date what it started by (a rule's may have been lifted)
+        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + late + takeAlone(nil, all: true).map { ($0.pid, $0.start) },
+                                          slowedAt: Dictionary(cards.map { ($0.pid, $0.since) }, uniquingKeysWith: { a, _ in a }))
         let freed = ended.filter { accepted.contains($0.pid) }.count
         // a stored rule's lines stay slow, and what started under them; everything else was set back just above
         let now = slowedNow()
@@ -1811,7 +1822,8 @@ public final class Watcher {
         if children != inheritedSlow { inheritedSlow = children }
         // one for the app in front is only let go for now, so alone
         var accepted = setBackWithStarted(ending.filter { $0.why != .ruleFront }.map { ($0.entry.pid, Date(timeIntervalSince1970: $0.entry.start)) },
-                                          also: Set(carried.items.map(\.pid) + carried.ruled.map(\.pid)))
+                                          also: Set(carried.items.map(\.pid) + carried.ruled.map(\.pid)),
+                                          slowedAt: Dictionary(ending.filter { $0.why == .card }.map { ($0.entry.pid, $0.entry.since) }, uniquingKeysWith: { a, _ in a }))
         for (e, why) in ending where why == .ruleFront && setBackground(e.pid, false) { accepted.insert(e.pid) }
         for (e, why) in ending {
             guard accepted.contains(e.pid) else { failed += 1; continue }
