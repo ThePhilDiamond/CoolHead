@@ -17,8 +17,9 @@ import Foundation
 ///   changes, so that last case has something to release.
 /// - What was set back is set back once more a moment later (`again`): macOS drops a change made while a program is
 ///   starting, so one set back just then would stay slow with no record of it. Kept in memory only; set by a release,
-///   cleared by the next sample `againAfter` or more later, by Cool Head quitting (which waits a moment and does it
-///   then), or when the app's tools are slowed again.
+///   cleared by the next sample `againAfter` or more later, or by Cool Head quitting (which waits a moment and does
+///   it then). A program anything slows again before that (these tools, a rule, Run it cooler: `slowing`) is taken
+///   off it, with what it starts.
 /// - Read by the watcher's queue (which apps to leave off the card, each sample) and the main thread (the panel, the
 ///   buttons), so every access takes the lock.
 public final class ToolsCooler: @unchecked Sendable {
@@ -57,8 +58,8 @@ public final class ToolsCooler: @unchecked Sendable {
     private let lock = NSLock()
     private let defaults: UserDefaults?
     private var groups: [Int32: Group] = [:]
-    /// By app: what a release set back, each with when it started, to set back once more.
-    private var again: [Int32: (at: Date, programs: [Int32: Double])] = [:]
+    /// By app: what a release set back, each with when it started, to set back once more; `leave`: slowed again since.
+    private var again: [Int32: (at: Date, programs: [Int32: Double], leave: Set<pid_t>)] = [:]
     /// How long after a release before setting back again: long enough for a program that was starting to have started.
     var againAfter: TimeInterval = 2
     /// Why the saved record couldn't be read or written, for the log; nil when all is well.
@@ -78,6 +79,16 @@ public final class ToolsCooler: @unchecked Sendable {
 
     /// Whether something set back is still to be set back once more, so the watcher keeps taking full samples.
     public var settingBackAgain: Bool { lock.lock(); defer { lock.unlock() }; return !again.isEmpty }
+
+    /// `p` is about to be slowed, by anything: the second setting back leaves it, and what it starts, alone. Called
+    /// before it is slowed, so a second setting back under way finishes first.
+    public func slowing(_ p: pid_t) {
+        lock.lock(); defer { lock.unlock() }
+        for app in Array(again.keys) {
+            again[app]?.programs[p] = nil
+            again[app]?.leave.insert(p)
+        }
+    }
 
     /// Under the lock.
     private func save() {
@@ -138,17 +149,9 @@ public final class ToolsCooler: @unchecked Sendable {
         let parent = Self.parents()
         let tools = members.filter { Self.isTool($0, app: app, bundle: bundle, parent: parent) }
         var done: [Int32: Double] = [:], refused: [Int32: Double] = [:]
-        // first, so a sample doesn't set back what this is about to slow
+        for p in tools { guard let s = Self.start(p) else { continue }; slowing(p); if set(p, true) { done[p] = s } else { refused[p] = s } }
+        guard !done.isEmpty else { return (0, tools.count) }
         lock.lock()
-        let pending = again.removeValue(forKey: app)
-        lock.unlock()
-        for p in tools { guard let s = Self.start(p) else { continue }; if set(p, true) { done[p] = s } else { refused[p] = s } }
-        lock.lock()
-        guard !done.isEmpty else {
-            if let pending { again[app] = pending }
-            lock.unlock()
-            return (0, tools.count)
-        }
         var g = groups[app] ?? Group(app: app, appStart: appStart, name: name, bundle: bundle, since: Date(), slowed: [:])
         g.slowed.merge(done) { new, _ in new }
         g.refused.merge(refused) { new, _ in new }
@@ -191,6 +194,7 @@ public final class ToolsCooler: @unchecked Sendable {
             for p in busy where g.slowed[p] == nil && inherited[p] == nil && g.refused[p] == nil && (Proc.schedulingPriority(p) ?? 0) > 4
                 && Self.isTool(p, app: g.app, bundle: g.bundle, parent: parent) {
                 guard let st = Self.start(p) else { continue }
+                slowing(p)
                 if set(p, true) { add[p] = st } else { refused[p] = st }
             }
             beforeRelock?()
@@ -200,7 +204,8 @@ public final class ToolsCooler: @unchecked Sendable {
                 lock.unlock()
                 let undone = Self.letGo(add, set: set, heldElsewhere: heldElsewhere)
                 lock.lock()
-                note(again: undone.done, app: g.app)
+                // unless the app's tools have been slowed again meanwhile
+                if groups[g.app]?.releasing != false { note(again: undone.done, app: g.app) }
                 lock.unlock()
                 continue
             }
@@ -220,8 +225,9 @@ public final class ToolsCooler: @unchecked Sendable {
     /// so what they start from then on is at full speed; then what's under them, looked for again until nothing is new.
     /// Chosen by who started it, never by its priority now: macOS reports a program that is just starting at normal
     /// priority, though it inherited the slower speed. Setting one that was never slowed changes nothing. `done`: what was
-    /// set; `back`: how many of those were slow as far as can be told; `failed`: what macOS wouldn't set back.
-    private static func letGo(_ roots: [Int32: Double], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>)
+    /// set; `back`: how many of those were slow as far as can be told; `failed`: what macOS wouldn't set back. `leave`:
+    /// not set, and not looked under.
+    private static func letGo(_ roots: [Int32: Double], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, leave: Set<pid_t> = [])
         -> (done: [Int32: Double], back: Int, failed: [Int32: Double]) {
         var done: [Int32: Double] = [:], failed: [Int32: Double] = [:], back = 0
         let alive = roots.filter { same($0.key, $0.value) }
@@ -231,7 +237,7 @@ public final class ToolsCooler: @unchecked Sendable {
         var seen = Set(alive.keys)
         // a few looks are plenty; a limit, so a tool that never stops starting programs can't hold this up
         for _ in 0..<8 {
-            let new = descendants(of: seen, parent: parents()).subtracting(seen)
+            let new = descendants(of: seen, parent: parents().filter { !leave.contains($0.key) }).subtracting(seen)
             if new.isEmpty { break }
             seen.formUnion(new)
             for p in new.subtracting(heldElsewhere) {
@@ -248,15 +254,16 @@ public final class ToolsCooler: @unchecked Sendable {
     /// Under the lock.
     private func note(again done: [Int32: Double], app: pid_t) {
         guard !done.isEmpty else { return }
-        again[app] = (Date(), (again[app]?.programs ?? [:]).merging(done) { _, new in new })
+        let before = again[app]
+        again[app] = (Date(), (before?.programs ?? [:]).merging(done) { _, new in new }, (before?.leave ?? []).subtracting(done.keys))
     }
 
     /// The second setting back, for each release `after` or more ago. Under the lock throughout, so tools being slowed
-    /// again aren't set back after it; `set` must not call back into this store.
+    /// again aren't set back after it; `set(_, false)` must not call back into this store.
     private func setBackAgain(set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, after: TimeInterval) {
         lock.lock(); defer { lock.unlock() }
         for (app, a) in again where Date().timeIntervalSince(a.at) >= after {
-            _ = Self.letGo(a.programs, set: set, heldElsewhere: heldElsewhere)
+            _ = Self.letGo(a.programs, set: set, heldElsewhere: heldElsewhere, leave: a.leave)
             again.removeValue(forKey: app)
         }
     }
