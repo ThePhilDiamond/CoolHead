@@ -536,14 +536,14 @@ function home(view, ui, on) {
     notice(view, on),
     toolsList(view, ui, on),
     toolSaid(ui, on),
-    ui.merge ? mergeCard(view, on) : null,
     view.session ? sessionCard(view, ui, on) : null,
     suggestionsRow(view, on));
   return [band(view, ui, on), main, toolbar(view, ui, on)];
 }
 
 // The tools, a row each with what it does. Sleep tab and Sleep others act at once; Merge and Session open more
-// first, so each has a chevron: Merge's points down to its choice below, Session's to its own screen. Session's
+// first, so each has a chevron: Merge's points down to its choice, which opens in the list directly under Merge and
+// pushes Session down; Session's points right, to its own screen. Session's
 // name is blue when nothing else is recommended, as Start a session's button was; during a session it shows as on,
 // and a press brings the session's card into view.
 function toolsList(view, ui, on) {
@@ -556,6 +556,7 @@ function toolsList(view, ui, on) {
     row('sleep-tab', W.TOOL.sleepTab, { onclick: on.sleepTab }),
     row('sleep-others', W.TOOL.sleepOthers, { onclick: on.sleepOthers }),
     row('merge', W.TOOL.merge, { 'aria-expanded': ui.merge ? 'true' : 'false', 'aria-controls': ui.merge ? 'merge-card' : null, onclick: on.mergeOpen }, ui.merge ? ' on' : '', ui.merge ? 'chevUp' : 'chevDown'),
+    ui.merge ? mergeCard(view, on) : null,
     view.session
       ? row('start', [W.TOOL.session[0], W.TOOL_SESSION_ON], { onclick: on.showSession }, ' on', 'chevDown')
       : row('start', W.TOOL.session, { onclick: on.openStart }, rec ? ' rec' : '', 'chevRight'));
@@ -571,15 +572,48 @@ function toolSaid(ui, on) {
 }
 
 // Merge, opened: the other windows, each by its front tab and how many tabs it has, with Merge here; Cancel closes it.
+// It sits in the tools list, directly under the Merge row (the .lcard's own divider lines frame it).
 function mergeCard(view, on) {
   const others = view.merge?.others || [];
-  return h('section', { class: 'card', id: 'merge-card', 'aria-labelledby': 'mg-h' },
+  return h('div', { class: 'card mergepanel', id: 'merge-card', role: 'group', 'aria-labelledby': 'mg-h' },
     h('div', { class: 'head' }, h('h2', { id: 'mg-h', text: W.MERGE_TITLE })),
     h('p', { text: others.length ? W.MERGE_LINE : W.MERGE_NONE }),
     others.length ? h('ul', { class: 'sitelist' }, others.map((o) => h('li', { class: 'ext' },
       h('span', { class: 'tabmain' }, h('span', { class: 'tabtitle', title: o.title, text: o.title }), h('span', { class: 'why', text: W.mergeRow(o.n) })),
       h('span', { class: 'acts' }, h('button', { class: 'btn', 'data-key': `merge-${o.id}`, 'aria-label': `${W.MERGE_HERE}: ${o.title}`, onclick: () => on.merge(o.id) }, W.MERGE_HERE))))) : null,
     h('div', { class: 'row' }, h('button', { class: 'btn tall', 'data-key': 'merge-cancel', onclick: on.mergeOpen }, W.MERGE_CANCEL)));
+}
+
+// The width the thin scroll bar takes where bars take room (0 where they overlay the content, as on a Mac with a
+// trackpad), as --sbw on the page. The middle reserves that width on both sides (popup.css) so it never changes width
+// when its scroll bar comes and goes, and its side padding gives the same back, so the margins stay 16 px each.
+export function measureScrollbar(doc) {
+  // Without a page to measure on (the tests' stand-in page), --sbw stays unset and the margins are the plain 16 px.
+  if (!doc.body?.append) return;
+  const probe = doc.createElement('div');
+  probe.style.cssText = 'position:absolute;visibility:hidden;width:60px;height:60px;overflow:scroll;scrollbar-width:thin';
+  doc.body.append(probe);
+  const w = probe.offsetWidth - probe.clientWidth;
+  probe.remove();
+  doc.documentElement.style.setProperty('--sbw', `${Math.max(0, w) || 0}px`);
+}
+
+// Merge has just opened: scroll the middle so the choice can be seen without scrolling. When the Merge row and its
+// panel fit in the middle, the panel's foot is brought to the foot of the middle (as little as it takes); when they
+// do not (a long list of windows), the Merge row goes to the top, so the panel's heading and the first windows
+// show and the rest is a scroll away, with the fade at the foot saying so. Scrolls up only as far as the row.
+export function showMerge(root) {
+  const main = root.querySelector('main');
+  const row = root.querySelector('[data-key="merge"]');
+  const card = root.querySelector('#merge-card');
+  if (!main?.getBoundingClientRect || !row || !card) return;
+  const m = main.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  const c = card.getBoundingClientRect();
+  const below = parseFloat(getComputedStyle(main).paddingBottom) || 0;
+  const fits = c.bottom - r.top <= main.clientHeight - below;
+  const down = c.bottom + below - m.bottom;
+  main.scrollTop += fits ? (down > 0 ? down : Math.min(0, r.top - m.top)) : r.top - m.top;
 }
 
 // The suggestions, counted once, with the recommended one named; it opens the page with their cards. None: no row.
@@ -806,7 +840,8 @@ export function render(root, view, ui, on) {
     const again = root.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
     // The control may be gone (a closed tab's row, an answered question): focus goes to the section it was in,
     // or the first control, never lost to the page.
-    const fallback = focusKey.match(/^(keep|sleep|close)-/) ? root.querySelector('[data-key="protected"]') : null;
+    const fallback = focusKey.match(/^(keep|sleep|close)-/) ? root.querySelector('[data-key="protected"]')
+      : focusKey.match(/^merge-(\d+|cancel)$/) ? root.querySelector('[data-key="merge"]') : null;
     // Without scrolling: focus() alone brings the control into view, which jumped the list back to the top whenever
     // the focused control was above where the person had scrolled.
     (again || fallback || root.querySelector('main button, main input'))?.focus({ preventScroll: true });

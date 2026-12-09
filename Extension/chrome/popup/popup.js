@@ -1,12 +1,13 @@
 // The popup: asks the worker for a view, draws it, and passes the person's choices back. The worker does all
 // the work, so the popup can close at any moment without leaving anything half done.
-import { render } from './render.js';
+import { render, showMerge, measureScrollbar } from './render.js';
 import { applyLook } from '../src/logic/look.js';
 import { windowOnly } from '../src/logic/session.js';
 import * as W from '../src/logic/words.js';
 import { SAVED_CLOSE_MS } from '../src/logic/windows.js';
 
 const root = document.getElementById('app');
+measureScrollbar(document);
 const say = document.getElementById('say');
 const ALL_SITES = { origins: ['<all_urls>'] };
 
@@ -200,6 +201,8 @@ async function runTool(m, from) {
     root.querySelector(`[data-key="${r.undo ? 'undo' : from}"]`)?.focus({ preventScroll: true });
   } finally {
     ui.busy = false;
+    // A tool that failed, or whose result came too late to show, still closed Merge's choice: draw it closed
+    if (!ui.merge && root.querySelector('[data-key="merge-cancel"]')) draw();
   }
 }
 
@@ -226,7 +229,14 @@ const on = {
   mergeOpen() {
     ui.merge = !ui.merge;
     draw();
-    root.querySelector(`[data-key="${ui.merge ? 'merge-cancel' : 'merge'}"]`)?.focus({ preventScroll: true });
+    // Opened: focus goes to the first window's Merge here (Cancel when there is no other window), so Tab walks the
+    // choice in order and the focus is in view; closed: back on the Merge row. Opening is said aloud, as focus leaves the row.
+    const first = view?.merge?.others?.[0];
+    root.querySelector(`[data-key="${ui.merge ? (first ? `merge-${first.id}` : 'merge-cancel') : 'merge'}"]`)?.focus({ preventScroll: true });
+    if (ui.merge) {
+      showMerge(root);
+      announce(`${W.MERGE_TITLE}. ${first ? W.MERGE_LINE : W.MERGE_NONE}`);
+    }
   },
   merge(from) { runTool({ action: 'merge', from }, 'merge').catch(console.error); },
   // Undo, by the worker's token; offline it answers with the token again, so Undo stays offered. Focus goes back to
