@@ -163,6 +163,13 @@ extension Fixture {
             _ = watcher.setCooler(card, on: true)
             _ = s.keepUp(busy: [], set: plain)
             let cooled = pri(late)
+            // slowed by something else before Speed up, which names it as held; the next sample's list may not have it yet
+            _ = plain(late, false)
+            _ = slow(s, app, tool)
+            _ = setpriority(4, id_t(late), 0x1000)
+            _ = s.release(app: app, set: plain, heldElsewhere: [late])
+            _ = s.keepUp(busy: [], set: plain)
+            let heldBefore = pri(late)
             // one the watcher names as held
             _ = plain(late, false)
             _ = slow(s, app, tool)
@@ -172,8 +179,8 @@ extension Fixture {
             let held = pri(late)
             _ = plain(late, false)
             threeOK = waited >= 0.25 && quit > 4 && quitDone && slowedAgain && (0...4).contains(kept) && (0...4).contains(ruled)
-                && (0...4).contains(cooled) && (0...4).contains(held)
-            threeNote = "at a quit \(quit) after \(String(format: "%.1f", waited)) s; slowed again stays \(kept); by a rule \(ruled), Run it cooler \(cooled), held \(held)"
+                && (0...4).contains(cooled) && (0...4).contains(held) && (0...4).contains(heldBefore)
+            threeNote = "at a quit \(quit) after \(String(format: "%.1f", waited)) s; slowed again stays \(kept); by a rule \(ruled), Run it cooler \(cooled), held \(held), held before Speed up \(heldBefore)"
         }
 
         // a release in the middle of a sample: what the program that sample slowed started in that moment goes back too

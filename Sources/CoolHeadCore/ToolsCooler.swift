@@ -58,7 +58,8 @@ public final class ToolsCooler: @unchecked Sendable {
     private let lock = NSLock()
     private let defaults: UserDefaults?
     private var groups: [Int32: Group] = [:]
-    /// By app: what a release set back, each with when it started, to set back once more; `leave`: slowed again since.
+    /// By app: what a release set back, each with when it started, to set back once more; `leave`: held by something
+    /// else at the release, or slowed since.
     private var again: [Int32: (at: Date, programs: [Int32: Double], leave: Set<pid_t>)] = [:]
     /// How long after a release before setting back again: long enough for a program that was starting to have started.
     var againAfter: TimeInterval = 2
@@ -205,7 +206,7 @@ public final class ToolsCooler: @unchecked Sendable {
                 let undone = Self.letGo(add, set: set, heldElsewhere: heldElsewhere)
                 lock.lock()
                 // unless the app's tools have been slowed again meanwhile
-                if groups[g.app]?.releasing != false { note(again: undone.done, app: g.app) }
+                if groups[g.app]?.releasing != false { note(again: undone.done, app: g.app, leave: heldElsewhere) }
                 lock.unlock()
                 continue
             }
@@ -252,10 +253,10 @@ public final class ToolsCooler: @unchecked Sendable {
     }
 
     /// Under the lock.
-    private func note(again done: [Int32: Double], app: pid_t) {
+    private func note(again done: [Int32: Double], app: pid_t, leave: Set<pid_t>) {
         guard !done.isEmpty else { return }
         let before = again[app]
-        again[app] = (Date(), (before?.programs ?? [:]).merging(done) { _, new in new }, (before?.leave ?? []).subtracting(done.keys))
+        again[app] = (Date(), (before?.programs ?? [:]).merging(done) { _, new in new }, (before?.leave ?? []).union(leave).subtracting(done.keys))
     }
 
     /// The second setting back, for each release `after` or more ago. Under the lock throughout, so tools being slowed
@@ -283,7 +284,7 @@ public final class ToolsCooler: @unchecked Sendable {
         guard let g = found else { return nil }
         let r = Self.letGo(g.slowed, set: set, heldElsewhere: heldElsewhere)
         lock.lock()
-        note(again: r.done, app: app)
+        note(again: r.done, app: app, leave: heldElsewhere)
         if r.failed.isEmpty { groups.removeValue(forKey: app) }
         else if var now = groups[app] { now.slowed = r.failed; groups[app] = now }
         save()
