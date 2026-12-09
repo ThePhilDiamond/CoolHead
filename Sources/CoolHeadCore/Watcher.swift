@@ -1120,7 +1120,7 @@ public final class Watcher {
     /// By rule: programs it slowed that were set back alone, for its app in front or sped up for now, with when they
     /// started (the main thread). What they started while slowed stays slow, and nothing else records it; so when the
     /// rule ends for good, or Cool Head quits, it is set back too. Dropped when the rule slows the program again (its
-    /// line takes over), and when the program has gone.
+    /// line takes over), and, for one that has gone, the next time one is added for the same rule.
     @ObservationIgnored private var setBackAlone: [String: [Int32: Double]] = [:]
 
     var hasSetBackAlone: Bool { setBackAlone.values.contains { !$0.isEmpty } }
@@ -1133,10 +1133,11 @@ public final class Watcher {
     }
 
     /// What was set back alone for one rule, or (nil) for rules that no longer exist, taken off the list.
-    private func takeAlone(_ key: String?, all: Bool = false) -> [(pid: pid_t, start: Date?)] {
-        let rules = activeRules
+    private func takeAlone(_ key: String?, all: Bool = false) -> [(pid: pid_t, start: Date?, rule: String)] {
+        let rules = activeRules, held = heldElsewhere.union(toolsStore.held)
         let keys = setBackAlone.keys.filter { all || (key != nil && $0 == key!) || (key == nil && rules[$0] == nil) }
-        return keys.flatMap { k in (setBackAlone.removeValue(forKey: k) ?? [:]).map { ($0.key, Date(timeIntervalSince1970: $0.value)) } }
+        // one something else holds slow since (Run it cooler on it, an app's tools) is theirs now, so it is dropped
+        return keys.flatMap { k in (setBackAlone.removeValue(forKey: k) ?? [:]).filter { !held.contains($0.key) }.map { (pid: $0.key, start: Date(timeIntervalSince1970: $0.value), rule: k) } }
     }
 
     /// Back to full speed for good: each of these, and what it started while slowed (macOS passes the slower speed on to
@@ -1172,7 +1173,10 @@ public final class Watcher {
             for i in lifted { _ = setBackground(i.pid, false); if let r = i.rule { noteAlone(r, i.pid, i.start?.timeIntervalSince1970) } }
         } else {
             // and what was set back alone before, whose app was in front or sped up
-            setBackWithStarted(lifted.map { ($0.pid, $0.start) } + takeAlone(key))
+            let alone = takeAlone(key)
+            let accepted = setBackWithStarted(lifted.map { ($0.pid, $0.start) } + alone.map { ($0.pid, $0.start) })
+            // one macOS refused stays remembered, for the next sample's look
+            for a in alone where !accepted.contains(a.pid) { noteAlone(a.rule, a.pid, a.start?.timeIntervalSince1970) }
         }
     }
 
@@ -1450,7 +1454,7 @@ public final class Watcher {
         let cards = cooled.values.filter { $0.rule == nil }
         let once = cooled.values.filter { $0.rule.map { onceRules[$0] != nil } ?? false }
         let ended = cards + once
-        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + takeAlone(nil, all: true))
+        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + takeAlone(nil, all: true).map { ($0.pid, $0.start) })
         let freed = ended.filter { accepted.contains($0.pid) }.count
         saveSlowed(slowedNow().filter { $0.from == .rule })
         if !cards.isEmpty || !once.isEmpty || !onceRules.isEmpty || !spedUp.isEmpty {

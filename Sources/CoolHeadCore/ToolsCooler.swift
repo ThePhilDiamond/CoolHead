@@ -65,7 +65,11 @@ public final class ToolsCooler: @unchecked Sendable {
     var againAfter: TimeInterval = 2
     /// Called, off the lock, when something is waiting to be set back again, so the owner can do it a moment later
     /// without waiting for a sample (the Watcher does, 1.5 seconds on).
-    var needsAgain: (() -> Void)?
+    var needsAgain: (() -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return wake }
+        set { lock.lock(); wake = newValue; lock.unlock() }
+    }
+    private var wake: (() -> Void)?
     /// Why the saved record couldn't be read or written, for the log; nil when all is well.
     public private(set) var problem: String?
 
@@ -260,8 +264,8 @@ public final class ToolsCooler: @unchecked Sendable {
         guard !done.isEmpty else { return }
         let before = again[app]
         again[app] = (Date(), (before?.programs ?? [:]).merging(done) { _, new in new }, (before?.leave ?? []).union(leave).subtracting(done.keys))
-        let wake = needsAgain
-        DispatchQueue.global().async { wake?() }
+        let again = wake         // under the lock, as `note` is
+        DispatchQueue.global().async { again?() }
     }
 
     /// Programs run cooler one by one (the watcher's own lines), back for good: `roots` still running and everything they
@@ -286,7 +290,8 @@ public final class ToolsCooler: @unchecked Sendable {
         for (app, a) in again where Date().timeIntervalSince(a.at) >= after {
             // at a quit the list still names the lines just set back (kept until then); what is set back here was ours, and
             // anything slowed since was taken off by `slowing`
-            _ = Self.letGo(a.programs, set: set, heldElsewhere: listIsStale ? heldElsewhere.subtracting(a.programs.keys) : heldElsewhere, leave: a.leave)
+            _ = Self.letGo(a.programs, set: set, heldElsewhere: listIsStale ? heldElsewhere.subtracting(a.programs.keys) : heldElsewhere,
+                           leave: listIsStale ? a.leave : a.leave.union(heldElsewhere))
             again.removeValue(forKey: app)
         }
     }

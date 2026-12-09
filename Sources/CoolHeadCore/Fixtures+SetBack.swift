@@ -304,12 +304,26 @@ extension Fixture {
             return (ok, "held by tools \(held); a line of its own on the child: \(line)")
         }
 
+        // a program a line took over since a rule's app was in front is the line's: the rule ending leaves it, and what it started
+        check("set-back-front-then-card-line") { top, go in
+            let w = watcher(), path = "/Applications/coolhead-test-set-back.app", key = Trust.key(appPath: path)
+            _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
+            guard let s = go() else { return none }
+            w.frontChanged(path)
+            _ = w.setCooler(card(top), on: true)                 // Run it cooler on it, by hand
+            w.removeRule(key: key)
+            let kept = slow(top) && slow(s.child) && slow(s.deep)
+            let line = told(top, s)
+            _ = w.setCooler(card(top), on: false)
+            return (kept, "rule removed over a line of its own: \(line)")
+        }
+
         // the second setting back is done by a timer, not only by a sample: told when something waits, and the watcher
         // does it
         check("set-back-again-by-timer") { top, go in
             let w = watcher()
             let told = DispatchSemaphore(value: 0)
-            let wired = Watcher().toolsStore.needsAgain != nil
+            let wired = w.toolsStore.needsAgain != nil          // as the watcher sets it up
             w.toolsStore.needsAgain = { told.signal() }
             _ = w.setCooler(card(top), on: true)
             guard let s = go(), let start = Proc.bsd(top)?.start.timeIntervalSince1970 else { return none }
