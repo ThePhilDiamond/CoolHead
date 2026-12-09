@@ -1,6 +1,6 @@
 // Runs in a real Chrome (test/merge-layout.test.js starts it): draws the popup's real home with Merge's choice open,
 // closed, and open again, for several counts of windows and popup heights, and writes what it measured into #out as
-// JSON. It decides nothing; the test reads it.
+// JSON in base64. It decides nothing; the test reads it.
 const P = window.__preview;
 const { root, ui, view } = P;
 const COUNTS = [0, 1, 2, 10];
@@ -53,5 +53,6 @@ for (const height of HEIGHTS) {
     open(false);
   }
 }
-document.getElementById('out').textContent = JSON.stringify(out);
+// base64, so the page's HTML never has anything in it to escape
+document.getElementById('out').textContent = btoa(JSON.stringify(out));
 document.body.dataset.done = 'yes';

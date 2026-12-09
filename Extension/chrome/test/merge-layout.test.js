@@ -28,7 +28,7 @@ async function probe() {
     { timeout: 60000, maxBuffer: 16 * 1024 * 1024 });
     const m = stdout.match(/<pre id="out">([\s\S]*?)<\/pre>/);
     assert.ok(m && m[1].trim(), 'the probe wrote nothing');
-    return JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'));
+    return JSON.parse(Buffer.from(m[1].trim(), 'base64').toString('utf8'));
   } finally {
     fs.rmSync(data, { recursive: true, force: true });
   }
