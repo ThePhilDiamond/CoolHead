@@ -1079,7 +1079,7 @@ public final class Watcher {
 
     /// Every app's tools back to full speed (Cool Head quitting), except programs held by something else.
     public func toolsBackToFullSpeed(why: String) {
-        guard !ToolsCooler.shared.all.isEmpty else { return }
+        guard !ToolsCooler.shared.all.isEmpty || ToolsCooler.shared.settingBackAgain else { return }
         log("Tools running cooler back to full speed: \(why)")
         ToolsCooler.shared.releaseAll(set: { setBackground($0, $1) }, heldElsewhere: heldElsewhere)
         toolsVersion += 1
@@ -1754,6 +1754,7 @@ public final class Watcher {
         check.warm = state.thermal != "nominal"
         check.memoryTight = state.memoryLevel != nil || state.memoryPressure != "normal"
         check.holding = !cooledSeen.isEmpty || !ownPauses.isEmpty || shownSeen.paused || !limiter.isEmpty || !ToolsCooler.shared.all.isEmpty
+            || ToolsCooler.shared.settingBackAgain
         check.stuckTimed = !hangSince.isEmpty
         check.showing = shownSeen.cards || shownSeen.firstLook || shownSeen.syncDue || panelSeen
         let ruledNow = Set(ruled.map(\.id))

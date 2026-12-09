@@ -11,10 +11,14 @@ import Foundation
 ///   refuses one on the protected list; each one slowed is recorded with when it started.
 /// - Each sample: a program under the app that becomes busy is slowed and recorded too; what a slowed program starts
 ///   inherits the slower speed from it (macOS passes it on), so a build's compiles follow without a sample.
-/// - Released, each recorded program still running and everything it started now back to full speed, except one held
+/// - Released, each recorded program still running and everything it started back to full speed, except one held
 ///   by something else (its own Run it cooler, or a rule): when you press Speed up, when the app quits (its programs
 ///   outlive it with no app above them), when Cool Head quits, and when Cool Head starts after a crash. Saved as it
 ///   changes, so that last case has something to release.
+/// - What was set back is set back once more a moment later (`again`): macOS drops a change made while a program is
+///   starting, so one set back just then would stay slow with no record of it. Kept in memory only; set by a release,
+///   cleared by the next sample `againAfter` or more later, by Cool Head quitting (which waits a moment and does it
+///   then), or when the app's tools are slowed again.
 /// - Read by the watcher's queue (which apps to leave off the card, each sample) and the main thread (the panel, the
 ///   buttons), so every access takes the lock.
 public final class ToolsCooler: @unchecked Sendable {
@@ -53,6 +57,10 @@ public final class ToolsCooler: @unchecked Sendable {
     private let lock = NSLock()
     private let defaults: UserDefaults?
     private var groups: [Int32: Group] = [:]
+    /// By app: what a release set back, each with when it started, to set back once more.
+    private var again: [Int32: (at: Date, programs: [Int32: Double])] = [:]
+    /// How long after a release before setting back again: long enough for a program that was starting to have started.
+    var againAfter: TimeInterval = 2
     /// Why the saved record couldn't be read or written, for the log; nil when all is well.
     public private(set) var problem: String?
 
@@ -67,6 +75,9 @@ public final class ToolsCooler: @unchecked Sendable {
     public var all: [Group] { lock.lock(); defer { lock.unlock() }; return Array(groups.values).sorted { $0.since < $1.since } }
     /// Apps whose tools run cooler now, so the card doesn't offer it again.
     public var apps: Set<pid_t> { lock.lock(); defer { lock.unlock() }; return Set(groups.keys) }
+
+    /// Whether something set back is still to be set back once more, so the watcher keeps taking full samples.
+    public var settingBackAgain: Bool { lock.lock(); defer { lock.unlock() }; return !again.isEmpty }
 
     /// Under the lock.
     private func save() {
@@ -127,9 +138,17 @@ public final class ToolsCooler: @unchecked Sendable {
         let parent = Self.parents()
         let tools = members.filter { Self.isTool($0, app: app, bundle: bundle, parent: parent) }
         var done: [Int32: Double] = [:], refused: [Int32: Double] = [:]
-        for p in tools { guard let s = Self.start(p) else { continue }; if set(p, true) { done[p] = s } else { refused[p] = s } }
-        guard !done.isEmpty else { return (0, tools.count) }
+        // first, so a sample doesn't set back what this is about to slow
         lock.lock()
+        let pending = again.removeValue(forKey: app)
+        lock.unlock()
+        for p in tools { guard let s = Self.start(p) else { continue }; if set(p, true) { done[p] = s } else { refused[p] = s } }
+        lock.lock()
+        guard !done.isEmpty else {
+            if let pending { again[app] = pending }
+            lock.unlock()
+            return (0, tools.count)
+        }
         var g = groups[app] ?? Group(app: app, appStart: appStart, name: name, bundle: bundle, since: Date(), slowed: [:])
         g.slowed.merge(done) { new, _ in new }
         g.refused.merge(refused) { new, _ in new }
@@ -148,6 +167,7 @@ public final class ToolsCooler: @unchecked Sendable {
     }
     /// The same, with `beforeRelock` for the selftest: to release in the middle of a sample.
     func keepUp(busy: [pid_t], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, beforeRelock: (() -> Void)?) -> [String] {
+        setBackAgain(set: set, heldElsewhere: heldElsewhere, after: againAfter)
         let current = all
         guard !current.isEmpty else { return [] }
         let parent = Self.parents()
@@ -157,7 +177,7 @@ public final class ToolsCooler: @unchecked Sendable {
             // the app quit, or a release macOS partly refused: set back again, and add nothing; the quit is said once, the
             // first time
             if quit || g.releasing {
-                let r = release(app: g.app, set: set, heldElsewhere: heldElsewhere, parent: parent)
+                let r = release(app: g.app, set: set, heldElsewhere: heldElsewhere)
                 if quit, !g.releasing, let r {
                     notes.append("\(g.name) quit, so the tools it started are back to full speed." + (r.failed > 0 ? " macOS kept \(r.failed) slow for now." : ""))
                 }
@@ -178,7 +198,10 @@ public final class ToolsCooler: @unchecked Sendable {
             guard var now = groups[g.app], !now.releasing else {
                 // released while this sample ran: what it just slowed goes back too, so nothing is left slowed unlisted
                 lock.unlock()
-                for p in add.keys { _ = set(p, false) }
+                let undone = Self.letGo(add, set: set, heldElsewhere: heldElsewhere)
+                lock.lock()
+                note(again: undone.done, app: g.app)
+                lock.unlock()
                 continue
             }
             let kept = now.slowed.filter { Self.same($0.key, $0.value) }.merging(inherited.merging(add) { a, _ in a }) { a, _ in a }
@@ -193,12 +216,57 @@ public final class ToolsCooler: @unchecked Sendable {
         return notes
     }
 
-    /// Back to full speed: each program in the record still running (the same one: its start time matches) and what it
-    /// started that runs at background priority now (it inherited it), except what `heldElsewhere` names (its own Run it
-    /// cooler, or a rule). Set back first; the record keeps only what macOS wouldn't set back, and goes when that's
-    /// nothing. How many were set back, and how many macOS kept slow; nil when there was no record.
+    /// Sets back `roots` still running, then everything they started, except what `heldElsewhere` names. The roots first,
+    /// so what they start from then on is at full speed; then what's under them, looked for again until nothing is new.
+    /// Chosen by who started it, never by its priority now: macOS reports a program that is just starting at normal
+    /// priority, though it inherited the slower speed. Setting one that was never slowed changes nothing. `done`: what was
+    /// set; `back`: how many of those were slow as far as can be told; `failed`: what macOS wouldn't set back.
+    private static func letGo(_ roots: [Int32: Double], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>)
+        -> (done: [Int32: Double], back: Int, failed: [Int32: Double]) {
+        var done: [Int32: Double] = [:], failed: [Int32: Double] = [:], back = 0
+        let alive = roots.filter { same($0.key, $0.value) }
+        for (p, st) in alive where !heldElsewhere.contains(p) {
+            if set(p, false) { done[p] = st; back += 1 } else { failed[p] = st }
+        }
+        var seen = Set(alive.keys)
+        // a few looks are plenty; a limit, so a tool that never stops starting programs can't hold this up
+        for _ in 0..<8 {
+            let new = descendants(of: seen, parent: parents()).subtracting(seen)
+            if new.isEmpty { break }
+            seen.formUnion(new)
+            for p in new.subtracting(heldElsewhere) {
+                guard let st = start(p) else { continue }
+                let slow = (Proc.schedulingPriority(p) ?? 99) <= 4
+                if set(p, false) { done[p] = st; if slow { back += 1 } }
+                // refused (another user's program, say) counts only if it is slow
+                else if slow { failed[p] = st }
+            }
+        }
+        return (done, back, failed)
+    }
+
+    /// Under the lock.
+    private func note(again done: [Int32: Double], app: pid_t) {
+        guard !done.isEmpty else { return }
+        again[app] = (Date(), (again[app]?.programs ?? [:]).merging(done) { _, new in new })
+    }
+
+    /// The second setting back, for each release `after` or more ago. Under the lock throughout, so tools being slowed
+    /// again aren't set back after it; `set` must not call back into this store.
+    private func setBackAgain(set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, after: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        for (app, a) in again where Date().timeIntervalSince(a.at) >= after {
+            _ = Self.letGo(a.programs, set: set, heldElsewhere: heldElsewhere)
+            again.removeValue(forKey: app)
+        }
+    }
+
+    /// Back to full speed: each program in the record still running (the same one: its start time matches) and everything
+    /// it started, except what `heldElsewhere` names (its own Run it cooler, or a rule). Set back first; the record keeps
+    /// only what macOS wouldn't set back, and goes when that's nothing. How many were set back, and how many macOS kept
+    /// slow; nil when there was no record.
     @discardableResult
-    public func release(app: pid_t, set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t> = [], parent given: [pid_t: pid_t]? = nil) -> (back: Int, failed: Int)? {
+    public func release(app: pid_t, set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t> = []) -> (back: Int, failed: Int)? {
         // marked first, under the lock, so a sample running now adds nothing it would then miss
         lock.lock()
         groups[app]?.releasing = true
@@ -206,30 +274,29 @@ public final class ToolsCooler: @unchecked Sendable {
         if found != nil { save() }
         lock.unlock()
         guard let g = found else { return nil }
-        let parent = given ?? Self.parents()
-        let alive = Set(g.slowed.filter { Self.same($0.key, $0.value) }.keys)
-        let started = Self.descendants(of: alive, parent: parent).filter { (Proc.schedulingPriority($0) ?? 99) <= 4 }
-        var back = 0, failed: [Int32: Double] = [:]
-        for p in alive.union(started).subtracting(heldElsewhere) {
-            if set(p, false) { back += 1 } else if let st = Self.start(p) { failed[p] = st }
-        }
+        let r = Self.letGo(g.slowed, set: set, heldElsewhere: heldElsewhere)
         lock.lock()
-        if failed.isEmpty { groups.removeValue(forKey: app) }
-        else if var now = groups[app] { now.slowed = failed; groups[app] = now }
+        note(again: r.done, app: app)
+        if r.failed.isEmpty { groups.removeValue(forKey: app) }
+        else if var now = groups[app] { now.slowed = r.failed; groups[app] = now }
         save()
         lock.unlock()
-        return (back, failed.count)
+        return (r.back, r.failed.count)
     }
 
-    /// Every app's tools back to full speed: when Cool Head quits, and when it starts after a crash left a record. How
-    /// many programs were set back.
+    /// Every app's tools back to full speed: when Cool Head quits, and when it starts after a crash left a record. No
+    /// sample may follow, so it waits a moment and sets them back again itself. How many programs were set back.
     @discardableResult
     public func releaseAll(set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t> = []) -> (back: Int, failed: Int) {
-        let parent = Self.parents()
-        return all.reduce((0, 0)) { t, g in
-            let r = release(app: g.app, set: set, heldElsewhere: heldElsewhere, parent: parent)
+        let total = all.reduce((0, 0)) { t, g in
+            let r = release(app: g.app, set: set, heldElsewhere: heldElsewhere)
             return (t.0 + (r?.back ?? 0), t.1 + (r?.failed ?? 0))
         }
+        if settingBackAgain {
+            usleep(300_000)
+            setBackAgain(set: set, heldElsewhere: heldElsewhere, after: 0)
+        }
+        return total
     }
 
     /// How many of the app's recorded tools are still running, for the line at the top of the panel.
