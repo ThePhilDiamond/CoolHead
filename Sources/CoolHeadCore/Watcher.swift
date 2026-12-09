@@ -488,7 +488,7 @@ public final class Watcher {
         var gpu = 0.0              // smoothed share of the graphics chip, 0 to 1
     }
 
-    public init() {}
+    public init() { wireSecondSetting() }
 
     /// For the selftest: a watcher that starts with nothing paused and no sync reminders, whatever this Mac has saved,
     /// and never retires a Chrome limit, so a pass it runs (`land`) changes nothing saved.
@@ -1090,7 +1090,19 @@ public final class Watcher {
 
     /// Told of each program about to be slowed, so a release a moment ago doesn't set it back again (ToolsCooler.slowing);
     /// replaced in the selftest.
-    var toolsStore = ToolsCooler.shared
+    var toolsStore = ToolsCooler.shared { didSet { wireSecondSetting() } }
+
+    /// What a release set back is set back once more 1.5 seconds on (macOS drops a change made while a program is
+    /// starting), on the main thread, where the lines are kept; a sample does it too if this hasn't.
+    var secondSettingDelay: TimeInterval = 1.5
+    private func wireSecondSetting() {
+        toolsStore.needsAgain = { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + (self?.secondSettingDelay ?? 1.5)) { self?.finishSettingBack() }
+        }
+    }
+    func finishSettingBack() {
+        toolsStore.setBackAgain(set: { setBackground($0, $1) }, heldElsewhere: heldElsewhere, after: secondSettingDelay * 0.66)
+    }
 
     /// Every program held by something other than an app's tools: its own Run it cooler, or a rule (on the main thread).
     var heldElsewhere: Set<pid_t> { Set(cooled.values.map(\.pid)) }
@@ -1104,6 +1116,29 @@ public final class Watcher {
             toolsStore.slowing(pid)
         }
         return setpriority(4 /* PRIO_DARWIN_PROCESS */, id_t(pid), on ? 0x1000 /* PRIO_DARWIN_BG */ : 0) == 0
+    }
+
+    /// By rule: programs it slowed that were set back alone, for its app in front or sped up for now, with when they
+    /// started (the main thread). What they started while slowed stays slow, and nothing else records it; so when the
+    /// rule ends for good, or Cool Head quits, it is set back too. Dropped when the rule slows the program again (its
+    /// line takes over), and, for one that has gone, the next time one is added for the same rule.
+    @ObservationIgnored private var setBackAlone: [String: [Int32: Double]] = [:]
+
+    var hasSetBackAlone: Bool { setBackAlone.values.contains { !$0.isEmpty } }
+
+    private func noteAlone(_ rule: String, _ pid: pid_t, _ start: Double?) {
+        guard let s = start ?? ToolsCooler.start(pid) else { return }
+        var m = (setBackAlone[rule] ?? [:]).filter { ToolsCooler.same($0.key, $0.value) }
+        m[pid] = s
+        setBackAlone[rule] = m
+    }
+
+    /// What was set back alone for one rule, or (nil) for rules that no longer exist, taken off the list.
+    private func takeAlone(_ key: String?, all: Bool = false) -> [(pid: pid_t, start: Date?, rule: String)] {
+        let rules = activeRules, held = heldElsewhere.union(toolsStore.held)
+        let keys = setBackAlone.keys.filter { all || (key != nil && $0 == key!) || (key == nil && rules[$0] == nil) }
+        // one something else holds slow since (Run it cooler on it, an app's tools) is theirs now, so it is dropped
+        return keys.flatMap { k in (setBackAlone.removeValue(forKey: k) ?? [:]).filter { !held.contains($0.key) }.map { (pid: $0.key, start: Date(timeIntervalSince1970: $0.value), rule: k) } }
     }
 
     /// Back to full speed for good: each of these, and what it started while slowed (macOS passes the slower speed on to
@@ -1135,8 +1170,15 @@ public final class Watcher {
             lifted.append(item)
             cooled.removeValue(forKey: k)
         }
-        if forNow { for i in lifted { _ = setBackground(i.pid, false) } }
-        else { setBackWithStarted(lifted.map { ($0.pid, $0.start) }) }
+        if forNow {
+            for i in lifted { _ = setBackground(i.pid, false); if let r = i.rule { noteAlone(r, i.pid, i.start?.timeIntervalSince1970) } }
+        } else {
+            // and what was set back alone before, whose app was in front or sped up
+            let alone = takeAlone(key)
+            let accepted = setBackWithStarted(lifted.map { ($0.pid, $0.start) } + alone.map { ($0.pid, $0.start) })
+            // one macOS refused stays remembered, for the next sample's look
+            for a in alone where !accepted.contains(a.pid) { noteAlone(a.rule, a.pid, a.start?.timeIntervalSince1970) }
+        }
     }
 
     /// The app in front changed (on the main thread): an app with a rule is back to full speed at once; the one you left
@@ -1170,10 +1212,12 @@ public final class Watcher {
             let existing = cooled.first { $0.value.pid == r.pid }
             if slow, existing == nil {
                 guard setBackground(r.pid, true) else { continue }
+                setBackAlone[r.key]?[r.pid] = nil
                 cooled[r.id] = CooledItem(key: r.id, pid: r.pid, start: r.start, name: rules[r.key] ?? "It", reportSubject: "something on Always cooler",
                                           since: now, before: nil, after: nil, rule: r.key, trustKey: r.key)
             } else if !slow, let (k, item) = existing, item.rule != nil {
                 _ = setBackground(r.pid, false)
+                noteAlone(r.key, r.pid, r.start.timeIntervalSince1970)
                 cooled.removeValue(forKey: k)
             }
         }
@@ -1411,7 +1455,7 @@ public final class Watcher {
         let cards = cooled.values.filter { $0.rule == nil }
         let once = cooled.values.filter { $0.rule.map { onceRules[$0] != nil } ?? false }
         let ended = cards + once
-        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) })
+        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + takeAlone(nil, all: true).map { ($0.pid, $0.start) })
         let freed = ended.filter { accepted.contains($0.pid) }.count
         saveSlowed(slowedNow().filter { $0.from == .rule })
         if !cards.isEmpty || !once.isEmpty || !onceRules.isEmpty || !spedUp.isEmpty {

@@ -63,6 +63,13 @@ public final class ToolsCooler: @unchecked Sendable {
     private var again: [Int32: (at: Date, programs: [Int32: Double], leave: Set<pid_t>)] = [:]
     /// How long after a release before setting back again: long enough for a program that was starting to have started.
     var againAfter: TimeInterval = 2
+    /// Called, off the lock, when something is waiting to be set back again, so the owner can do it a moment later
+    /// without waiting for a sample (the Watcher does, 1.5 seconds on).
+    var needsAgain: (() -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return wake }
+        set { lock.lock(); wake = newValue; lock.unlock() }
+    }
+    private var wake: (() -> Void)?
     /// Why the saved record couldn't be read or written, for the log; nil when all is well.
     public private(set) var problem: String?
 
@@ -231,7 +238,7 @@ public final class ToolsCooler: @unchecked Sendable {
     private static func letGo(_ roots: [Int32: Double], set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, leave: Set<pid_t> = [])
         -> (done: [Int32: Double], back: Int, failed: [Int32: Double]) {
         var done: [Int32: Double] = [:], failed: [Int32: Double] = [:], back = 0
-        let alive = roots.filter { same($0.key, $0.value) }
+        let alive = roots.filter { same($0.key, $0.value) && !leave.contains($0.key) }
         for (p, st) in alive where !heldElsewhere.contains(p) {
             if set(p, false) { done[p] = st; back += 1 } else { failed[p] = st }
         }
@@ -257,6 +264,8 @@ public final class ToolsCooler: @unchecked Sendable {
         guard !done.isEmpty else { return }
         let before = again[app]
         again[app] = (Date(), (before?.programs ?? [:]).merging(done) { _, new in new }, (before?.leave ?? []).union(leave).subtracting(done.keys))
+        let again = wake         // under the lock, as `note` is
+        DispatchQueue.global().async { again?() }
     }
 
     /// Programs run cooler one by one (the watcher's own lines), back for good: `roots` still running and everything they
@@ -276,12 +285,13 @@ public final class ToolsCooler: @unchecked Sendable {
 
     /// The second setting back, for each release `after` or more ago. Under the lock throughout, so tools being slowed
     /// again aren't set back after it; `set(_, false)` must not call back into this store.
-    private func setBackAgain(set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, after: TimeInterval, listIsStale: Bool = false) {
+    func setBackAgain(set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, after: TimeInterval, listIsStale: Bool = false) {
         lock.lock(); defer { lock.unlock() }
         for (app, a) in again where Date().timeIntervalSince(a.at) >= after {
             // at a quit the list still names the lines just set back (kept until then); what is set back here was ours, and
             // anything slowed since was taken off by `slowing`
-            _ = Self.letGo(a.programs, set: set, heldElsewhere: listIsStale ? heldElsewhere.subtracting(a.programs.keys) : heldElsewhere, leave: a.leave)
+            _ = Self.letGo(a.programs, set: set, heldElsewhere: listIsStale ? heldElsewhere.subtracting(a.programs.keys) : heldElsewhere,
+                           leave: listIsStale ? a.leave : a.leave.union(heldElsewhere))
             again.removeValue(forKey: app)
         }
     }
@@ -299,7 +309,8 @@ public final class ToolsCooler: @unchecked Sendable {
         if found != nil { save() }
         lock.unlock()
         guard let g = found else { return nil }
-        let r = Self.letGo(g.slowed, set: set, heldElsewhere: heldElsewhere)
+        // what a held program started is its own, as is the program
+        let r = Self.letGo(g.slowed, set: set, heldElsewhere: heldElsewhere, leave: heldElsewhere)
         lock.lock()
         note(again: r.done, app: app, leave: heldElsewhere)
         if r.failed.isEmpty { groups.removeValue(forKey: app) }
