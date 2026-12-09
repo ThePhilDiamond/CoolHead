@@ -37,8 +37,8 @@ public struct Evidence {
     public let bytesWrittenDuringSample: UInt64
     /// The latest change to any file it is writing.
     public let lastOutput: Date?
-    /// How long the Mac has slept since `lastOutput`, as far as the watcher saw.
-    public var outputSlept = SleptSince()
+    /// The time since `lastOutput` that is not held against it, as far as the watcher saw (see AsideLog).
+    public var outputAside = TimeAside()
     /// The last line of the file it most recently wrote (usually its log).
     public let lastLine: String?
     /// True when a file other than a log changed in the last 10 minutes: it seems to save results as it goes.

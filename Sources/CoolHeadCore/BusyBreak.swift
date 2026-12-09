@@ -28,39 +28,104 @@ struct BusyBreak {
     }
 }
 
-/// How long the Mac has slept since a moment, such as when a job wrote its last progress line (see SleepLog).
-public struct SleptSince: Equatable {
-    /// All of it.
-    var all: TimeInterval = 0
-    /// When the last sleep long enough to start a count again ended (see BusyBreak), if one did since.
-    var wake: Date? = nil
-    /// What it slept after `wake`; all of it without one.
+/// The time since a moment, such as when a job wrote its last progress line, that is not held against it (see AsideLog).
+public struct TimeAside: Equatable {
+    /// All the time it could not run: the Mac asleep, or the process paused.
+    var stopped: TimeInterval = 0
+    /// When the count last started again, if it did: after a long sleep (see BusyBreak), a pause of over an hour, or a
+    /// CPU limit; now, while a limit holds it.
+    var restart: Date? = nil
+    /// What of `stopped` came after `restart`; all of it without one.
     var after: TimeInterval = 0
+    /// A pause is part of `after`.
+    var paused = false
 
-    /// How long it has been since `t` with the Mac awake. After a long sleep it is counted from the wake, so a job has
+    /// How long it has been since `t` in which it could have run. After a restart it is counted from there, so a job has
     /// its whole time to get going again before it is called stuck.
-    func awake(since t: Date, now: Date) -> TimeInterval { now.timeIntervalSince(wake ?? t) - after }
+    func counted(since t: Date, now: Date) -> TimeInterval { now.timeIntervalSince(restart ?? t) - after }
 }
 
-/// The sleeps the watcher has seen, for leaving them out of how long a job has been quiet. Kept while Cool Head runs, a
-/// week at most, so sleep from before it started is not known.
-struct SleepLog {
+/// The time the watcher has seen that a job is not to blame for: every sleep, and for each process its pauses (by Cool
+/// Head or anything else) and the time Cool Head held it to a CPU limit. Kept while Cool Head runs, a week at most, so
+/// what happened before it started is not known.
+struct AsideLog {
     static let kept: TimeInterval = 7 * 24 * 3600
-    private var sleeps: [(woke: Date, asleep: TimeInterval, long: Bool)] = []
 
-    mutating func add(_ asleep: TimeInterval, long: Bool, woke: Date) {
-        sleeps.removeAll { woke.timeIntervalSince($0.woke) > SleepLog.kept }
-        sleeps.append((woke, asleep, long))
+    /// A process, told from a later one given the same number by when it started.
+    struct Who: Hashable {
+        let pid: pid_t
+        let start: Int
+        init(_ pid: pid_t, _ start: Date) { self.pid = pid; self.start = Int(start.timeIntervalSince1970) }
     }
 
-    func since(_ t: Date) -> SleptSince {
-        var s = SleptSince()
-        for x in sleeps where x.woke > t {
-            // `t` can fall just after a wake and before the watcher noticed the sleep: only what came after `t` counts
-            let asleep = min(x.asleep, x.woke.timeIntervalSince(t))
-            s.all += asleep
-            if x.long { s.wake = x.woke; s.after = 0 } else { s.after += asleep }
+    private enum Kind { case sleep, pause, limit }
+    private struct Span {
+        let who: Who?          // nil: the whole Mac
+        let from: Date, to: Date
+        let kind: Kind
+        let restarts: Bool
+    }
+    private var spans: [Span] = []
+    private var pausedSince: [Who: Date] = [:]
+    private var limitedSince: [Who: Date] = [:]
+
+    private mutating func add(_ s: Span) {
+        spans.removeAll { s.to.timeIntervalSince($0.to) > AsideLog.kept }
+        spans.append(s)
+    }
+
+    mutating func slept(_ asleep: TimeInterval, long: Bool, woke: Date) {
+        add(Span(who: nil, from: woke - asleep, to: woke, kind: .sleep, restarts: long))
+    }
+
+    private static func pause(_ who: Who, from: Date, to: Date) -> Span {
+        Span(who: who, from: from, to: to, kind: .pause, restarts: to.timeIntervalSince(from) > BackgroundWork.breakEnds)
+    }
+
+    /// A pause shorter than this changes no verdict, and something that stops and continues a process again and again
+    /// (another limiter) would otherwise fill the log.
+    static let shortestPause: TimeInterval = 60
+
+    mutating func wasPaused(_ who: Who, from: Date, to: Date) {
+        guard to.timeIntervalSince(from) >= AsideLog.shortestPause else { return }
+        add(AsideLog.pause(who, from: from, to: to))
+    }
+
+    /// What a look at the Mac's processes found: those paused, and those held to a CPU limit. One no longer in a set
+    /// was paused or limited until now.
+    mutating func saw(paused: Set<Who>, limited: Set<Who>, now: Date) {
+        for (who, from) in pausedSince where !paused.contains(who) {
+            wasPaused(who, from: from, to: now)
+            pausedSince[who] = nil
         }
-        return s
+        for who in paused where pausedSince[who] == nil { pausedSince[who] = now }
+        for (who, from) in limitedSince where !limited.contains(who) {
+            add(Span(who: who, from: from, to: now, kind: .limit, restarts: true))
+            limitedSince[who] = nil
+        }
+        for who in limited where limitedSince[who] == nil { limitedSince[who] = now }
+    }
+
+    func since(_ t: Date, _ who: Who? = nil, now: Date) -> TimeAside {
+        var mine = spans.filter { ($0.who == nil || $0.who == who) && $0.to > t }
+        // still paused or limited: up to now
+        if let who, let from = pausedSince[who] { mine.append(AsideLog.pause(who, from: from, to: now)) }
+        if let who, let from = limitedSince[who] { mine.append(Span(who: who, from: from, to: now, kind: .limit, restarts: true)) }
+        var out = TimeAside()
+        out.restart = mine.filter(\.restarts).map(\.to).max()
+        // sleeps and pauses overlap (a job paused overnight), so each moment is counted once; a limit is not a stop, since
+        // the job still ran, only slower
+        let stops = mine.filter { $0.kind != .limit }.sorted { $0.from < $1.from }
+        let mark = out.restart ?? t
+        var counted = t
+        for s in stops {
+            let from = max(s.from, counted)
+            guard s.to > from else { continue }
+            out.stopped += s.to.timeIntervalSince(from)
+            out.after += max(0, s.to.timeIntervalSince(max(from, mark)))
+            counted = s.to
+        }
+        out.paused = stops.contains { $0.kind == .pause && $0.to > mark }
+        return out
     }
 }

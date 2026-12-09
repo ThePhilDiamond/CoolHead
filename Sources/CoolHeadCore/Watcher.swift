@@ -422,7 +422,9 @@ public final class Watcher {
     /// How long the Mac has slept, for ending busy stretches (see BusyBreak), and the sleep-counting clock at the last tick.
     @ObservationIgnored private var busyBreak = BusyBreak()
     @ObservationIgnored private var lastContinuous: UInt64?
-    @ObservationIgnored private var sleeps = SleepLog()
+    /// Sleep, pauses, and CPU limits, for leaving them out of how long a job has been quiet. Locked: a pause Cool Head
+    /// ends is noted on the main thread.
+    @ObservationIgnored let aside = Locked(AsideLog())
     /// When the last sample was taken, in the Mac's awake time: like the CPU time it divides, it stops while the Mac
     /// sleeps, so a rate after waking isn't spread over the whole sleep, and it never goes back, so a change of the
     /// Mac's clock can't make a sample look unmeasurable and clear every card.
@@ -625,6 +627,9 @@ public final class Watcher {
             log("\(j.reportSubject) had gone while paused"); return .gone
         }
         let ok = kill(j.pid, SIGCONT) == 0
+        // noted from when Cool Head paused it, which after a restart the process list alone would not show; not if
+        // something else had already let it run
+        if ok && b.stopped { aside.with { $0.wasPaused(AsideLog.Who(j.pid, b.start), from: j.since, to: Date()) } }
         log("Resumed \(j.reportSubject) (\(why))" + (ok ? "" : ": failed"))
         return ok ? .done("\(j.name) carries on.") : .failed(String(cString: strerror(errno)))
     }
@@ -1633,7 +1638,7 @@ public final class Watcher {
         let asleep = BusyBreak.asleep(elapsed: elapsed, awake: awake)
         let ended = busyBreak.add(elapsed: elapsed, awake: awake)
         guard asleep > 0 else { return }
-        sleeps.add(asleep, long: ended, woke: now)
+        aside.with { $0.slept(asleep, long: ended, woke: now) }
         for pid in Array(tracks.keys) {
             guard var tr = tracks[pid], tr.busySince != nil else { continue }
             tr.asleep += asleep
@@ -1646,15 +1651,38 @@ public final class Watcher {
     /// Evidence for a process as the watcher's cards read it: every one it gathers is marked with sleep.
     func gather(_ pid: pid_t, measured: (cores: Double, written: UInt64), gpu: Double? = nil, readFiles: Bool = true) -> Evidence? {
         var e = Evidence.gather(pid: pid, measured: measured, gpu: gpu, readFiles: readFiles)
-        if e != nil { markSleep(&e!) }
+        if e != nil { markAside(&e!) }
         return e
     }
 
-    /// Notes on a process's evidence how long the Mac has slept since its last progress line and its last output, so a
-    /// job is never called stuck for time asleep.
-    func markSleep(_ e: inout Evidence) {
-        if let t = e.progress?.lineTime { e.progress?.slept = sleeps.since(t) }
-        if let t = e.lastOutput { e.outputSlept = sleeps.since(t) }
+    /// Notes on a process's evidence the time since its last progress line and its last output that is not held against
+    /// it, so a job is never called stuck for time asleep, paused, or limited.
+    func markAside(_ e: inout Evidence, now: Date = Date()) {
+        let who = e.start.map { AsideLog.Who(e.pid, $0) }
+        let log = aside.value
+        if let t = e.progress?.lineTime { e.progress?.aside = log.since(t, who, now: now) }
+        if let t = e.lastOutput { e.outputAside = log.since(t, who, now: now) }
+    }
+
+    /// macOS's list of every process, noting as it reads who is paused and who Cool Head holds to a CPU limit.
+    /// `read`: the selftest gives its own, to start or end a limit while the list is being read.
+    func psTableNoting(now: Date, read: () -> [pid_t: Proc.PS] = Proc.psTable) -> [pid_t: Proc.PS] {
+        // a limit set aside for now (the app in front, sound, a download) holds nothing. Read on both sides of the list,
+        // so a stop by a limit started or ended meanwhile is never taken for a pause
+        func holding() -> Set<pid_t> { Set(limiter.snapshot.values.filter { !$0.held }.flatMap(\.pids)) }
+        let before = holding()
+        let table = read()
+        noteStopped(table, limited: before.union(holding()), now: now)
+        return table
+    }
+
+    /// The limiter's own stops are part of its limit, not pauses.
+    func noteStopped(_ table: [pid_t: Proc.PS], limited: Set<pid_t>, now: Date) {
+        // ps failing says nothing about anyone, so what was last seen stands
+        guard !table.isEmpty else { return }
+        func who(_ pid: pid_t) -> AsideLog.Who? { Proc.bsd(pid).map { AsideLog.Who(pid, $0.start) } }
+        let paused = table.filter { $0.value.state.hasPrefix("T") && !limited.contains($0.key) }.keys.compactMap(who)
+        aside.with { $0.saw(paused: Set(paused), limited: Set(limited.compactMap(who)), now: now) }
     }
 
     private func tick() {
@@ -1757,7 +1785,7 @@ public final class Watcher {
         // processes owned by other users (root, _mds_stores, _windowserver): macOS doesn't let us read their usage
         // directly, but ps can; its figure is a recent average, which is what a lasting load needs. The same run of ps
         // gives every process's state, for the hang cards. Full samples only.
-        let table = full ? Proc.psTable() : [:]
+        let table = full ? psTableNoting(now: now) : [:]
         if full && !unreadable.isEmpty {
             for pid in unreadable {
                 guard let pc = table[pid]?.cpu else { continue }
