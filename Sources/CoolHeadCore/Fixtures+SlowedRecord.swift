@@ -200,10 +200,11 @@ extension Fixture {
                 + "1 slowed by a rule for the app in front, 1 slowed by a rule but on the list Cool Head leaves alone); 2 slowed by rules, back as their lines; "
                 + "0 carried by a quit to open again; 0 had quit"
             next.frontChanged(laterApp)
-            let frontLater = full(h) && !next.cooled.values.contains { $0.pid == ph } && record() == ["\(pg)-rule"]
+            // lifted for now: no line, and remembered in the record as lifted (SlowedRecord), so what it started is still reached
+            let frontLater = full(h) && !next.cooled.values.contains { $0.pid == ph } && record() == ["\(pg)-rule", "\(ph)-lifted"]
             review.append(("slowed-after-crash-rule-not-kept-now", back && log && frontLater,
                            "in front, protected now, rule gone: at full speed; cannot be read for a moment, and another, back as their lines \(back); said \(log); "
-                           + "its app to the front before any sample: at full speed, no line, out of the record \(frontLater)"))
+                           + "its app to the front before any sample: at full speed, no line, kept in the record as lifted for now \(frontLater)"))
             for r in [frontRule, protRule, unknownRule, laterRule] { CoolerRules.remove(r) }
             for p in [d, e, f, g, h] { background(p, false); Fixture.end(p) }
         } else { review.append(("slowed-after-crash-rule-not-kept-now", false, "could not start child processes")) }

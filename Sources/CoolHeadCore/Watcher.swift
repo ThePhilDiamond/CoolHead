@@ -895,6 +895,12 @@ public final class Watcher {
         // back to full speed is always allowed: it only lets go
         if on, let no = refuses(p, what, c) { return no }
         if on { toolsStore.slowing(p) }
+        // recorded before it is slowed (and cleared once its line is in `cooled`, or it is refused)
+        if on, let s = c.start { pendingSlow[Watcher.key(c)] = .init(key: Watcher.key(c), pid: p, start: s.timeIntervalSince1970, from: .card, rule: nil, since: Date()) }
+        // kept when macOS accepted it but its priority hasn't moved yet (it may move late): slow with no line is then still recorded
+        var keepPending = false
+        defer { if on && !keepPending { pendingSlow[Watcher.key(c)] = nil } }
+        if on { slowingHook?(p) }
         guard setpriority(4 /* PRIO_DARWIN_PROCESS */, id_t(p), on ? 0x1000 /* PRIO_DARWIN_BG */ : 0) == 0 else {
             let why = String(cString: strerror(errno))
             log("\(what) pressed for \(c.reportSubject): failed (\(why))", about: c.cause)
@@ -904,11 +910,12 @@ public final class Watcher {
         // another process, so it isn't used). macOS may take a moment to move it, so look twice.
         var pri: Int?
         let before = cooled[Watcher.key(c)]?.before ?? lastPriority[p]
-        if let first = Proc.schedulingPriority(p) {
+        if let first = readPriority(p) {
             var pri0 = first
             defer { pri = pri0 }
-            if (pri0 <= 4) != on { usleep(300_000); pri0 = Proc.schedulingPriority(p) ?? pri0 }
+            if (pri0 <= 4) != on { usleep(300_000); pri0 = readPriority(p) ?? pri0 }
             guard (pri0 <= 4) == on else {
+                keepPending = on
                 log("\(what) pressed for \(c.reportSubject): set, but its priority stayed at \(pri0)", about: c.cause)
                 return .failed("macOS accepted it, but the process's priority did not change (\(pri0))")
             }
@@ -922,8 +929,13 @@ public final class Watcher {
             return .done("Slowing \(name)\(change) to keep your Mac cool. It's still working, just more slowly. Speed it up any time from the top of this panel.")
         }
         cooled.removeValue(forKey: Watcher.key(c))
+        pendingSlow[Watcher.key(c)] = nil
         limiter.remove(Watcher.key(c))
-        setBackWithStarted([(p, c.start)])
+        // one macOS refuses is recorded again by `setBackWithStarted` and tried again at each sample
+        guard setBackWithStarted([(p, c.start)]).contains(p) else {
+            log("Back to full speed pressed for \(c.reportSubject): macOS kept it slow for now; Cool Head tries again", about: c.cause)
+            return .failed("macOS kept it slow for now; Cool Head keeps trying every few seconds")
+        }
         return .done("\(name) is back to full speed.")
     }
 
@@ -1111,6 +1123,7 @@ public final class Watcher {
     /// It never slows one on the protected list (Protected), process by process, so a rule, or a group of processes,
     /// can't slow one by mistake; full speed is always allowed.
     func setBackground(_ pid: pid_t, _ on: Bool) -> Bool {
+        if refuseSetting.contains(pid) { return false }
         if on {
             if protects(pid) != nil { return false }
             toolsStore.slowing(pid)
@@ -1122,7 +1135,32 @@ public final class Watcher {
     /// started (the main thread). What they started while slowed stays slow, and nothing else records it; so when the
     /// rule ends for good, or Cool Head quits, it is set back too. Dropped when the rule slows the program again (its
     /// line takes over), and, for one that has gone, the next time one is added for the same rule.
-    @ObservationIgnored private var setBackAlone: [String: [Int32: Double]] = [:]
+    /// Also written to the record a crash leaves (SlowedRecord, `lifted`), so a quit to open again or a crash doesn't lose it.
+    @ObservationIgnored private var setBackAlone: [String: [Int32: Double]] = [:] { didSet { saveSlowed() } }
+
+    /// A program that started under one Cool Head holds slow (a line of its own, or one lifted for now) and inherited the
+    /// slower speed, by its number and start time, with the program it started under. Found on each sample
+    /// (`noteInherited`), so it is still known, and set back directly, after its parent has ended. Lifetime: set when a
+    /// sample finds it slow under a held program; read by `setBackWithStarted` (set back with its root) and `slowedNow`
+    /// (the record); cleared when it is set back, when it has ended, when it has a line of its own or an app's tools hold
+    /// it, and, at a sample, when its root is no longer held (it is then set back, since nothing else would). Written to
+    /// the record (`child`) on every change.
+    struct Inherited: Equatable { var start: Double; var root: Int32; var rootStart: Double }
+    @ObservationIgnored private(set) var inheritedSlow: [Int32: Inherited] = [:] { didSet { saveSlowed() } }
+
+    /// A slowing about to be done, written to the record before it is, so a crash between the two leaves it recorded
+    /// (and set back at the next launch) rather than slowed with no record. Cleared once the line is in `cooled`, or the
+    /// slowing was refused. Written to the record as what it will be.
+    @ObservationIgnored private var pendingSlow: [String: SlowedRecord.Entry] = [:] { didSet { saveSlowed() } }
+    /// Called with the program's number just before it is slowed, once it is recorded; for the selftest, to see the record
+    /// (or stop the world) at that moment.
+    @ObservationIgnored var slowingHook: ((pid_t) -> Void)?
+    /// The selftest's: programs macOS "refuses" to change (`setBackground`), and the priority reader.
+    @ObservationIgnored var refuseSetting: Set<pid_t> = []
+    @ObservationIgnored var readPriority: (pid_t) -> Int? = { Proc.schedulingPriority($0) }
+    /// Ruled programs whose slowing macOS refused, by line key: not recorded again before each try, which would write the
+    /// record twice a sample. Cleared when it is slowed, or the program is gone from the samples.
+    @ObservationIgnored private var ruleRefused: Set<String> = []
 
     var hasSetBackAlone: Bool { setBackAlone.values.contains { !$0.isEmpty } }
 
@@ -1154,12 +1192,76 @@ public final class Watcher {
             if tools.contains(t.pid) { if setBackground(t.pid, false) { done.insert(t.pid) } }
             else if let s = t.start?.timeIntervalSince1970 ?? ToolsCooler.start(t.pid) { roots[t.pid] = s }
         }
-        let leave = heldElsewhere.union(tools).union(also).subtracting(roots.keys)
+        // what started under them while they were slow, directly, so one whose parent has ended is not lost
+        let skip = heldElsewhere.union(tools).union(also)
+        let rootPIDs = Set(these.map(\.pid))
+        var kids: [Int32: Double] = [:]
+        for (c, k) in inheritedSlow where rootPIDs.contains(k.root) && these.contains(where: { $0.pid == k.root && ($0.start.map { abs($0.timeIntervalSince1970 - k.rootStart) < 1 } ?? true) }) && roots[c] == nil && !skip.contains(c) && ToolsCooler.same(c, k.start) {
+            roots[c] = k.start; kids[c] = k.start
+        }
+        let leave = skip.subtracting(roots.keys)
         let r = toolsStore.setBack(roots, set: { setBackground($0, $1) }, leave: leave)
-        if r.kept > 0 { log("Back to full speed: macOS kept \(r.kept) of the programs set back, or started by them, slow") }
+        // dropped once set back or gone; one macOS kept slow stays recorded, to be tried again
+        var left = inheritedSlow
+        for (c, st) in kids where r.accepted.contains(c) || !ToolsCooler.same(c, st) { left[c] = nil }
+        // one macOS refused is recorded again, with no program held above it, so the next sample tries again (and a crash
+        // before then leaves it in the record)
+        // one set back that had been refused before is no longer to be tried
+        for t in these where r.accepted.contains(t.pid) || done.contains(t.pid) { if left[t.pid]?.root == -1 { left[t.pid] = nil } }
+        for t in these where tools.contains(t.pid) == false {
+            guard let st = t.start?.timeIntervalSince1970 ?? roots[t.pid], !r.accepted.contains(t.pid), ToolsCooler.same(t.pid, st) else { continue }
+            if left[t.pid] == nil { left[t.pid] = Inherited(start: st, root: -1, rootStart: 0) }
+        }
+        if left != inheritedSlow { inheritedSlow = left }
+
+        // said once: not again for the same programs refused at each sample
+        let retrying = !these.isEmpty && these.allSatisfy { inheritedSlow[$0.pid]?.root == -1 }
+        if r.kept > 0 && !retrying { log("Back to full speed: macOS kept \(r.kept) of the programs set back, or started by them, slow") }
         return done.union(r.accepted)
     }
 
+    /// Every program Cool Head holds slow or has lifted for now, by number and start time (still running, the same one).
+    private func heldRoots() -> [Int32: Double] {
+        var m: [Int32: Double] = [:]
+        for i in cooled.values { if let s = i.start?.timeIntervalSince1970, ToolsCooler.same(i.pid, s) { m[i.pid] = s } }
+        for rule in setBackAlone.values { for (p, s) in rule where ToolsCooler.same(p, s) { m[p] = s } }
+        return m
+    }
+
+    /// On each sample (on the main thread): finds what started under a held program and inherited its slower speed
+    /// (`inheritedSlow`), forgets what has ended or has a line of its own, and sets back one whose root is no longer held
+    /// (every way a line ends sets back what it started, so this is a net for a path that doesn't), since nothing else
+    /// would. Costs nothing when nothing is held.
+    func noteInherited() {
+        let roots = heldRoots()
+        // a slowing just about to be done, or one whose priority came late, is that line's, not a recorded child
+        pendingSlow = pendingSlow.filter { ToolsCooler.same($0.value.pid, $0.value.start) }
+        let skip = heldElsewhere.union(toolsStore.held).union(pendingSlow.values.map(\.pid))
+        var next = inheritedSlow.filter { ToolsCooler.same($0.key, $0.value.start) && !skip.contains($0.key) }
+        // one macOS refused (root -1) is tried again below, and stays recorded; the rest have lost their root
+        let retry = next.filter { $0.value.root == -1 }
+        let strays = next.filter { kid in kid.value.root != -1 && roots[kid.value.root].map { abs($0 - kid.value.rootStart) < 1 } != true }
+        for k in strays.keys { next[k] = nil }
+        if !roots.isEmpty {
+            let parent = ToolsCooler.parents()
+            // each under the nearest held program above it, so one held under another is never set back with the outer one
+            for d in ToolsCooler.descendants(of: Set(roots.keys), parent: parent) where next[d] == nil && !skip.contains(d) && roots[d] == nil
+                && (Proc.schedulingPriority(d) ?? 99) <= 4 {
+                var q = parent[d] ?? 0, hops = 0
+                while q > 1, roots[q] == nil, hops < 64 { q = parent[q] ?? 0; hops += 1 }
+                if let rootStart = roots[q], let st = ToolsCooler.start(d) { next[d] = Inherited(start: st, root: q, rootStart: rootStart) }
+            }
+        }
+        if next != inheritedSlow { inheritedSlow = next }
+        let again = strays.merging(retry) { a, _ in a }
+        if !again.isEmpty {
+            // one macOS refuses again stays recorded (`setBackWithStarted`), with nothing written or said until that changes
+            let back = setBackWithStarted(again.map { ($0.key, Date(timeIntervalSince1970: $0.value.start)) })
+            if !back.isEmpty {
+                log("Back to full speed: \(back.count) of \(again.count) \(again.count == 1 ? "program" : "programs") started by a slowed program that is no longer held")
+            }
+        }
+    }
     /// Puts back to full speed everything a rule slowed, for one rule or (nil) for rules that no longer exist, with what
     /// each started, unless it is only `forNow`, while its app is in front.
     private func liftRule(_ key: String?, forNow: Bool = false) {
@@ -1197,6 +1299,7 @@ public final class Watcher {
     func applyRules(_ ruled: [Ruled], _ now: Date) {
         lastRuled = ruled
         let running = Set(ruled.map(\.id))
+        ruleRefused.formIntersection(running)
         // a rule switched to This once ends when what was running then has all quit
         let once = onceRules.filter { !$0.value.running.isDisjoint(with: running) }
         if once.count != onceRules.count { setOnceRules(once) }
@@ -1211,7 +1314,16 @@ public final class Watcher {
             let slow = spedUp[r.key] == nil && CoolerRules.slowNow(key: r.key, frontKey: frontKey, leftFrontAt: leftFront[r.key], now: now)
             let existing = cooled.first { $0.value.pid == r.pid }
             if slow, existing == nil {
-                guard setBackground(r.pid, true) else { continue }
+                // recorded before it is slowed, unless it would be refused (the protected list), which would write and clear
+                // it on every sample
+                if protects(r.pid) == nil && !ruleRefused.contains(r.id) {
+                    pendingSlow[r.id] = .init(key: r.id, pid: r.pid, start: r.start.timeIntervalSince1970,
+                                              from: onceRules[r.key] != nil ? .once : .rule, rule: r.key, since: now)
+                }
+                defer { pendingSlow[r.id] = nil }
+                slowingHook?(r.pid)
+                guard setBackground(r.pid, true) else { ruleRefused.insert(r.id); continue }
+                ruleRefused.remove(r.id)
                 setBackAlone[r.key]?[r.pid] = nil
                 cooled[r.id] = CooledItem(key: r.id, pid: r.pid, start: r.start, name: rules[r.key] ?? "It", reportSubject: "something on Always cooler",
                                           since: now, before: nil, after: nil, rule: r.key, trustKey: r.key)
@@ -1450,14 +1562,20 @@ public final class Watcher {
     /// record a crash would leave (SlowedRecord), so the next launch checks the rule still keeps them slowed. A quit to
     /// open again leaves that record as it is, as the copy it saves decides those processes at the next launch.
     public func beforeQuit() {
+        noteInherited()      // what started since the last sample is recorded (or set back) too
         if quittingToReopen { saveCarried(); return }
         CarriedLimits.save(CarriedLimits())
         let cards = cooled.values.filter { $0.rule == nil }
         let once = cooled.values.filter { $0.rule.map { onceRules[$0] != nil } ?? false }
         let ended = cards + once
-        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + takeAlone(nil, all: true).map { ($0.pid, $0.start) })
+        // a slowing macOS showed late, with no line: set back too, as nothing would at the next launch
+        let late = pendingSlow.values.filter { p in !ended.contains { $0.pid == p.pid } }.map { ($0.pid, Optional(Date(timeIntervalSince1970: $0.start))) }
+        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + late + takeAlone(nil, all: true).map { ($0.pid, $0.start) })
         let freed = ended.filter { accepted.contains($0.pid) }.count
-        saveSlowed(slowedNow().filter { $0.from == .rule })
+        // a stored rule's lines stay slow, and what started under them; everything else was set back just above
+        let now = slowedNow()
+        let ruleRoots = Set(now.filter { $0.from == .rule }.map(\.pid))
+        saveSlowed(now.filter { $0.from == .rule || ($0.from == .child && ($0.root == -1 || $0.root.map(ruleRoots.contains) == true)) })
         if !cards.isEmpty || !once.isEmpty || !onceRules.isEmpty || !spedUp.isEmpty {
             log("Quit, not to open again, so nothing is carried: \(freed) of \(cards.count + once.count) set back to full speed (\(cards.count) set from cards, \(once.count) slowed by This once)")
         }
@@ -1574,11 +1692,23 @@ public final class Watcher {
     /// rule switched to This once, or a stored rule). One with no start time is left out, as it couldn't be told from
     /// another process with its number.
     func slowedNow() -> [SlowedRecord.Entry] {
-        cooled.values.compactMap { i -> SlowedRecord.Entry? in
+        var out = cooled.values.compactMap { i -> SlowedRecord.Entry? in
             guard let s = i.start else { return nil }
             let from: SlowedRecord.From = i.rule.map { onceRules[$0] != nil ? .once : .rule } ?? .card
             return .init(key: i.key, pid: i.pid, start: s.timeIntervalSince1970, from: from, rule: i.rule, since: i.since)
-        }.sorted { ($0.pid, $0.start) < ($1.pid, $1.start) }
+        }
+        // about to be slowed: recorded first, so a crash between leaves it recorded
+        out += pendingSlow.filter { cooled[$0.key] == nil }.map(\.value)
+        // lifted for now, with what it started while slowed still slow; and what started under a slowed program
+        for (rule, m) in setBackAlone { for (p, st) in m {
+            out.append(.init(key: "lifted-\(p)-\(st)", pid: p, start: st, from: .lifted, rule: rule, since: Date(timeIntervalSince1970: st)))
+        } }
+        let lines = Set(out.map(\.pid))
+        for (p, k) in inheritedSlow where !lines.contains(p) {
+            out.append(.init(key: "child-\(p)-\(k.start)", pid: p, start: k.start, from: .child, rule: nil, since: Date(timeIntervalSince1970: k.start),
+                             root: k.root, rootStart: k.rootStart))
+        }
+        return out.sorted { ($0.pid, $0.start) < ($1.pid, $1.start) }
     }
 
     /// Writes the record a crash leaves (`entries`, else `slowedNow`), when it differs from what was written last.
@@ -1613,9 +1743,10 @@ public final class Watcher {
     /// protected once it can be read); each of those is set back to full speed. Said in the log, counted from what macOS
     /// accepted.
     func recoverSlowed(except carried: CarriedLimits) {
-        enum Why { case card, once, ruleGone, ruleFront, ruleProtected }
+        enum Why { case card, once, ruleGone, ruleFront, ruleProtected, liftedGone, orphan }
         slowedHeld = true
         let (record, unread, readable) = SlowedRecord.load()
+        if !readable || unread > 0 { SlowedRecord.keepUnread() }
         if !readable {
             log("At background priority when Cool Head last ended: its record could not be read, so what it had slowed was left as it was")
         } else if unread > 0 {
@@ -1627,20 +1758,26 @@ public final class Watcher {
         }
         let rules = CoolerRules.all
         var cards = 0, once = 0, ruleGone = 0, ruleFront = 0, ruleProtected = 0, lines = 0, kept = 0, gone = 0, failed = 0
+        var liftedGone = 0, orphans = 0, liftedKept = 0, kidsKept = 0
+        // lifted for now, and what started under a slowed program: settled once the lines are known
+        var later: [SlowedRecord.Entry] = []
         // to let go for good, once every line that comes back is in place
         var ending: [(entry: SlowedRecord.Entry, why: Why)] = []
         for e in record {
             guard CarriedLimits.same(e.pid, start: e.start) else { gone += 1; continue }
+            if e.from == .lifted || e.from == .child { later.append(e); continue }
             if held(e) { kept += 1; continue }
             // a stored rule's, back as its line unless the rule wouldn't keep it slowed now
             let why: Why
             switch e.from {
             case .card: why = .card
             case .once: why = .once
+            case .lifted, .child: continue      // settled after the lines (`later`)
             case .rule:
                 guard let r = e.rule, let name = rules[r] else { why = .ruleGone; break }
                 if r == frontKey { why = .ruleFront }
                 else if let p = protects(e.pid), p != .unknown { why = .ruleProtected }
+                else if let pr = Proc.schedulingPriority(e.pid), pr > 4 { gone += 1; continue }   // never slowed (a crash before it was): no line
                 else {
                     // still at background priority from before: the line only, as `restoreCarried` keeps a rule's
                     cooled[e.key] = CooledItem(key: e.key, pid: e.pid, start: Date(timeIntervalSince1970: e.start), name: name,
@@ -1651,6 +1788,27 @@ public final class Watcher {
             }
             ending.append((e, why))
         }
+        // lifted for now: remembered again while its rule applies and nothing holds it now (a line of its own takes over),
+        // else set back, with what it started
+        let carriedPIDs = Set(carried.items.map(\.pid) + carried.ruled.map(\.pid))
+        for e in later where e.from == .lifted {
+            guard let r = e.rule, rules[r] != nil else { ending.append((e, .liftedGone)); continue }
+            if cooled.values.contains(where: { $0.pid == e.pid }) || carriedPIDs.contains(e.pid) { continue }
+            noteAlone(r, e.pid, e.start)
+            liftedKept += 1
+        }
+        // what started under a slowed program: remembered again while that program is held again (a line, or lifted),
+        // else set back directly, though its parent may be gone
+        var children = inheritedSlow
+        for e in later where e.from == .child {
+            let held = e.root.flatMap { root in e.rootStart.map { rs in
+                CarriedLimits.same(root, start: rs) && (cooled.values.contains { $0.pid == root } || setBackAlone.values.contains { $0[root] != nil }
+                    || carried.items.contains { $0.pid == root && abs($0.start - rs) < 1 } || carried.ruled.contains { $0.pid == root && abs($0.start - rs) < 1 })
+            } } ?? false
+            if held, let root = e.root, let rs = e.rootStart { children[e.pid] = Inherited(start: e.start, root: root, rootStart: rs); kidsKept += 1 }
+            else { ending.append((e, .orphan)) }
+        }
+        if children != inheritedSlow { inheritedSlow = children }
         // one for the app in front is only let go for now, so alone
         var accepted = setBackWithStarted(ending.filter { $0.why != .ruleFront }.map { ($0.entry.pid, Date(timeIntervalSince1970: $0.entry.start)) },
                                           also: Set(carried.items.map(\.pid) + carried.ruled.map(\.pid)))
@@ -1663,17 +1821,55 @@ public final class Watcher {
             case .ruleGone: ruleGone += 1
             case .ruleFront: ruleFront += 1
             case .ruleProtected: ruleProtected += 1
+            case .liftedGone: liftedGone += 1
+            case .orphan: orphans += 1
             }
         }
         // a quit to open again leaves a record that copy holds in full: nothing more to say
-        guard record.count > kept else { return }
-        let back = cards + once + ruleGone + ruleFront + ruleProtected
-        log("At background priority when Cool Head last ended: \(back) of \(record.count) set back to full speed (\(cards) set from cards, \(once) slowed by This once"
+        let remembered = liftedKept + kidsKept
+        guard record.count - remembered > kept else {
+            if remembered > 0 { log("At background priority when Cool Head last ended: \(remembered) remembered again (\(liftedKept) lifted for now, \(kidsKept) started by slowed programs)") }
+            return
+        }
+        let back = cards + once + ruleGone + ruleFront + ruleProtected + liftedGone + orphans
+        log("At background priority when Cool Head last ended: \(back) of \(record.count - remembered) set back to full speed (\(cards) set from cards, \(once) slowed by This once"
             + (ruleGone > 0 ? ", \(ruleGone) slowed by a rule that has gone" : "")
             + (ruleFront > 0 ? ", \(ruleFront) slowed by a rule for the app in front" : "")
             + (ruleProtected > 0 ? ", \(ruleProtected) slowed by a rule but on the list Cool Head leaves alone" : "")
+            + (liftedGone > 0 ? ", \(liftedGone) lifted for now by a rule that has gone" : "")
+            + (orphans > 0 ? ", \(orphans) started by a slowed program that is no longer held" : "")
             + "); \(lines) slowed by rules, back as their lines; \(kept) carried by a quit to open again; \(gone) had quit"
-            + (failed > 0 ? "; \(failed) macOS did not set back" : ""))
+            + (failed > 0 ? "; \(failed) macOS did not set back" : "")
+            + (remembered > 0 ? "; \(remembered) remembered again (\(liftedKept) lifted for now, \(kidsKept) started by slowed programs)" : ""))
+    }
+
+    // MARK: - Slowed by something (SlowedScan)
+
+    /// Everything Cool Head holds slow or remembers having slowed, by number and start time: its lines, a slowing about
+    /// to be done, what started under them, an app's tools, and what the record on disk holds (on the main thread).
+    func knownSlowed() -> [(pid: pid_t, start: Double)] {
+        var k = slowedNow().map { (pid: $0.pid, start: $0.start) }
+        k += SlowedRecord.load().entries.map { (pid: $0.pid, start: $0.start) }
+        k += toolsStore.all.flatMap { g in g.slowed.map { (pid: $0.key, start: $0.value) } }
+        return k
+    }
+
+    /// Programs of yours at background priority that Cool Head has no record of slowing (on the main thread). Report only.
+    public func slowedBySomething() -> [SlowedScan.Found] { SlowedScan.find(known: knownSlowed()) }
+
+    /// Undo for one found program: back to full speed, only if it is still the same program, and it alone, never what it
+    /// started. Not one Cool Head holds itself (its own line says how to set it back).
+    public func undoSlowedBySomething(_ f: SlowedScan.Found) -> Outcome {
+        guard ToolsCooler.same(f.pid, f.start) else { return .gone }
+        if knownSlowed().contains(where: { $0.pid == f.pid && abs($0.start - f.start) < 1 }) {
+            return .failed("Cool Head holds that one itself; set it back from its line")
+        }
+        guard setBackground(f.pid, false) else { return .failed(String(cString: strerror(errno))) }
+        var pri = Proc.schedulingPriority(f.pid)
+        if let p = pri, p <= 4 { usleep(300_000); pri = Proc.schedulingPriority(f.pid) }
+        guard (pri ?? 99) > 4 else { return .failed("macOS accepted it, but the program is still at background priority") }
+        log("Back to full speed for \(f.name): it was slowed by something Cool Head had no record of")
+        return .done("\(f.name) is back to full speed.")
     }
 
     public var needsLook: Bool { level != .good }
@@ -2635,6 +2831,7 @@ public final class Watcher {
         applyLook(look)
         overhead = own
         let pausedPIDs = Set(pausedJobs.map(\.pid))
+        noteInherited()
         let cooledNow = cooled
         queue.async { [self] in ownPauses = pausedPIDs; cooledSeen = cooledNow }
         refreshChromeLimit()
