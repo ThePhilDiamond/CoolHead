@@ -31,6 +31,14 @@ public enum SlowedScan {
         }
     }
 
+    /// The headline of one program's line in the panel, and the words under it.
+    public static func title(_ f: Found) -> String { "\(f.name) is running slowed by something" }
+    public static let detail = "Cool Head has no record of slowing it. Another app, macOS, or a command could have. Some programs are meant to run this way. Undo sets just this one back to full speed."
+    /// The words for the check's result when no program was found, and under the button before and after it.
+    public static let before = "Looks for programs running slowly that Cool Head did not slow. Changes nothing until you press Undo."
+    public static let none = "No programs are running slowed that Cool Head does not know about"
+    public static let noneDetail = "A program that has only just started can take a moment to show."
+
     /// What one line of the report says.
     public static func words(_ f: Found) -> String {
         "\(f.name) is running slowed by something (Cool Head has no record of slowing it). Some programs are meant to run this way; Undo sets just this one back to full speed."

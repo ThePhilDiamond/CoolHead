@@ -1,0 +1,1 @@
+- Settings, General, has a "Check for slowed programs" button. It lists your programs running slowed that Cool Head has no record of slowing, each with an Undo that sets just that one back to full speed. It changes nothing until you press Undo, and says "slowed by something" because another app, macOS, or a command could have slowed it.

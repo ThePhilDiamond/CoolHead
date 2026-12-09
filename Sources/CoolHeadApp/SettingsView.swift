@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var login = LoginItem.on
     @State private var automatic = Updater.shared.automatic
     let updater = Updater.shared
+    let watcher: Watcher
 
     var body: some View {
         let open = SettingsView.snapshotTab ?? tools.settingsPage.tab
@@ -67,6 +68,8 @@ struct SettingsView: View {
                                 .controlSize(.small).panelButton()
                             }
                             .padding(.vertical, 2)
+                            Divider()
+                            SlowedScanSection(watcher: watcher)
                         }
                         if ChromeCompanion.status != .noChrome {
                             Text("Chrome").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)

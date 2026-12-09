@@ -492,6 +492,16 @@ extension Fixture {
                     "listed theirs, not Cool Head's or the record's \(listed); reporting changed nothing \(changed); wording \(wording); Undo set back that program only \(only); "
                     + "refused for Cool Head's own \(heldRefused); a different program with that number left \(otherGone)")
         }
+
+        // the panel's words: every one says "by something", none names Cool Head as the one that slowed it, and none has
+        // an em-dash or an exclamation mark
+        do {
+            let f = SlowedScan.Found(pid: 1, start: 0, name: "Dropbox")
+            let all = [SlowedScan.title(f), SlowedScan.detail, SlowedScan.before, SlowedScan.none, SlowedScan.noneDetail]
+            let says = SlowedScan.title(f) == "Dropbox is running slowed by something" && SlowedScan.detail.contains("no record of slowing it")
+            let never = !all.contains { $0.lowercased().contains("slowed by cool head") || $0.contains("\u{2014}") || $0.contains("!") }
+            out.append(("slowed-scan-panel-words", says && never, "says by something \(says); never by Cool Head, no em-dash or exclamation mark \(never)"))
+        }
         return out
     }
 }
