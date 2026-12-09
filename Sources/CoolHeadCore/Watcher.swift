@@ -894,6 +894,7 @@ public final class Watcher {
         guard let p = c.pid, sameProcess(c) else { log("\(what) pressed for \(c.reportSubject): it had already gone", about: c.cause); return .gone }
         // back to full speed is always allowed: it only lets go
         if on, let no = refuses(p, what, c) { return no }
+        if on { toolsStore.slowing(p) }
         guard setpriority(4 /* PRIO_DARWIN_PROCESS */, id_t(p), on ? 0x1000 /* PRIO_DARWIN_BG */ : 0) == 0 else {
             let why = String(cString: strerror(errno))
             log("\(what) pressed for \(c.reportSubject): failed (\(why))", about: c.cause)
@@ -1079,11 +1080,15 @@ public final class Watcher {
 
     /// Every app's tools back to full speed (Cool Head quitting), except programs held by something else.
     public func toolsBackToFullSpeed(why: String) {
-        guard !ToolsCooler.shared.all.isEmpty else { return }
+        guard !ToolsCooler.shared.all.isEmpty || ToolsCooler.shared.settingBackAgain else { return }
         log("Tools running cooler back to full speed: \(why)")
         ToolsCooler.shared.releaseAll(set: { setBackground($0, $1) }, heldElsewhere: heldElsewhere)
         toolsVersion += 1
     }
+
+    /// Told of each program about to be slowed, so a release a moment ago doesn't set it back again (ToolsCooler.slowing);
+    /// replaced in the selftest.
+    var toolsStore = ToolsCooler.shared
 
     /// Every program held by something other than an app's tools: its own Run it cooler, or a rule (on the main thread).
     var heldElsewhere: Set<pid_t> { Set(cooled.values.map(\.pid)) }
@@ -1092,7 +1097,10 @@ public final class Watcher {
     /// It never slows one on the protected list (Protected), process by process, so a rule, or a group of processes,
     /// can't slow one by mistake; full speed is always allowed.
     func setBackground(_ pid: pid_t, _ on: Bool) -> Bool {
-        if on, protects(pid) != nil { return false }
+        if on {
+            if protects(pid) != nil { return false }
+            toolsStore.slowing(pid)
+        }
         return setpriority(4 /* PRIO_DARWIN_PROCESS */, id_t(pid), on ? 0x1000 /* PRIO_DARWIN_BG */ : 0) == 0
     }
 
@@ -1754,6 +1762,7 @@ public final class Watcher {
         check.warm = state.thermal != "nominal"
         check.memoryTight = state.memoryLevel != nil || state.memoryPressure != "normal"
         check.holding = !cooledSeen.isEmpty || !ownPauses.isEmpty || shownSeen.paused || !limiter.isEmpty || !ToolsCooler.shared.all.isEmpty
+            || ToolsCooler.shared.settingBackAgain
         check.stuckTimed = !hangSince.isEmpty
         check.showing = shownSeen.cards || shownSeen.firstLook || shownSeen.syncDue || panelSeen
         let ruledNow = Set(ruled.map(\.id))
