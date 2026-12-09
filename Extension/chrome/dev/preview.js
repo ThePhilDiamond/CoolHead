@@ -1,7 +1,7 @@
 // Draws the real popup (popup/render.js and src/logic/view.js) from made-up tabs, for screenshots and design
 // review without Chrome's extension APIs. Open preview.html?screen=home&theme=dark; &level= and &look= set Effort and
 // Appearance. All data here is invented.
-import { render } from '../popup/render.js';
+import { render, showMerge, measureScrollbar } from '../popup/render.js';
 import * as W from '../src/logic/words.js';
 import { buildView, buildStart, contextFrom } from '../src/logic/view.js';
 import { findDuplicates } from '../src/logic/duplicates.js';
@@ -154,19 +154,25 @@ if (screen === 'windows-dialog-saving') ui.windowSaving = 'saving';
 if (screen === 'windows-dialog-saved') { ui.windowSaving = 'saved'; ui.windowSaved = { said: W.windowsSaved(view.windows.tabsHere), name: W.windowFolderName('Trip planning', view.windows.tabsHere, view.windows.day) }; }
 
 // Merge's choice of windows (made-up windows): ?screen=merge opens it under the tools
-view.merge = { others: [{ id: 2, title: 'Team wiki', n: 8 }, { id: 3, title: 'Kitchen renovation ideas', n: 5 }] };
+// &windows=N makes N of them (1 to 30), &h=N caps the popup's height in pixels (the real cap is 600)
+const MERGE_TITLES = ['Team wiki', 'Kitchen renovation ideas', 'Quarterly numbers', 'Trip to Lisbon', 'Garden plans', 'Reading list', 'Recipes to try', 'School forms', 'Bike repair guides', 'Gift ideas'];
+const windowCount = Math.min(30, Math.max(0, Number(q.get('windows')) || 2));
+view.merge = { others: Array.from({ length: windowCount }, (_, n) => ({ id: n + 2, title: n < MERGE_TITLES.length ? MERGE_TITLES[n] : `Window ${n + 1}`, n: [8, 5, 12, 3, 6][n % 5] })) };
 if (screen === 'merge') ui.merge = true;
+if (Number(q.get('h'))) document.getElementById('app').style.maxHeight = `${Number(q.get('h'))}px`;
 // What a tool just did (made-up results): ?screen=slept, slept-none, merged
 if (screen === 'slept') ui.done = { text: W.sleptOthers(8), undo: { kind: 'wake', tabIds: [] } };
 if (screen === 'slept-none') ui.done = { text: W.noneToSleep({ asleep: 5, kept: 2, chrome: 1 }), undo: null };
 if (screen === 'merged') ui.done = { text: W.merged(8, 'Team wiki'), undo: { kind: 'unmerge' } };
 
+measureScrollbar(document);
 const noop = () => {};
 const on = new Proxy({}, { get: () => noop });
 const root = document.getElementById('app');
 render(root, view, ui, on);
 // How tall the drawn popup is, for the store images (store/make-images.py)
 document.body.dataset.height = String(Math.ceil(root.getBoundingClientRect().bottom));
+if (ui.merge) showMerge(root);
 // ?scroll=end, or a number of pixels, or the id of a part to show at the top
 { const m = root.querySelector('main'); const v = q.get('scroll'); if (m && v) m.scrollTop = v === 'end' ? m.scrollHeight : /^\d+$/.test(v) ? Number(v) : (root.querySelector(`#${v}`)?.offsetTop ?? 0) - m.offsetTop; }
 
@@ -177,4 +183,6 @@ if (screen === 'protected-ext') {
   const main = root.querySelector('main');
   main.scrollTop = root.querySelector('#p-ext-part').offsetTop - main.offsetTop - 6;
 }
+// the layout test (dev/layout-probe.html) drives the real render from here
+window.__preview = { view, ui, root, render: () => render(root, view, ui, on), showMerge: () => showMerge(root) };
 document.body.dataset.ready = 'yes';

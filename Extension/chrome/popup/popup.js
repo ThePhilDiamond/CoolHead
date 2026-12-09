@@ -1,12 +1,13 @@
 // The popup: asks the worker for a view, draws it, and passes the person's choices back. The worker does all
 // the work, so the popup can close at any moment without leaving anything half done.
-import { render } from './render.js';
+import { render, showMerge, measureScrollbar } from './render.js';
 import { applyLook } from '../src/logic/look.js';
 import { windowOnly } from '../src/logic/session.js';
 import * as W from '../src/logic/words.js';
 import { SAVED_CLOSE_MS } from '../src/logic/windows.js';
 
 const root = document.getElementById('app');
+measureScrollbar(document);
 const say = document.getElementById('say');
 const ALL_SITES = { origins: ['<all_urls>'] };
 
@@ -227,6 +228,7 @@ const on = {
     ui.merge = !ui.merge;
     draw();
     root.querySelector(`[data-key="${ui.merge ? 'merge-cancel' : 'merge'}"]`)?.focus({ preventScroll: true });
+    if (ui.merge) showMerge(root);
   },
   merge(from) { runTool({ action: 'merge', from }, 'merge').catch(console.error); },
   // Undo, by the worker's token; offline it answers with the token again, so Undo stays offered. Focus goes back to

@@ -46,7 +46,7 @@ svg { flex: none; }
 /* Chrome caps a popup at 600 px: the band and the level bar stay put; the middle scrolls. */
 .popup { position: relative; width: 360px; max-height: 600px; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
 .popup > header, .popup > footer { flex: none; }
-.popup > main { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.popup > main { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; }
 .popup > main.more-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), rgba(0, 0, 0, 0.25)); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), rgba(0, 0, 0, 0.25)); }
 
 /* the top band: the level's wash, as in the app */
@@ -69,7 +69,7 @@ svg { flex: none; }
 .flake { width: 40px; height: 44px; color: var(--text); }
 .flake .drip { fill: var(--drip); stroke: none; }
 
-.middle { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.middle { padding: 14px max(6px, calc(16px - var(--sbw, 0px))) 16px; display: flex; flex-direction: column; gap: 12px; }
 .middle > * { flex-shrink: 0; }
 .lede { color: var(--muted); margin: 0; }
 .lede.strong { color: var(--text); }
@@ -334,6 +334,9 @@ button.tabtitle.show:hover svg { color: var(--accent); }
 .lrow .lwhy, .sugrow .lwhy { font-size: 11.5px; color: var(--muted); }
 .lrow .lchev, .sugrow .lchev { flex: none; width: 14px; height: 14px; color: var(--muted); }
 .lrow.on { background: var(--tint); }
+/* Merge's choice, open in the list under its row: no card edge of its own, the list's dividers frame it */
+.lcard .mergepanel { border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: var(--bg); }
+.lcard .mergepanel + .lrow { border-top: 1px solid var(--edge); }
 .lrow.rec .lname { color: var(--accent); }
 /* what a tool just did, with Undo */
 .toolsaid { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: -4px 2px 0; font-size: 12px; color: var(--text); }
