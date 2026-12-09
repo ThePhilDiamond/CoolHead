@@ -10,6 +10,8 @@ import Foundation
 ///   only when what it would write differs from what it last wrote.
 /// - At a plain Quit, rewritten to hold only what stored rules slowed, since the quit sets the rest back to full speed.
 ///   A quit to open again leaves it as it is; the copy that quit carries (CarriedLimits) decides those processes.
+/// - A `lifted` or `child` entry is written when Watcher notes one (`setBackAlone`, `inheritedSlow`) and removed when it
+///   is set back, ends, or is dropped, by the same rule (every change of those writes the record).
 /// - At launch, read before what a quit to open again carried is put back, then written afresh from the lines that came
 ///   back, so nothing in it is acted on twice.
 ///
@@ -21,7 +23,13 @@ public enum SlowedRecord {
     /// switched to This once, is set back to full speed, since its line doesn't come back; one a stored rule slowed comes
     /// back as the rule's line, unless the rule wouldn't keep it slowed now (it has gone, is for the app in front, or the
     /// process is on the protected list now).
-    public enum From: String, Codable { case card, once, rule }
+    ///
+    /// Two kinds are not a program Cool Head slowed itself. `lifted`: a program a rule slowed, at full speed for now (its
+    /// app is in front, or it was sped up), whose children, started while it was slowed, are still slow; it is kept so
+    /// they are set back when the rule ends, as Watcher's `setBackAlone` does in memory. `child`: a program that started
+    /// under a slowed one and inherited the slower speed, kept by its own number and start time (and its root's), so it is
+    /// set back even after its parent has ended.
+    public enum From: String, Codable { case card, once, rule, lifted, child }
 
     public struct Entry: Codable, Equatable {
         /// Its line's key (Watcher.key, or Watcher.Ruled.id), kept as it was, so a stored rule's line comes back the same.
@@ -33,6 +41,10 @@ public enum SlowedRecord {
         public var rule: String?
         /// When its line began, so a stored rule's line comes back from then.
         public var since: Date
+        /// For a `child`: the slowed program it started under (number and start time), so it is only kept while that one
+        /// is. Nil for every other kind, and in a record written before this existed.
+        public var root: Int32? = nil
+        public var rootStart: Double? = nil
     }
 
     static let defaultsKey = "slowedAtBackground"

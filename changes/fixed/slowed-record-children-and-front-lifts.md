@@ -1,0 +1,1 @@
+- After a crash or a quit and reopen, Cool Head now also remembers programs that started under something it slowed, and programs a rule slowed that were speeded up while their app was in front, so what they started is set back to full speed too, even when the program that started them has ended. Before, those stayed slow until they ended.
