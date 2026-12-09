@@ -1,0 +1,1 @@
+- Back to full speed, removing a rule, and quitting Cool Head now speed up the programs a slowed process started while it was slow, too; before, they stayed slow until they ended.

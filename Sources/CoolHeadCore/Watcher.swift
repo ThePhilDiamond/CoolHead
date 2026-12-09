@@ -923,6 +923,7 @@ public final class Watcher {
         }
         cooled.removeValue(forKey: Watcher.key(c))
         limiter.remove(Watcher.key(c))
+        setBackWithStarted([(p, c.start)])
         return .done("\(name) is back to full speed.")
     }
 
@@ -1078,11 +1079,12 @@ public final class Watcher {
         }
     }
 
-    /// Every app's tools back to full speed (Cool Head quitting), except programs held by something else.
+    /// Every app's tools back to full speed (Cool Head quitting), except programs held by something else; and the second
+    /// setting back of anything set back a moment ago, since no sample follows.
     public func toolsBackToFullSpeed(why: String) {
-        guard !ToolsCooler.shared.all.isEmpty || ToolsCooler.shared.settingBackAgain else { return }
-        log("Tools running cooler back to full speed: \(why)")
-        ToolsCooler.shared.releaseAll(set: { setBackground($0, $1) }, heldElsewhere: heldElsewhere)
+        guard !toolsStore.all.isEmpty || toolsStore.settingBackAgain else { return }
+        if !toolsStore.all.isEmpty { log("Tools running cooler back to full speed: \(why)") }
+        toolsStore.releaseAll(set: { setBackground($0, $1) }, heldElsewhere: heldElsewhere)
         toolsVersion += 1
     }
 
@@ -1104,14 +1106,35 @@ public final class Watcher {
         return setpriority(4 /* PRIO_DARWIN_PROCESS */, id_t(pid), on ? 0x1000 /* PRIO_DARWIN_BG */ : 0) == 0
     }
 
-    /// Puts back to full speed everything a rule slowed, for one rule or (nil) for rules that no longer exist.
-    private func liftRule(_ key: String?) {
+    /// Back to full speed for good: each of these, and what it started while slowed (macOS passes the slower speed on to
+    /// it), except what something else holds slow (a line of its own, an app's tools, or `also`) and what that started.
+    /// One an app's tools hold is set back alone, as the rest under it is theirs. Not for a slowing lifted only while an
+    /// app is in front: the rule slows the app again after, but not what it had already started. The ones of `these` that
+    /// macOS accepted.
+    @discardableResult
+    func setBackWithStarted(_ these: [(pid: pid_t, start: Date?)], also: Set<pid_t> = []) -> Set<pid_t> {
+        let tools = toolsStore.held
+        var roots: [Int32: Double] = [:], done = Set<pid_t>()
+        for t in these {
+            if tools.contains(t.pid) { if setBackground(t.pid, false) { done.insert(t.pid) } }
+            else if let s = t.start?.timeIntervalSince1970 ?? ToolsCooler.start(t.pid) { roots[t.pid] = s }
+        }
+        let leave = heldElsewhere.union(tools).union(also).subtracting(roots.keys)
+        return done.union(toolsStore.setBack(roots, set: { setBackground($0, $1) }, leave: leave))
+    }
+
+    /// Puts back to full speed everything a rule slowed, for one rule or (nil) for rules that no longer exist, with what
+    /// each started, unless it is only `forNow`, while its app is in front.
+    private func liftRule(_ key: String?, forNow: Bool = false) {
         let rules = activeRules
+        var lifted: [CooledItem] = []
         for (k, item) in cooled {
             guard let r = item.rule, key.map({ $0 == r }) ?? (rules[r] == nil) else { continue }
-            _ = setBackground(item.pid, false)
+            lifted.append(item)
             cooled.removeValue(forKey: k)
         }
+        if forNow { for i in lifted { _ = setBackground(i.pid, false) } }
+        else { setBackWithStarted(lifted.map { ($0.pid, $0.start) }) }
     }
 
     /// The app in front changed (on the main thread): an app with a rule is back to full speed at once; the one you left
@@ -1121,7 +1144,7 @@ public final class Watcher {
         if let old = frontKey, old != key { leftFront[old] = Date() }
         frontKey = key
         guard let key, activeRules[key] != nil, cooled.values.contains(where: { $0.rule == key }) else { return }
-        liftRule(key)
+        liftRule(key, forNow: true)
         onPublish?()
     }
 
@@ -1385,7 +1408,9 @@ public final class Watcher {
         CarriedLimits.save(CarriedLimits())
         let cards = cooled.values.filter { $0.rule == nil }
         let once = cooled.values.filter { $0.rule.map { onceRules[$0] != nil } ?? false }
-        let freed = (cards + once).filter { setBackground($0.pid, false) }.count
+        let ended = cards + once
+        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) })
+        let freed = ended.filter { accepted.contains($0.pid) }.count
         saveSlowed(slowedNow().filter { $0.from == .rule })
         if !cards.isEmpty || !once.isEmpty || !onceRules.isEmpty || !spedUp.isEmpty {
             log("Quit, not to open again, so nothing is carried: \(freed) of \(cards.count + once.count) set back to full speed (\(cards.count) set from cards, \(once.count) slowed by This once)")
@@ -1399,7 +1424,8 @@ public final class Watcher {
         let c = carriedNow()
         CarriedLimits.save(c)
         let left = cooled.values.filter { $0.start == nil }
-        let freed = left.filter { setBackground($0.pid, false) }.count
+        let accepted = setBackWithStarted(left.map { ($0.pid, $0.start) })
+        let freed = left.filter { accepted.contains($0.pid) }.count
         if !c.isEmpty || !left.isEmpty {
             log("Saved for the next launch: \(c.items.count) set from cards, \(c.once.count) This once, \(c.spedUp.count) sped up for now, \(c.ruled.count) slowed by rules"
                 + (left.isEmpty ? "" : "; \(left.count) with no start time not saved, \(freed) of them set back to full speed"))
@@ -1428,8 +1454,11 @@ public final class Watcher {
             if l == nil { unknownLevel += 1 }
             return l
         }
+        // let go for good, once every line that comes back is in place
+        var ended: [(pid: pid_t, start: Date?)] = []
+        func end(_ pid: pid_t, _ start: Double) { ended.append((pid, Date(timeIntervalSince1970: start))) }
         for i in c.items where CarriedLimits.same(i.pid, start: i.start) {
-            guard setBackground(i.pid, true) else { _ = setBackground(i.pid, false); refused += 1; continue }
+            guard setBackground(i.pid, true) else { end(i.pid, i.start); refused += 1; continue }
             let level = known(i.level)
             cooled[i.key] = CooledItem(key: i.key, pid: i.pid, start: Date(timeIntervalSince1970: i.start), name: i.name,
                                        reportSubject: i.reportSubject, since: i.since, before: i.before, after: i.after,
@@ -1456,14 +1485,15 @@ public final class Watcher {
         }
         let active = activeRules
         for l in c.ruled where CarriedLimits.same(l.pid, start: l.start) {
-            guard active[l.rule] != nil else { _ = setBackground(l.pid, false); ruledEnded += 1; continue }
+            guard active[l.rule] != nil else { end(l.pid, l.start); ruledEnded += 1; continue }
             guard l.rule != frontKey else { _ = setBackground(l.pid, false); ruledFront += 1; continue }
-            guard setBackground(l.pid, true) else { _ = setBackground(l.pid, false); refused += 1; continue }
+            guard setBackground(l.pid, true) else { end(l.pid, l.start); refused += 1; continue }
             cooled[l.key] = CooledItem(key: l.key, pid: l.pid, start: Date(timeIntervalSince1970: l.start), name: l.name,
                                        reportSubject: "something on Always cooler", since: l.since, before: nil, after: nil,
                                        rule: l.rule, trustKey: l.rule, capLevel: activeLevels[l.rule])
             ruledBack += 1
         }
+        setBackWithStarted(ended)
         // what the samples last found, as far as what came back says: until the first sample lands
         var seen = Set<String>()
         lastRuled = (cooled.values.compactMap { i in i.rule.flatMap { r in i.start.map { Ruled(pid: i.pid, start: $0, key: r) } } }
@@ -1537,6 +1567,7 @@ public final class Watcher {
     /// protected once it can be read); each of those is set back to full speed. Said in the log, counted from what macOS
     /// accepted.
     func recoverSlowed(except carried: CarriedLimits) {
+        enum Why { case card, once, ruleGone, ruleFront, ruleProtected }
         slowedHeld = true
         let (record, unread, readable) = SlowedRecord.load()
         if !readable {
@@ -1550,11 +1581,12 @@ public final class Watcher {
         }
         let rules = CoolerRules.all
         var cards = 0, once = 0, ruleGone = 0, ruleFront = 0, ruleProtected = 0, lines = 0, kept = 0, gone = 0, failed = 0
+        // to let go for good, once every line that comes back is in place
+        var ending: [(entry: SlowedRecord.Entry, why: Why)] = []
         for e in record {
             guard CarriedLimits.same(e.pid, start: e.start) else { gone += 1; continue }
             if held(e) { kept += 1; continue }
             // a stored rule's, back as its line unless the rule wouldn't keep it slowed now
-            enum Why { case card, once, ruleGone, ruleFront, ruleProtected }
             let why: Why
             switch e.from {
             case .card: why = .card
@@ -1571,7 +1603,14 @@ public final class Watcher {
                     lines += 1; continue
                 }
             }
-            guard setBackground(e.pid, false) else { failed += 1; continue }
+            ending.append((e, why))
+        }
+        // one for the app in front is only let go for now, so alone
+        var accepted = setBackWithStarted(ending.filter { $0.why != .ruleFront }.map { ($0.entry.pid, Date(timeIntervalSince1970: $0.entry.start)) },
+                                          also: Set(carried.items.map(\.pid) + carried.ruled.map(\.pid)))
+        for (e, why) in ending where why == .ruleFront && setBackground(e.pid, false) { accepted.insert(e.pid) }
+        for (e, why) in ending {
+            guard accepted.contains(e.pid) else { failed += 1; continue }
             switch why {
             case .card: cards += 1
             case .once: once += 1
@@ -2708,7 +2747,7 @@ public final class Watcher {
     func releaseProtected() {
         for (k, item) in cooled {
             guard let r = protects(item.pid), r != .unknown else { continue }
-            _ = setBackground(item.pid, false)
+            setBackWithStarted([(item.pid, item.start)])
             cooled.removeValue(forKey: k)
             limiter.remove(k)
             log("Released \(item.reportSubject): \(r.why)")

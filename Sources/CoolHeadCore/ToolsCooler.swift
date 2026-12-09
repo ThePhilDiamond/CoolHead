@@ -259,6 +259,20 @@ public final class ToolsCooler: @unchecked Sendable {
         again[app] = (Date(), (before?.programs ?? [:]).merging(done) { _, new in new }, (before?.leave ?? []).union(leave).subtracting(done.keys))
     }
 
+    /// Programs run cooler one by one (the watcher's own lines), back for good: `roots` still running and everything they
+    /// started, except `leave` (held slow by something else) and what those started; set back once more a moment later,
+    /// as a release is (`again`, under the lowest of the roots' numbers). The roots macOS accepted.
+    func setBack(_ roots: [Int32: Double], set: (pid_t, Bool) -> Bool, leave: Set<pid_t>) -> Set<pid_t> {
+        guard let first = roots.keys.min() else { return [] }
+        let r = Self.letGo(roots, set: set, heldElsewhere: [], leave: leave)
+        lock.lock(); defer { lock.unlock() }
+        note(again: r.done, app: first, leave: leave)
+        return Set(r.done.keys).intersection(roots.keys)
+    }
+
+    /// Every program an app's tools hold slow now (not one being set back).
+    var held: Set<pid_t> { lock.lock(); defer { lock.unlock() }; return Set(groups.values.filter { !$0.releasing }.flatMap { $0.slowed.keys }) }
+
     /// The second setting back, for each release `after` or more ago. Under the lock throughout, so tools being slowed
     /// again aren't set back after it; `set(_, false)` must not call back into this store.
     private func setBackAgain(set: (pid_t, Bool) -> Bool, heldElsewhere: Set<pid_t>, after: TimeInterval) {
