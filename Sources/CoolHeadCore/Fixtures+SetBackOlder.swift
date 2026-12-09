@@ -162,6 +162,147 @@ extension Fixture {
             bg(a, false)
             return (ok, "after the quit: \(line)")
         }
+
+        // Rules. `ruled` has a rule slow `top` (a card set to Every time, as the app does it).
+        let path = "/Applications/coolhead-test-older.app", key = Trust.key(appPath: path)
+        func ruled(_ w: Watcher, _ top: pid_t) { w.applyRules([Watcher.Ruled(pid: top, start: Date(timeIntervalSince1970: Proc.bsd(top)?.start.timeIntervalSince1970 ?? 0), key: key)], Date().addingTimeInterval(600)) }
+
+        // 6. a rule ends: what started before it slowed the program is left, what started after is set back
+        check("set-back-older-rule") { top, first, second, _ in
+            let w = watcher()
+            guard let a = first() else { return (false, "no first program started") }
+            bg(a, true)
+            usleep(1_300_000)
+            let line = card(top); var c = line; c.trustKey = key
+            _ = w.setCooler(c, on: true); w.addRule(c)
+            guard let b = second() else { return (false, "no second program started") }
+            wait { slow(b) }
+            w.removeRule(key: key)
+            let ok = full(top) && full(b) && slow(a)
+            let said = told(top, a, b)
+            bg(a, false)
+            return (ok, "after the rule ended: \(said)")
+        }
+
+        // 7. its app comes to the front and goes again: only the program is lifted, so what it started while slowed stays
+        // slow, and the rule slowing it once more is not a newer slowing for it; the rule ending sets that back
+        check("set-back-older-rule-slowed-again") { top, first, second, _ in
+            let w = watcher()
+            var c = card(top); c.trustKey = key
+            _ = w.setCooler(c, on: true); w.addRule(c)
+            guard let a = first() else { return (false, "no first program started") }
+            wait { slow(a) }
+            usleep(1_300_000)
+            w.frontChanged(path)
+            let lifted = full(top) && slow(a)
+            w.frontChanged(nil)
+            ruled(w, top)
+            let again = slow(top)
+            w.removeRule(key: key)
+            return (lifted && again && full(top) && full(a), "lifted left it slow \(lifted); slowed again \(again); after the rule ended: top \(pri(top)), started while slowed \(pri(a))")
+        }
+
+        // 8. the rule ends while its app is in front: what started before the slowing is still left
+        check("set-back-older-rule-lifted") { top, first, second, _ in
+            let w = watcher()
+            guard let a = first() else { return (false, "no first program started") }
+            bg(a, true)
+            usleep(1_300_000)
+            var c = card(top); c.trustKey = key
+            _ = w.setCooler(c, on: true); w.addRule(c)
+            guard let b = second() else { return (false, "no second program started") }
+            wait { slow(b) }
+            w.frontChanged(path)
+            w.removeRule(key: key)
+            let ok = full(top) && full(b) && slow(a)
+            let said = told(top, a, b)
+            bg(a, false)
+            return (ok, "after the rule ended while its app was in front: \(said)")
+        }
+
+        // 9. a program slow already when a rule slows it has no known first slowing: what is under it is all set back
+        check("set-back-older-rule-already-slow") { top, first, _, _ in
+            let w = watcher()
+            bg(top, true)
+            guard let a = first() else { return (false, "no first program started") }
+            wait { slow(a) }
+            usleep(1_300_000)
+            var c = card(top); c.trustKey = key
+            CoolerRules.add(key, name: "older-check")
+            ruled(w, top)
+            w.removeRule(key: key)
+            return (full(top) && full(a), "after the rule ended: top \(pri(top)), under it \(pri(a))")
+        }
+
+        // 10. set back for good, then slowed by the rule again: the second slowing has its own time
+        check("set-back-older-rule-second-time") { top, first, _, _ in
+            let w = watcher()
+            var c = card(top); c.trustKey = key
+            _ = w.setCooler(c, on: true); w.addRule(c)
+            w.removeRule(key: key)
+            let back = full(top)
+            guard let a = first() else { return (false, "no first program started") }
+            bg(a, true)
+            usleep(1_300_000)
+            CoolerRules.add(key, name: "older-check")
+            ruled(w, top)
+            w.removeRule(key: key)
+            let ok = back && full(top) && slow(a)
+            let said = "top \(pri(top)), the older one \(pri(a))"
+            bg(a, false)
+            return (ok, "set back first \(back); after the second slowing ended: \(said)")
+        }
+
+        // 11. memory of the first slowing lost while the program is lifted (a launch since): it is not known, so what it
+        // started while slowed is all set back, not left as if it were older
+        check("set-back-older-rule-memory-lost") { top, first, _, _ in
+            let w = watcher()
+            var c = card(top); c.trustKey = key
+            _ = w.setCooler(c, on: true); w.addRule(c)
+            guard let a = first() else { return (false, "no first program started") }
+            wait { slow(a) }
+            usleep(1_300_000)
+            w.frontChanged(path)
+            w.ruleFirstSlowed = [:]
+            w.frontChanged(nil)
+            ruled(w, top)
+            w.removeRule(key: key)
+            return (full(top) && full(a), "after the rule ended: top \(pri(top)), started while slowed \(pri(a))")
+        }
+
+        // 12. Run it cooler on a program a rule had lifted is not a newer slowing for what it started before
+        check("set-back-older-rule-lifted-then-card") { top, first, _, _ in
+            let w = watcher()
+            var c = card(top); c.trustKey = key
+            _ = w.setCooler(c, on: true); w.addRule(c)
+            guard let a = first() else { return (false, "no first program started") }
+            wait { slow(a) }
+            usleep(1_300_000)
+            w.frontChanged(path)
+            _ = w.setCooler(card(top), on: true)
+            _ = w.setCooler(card(top), on: false)
+            return (full(top) && full(a), "after: top \(pri(top)), started while slowed \(pri(a))")
+        }
+
+        // 13. a rule's line restored at a launch has no known first slowing (an earlier build wrote the time of each
+        // slowing, which a lift makes newer): what it started is all set back
+        check("set-back-older-rule-restored") { top, first, _, _ in
+            let w = watcher()
+            var c = card(top); c.trustKey = key
+            _ = w.setCooler(c, on: true); w.addRule(c)
+            guard let a = first() else { return (false, "no first program started") }
+            wait { slow(a) }
+            usleep(1_300_000)
+            var entries = SlowedRecord.load().entries
+            for i in entries.indices { entries[i].since = Date().addingTimeInterval(600) }   // a record written with a late time
+            SlowedRecord.save(entries)
+            w.limiter.removeAll()
+            let next = watcher()
+            next.restoreAtLaunch(CarriedLimits.take())
+            let back = next.cooledList.contains { $0.pid == top }
+            next.removeRule(key: key)
+            return (back && full(top) && full(a), "line restored \(back); after the rule ended: top \(pri(top)), started while slowed \(pri(a))")
+        }
         return out
     }
 }
