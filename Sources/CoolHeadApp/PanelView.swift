@@ -103,7 +103,7 @@ struct PanelView: View {
                     if network.shown {
                         NetworkView(tester: network, watcher: watcher)
                     } else if tools.settings {
-                        SettingsView()
+                        SettingsView(watcher: watcher)
                     } else if tools.trusted {
                         TrustedView(watcher: watcher)
                     } else if tools.battery {
