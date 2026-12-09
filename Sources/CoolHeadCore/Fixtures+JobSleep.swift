@@ -3,7 +3,7 @@ import Foundation
 extension Fixture {
     static func jobSleepSamples(_ now: Date) -> [(String, Card)] { [] }
 
-    /// A job's quiet time leaves out time the Mac was asleep (see SleepLog).
+    /// A job's quiet time leaves out time the Mac was asleep (see AsideLog).
     static func jobSleepChecks(_ now: Date) -> [(String, Bool, String)] {
         var review: [(String, Bool, String)] = []
         // a job's own clock leaves sleep out, as the watcher saw it: each day below starts with a progress line, then
@@ -25,7 +25,7 @@ extension Fixture {
                                  minutesLeft: minutesLeft, lineTime: line)
                 var e = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "train.py"], cwd: "/Users/x/Model",
                                         start: line - 3600, cores: 1, progress: p, lastOutput: output)
-                w.markSleep(&e)
+                w.markAside(&e, now: now)
                 return Card.make(e, now: now, busySince: line)
             }
         }
@@ -107,8 +107,8 @@ extension Fixture {
             gathered = live.w.gather(job.processIdentifier, measured: (0, 0))
             Fixture.end(job)
         }
-        review.append(("job-sleep-gather", gathered?.progress?.slept.wake != nil && gathered?.outputSlept.wake != nil,
-                       "line \(String(describing: gathered?.progress?.slept)); output \(String(describing: gathered?.outputSlept))"))
+        review.append(("job-sleep-gather", gathered?.progress?.aside.restart != nil && gathered?.outputAside.restart != nil,
+                       "line \(String(describing: gathered?.progress?.aside)); output \(String(describing: gathered?.outputAside))"))
 
         // another file written 15 minutes ago, awake, is still recent after a nap, though 55 minutes ago on the clock
         let saving = Day(now, jobDefaults)
@@ -121,11 +121,11 @@ extension Fixture {
         jobDefaults.removePersistentDomain(forName: jobSuite)
 
         // sleeps are kept a week
-        var kept = SleepLog()
-        kept.add(600, long: false, woke: now - 8 * 24 * 3600)
-        let before = kept.since(now - 9 * 24 * 3600).all
-        kept.add(300, long: false, woke: now)
-        let week = kept.since(now - 9 * 24 * 3600).all
+        var kept = AsideLog()
+        kept.slept(600, long: false, woke: now - 8 * 24 * 3600)
+        let before = kept.since(now - 9 * 24 * 3600, now: now).stopped
+        kept.slept(300, long: false, woke: now)
+        let week = kept.since(now - 9 * 24 * 3600, now: now).stopped
         review.append(("job-sleep-week", before == 600 && week == 300, "\(before) then \(week)"))
         return review
     }

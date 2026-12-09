@@ -14,7 +14,7 @@ Every card comes from the same steps.
 4. **State.** Whether it is doing its job:
    - **working**: it reports progress that is still advancing, or it is still writing output;
    - **waiting**: it is queued behind another job, usually on a lock;
-   - **stalled**: it has reported no progress for longer than 30 minutes and longer than three of its own usual gaps between progress lines, with your Mac awake (a nap is left out, and after more than an hour asleep the time starts again when it wakes);
+   - **stalled**: it has reported no progress for longer than 30 minutes and longer than three of its own usual gaps between progress lines, with your Mac awake and the job not paused (a nap or a short pause is left out, and after more than an hour of either the time starts again when it ends); a job Cool Head holds to a CPU limit is not called stalled, and the time starts again when the limit lifts;
    - **cannot tell**: it has been busy for a long time with no sign either way.
 5. **Match.** It is looked up in the [catalogue](../Sources/CoolHeadCore/Catalogue.swift) of known patterns: what it is, when it is normal, how long is normal, and the risk of stopping it.
 6. **Card.** One sentence: what it is and whether that is fine. Behind **Explore fixes** (or **Learn more** on a calm card): how we know, and the options, each with its consequence, the recommended one first.
