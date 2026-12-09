@@ -152,6 +152,41 @@ extension Fixture {
             return (recorded && full(top) && rec().isEmpty, "rule removed, macOS refused: still recorded and slow \(recorded); next sample: \(pri(top)), record \(kinds())")
         }
 
+        // 1e2. a program macOS keeps refusing is tried at each sample, but nothing is written or said again
+        check("slowed-refused-stays-quiet") { top, _, go in
+            let w = watcher()
+            _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
+            guard go() != nil else { return none }
+            w.refuseSetting = [top]
+            w.removeRule(key: key)
+            w.noteInherited()
+            Trust.defaults.set(Data("unchanged".utf8), forKey: SlowedRecord.defaultsKey)
+            let lines = w.activity.count
+            w.noteInherited(); w.noteInherited()
+            let quiet = Trust.defaults.data(forKey: SlowedRecord.defaultsKey) == Data("unchanged".utf8) && w.activity.count == lines && slow(top)
+            w.refuseSetting = []
+            Trust.defaults.removeObject(forKey: SlowedRecord.defaultsKey)
+            w.noteInherited()
+            return (quiet && full(top), "three samples with macOS refusing: record and log untouched \(quiet); then accepted: \(pri(top))")
+        }
+
+        // 1e3. a retry of a refused set-back never undoes a newer slowing of the same program that has no line yet
+        check("slowed-retry-leaves-newer-slowing") { top, _, go in
+            let w = watcher()
+            _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
+            guard go() != nil else { return none }
+            w.refuseSetting = [top]
+            w.removeRule(key: key)
+            w.refuseSetting = []
+            w.readPriority = { _ in 31 }
+            _ = w.setCooler(card(top), on: true)               // slowed again by hand; its priority shows late
+            w.noteInherited()
+            let left = slow(top)
+            w.readPriority = { Proc.schedulingPriority($0) }
+            _ = w.setCooler(card(top), on: false)
+            return (left && full(top), "the retry left the newer slowing \(left); then set back \(pri(top))")
+        }
+
         // 1f. the same at a launch: what the record says to set back and macOS refuses stays recorded
         if let a = sleeper() {
             let pa = a.processIdentifier
@@ -180,6 +215,19 @@ extension Fixture {
             out.append(("slowed-late-priority-recorded", failed && recorded && full(a) && rec().isEmpty, "said it failed \(failed); slow and still recorded \(recorded); then set back: \(pri(a)), record \(kinds())"))
             Fixture.end(a)
         } else { out.append(("slowed-late-priority-recorded", false, "could not start child processes")) }
+
+        // 1g2. a late slowing with no line is set back at a plain Quit (nothing would at the next launch), and a retry
+        // never undoes it before then
+        if let a = sleeper() {
+            let w = watcher(), pa = a.processIdentifier
+            w.readPriority = { _ in 31 }
+            _ = w.setCooler(card(pa), on: true)
+            w.noteInherited()
+            let kept = slow(a) && kinds() == ["\(pa)-card"]
+            w.beforeQuit()
+            out.append(("slowed-late-priority-quit", kept && full(a) && rec().isEmpty, "kept until the quit \(kept); after the quit \(pri(a)), record \(kinds())"))
+            Fixture.end(a)
+        } else { out.append(("slowed-late-priority-quit", false, "could not start child processes")) }
 
         // 1h. a ruled program macOS refuses to slow is not written to the record twice at each sample
         if let a = sleeper() {

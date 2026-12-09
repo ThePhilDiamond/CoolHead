@@ -1206,15 +1206,17 @@ public final class Watcher {
         for (c, st) in kids where r.accepted.contains(c) || !ToolsCooler.same(c, st) { left[c] = nil }
         // one macOS refused is recorded again, with no program held above it, so the next sample tries again (and a crash
         // before then leaves it in the record)
-        var refused = 0
+        // one set back that had been refused before is no longer to be tried
+        for t in these where r.accepted.contains(t.pid) || done.contains(t.pid) { if left[t.pid]?.root == -1 { left[t.pid] = nil } }
         for t in these where tools.contains(t.pid) == false {
             guard let st = t.start?.timeIntervalSince1970 ?? roots[t.pid], !r.accepted.contains(t.pid), ToolsCooler.same(t.pid, st) else { continue }
             if left[t.pid] == nil { left[t.pid] = Inherited(start: st, root: -1, rootStart: 0) }
-            refused += 1
         }
         if left != inheritedSlow { inheritedSlow = left }
-        _ = refused
-        if r.kept > 0 { log("Back to full speed: macOS kept \(r.kept) of the programs set back, or started by them, slow") }
+
+        // said once: not again for the same programs refused at each sample
+        let retrying = !these.isEmpty && these.allSatisfy { inheritedSlow[$0.pid]?.root == -1 }
+        if r.kept > 0 && !retrying { log("Back to full speed: macOS kept \(r.kept) of the programs set back, or started by them, slow") }
         return done.union(r.accepted)
     }
 
@@ -1232,9 +1234,13 @@ public final class Watcher {
     /// would. Costs nothing when nothing is held.
     func noteInherited() {
         let roots = heldRoots()
-        let skip = heldElsewhere.union(toolsStore.held)
+        // a slowing just about to be done, or one whose priority came late, is that line's, not a recorded child
+        pendingSlow = pendingSlow.filter { ToolsCooler.same($0.value.pid, $0.value.start) }
+        let skip = heldElsewhere.union(toolsStore.held).union(pendingSlow.values.map(\.pid))
         var next = inheritedSlow.filter { ToolsCooler.same($0.key, $0.value.start) && !skip.contains($0.key) }
-        let strays = next.filter { kid in roots[kid.value.root].map { abs($0 - kid.value.rootStart) < 1 } != true }
+        // one macOS refused (root -1) is tried again below, and stays recorded; the rest have lost their root
+        let retry = next.filter { $0.value.root == -1 }
+        let strays = next.filter { kid in kid.value.root != -1 && roots[kid.value.root].map { abs($0 - kid.value.rootStart) < 1 } != true }
         for k in strays.keys { next[k] = nil }
         if !roots.isEmpty {
             let parent = ToolsCooler.parents()
@@ -1247,12 +1253,13 @@ public final class Watcher {
             }
         }
         if next != inheritedSlow { inheritedSlow = next }
-        if !strays.isEmpty {
-            let back = setBackWithStarted(strays.map { ($0.key, Date(timeIntervalSince1970: $0.value.start)) })
-            // one macOS refused stays recorded, and is tried again at the next sample
-            let refused = strays.filter { !back.contains($0.key) && ToolsCooler.same($0.key, $0.value.start) }
-            if !refused.isEmpty { inheritedSlow.merge(refused) { a, _ in a } }
-            log("Back to full speed: \(back.count) of \(strays.count) \(strays.count == 1 ? "program" : "programs") started by a slowed program that is no longer held")
+        let again = strays.merging(retry) { a, _ in a }
+        if !again.isEmpty {
+            // one macOS refuses again stays recorded (`setBackWithStarted`), with nothing written or said until that changes
+            let back = setBackWithStarted(again.map { ($0.key, Date(timeIntervalSince1970: $0.value.start)) })
+            if !back.isEmpty {
+                log("Back to full speed: \(back.count) of \(again.count) \(again.count == 1 ? "program" : "programs") started by a slowed program that is no longer held")
+            }
         }
     }
     /// Puts back to full speed everything a rule slowed, for one rule or (nil) for rules that no longer exist, with what
@@ -1561,7 +1568,9 @@ public final class Watcher {
         let cards = cooled.values.filter { $0.rule == nil }
         let once = cooled.values.filter { $0.rule.map { onceRules[$0] != nil } ?? false }
         let ended = cards + once
-        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + takeAlone(nil, all: true).map { ($0.pid, $0.start) })
+        // a slowing macOS showed late, with no line: set back too, as nothing would at the next launch
+        let late = pendingSlow.values.filter { p in !ended.contains { $0.pid == p.pid } }.map { ($0.pid, Optional(Date(timeIntervalSince1970: $0.start))) }
+        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + late + takeAlone(nil, all: true).map { ($0.pid, $0.start) })
         let freed = ended.filter { accepted.contains($0.pid) }.count
         // a stored rule's lines stay slow, and what started under them; everything else was set back just above
         let now = slowedNow()
