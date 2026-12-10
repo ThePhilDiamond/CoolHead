@@ -150,3 +150,41 @@ test('the shortcut opens the popup on Tools with the dialog open, ready for the 
   await click('close-dialog');
   H.view = view();
 });
+
+test('a tool\'s late answer, and its result\'s timer, do not redraw under the words being typed; the dialog closing shows them', async () => {
+  H.view = view();
+  H.storageChanged(); await flush();
+  H.hold = [];
+  await click('sleep-others');            // the answer is held back, as a slow worker's would be
+  await click('save-window');
+  type('Kept words');
+  const was = field();
+  H.reply = (m) => ({ said: `did ${m.action}`, undo: 'token', view: H.view });
+  H.hold.shift()(); H.hold = null; await flush();
+  assert.equal(field(), was, 'the late answer left the field alone');
+  assert.equal(focused(), 'window-words');
+  await click('close-dialog');
+  assert.ok(key('undo'), 'and the result shows once the dialog is closed');
+  // the result's own timer, with the dialog open again
+  await click('save-window');
+  type('Kept words');
+  const again = field();
+  const t = timers.filter((x) => x.live && x.ms >= 30000).at(-1);
+  assert.ok(t, 'the result has a timer');
+  t.live = false; t.fn(); await flush();
+  assert.equal(field(), again, 'its timer left the field alone');
+  await click('close-dialog');
+  assert.equal(key('undo'), null, 'the result is gone once the dialog is closed');
+});
+
+test('Saved windows follows changes in Chrome; its empty message sends the person to Tools', async () => {
+  H.view = view();
+  await click('windows');
+  assert.equal(root.textContent.includes(W.WINDOWS_EMPTY), true);
+  assert.match(W.WINDOWS_EMPTY, /on Tools/);
+  H.view = view({ saved: [{ id: 'f1', name: 'Trip · 3 tabs · 1 December 2026', words: 'Trip', n: 3, ago: 'today' }] });
+  H.storageChanged();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(root.textContent.includes('Trip'), true, 'a folder saved meanwhile shows without reopening');
+  await click('tools');
+});

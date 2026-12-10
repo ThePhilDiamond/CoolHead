@@ -359,12 +359,11 @@ const A = [
       for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
     };
     await waitFor('the popup to draw', async () => ((await ev("document.querySelector('#app')?.innerText || ''")).includes('Effort') ? true : null));
-    await ev("document.querySelector('[data-key=windows]').click()");
-    await waitFor('the tool', async () => (await ev("Boolean(document.querySelector('[data-key=window-open]'))") ? true : null));
+    await waitFor('the tool', async () => (await ev("Boolean(document.querySelector('[data-key=save-window]'))") ? true : null));
     assert.equal((await state()).dialog, false, 'the tool opens without the dialog');
     assert.equal(await ev("Boolean(document.querySelector('[data-key=window-words]'))"), false, 'the words are only in the dialog');
     // the button opens it: focus in its field, everything under it inert
-    await ev("document.querySelector('[data-key=window-open]').click()");
+    await ev("document.querySelector('[data-key=save-window]').click()");
     let st = await state();
     assert.equal(st.dialog, true);
     assert.deepEqual(st.inert, [true, true, true], 'the band, the tool, and the bottom bar are out of reach');
@@ -392,24 +391,24 @@ const A = [
     await escape();
     st = await state();
     assert.equal(st.dialog, false, 'Escape closes the dialog');
-    assert.equal(st.screen, 'windows', 'and leaves the tool open');
+    assert.equal(st.screen, 'home', 'and leaves Tools open');
     assert.deepEqual(st.inert, [false, false, false]);
-    assert.equal(await focused(), 'window-open');
+    assert.equal(await focused(), 'save-window');
     // opened again, the words typed before are still there; its X goes back to the tool the same way
-    await ev("document.querySelector('[data-key=window-open]').click()");
+    await ev("document.querySelector('[data-key=save-window]').click()");
     assert.equal(await ev("document.querySelector('[data-key=window-words]').value"), 'Kept words');
     await ev("document.querySelector('[data-key=close-dialog]').click()");
     assert.equal((await state()).dialog, false, 'the X closes the dialog');
-    assert.equal(await focused(), 'window-open');
+    assert.equal(await focused(), 'save-window');
     // a click on the veil outside the dialog closes it too; a click inside doesn't
-    await ev("document.querySelector('[data-key=window-open]').click()");
+    await ev("document.querySelector('[data-key=save-window]').click()");
     await ev("document.querySelector('.dialog').click()");
     assert.equal((await state()).dialog, true, 'a click inside the dialog keeps it');
     for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: 5, y: 5, button: 'left', clickCount: 1 }, sessionId);
     assert.equal((await state()).dialog, false, 'a click outside it closes it');
     // Cool Head's "Turn off extensions" arriving with the dialog open goes to Protected and leaves the dialog behind,
-    // so Escape there is Chrome's again, and Saved windows opens without it
-    await ev("document.querySelector('[data-key=window-open]').click()");
+    // so Escape there is Chrome's again, and Tools opens without it
+    await ev("document.querySelector('[data-key=save-window]').click()");
     await ev("document.querySelector('[data-key=close-dialog]').focus()");
     await w("chrome.storage.session.set({ popupScreen: 'safe' })");
     await waitFor('Protected', async () => ((await state()).screen === 'protected' ? true : null));
@@ -428,7 +427,7 @@ const A = [
     await cdp.send('Runtime.enable', {}, s2);
     await waitFor('the dialog from the shortcut', async () => (await evaluate(cdp, s2, "Boolean(document.querySelector('[role=dialog]'))") ? true : null));
     assert.equal(await evaluate(cdp, s2, "document.activeElement?.dataset?.key || ''"), 'window-words');
-    assert.equal(await evaluate(cdp, s2, "document.querySelector('#app').dataset.screen"), 'windows');
+    assert.equal(await evaluate(cdp, s2, "document.querySelector('#app').dataset.screen"), 'home', 'over Tools');
     assert.equal(await w("chrome.storage.session.get('popupScreen').then((r) => r.popupScreen)"), null, 'used once');
     await cdp.send('Target.closeTarget', { targetId: again.targetId }).catch(() => {});
   }],
@@ -637,9 +636,8 @@ const B = [
     // the window in front holds nothing that can be saved, so Save leaves it open and the dialog says so
     const blank = await w("chrome.windows.create({ url: 'about:blank', focused: true }).then((x) => x.id)");
     await sleep(500);
-    await ev("document.querySelector('[data-key=windows]').click()");
-    await waitFor('the tool', async () => (await ev("Boolean(document.querySelector('[data-key=window-open]'))") ? true : null));
-    await ev("document.querySelector('[data-key=window-open]').click()");
+    await waitFor('the tool', async () => (await ev("Boolean(document.querySelector('[data-key=save-window]'))") ? true : null));
+    await ev("document.querySelector('[data-key=save-window]').click()");
     // Enter that confirms an input method's composition doesn't save
     await ev("document.querySelector('[data-key=window-words]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }))");
     await sleep(500);
