@@ -167,6 +167,9 @@ if (screen === 'slept') ui.done = { text: W.sleptOthers(8), undo: { kind: 'wake'
 if (screen === 'slept-none') ui.done = { text: W.noneToSleep({ asleep: 5, kept: 2, chrome: 1 }), undo: null };
 if (screen === 'merged') ui.done = { text: W.merged(8, 'Team wiki'), undo: { kind: 'unmerge' } };
 
+// &sug=N: how many suggestions the row says (0: no row), for the renders
+if (q.get('sug') != null) view.suggestions = Number(q.get('sug')) ? { count: Number(q.get('sug')), recommended: view.suggestions.recommended || 'Reload 1 tab' } : { count: 0, recommended: null };
+
 measureScrollbar(document);
 const noop = () => {};
 const on = new Proxy({}, { get: () => noop });

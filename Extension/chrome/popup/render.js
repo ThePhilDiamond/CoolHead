@@ -532,10 +532,11 @@ function home(view, ui, on) {
       h('p', { text: view.offline.line }),
       h('div', { class: 'row' }, h('button', { class: 'btn', 'data-key': 'offline-settings', onclick: on.openSettings }, view.offline.button))) : null,
     notice(view, on),
+    // above the tools when there are any, since they are what to look at first; with none there is no row, and nothing moves
+    suggestionsRow(view, on),
     toolsList(view, ui, on),
     toolSaid(ui, on),
-    view.session ? sessionCard(view, ui, on) : null,
-    suggestionsRow(view, on));
+    view.session ? sessionCard(view, ui, on) : null);
   const parts = [band(view, ui, on), main, toolbar(view, ui, on)];
   const dialog = saveDialog(view, ui, on);
   // While the dialog is open, everything under it is out of reach of the keyboard and screen readers.
