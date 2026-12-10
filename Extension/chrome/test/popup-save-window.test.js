@@ -29,8 +29,7 @@ const field = () => key('window-words');
 // the worker's name for the folder, which can differ from the dialog's guess (a tab closed meanwhile): shown as given
 const SAVED = { said: W.windowsSaved(2), saved: true, name: 'Trip planning · 2 tabs · 1 December 2026' };
 async function dialog() {
-  if (!key('window-open')) await click('windows');
-  if (!field()) await click('window-open');
+  if (!field()) await click('save-window');
   field().value = 'Trip planning';
   field().fire('input', { target: field() });
 }
@@ -79,8 +78,8 @@ test('saved: a tick and what was saved, the line says the folder\'s name as save
   assert.equal(gone.length, 1, 'one timer for it');
   gone[0].live = false; gone[0].fn(); await flush();
   assert.equal(field(), null, 'the dialog is closed');
-  assert.ok(key('window-open'), 'back on the list, Save this window ready again');
-  await click('window-open');
+  assert.ok(key('save-window'), 'back on Tools, Save this window ready again');
+  await click('save-window');
   assert.ok(key('window-save'), 'and a new save can start');
   assert.equal(field().value, '', 'with the words cleared: they named the window just saved');
 });
@@ -117,7 +116,7 @@ test('the dialog closed while saving opens again still saving, and a press then 
   await press();
   await click('close-dialog');
   assert.equal(field(), null);
-  await click('window-open');
+  await click('save-window');
   assert.equal(status(), W.windowsSaving(3), 'still saving');
   assert.equal(focused(), 'window-saving', 'focus on what the save is doing, not the held field');
   assert.equal(key('window-save'), null);
@@ -149,7 +148,7 @@ test('a press while Chrome asks about bookmarks does nothing: one question, and 
   } finally { chrome.permissions.request = real; }
 });
 
-test('a save that fails after the dialog was closed, still on Saved windows, opens it again with why and focus on Save and close', async () => {
+test('a save that fails after the dialog was closed, still on Tools, opens it again with why and focus on Save and close', async () => {
   await dialog();
   H.hold = [];
   await press();
@@ -167,16 +166,16 @@ test('on another tool when a save fails: the person stays there, hears why, and 
   H.hold = [];
   await press();
   await click('close-dialog');
-  await click('tools');
+  await click('windows');
   await letGo({ said: W.WINDOWS_FAILED, saved: false });
-  assert.equal(key('window-open'), null, 'still on Tools');
+  assert.equal(field(), null, 'still on Saved windows, nothing opened over it');
   await flush();
   assert.equal(say.textContent, W.WINDOWS_FAILED, 'said aloud');
-  await click('windows');
-  await click('window-open');
+  await click('tools');
+  await click('save-window');
   assert.equal(key('window-said')?.textContent, W.WINDOWS_FAILED, 'shown on opening the dialog');
   await click('close-dialog');
-  await click('window-open');
+  await click('save-window');
   assert.equal(key('window-said'), null, 'once');
 });
 
@@ -194,7 +193,7 @@ test('a change in Chrome while saving does not redraw the dialog; the save\'s ow
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(views() > before, 'with the dialog closed, the list keeps up');
   const after = views();
-  await click('window-open');
+  await click('save-window');
   await letGo({ said: W.WINDOWS_FAILED, saved: false });
   H.storageChanged();
   await new Promise((r) => setTimeout(r, 300));

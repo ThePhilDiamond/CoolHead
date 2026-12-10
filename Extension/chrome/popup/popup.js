@@ -108,9 +108,9 @@ async function refresh() {
   }
   // Tabs a suspender holds are offered once, when the popup first finds them, unless the person put it off; a move
   // under way, or its result, shows whenever the popup opens.
-  // the shortcut for saving a window opens the popup at Saved windows with its dialog open, ready for the words
+  // the shortcut for saving a window opens the popup on Tools with its dialog open, ready for the words
   if (view.openScreen === 'windows') {
-    ui.screen = 'windows';
+    ui.screen = 'home';
     on.saveDialog();
     return;
   }
@@ -148,7 +148,7 @@ async function openSafe() {
 // The save dialog belongs to Saved windows: any change of screen leaves it closed, with nothing it said kept.
 // A save that didn't go through, or a window that stays open after all: Save and close comes back, with why in the
 // dialog and focus on it. A tab found risky only now (the view was a moment old) asks as the first press does, so the
-// next press saves. With the dialog closed but Saved windows still open, the dialog opens again to say why, since the
+// next press saves. With the dialog closed but Saved windows or Tools still open, the dialog opens again to say why, since the
 // window is still open; on another tool, why waits for the dialog's next opening.
 function notSaved(said, riskyNow) {
   clearTimeout(savedTimer);
@@ -156,7 +156,7 @@ function notSaved(said, riskyNow) {
   ui.windowSaving = null;
   ui.windowSaved = null;
   if (said && !ui.saveDialog) {
-    if (ui.screen === 'windows') { ui.confirmWindow = null; ui.saveDialog = true; }
+    if (ui.screen === 'home') ui.saveDialog = true;
     else ui.windowSaidLater = said;
   }
   if (ui.saveDialog && said) {
@@ -283,7 +283,8 @@ const on = {
     if (!ui.saveDialog) return;
     dropDialog();
     draw();
-    root.querySelector('[data-key="window-open"]')?.focus({ preventScroll: true });
+    // back to the row that opened it
+    root.querySelector('[data-key="save-window"]')?.focus({ preventScroll: true });
   },
   // Typing updates the folder's name shown under the field, without a redraw, which would move the caret.
   windowWords(v) {
@@ -514,7 +515,8 @@ function soon() {
     // Asking for the view uses up a screen the shortcut left for the popup, so it isn't left for the next opening;
     // while the words are typed, the dialog is already open and nothing is redrawn.
     if (typingWords) ask({ type: 'view' }).catch(() => {});
-    if ((ui.screen === 'home' && !ui.ending) || ['settings', 'protected', 'suggestions', 'migrate'].includes(ui.screen) || (ui.screen === 'windows' && !typingWords)) refresh().catch(console.error);
+    // nor on Tools while the words are typed in the save dialog
+    if ((ui.screen === 'home' && !ui.ending && !typingWords) || ['settings', 'protected', 'suggestions', 'migrate', 'windows'].includes(ui.screen)) refresh().catch(console.error);
   }, 200);
 }
 chrome.storage.onChanged.addListener(soon);

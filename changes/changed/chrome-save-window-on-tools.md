@@ -1,0 +1,1 @@
+- Cool Head for Chrome: Save this window moved from the Saved tab to the last row on Tools, after Session, so it is where the other things you do to a window are. It does what it did: a small dialog for a few words, its tabs into a bookmark folder, then the window closes. Saved now lists what you saved, and Command-Shift-Y (Ctrl+Shift+Y) opens the same dialog over Tools.

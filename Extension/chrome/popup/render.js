@@ -442,10 +442,12 @@ function lookPill(st, on) {
 
 // ---------- saved windows ----------
 
-// Save this window: a button that opens a dialog over the tool, with a few words to name its folder, the whole name
-// shown as it will be, and Save and close. Below, each saved window with Reopen and Remove, both asking first in the row itself; then anything in the parent
-// folder Cool Head didn't put there, with Tidy, which moves it out and never deletes it.
-function windowsScreen(view, ui, on) {
+// Each saved window with Reopen and Remove, both asking first in the row itself; then anything in the parent folder
+// Cool Head didn't put there, with Tidy, which moves it out and never deletes it. Saving a window is on Tools.
+// The save dialog, over Tools: opened by Tools' Save this window row or its shortcut, with a few words to name the
+// folder, the whole name shown as it will be, and Save and close. Null while it is closed.
+function saveDialog(view, ui, on) {
+  if (!ui.saveDialog) return null;
   const w = view.windows;
   const words = (ui.windowWords ?? '').trim();
   const name = W.windowFolderName(words || w.defaultWords, w.tabsHere, w.day);
@@ -458,15 +460,10 @@ function windowsScreen(view, ui, on) {
     'data-key': 'window-words', oninput: (e) => on.windowWords(e.target.value),
     onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) on.saveWindow(e.target.value); } });
   const risky = ui.windowRisky && w.risky.length;
-  // The tool shows Save this window as a button; the dialog it opens sits over the tool, holding the words, the name
-  // as it will be, any warning, and Save and close. Its X goes back to the tool; the shortcut opens it directly.
-  const opener = h('div', { class: 'winopen' },
-    h('button', { class: 'btn primary wide', 'data-key': 'window-open', 'aria-haspopup': 'dialog', onclick: on.saveDialog }, W.SAVE_DIALOG_OPEN),
-    h('p', { class: 'note', text: W.SAVE_DIALOG_WHY }));
   // A click outside the dialog closes it, only when it both starts and ends there, so a selection dragged out of
   // the field doesn't.
   let pressedOutside = false;
-  const dialog = ui.saveDialog ? h('div', { class: 'veil',
+  return h('div', { class: 'veil',
     onpointerdown: (e) => { pressedOutside = e.target === e.currentTarget; },
     onclick: (e) => { if (pressedOutside && e.target === e.currentTarget) on.closeDialog(); pressedOutside = false; } },
     h('section', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'win-dlg-h', 'aria-describedby': 'win-dlg-p' },
@@ -487,7 +484,11 @@ function windowsScreen(view, ui, on) {
         h('p', {}, savedNow ? icon('check') : null, h('span', { text: savedNow ? ui.windowSaved.said : W.windowsSaving(w.tabsHere) })))
         : h('button', { class: 'btn primary wide', 'data-key': 'window-save', 'aria-describedby': risky ? 'win-risky' : ui.windowSaid ? 'win-said' : null,
           onclick: () => on.saveWindow(input.value) }, risky ? W.WINDOWS_SAVE_ANYWAY : W.WINDOWS_SAVE),
-      h('p', { class: 'note', text: w.granted ? W.WINDOWS_SAVE_NOTE : `${W.WINDOWS_SAVE_NOTE} ${W.WINDOWS_ASKS}` }))) : null;
+      h('p', { class: 'note', text: w.granted ? W.WINDOWS_SAVE_NOTE : `${W.WINDOWS_SAVE_NOTE} ${W.WINDOWS_ASKS}` })));
+}
+
+function windowsScreen(view, ui, on) {
+  const w = view.windows;
   const saved = h('section', { class: 'part', 'aria-labelledby': 'win-list-h' },
     h('h3', { class: 'parthead', id: 'win-list-h' }, W.WINDOWS_SAVED, h('span', { class: 'count', text: String(w.saved.length) })));
   if (!w.saved.length) saved.append(h('p', { class: 'lede', text: W.WINDOWS_EMPTY }));
@@ -497,11 +498,8 @@ function windowsScreen(view, ui, on) {
     h('p', { class: 'lede', text: W.WINDOWS_OTHERS_WHY }),
     h('ul', { class: 'sitelist' }, w.others.map((o) => h('li', { class: 'ext' }, h('span', { class: 'tabmain' }, h('span', { class: 'tabtitle', title: o.title, text: o.title }))))),
     h('div', { class: 'row' }, h('button', { class: 'btn', 'data-key': 'win-tidy', onclick: on.tidyWindows }, W.WINDOWS_TIDY))) : null;
-  const main = h('main', { class: 'middle', 'aria-label': W.WINDOWS }, screenTitle(W.WINDOWS, on), opener, saved, others);
-  const parts = [band(view, ui, on), main, toolbar(view, ui, on)];
-  // While the dialog is open, everything under it is out of reach of the keyboard and screen readers.
-  if (dialog) for (const p of parts) p.inert = true;
-  return [...parts, dialog];
+  const main = h('main', { class: 'middle', 'aria-label': W.WINDOWS }, screenTitle(W.WINDOWS, on), saved, others);
+  return [band(view, ui, on), main, toolbar(view, ui, on)];
 }
 
 // A saved window: its words, with its count and age under them, Reopen, and a small bin to remove it. Either asks in
@@ -538,7 +536,11 @@ function home(view, ui, on) {
     toolSaid(ui, on),
     view.session ? sessionCard(view, ui, on) : null,
     suggestionsRow(view, on));
-  return [band(view, ui, on), main, toolbar(view, ui, on)];
+  const parts = [band(view, ui, on), main, toolbar(view, ui, on)];
+  const dialog = saveDialog(view, ui, on);
+  // While the dialog is open, everything under it is out of reach of the keyboard and screen readers.
+  if (dialog) for (const p of parts) p.inert = true;
+  return [...parts, dialog];
 }
 
 // The tools, a row each with what it does. Sleep tab and Sleep others act at once; Merge and Session open more
@@ -549,7 +551,7 @@ function home(view, ui, on) {
 function toolsList(view, ui, on) {
   const rec = view.recommended?.id === 'start' && !view.session;
   const row = (key, [name, why], props, extra = '', chev = null) => h('button', { class: `lrow${extra}`, 'data-key': key, ...props },
-    h('span', { class: 'lico' }, icon({ 'sleep-tab': 'moon', 'sleep-others': 'moonTabs', merge: 'merge', start: 'play' }[key])),
+    h('span', { class: 'lico' }, icon({ 'sleep-tab': 'moon', 'sleep-others': 'moonTabs', merge: 'merge', start: 'play', 'save-window': 'windowSaved' }[key])),
     h('span', { class: 'lmain' }, h('span', { class: 'lname', text: name }), h('span', { class: 'lwhy', text: why })),
     chev ? icon(chev, 'ico lchev') : null);
   return h('div', { class: 'lcard', role: 'group', 'aria-label': W.TOOLS },
@@ -559,7 +561,9 @@ function toolsList(view, ui, on) {
     ui.merge ? mergeCard(view, on) : null,
     view.session
       ? row('start', [W.TOOL.session[0], W.TOOL_SESSION_ON], { onclick: on.showSession }, ' on', 'chevDown')
-      : row('start', W.TOOL.session, { onclick: on.openStart }, rec ? ' rec' : '', 'chevRight'));
+      : row('start', W.TOOL.session, { onclick: on.openStart }, rec ? ' rec' : '', 'chevRight'),
+    // Opens the save dialog over Tools. Saved windows lists what it saved.
+    row('save-window', W.TOOL.saveWindow, { 'aria-haspopup': 'dialog', onclick: on.saveDialog }, '', 'chevRight'));
 }
 
 // What a tool just did, with Undo where it can be undone. Not a live region itself: popup.js says it aloud through

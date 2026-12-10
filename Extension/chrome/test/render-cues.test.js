@@ -144,15 +144,15 @@ function tree(tabs, s, ui = {}, i = {}) {
   return { v, root, all, key, has, text: (e) => (e ? e.textContent : null) };
 }
 
-test('home: the four tools with a line each, a chevron on the two that open more, and no cards', () => {
+test('home: the five tools with a line each, a chevron on the three that open more, and no cards', () => {
   const t = tree(pair(), state());
   const rows = t.all.filter((e) => t.has(e, 'lrow')).map((e) => e.attrs['data-key']);
-  assert.deepEqual(rows, ['sleep-tab', 'sleep-others', 'merge', 'start']);
-  for (const [k, w] of [['sleep-tab', Words.TOOL.sleepTab], ['sleep-others', Words.TOOL.sleepOthers], ['merge', Words.TOOL.merge], ['start', Words.TOOL.session]]) {
+  assert.deepEqual(rows, ['sleep-tab', 'sleep-others', 'merge', 'start', 'save-window']);
+  for (const [k, w] of [['sleep-tab', Words.TOOL.sleepTab], ['sleep-others', Words.TOOL.sleepOthers], ['merge', Words.TOOL.merge], ['start', Words.TOOL.session], ['save-window', Words.TOOL.saveWindow]]) {
     assert.equal(t.text(t.key(k)), w.join(''), k);
   }
   const chev = (k) => [...t.key(k).walk()].some((e) => t.has(e, 'lchev'));
-  assert.deepEqual(['sleep-tab', 'sleep-others', 'merge', 'start'].map(chev), [false, false, true, true]);
+  assert.deepEqual(['sleep-tab', 'sleep-others', 'merge', 'start', 'save-window'].map(chev), [false, false, true, true, true]);
   assert.equal(t.key('dups'), undefined, 'the cards are on the Suggestions page');
 });
 
