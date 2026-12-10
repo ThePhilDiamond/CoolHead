@@ -48,7 +48,7 @@ test('the probe measured every control, light and dark, Merge closed and open', 
   for (const theme of ['light', 'dark']) {
     const closed = r.filter((x) => x.theme === theme && x.label === 'merge closed').map((x) => x.key);
     // in any order: the suggestions row is above the tools when there are suggestions
-    assert.deepEqual([...closed].sort(), ['save-window', 'merge', 'sleep-others', 'sleep-tab', 'start', 'suggestions'], theme);
+    assert.deepEqual([...closed].sort(), ['merge', 'save-window', 'sleep-others', 'sleep-tab', 'start', 'suggestions'], theme);
     const open = r.filter((x) => x.theme === theme && x.label === 'merge open').map((x) => x.key);
     assert.ok(open.includes('merge-cancel') && open.some((k) => /^merge-\d+$/.test(k)), `Merge's own buttons, ${theme}: ${open}`);
   }
