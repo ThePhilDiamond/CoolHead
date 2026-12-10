@@ -308,6 +308,7 @@ export const TOOL = {
   sleepOthers: ['Sleep others', 'Every other tab in this window that can sleep.'],
   merge: ['Merge', "Bring another window's tabs into this one."],
   session: ['Session', 'Keep only the tabs a task needs; the rest sleep.'],
+  saveWindow: ['Save this window', 'Keep its tabs in bookmarks, then close it.'],
 };
 export const TOOL_SESSION_ON = 'A session is on. Its tabs are below.';
 export const UNDO = 'Undo';
@@ -585,11 +586,9 @@ export const SHORTCUT_OTHERS = 'Other tabs in this window';
 export const WINDOWS = 'Saved windows';
 export const WINDOWS_SHORT = 'Saved'; // its name in the bottom bar
 export const WINDOWS_FOLDER = 'Cool Head windows';
-// the tool's button and the dialog it opens; the dialog's X cancels, back to the tool
-export const SAVE_DIALOG_OPEN = 'Save this window';
+// the dialog Tools' Save this window row opens; its X cancels, back to the row
 export const SAVE_DIALOG_TITLE = 'Save this window';
 export const SAVE_DIALOG_LEDE = 'Its tabs go into a bookmark folder, and the window closes.';
-export const SAVE_DIALOG_WHY = "Its tabs go into a bookmark folder, so you can open them again later, here or with Chrome's own Open all in new window.";
 export const CLOSE_DIALOG = 'Cancel';
 export const CLOSE_DIALOG_SAVING = 'Close; the save goes on';   // the X while saving, which no longer cancels
 export const CLOSE_DIALOG_DONE = 'Close';   // the X once saved, just before the window closes
@@ -609,7 +608,7 @@ export const WINDOWS_DELETE = 'Delete';
 export const windowsReopenAsk = (n) => `Opens ${n === 1 ? 'its tab' : `its ${n} tabs`} asleep in a new window, then removes the folder.`;
 export const windowsRemoveAsk = (n) => `Deletes the folder and its ${n} ${n === 1 ? 'bookmark' : 'bookmarks'}. This cannot be undone.`;
 export const WINDOWS_CANCEL = 'Cancel';
-export const WINDOWS_EMPTY = "No saved windows yet. Save a window above when you're done with it for now.";
+export const WINDOWS_EMPTY = "No saved windows yet. Save this window, on Tools, when you're done with it for now.";
 export const WINDOWS_OTHERS = 'Not saved by Cool Head';
 export const WINDOWS_OTHERS_WHY = `These are in the ${WINDOWS_FOLDER} folder, but Cool Head for Chrome did not put them there. Tidy moves them to Other bookmarks; it never deletes them.`;
 export const WINDOWS_TIDY = 'Tidy';

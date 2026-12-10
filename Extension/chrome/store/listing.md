@@ -107,7 +107,7 @@ No sign-in or Mac app needed.
 3. Start a session, untick tabs, start it: they sleep.
 4. Command-Shift-S (Ctrl+Shift+S) sleeps a tab.
 5. Settings: Keep tabs with unsent typing or a call awake, allow: sleeping tabs show zzZ.
-6. Saved windows, Save this window, Save and close, allow bookmarks; Reopen restores it asleep.
+6. Tools, Save this window, Save and close, allow bookmarks; in Saved, Reopen restores it asleep.
 7. Settings: Appearance, activity log.
 ```
 

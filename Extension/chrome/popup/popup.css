@@ -297,10 +297,8 @@ button.tabtitle.show:hover svg { color: var(--accent); }
 .savedwin.asking .why { color: var(--text); }
 .btn.danger.solid { background: var(--danger); border-color: var(--danger); color: light-dark(#FFFFFF, #2B0A07); font-weight: 600; }   /* white on the light red, near black on the dark one: 4.5 to 1 either way */
 
-/* Save this window: the button in the tool, and the dialog it opens over the popup (the veil fills .popup, not the
+/* Save this window: the dialog its Tools row opens over the popup (the veil fills .popup, not the
    page, which can be wider than the popup). A lighter edge marks the dialog on the dark veil, where a shadow can't. */
-.winopen { margin: 0; }
-.winopen .note { margin-top: 6px; }
 .veil { position: absolute; inset: 0; z-index: 10; display: flex; align-items: center; padding: 14px; overflow-y: auto; background: rgba(0, 0, 0, .38); }
 .dialog { width: 100%; min-width: 0; margin: auto 0; padding: 14px 16px 12px; border-radius: 12px; background: var(--bg); color: var(--text);
   border: 1px solid light-dark(transparent, #5A5A5A); box-shadow: 0 12px 40px rgba(0, 0, 0, .3); }

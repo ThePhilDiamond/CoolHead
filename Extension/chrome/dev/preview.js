@@ -132,7 +132,7 @@ if (protectedScreen) {
   ], null, 'self', new Set(['Tab napper']));
 }
 
-// Saved windows (made-up folders): ?screen=windows, windows-reopen, windows-remove, windows-empty, and the save dialog:
+// Saved windows (made-up folders), and the save dialog over Tools (&here=N: how many tabs the window holds): ?screen=windows, windows-reopen, windows-remove, windows-empty, and the save dialog:
 // windows-dialog, windows-dialog-risky (a tab with unsent typing), windows-dialog-failed (a tab not saved)
 view.windows = {
   tabsHere: 12, defaultWords: 'mail.example.com and 4 more', day: '24 November 2026', granted: screen !== 'windows-empty',
@@ -143,7 +143,9 @@ view.windows = {
   ],
   others: screen === 'windows-empty' ? [] : [{ id: 'o1', title: 'Recipe ideas' }, { id: 'o2', title: 'Holiday gift list' }],
 };
-if (screen.startsWith('windows')) ui.screen = 'windows';
+if (q.get('here')) view.windows.tabsHere = Number(q.get('here'));
+// the save dialog is over Tools; the other windows- screens are Saved windows
+if (screen.startsWith('windows') && !screen.startsWith('windows-dialog')) ui.screen = 'windows';
 if (screen === 'windows-reopen') { ui.confirmWindow = { id: 'f1', action: 'reopen' }; ui.windowWords = 'Trip planning'; }
 if (screen === 'windows-remove') ui.confirmWindow = { id: 'f2', action: 'remove' };
 if (screen.startsWith('windows-dialog')) { ui.saveDialog = true; ui.windowWords = 'Trip planning'; }
