@@ -121,7 +121,7 @@ enum JobCard: ProcessCard {
                 return Card(state: s.state, CardTemplate(who, reading, verdict, evidence: evidence("Its own log reports this."), effect: effect),
                             fixes: [pauseFix, Card.wait(until: p.finish, now: now, recommended: !warm || cooler == nil), cool, gpuQuit, stop].compactMap { $0 })
             }
-            return Card(state: s.state, CardTemplate(who, .working, .normal, evidence: evidence("It still writes its results. It does not report how far it is."), effect: effect),
+            return Card(state: s.state, CardTemplate(who, .working, .normal, evidence: evidence("It is still writing its results. Cool Head cannot see how far along it is."), effect: effect),
                         fixes: [pauseFix, Card.wait(until: nil, now: now, recommended: !warm || cooler == nil), cool, gpuQuit, stop].compactMap { $0 })
         case .waiting:
             return Card(state: s.state, CardTemplate(who, .waitsFor("another job"), .normal, evidence: ["It does almost no work while it waits."]),
