@@ -184,6 +184,8 @@ if (ui.merge) showMerge(root);
 if (screen.startsWith('windows-dialog') && !ui.windowSaving) { const i = root.querySelector('[data-key="window-words"]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 if (ui.windowSaving) root.querySelector('[data-key="window-saving"]').focus();
 if (screen === 'confirm') root.querySelector(`[data-key="close-${form.id}"]`).focus();
+// ?focus=<a control's data-key>: that control focused as by the keyboard (its focus ring drawn), e.g. focus=merge, focus=save-window
+{ const k = q.get('focus'); if (k) root.querySelector(`[data-key="${k}"]`)?.focus(); }
 if (screen === 'protected-ext') {
   const main = root.querySelector('main');
   main.scrollTop = root.querySelector('#p-ext-part').offsetTop - main.offsetTop - 6;

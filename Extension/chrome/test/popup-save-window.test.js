@@ -26,6 +26,7 @@ const focused = () => document.activeElement?.attrs?.['data-key'];
 const line = () => root.querySelector('.savedas')?.textContent;
 const status = () => key('window-saving')?.textContent ?? null;
 const field = () => key('window-words');
+const byId = (id) => [...root.walk()].find((e) => e.attrs?.id === id) ?? null;
 // the worker's name for the folder, which can differ from the dialog's guess (a tab closed meanwhile): shown as given
 const SAVED = { said: W.windowsSaved(2), saved: true, name: 'Trip planning · 2 tabs · 1 December 2026' };
 async function dialog() {
@@ -43,6 +44,24 @@ test('before the press, the line under the field says what the folder will be ca
   assert.ok(key('window-save'), 'Save and close is there');
 });
 
+test('the line under the field describes the field, and is not a live region a screen reader speaks on every key', async () => {
+  await dialog();
+  const el = root.querySelector('.savedas');
+  assert.equal(el.attrs['aria-live'], undefined, 'not live');
+  assert.equal(el.attrs.role, undefined, 'no status or alert role either');
+  assert.ok(el.attrs.id, 'it can be pointed at');
+  assert.equal(field().attrs['aria-describedby'], el.attrs.id, 'the field is described by it');
+  assert.equal(byId(field().attrs['aria-describedby']), el, 'the id names exactly this line');
+  assert.equal(el.textContent, W.windowsWillSaveAs('Trip planning · 3 tabs · 1 December 2026'), 'and the text stays on screen');
+  // typing again changes the description (what a person hears when they next reach the field), and nothing is said aloud
+  const before = say.textContent;
+  field().value = 'Gift ideas';
+  field().fire('input', { target: field() });
+  await flush();
+  assert.equal(root.querySelector('.savedas').textContent, W.windowsWillSaveAs('Gift ideas · 3 tabs · 1 December 2026'));
+  assert.equal(say.textContent, before, 'nothing said aloud for a key');
+});
+
 test('pressed: a bar and the count in the button\'s place, focus there, the field held; a second press sends nothing', async () => {
   await dialog();
   H.hold = [];
@@ -54,6 +73,14 @@ test('pressed: a bar and the count in the button\'s place, focus there, the fiel
   assert.equal(field().attrs.readonly, '', 'the field holds still');
   assert.equal(key('close-dialog').attrs['aria-label'], W.CLOSE_DIALOG_SAVING, 'the X says it closes, not cancels');
   assert.equal(root.querySelector('.savedas').attrs['aria-live'], undefined, 'the line is not read again while the popup says what happens');
+  // the bar has a role and a name: the words beside it, found by id, which are the count the popup says aloud
+  const bar = root.querySelector('progress');
+  assert.equal(bar.attrs.role, 'progressbar');
+  assert.notEqual(bar.attrs['aria-hidden'], 'true', 'not hidden from a screen reader');
+  assert.equal(byId(bar.attrs['aria-labelledby'])?.textContent, W.windowsSaving(3), 'named by the words beside it');
+  // the part focus lands on names itself
+  assert.equal(key('window-saving').attrs.role, 'group');
+  assert.equal(byId(key('window-saving').attrs['aria-labelledby'])?.textContent, W.windowsSaving(3));
   await flush();
   assert.equal(say.textContent, W.windowsSaving(3), 'said aloud');
   const sent = saves().length;
@@ -67,6 +94,7 @@ test('saved: a tick and what was saved, the line says the folder\'s name as save
   // left from the test before, which let the save go as saved
   assert.equal(status(), W.windowsSaved(2), 'what the worker said');
   assert.equal(root.querySelector('progress'), null, 'no bar once saved');
+  assert.equal(byId(key('window-saving').attrs['aria-labelledby'])?.textContent, W.windowsSaved(2), 'still named, now by what was saved');
   assert.equal(line(), W.windowsSavedAs(SAVED.name), 'past tense, with the name the worker gave the folder');
   assert.equal(key('window-save'), null, 'no button to press again');
   assert.equal(focused(), 'window-saving');
@@ -96,7 +124,8 @@ test('a save that fails brings Save and close back, with why, and focus on it; t
   assert.equal(line(), W.windowsWillSaveAs('Trip planning · 3 tabs · 1 December 2026'));
   assert.equal(field().attrs.readonly, undefined, 'the field can change again');
   assert.equal(key('close-dialog').attrs['aria-label'], W.CLOSE_DIALOG, 'the X cancels again');
-  assert.equal(root.querySelector('.savedas').attrs['aria-live'], 'polite', 'the line is live again');
+  assert.equal(root.querySelector('.savedas').attrs['aria-live'], undefined, 'the line is never live');
+  assert.equal(field().attrs['aria-describedby'], root.querySelector('.savedas').attrs.id, 'and still describes the field');
 });
 
 test('a worker that throws: the button comes back with the failure said, not left saving forever', async () => {
