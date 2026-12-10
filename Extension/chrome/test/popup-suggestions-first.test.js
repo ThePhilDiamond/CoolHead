@@ -3,7 +3,7 @@
 // tools) and with Merge open. The row's size and margins, closed and open, are measured in merge-layout.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { H, root, key, click, flush } from './popup-harness.mjs';
+import { H, root, key, click, flush, timers } from './popup-harness.mjs';
 
 const { buildView } = await import('../src/logic/view.js');
 const { LOCAL_DEFAULTS, SESSION_DEFAULTS } = await import('../src/store.js');
@@ -69,4 +69,17 @@ test('the row still opens the suggestions page', async () => {
   await show(view({ suggestions: 1 }));
   await click('suggestions');
   assert.equal(root.dataset.screen, 'suggestions');
+});
+
+test('a result\'s Undo that goes when its time is up passes focus to the first tool, not to the suggestions row above', async () => {
+  await click('tools');
+  await show(view({ suggestions: 1 }));
+  await click('sleep-others');
+  assert.ok(key('undo'), 'the result shows with Undo');
+  document.activeElement = key('undo');
+  const t = timers.filter((x) => x.live && x.ms >= 30000).at(-1);
+  assert.ok(t, 'the result has a timer');
+  t.live = false; t.fn(); await flush();
+  assert.equal(key('undo'), null);
+  assert.equal(document.activeElement?.attrs?.['data-key'], 'sleep-tab');
 });

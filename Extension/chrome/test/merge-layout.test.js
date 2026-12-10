@@ -23,9 +23,11 @@ const CHROME = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/Ma
 async function probe() {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'coolhead-test-layout-'));
   try {
+    // Headless Chrome sometimes exits with a code after writing the whole page ("Teardown watchdog expired"); the page
+    // it wrote is what is read, so a failed exit that still wrote it is not a failed probe.
     const { stdout } = await run(CHROME, ['--headless=new', `--user-data-dir=${data}`, '--no-first-run', '--no-default-browser-check',
       '--allow-file-access-from-files', '--window-size=360,600', '--virtual-time-budget=5000', '--dump-dom', `file://${path.join(HERE, '..', 'dev', 'layout-probe.html')}`],
-    { timeout: 60000, maxBuffer: 16 * 1024 * 1024 });
+    { timeout: 60000, maxBuffer: 16 * 1024 * 1024 }).catch((e) => (/<pre id="out">[\s\S]*?<\/pre>/.test(e.stdout || '') ? e : Promise.reject(e)));
     const m = stdout.match(/<pre id="out">([\s\S]*?)<\/pre>/);
     assert.ok(m && m[1].trim(), 'the probe wrote nothing');
     return JSON.parse(Buffer.from(m[1].trim(), 'base64').toString('utf8'));

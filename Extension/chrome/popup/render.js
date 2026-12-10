@@ -532,7 +532,7 @@ function home(view, ui, on) {
       h('p', { text: view.offline.line }),
       h('div', { class: 'row' }, h('button', { class: 'btn', 'data-key': 'offline-settings', onclick: on.openSettings }, view.offline.button))) : null,
     notice(view, on),
-    // above the tools when there are any, since they are what to look at first; with none there is no row, and nothing moves
+    // above the tools when there are any, since they are what to look at first; with none there is no row, and the tools are where they were
     suggestionsRow(view, on),
     toolsList(view, ui, on),
     toolSaid(ui, on),
@@ -846,7 +846,9 @@ export function render(root, view, ui, on) {
     // The control may be gone (a closed tab's row, an answered question): focus goes to the section it was in,
     // or the first control, never lost to the page.
     const fallback = focusKey.match(/^(keep|sleep|close)-/) ? root.querySelector('[data-key="protected"]')
-      : focusKey.match(/^merge-(\d+|cancel)$/) ? root.querySelector('[data-key="merge"]') : null;
+      : focusKey.match(/^merge-(\d+|cancel)$/) ? root.querySelector('[data-key="merge"]')
+      // a result's Undo that went with its result: the first tool, not the suggestions row that is now above the tools
+      : focusKey === 'undo' ? root.querySelector('[data-key="sleep-tab"]') : null;
     // Without scrolling: focus() alone brings the control into view, which jumped the list back to the top whenever
     // the focused control was above where the person had scrolled.
     (again || fallback || root.querySelector('main button, main input'))?.focus({ preventScroll: true });
