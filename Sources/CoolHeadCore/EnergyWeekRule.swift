@@ -15,6 +15,26 @@ public enum EnergyWeekRule {
         return read ? .nothing : .reading
     }
 
+    /// The least time the waiting box stays up once the log has not shown at once, in seconds from when the box
+    /// appeared (a short animation with Whimsy on, the plain pulsing box with it off): a read that takes longer shows
+    /// the week as soon as it is read.
+    public static let minimumShow = 2.0
+    /// A read this quick (seconds) shows the week at once, without waiting: it was never really waiting.
+    public static let immediate = 0.25
+
+    /// Seconds still to hold the week back after a read that `took` this long since the waiting box appeared: none with
+    /// Reduce motion on (nothing moves to wait for), none when this kind of waiting box was already seen for its
+    /// minimum earlier in this run (a reopen is never delayed), none for a read that showed at once, and none for one
+    /// that already took `minimumShow`; otherwise what is left of it. The week is read meanwhile; only showing it waits.
+    public static func hold(took: Double, reduceMotion: Bool, seen: Bool) -> Double {
+        guard !reduceMotion, !seen, took > immediate else { return 0 }
+        return max(0, minimumShow - took)
+    }
+
+    /// Whether a waiting box that was up `took` seconds counts as seen for its minimum, so later opens are not held:
+    /// only with motion on, and only once it has been up the whole minimum.
+    public static func seen(took: Double, reduceMotion: Bool) -> Bool { !reduceMotion && took >= minimumShow }
+
     public static let readingWords = "Reading macOS's power log…"
     public static let nothingWords = "No energy history to show: this Mac's power log could not be read."
 

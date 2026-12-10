@@ -1,0 +1,1 @@
+- The Power page's waiting box now stays up for at least 2 seconds while the energy history is read, whether Whimsy is on or off, so a short animation with Whimsy on has time to show; when the history is ready at once, or the box was already seen since Cool Head started, it shows straight away, and with Reduce motion on nothing is held back.
