@@ -62,7 +62,7 @@ public struct LiveCard: Identifiable {
     }
     /// What the makers set; `heatCause` reads it through the rule that a card saying only to wait is never a cause
     /// (see `Triage.saysWait`), so the title's count and the heat line, which both read `heatCause`, never disagree.
-    private var heatCauseSet = false
+    var heatCauseSet = false
     /// True while this card's cause makes everything on the Mac slower (programs queued for the chip), warm or cool. It
     /// counts in the panel's title and turns the top row to "Everything on your Mac is slower.", as a full memory does,
     /// so a cool Mac's card never sits under "All calm".
