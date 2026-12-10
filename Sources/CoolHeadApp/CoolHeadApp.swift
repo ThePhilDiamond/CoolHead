@@ -159,10 +159,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             item.menu = menu
             button.performClick(nil)          // shows the menu under the icon
             item.menu = nil                   // so the next left-click opens the panel again
-        } else if panel.isVisible {
-            panel.close()
         } else {
-            panel.show(under: button)
+            // one place decides (MenuPanel.gate): a press on the icon just after a click elsewhere closed the panel is the
+            // same click, and does nothing
+            if !panel.isVisible { panel.gate.closed() }          // taken off screen by something other than close()
+            switch panel.gate.iconClicked(at: event?.timestamp ?? ProcessInfo.processInfo.systemUptime) {
+            case .close: panel.close()
+            case .open: panel.show(under: button)
+            case .ignore: break
+            }
         }
     }
 
@@ -806,6 +811,8 @@ final class MenuPanel: NSPanel {
 
     /// Showing now, so a window opened from it goes in front (`.abovePanel`).
     static var isOpen: Bool { NSApp.windows.contains { $0 is MenuPanel && $0.isVisible } }
+    /// Whether it is open, and what a click on the icon does (see PanelGate); set by `show` and `close`, read by the icon.
+    var gate = PanelGate()
     /// While a window opened from the panel is up (the folder chooser), clicks in it don't close the panel: macOS draws
     /// the chooser in its own process, so they arrive as clicks elsewhere, and choosing a folder would close the panel.
     static var keepOpen = false
@@ -933,11 +940,17 @@ final class MenuPanel: NSPanel {
         }
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
-        // close on a click anywhere else; a click on the icon is the icon's own (see IconClick)
+        gate.opened()
+        // close on a click anywhere else; a click on the icon is the icon's own (see IconClick). Decided as the press
+        // arrives, not a turn of the main queue later, so the close is recorded before the icon's release acts on it
+        if let m = monitor { NSEvent.removeMonitor(m) }
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            let at = event.locationInWindow       // a click in another app has no window here, so this is on the screen
-            Task { @MainActor in
+            let location = event.locationInWindow, window = event.window, time = event.timestamp
+            MainActor.assumeIsolated {
+                // on the screen, whether the event came with a window (one of the menu bar's own) or without (another app's)
+                let at = IconClick.screenPoint(location: location, windowOrigin: window?.frame.origin)
                 guard let self, !MenuPanel.keepOpen, !self.onIcon(at) else { return }
+                self.gate.closedByClick(at: time)
                 self.close()
             }
         }
@@ -970,6 +983,7 @@ final class MenuPanel: NSPanel {
         // only an open panel's close starts the wait: a right-click closes it whether open or not, which would put off
         // a take-out already due
         if isVisible { Watcher.shared.panelClosed(); scheduleTakeOut() }
+        gate.closed()
         MainActor.assumeIsolated { PanelFocus.shared.visible = false }      // the lake stops
         // every tool closes with the panel, so it always opens with none open; a network test started carries on
         MainActor.assumeIsolated { Tools.closeAll(Watcher.shared) }
