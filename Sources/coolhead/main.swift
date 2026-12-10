@@ -385,7 +385,8 @@ case "size":
 case "selftest":
     // stopped part way (Control-C, a time limit, its terminal closed): end everything the checks started, then stop.
     // Each child leads a process group of its own, so the terminal's signal never reaches them, and they would run on.
-    // A selftest killed outright (SIGKILL) can't do this; its busy loops still end themselves (Fixture.busyLoop)
+    // A selftest killed outright (SIGKILL) can't do this; its guard (ParentGuard) ends them when the pipe to it closes
+    _ = StartedGroups.shared      // starts the guard that ends the children if this is killed outright
     let stops: [DispatchSourceSignal] = [SIGINT, SIGTERM, SIGHUP].map { sig in
         signal(sig, SIG_IGN)
         let s = DispatchSource.makeSignalSource(signal: sig, queue: .global())
