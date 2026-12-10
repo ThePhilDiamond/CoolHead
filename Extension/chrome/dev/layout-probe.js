@@ -9,7 +9,7 @@ const HEIGHTS = [600, 540, 480];
 const rect = (e) => e.getBoundingClientRect();
 const out = [];
 
-function measure(label, count, height) {
+function measure(label, count, height, sug) {
   const main = root.querySelector('main');
   const lcard = root.querySelector('.lcard');
   const m = rect(main);
@@ -20,7 +20,9 @@ function measure(label, count, height) {
   const first = root.querySelector('[data-key="merge-2"]');
   const cancel = root.querySelector('[data-key="merge-cancel"]');
   const sbw = main.offsetWidth - main.clientWidth;
-  const r = { label, count, height, open: !!card,
+  const sugRow = root.querySelector('[data-key="suggestions"]');
+  const r = { label, count, height, sug, open: !!card,
+    sugRow: !!sugRow, sugAbove: sugRow ? rect(sugRow).bottom <= l.top + 0.5 : null, sugLeft: sugRow ? rect(sugRow).left - m.left : null, sugRight: sugRow ? m.right - rect(sugRow).right : null, sugWidth: sugRow ? rect(sugRow).width : null,
     listWidth: l.width, left: l.left - m.left, rightMargin: m.right - l.right, sbw, cssSbw: getComputedStyle(document.documentElement).getPropertyValue('--sbw').trim(),
     scrolls: main.scrollHeight > main.clientHeight, mainHeight: main.clientHeight };
   if (card) {
@@ -41,16 +43,21 @@ function setup(count, height) {
 }
 const open = (v) => { ui.merge = v; P.render(); if (v) P.showMerge(); };
 
-for (const height of HEIGHTS) {
-  for (const count of COUNTS) {
-    setup(count, height);
-    open(false); measure('closed', count, height);
-    open(true); measure('open', count, height);
-    open(false); measure('closed again', count, height);
-    open(true); measure('open again', count, height);
-    // opened from a scrolled-down place, as when the person had scrolled to Session first
-    open(false); root.querySelector('main').scrollTop = 99999; open(true); measure('open from far down', count, height);
-    open(false);
+// with the suggestions row (above the tools) and without it
+const SUGGESTIONS = [view.suggestions, { count: 0, recommended: null }];
+for (const sug of SUGGESTIONS) {
+  view.suggestions = sug;
+  for (const height of HEIGHTS) {
+    for (const count of COUNTS) {
+      setup(count, height);
+      open(false); measure('closed', count, height, sug.count);
+      open(true); measure('open', count, height, sug.count);
+      open(false); measure('closed again', count, height, sug.count);
+      open(true); measure('open again', count, height, sug.count);
+      // opened from a scrolled-down place, as when the person had scrolled to Session first
+      open(false); root.querySelector('main').scrollTop = 99999; open(true); measure('open from far down', count, height, sug.count);
+      open(false);
+    }
   }
 }
 // base64, so the page's HTML never has anything in it to escape

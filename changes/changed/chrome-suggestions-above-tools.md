@@ -1,0 +1,1 @@
+- Cool Head for Chrome: when there are suggestions, the row that says how many and which is recommended is now above the tools, where it is seen first; with none, there is no row and the tools are where they were. A session's card stays under the tools.
