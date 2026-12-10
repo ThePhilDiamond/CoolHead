@@ -1,1 +1,0 @@
-- The top and bottom bars of the panel are glass now, like the rest of it, with a light wash of color (a little more in dark mode, so their small text stays easy to read over a bright desktop), so the whole panel reads as one piece.

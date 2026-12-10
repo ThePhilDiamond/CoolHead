@@ -1,1 +1,0 @@
-- With Whimsy on, the Cleaner shows an animation while it looks for what it can clean. With Whimsy off, the box pulses as before; Reduce motion holds the animation still.

@@ -1,1 +1,0 @@
-- In Cool Head for Chrome, moving the pointer along the Effort bar no longer flashes the chosen level's line between two others, and the bar no longer jumps when the line under it wraps to two rows.

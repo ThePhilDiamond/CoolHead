@@ -1,1 +1,0 @@
-- The Power page no longer grows when the week's energy use arrives. While macOS's power log is read, a faded box pulses where the three that used the most will be, at their size.

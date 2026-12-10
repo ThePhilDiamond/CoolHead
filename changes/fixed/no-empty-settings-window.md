@@ -1,1 +1,0 @@
-- On macOS 27, an empty Cool Head Settings window no longer opens when Cool Head starts, and Command-comma opens the Settings page in the panel.

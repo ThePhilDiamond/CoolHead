@@ -1,1 +1,0 @@
-- Removing a rule, or quitting Cool Head, while its app is in front now also speeds up what the app started while it was slowed; before, those stayed slow until they ended. Speed up on an app's tools no longer touches what a program with its own slowing started.

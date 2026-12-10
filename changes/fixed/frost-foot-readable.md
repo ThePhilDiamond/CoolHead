@@ -1,1 +1,0 @@
-- The last line under Managed by Cool Head is easier to read in dark mode with Whimsy on: the frosted frame has a little more room at its foot, and the frost's bottom corners grow shorter ferns, so the words no longer sit over the frost.

@@ -1471,6 +1471,12 @@ struct WhatsNewCard: View {
 /// versions of CHANGELOG.md.
 enum WhatsNew {
     static let notes: [String: [String]] = [
+        "0.23.0": [
+            "The panel puts what to do first: Do this first at the top, then anything else to act on. Whimsy, a switch in Settings under Look, adds an animation for calm moments.",
+            "A storage card says when free storage will run low, a monthly tidy-up lists rules you no longer need, and a card says when Cool Head itself uses more than its share.",
+            "Settings, General, has a Check for slowed programs row, with an Undo for each program running slowed by something else.",
+            "Programs Cool Head slowed are set back to full speed at the next launch, including after a crash, and no rule or limit can hold security software or a VPN.",
+        ],
         "0.22.0": [
             "Every card is written to one template in simple English, and each option has a tag for what it does: Fixes the cause, Helps, Helps later, or Tells you more.",
             "Nerdy stuff has the same five parts on every card, each figure with where it came from in macOS. Verbose mode, in Settings, shows a card's key figures in place of its explanation.",

@@ -1,1 +1,0 @@
-- Cool Head does less work while the Mac is calm and the panel is closed. It reads a light sample every 10 seconds and takes the rest of a sample only when something could need a card, and the panel's contents leave its window 2 minutes after it closes, so the closed panel does no work, and it still opens quickly.
