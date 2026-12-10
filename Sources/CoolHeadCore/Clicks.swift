@@ -21,3 +21,51 @@ public enum IconClick {
         return point.x >= icon.minX && point.x <= icon.maxX && point.y >= icon.minY && point.y <= icon.maxY
     }
 }
+
+/// Whether the panel under the menu bar icon is open, and what a press on the icon does, decided in one place so the
+/// ways of closing it (the icon, a click elsewhere, Escape, a right-click, a tool) cannot disagree.
+///
+/// A click on the icon is two events, the press and the release, and the icon acts on the release. A click that lands
+/// on the icon but is taken as "elsewhere" on its press (the press's position read wrongly, or the icon's frame out of
+/// date for a moment) closes the panel on the press; the release then finds it closed and opens it again: a flash, and
+/// the panel stays open. So a press on the icon right after a click elsewhere closed the panel is the same click, and
+/// does nothing. Times are `NSEvent.timestamp` (seconds since the Mac started), the press's and the release's own, so
+/// a busy main thread that runs the handlers late does not change the order.
+public struct PanelGate: Equatable {
+    public enum Action: Equatable { case open, close, ignore }
+
+    /// A click's press and release, with room for a slow one; a second, separate click comes after more than this.
+    public static let sameClick: TimeInterval = 0.35
+
+    public private(set) var isOpen = false
+    /// Set when a click elsewhere closed the panel; read by `iconClicked`; replaced by the next such close, cleared by an open.
+    private var closedByPressAt: TimeInterval?
+
+    public init() {}
+
+    /// The panel is on screen.
+    public mutating func opened() { isOpen = true; closedByPressAt = nil }
+
+    /// The panel is off screen, by whatever path; keeps the time a click elsewhere closed it.
+    public mutating func closed() { isOpen = false }
+
+    /// A click elsewhere (not on the icon) closed it, pressed at `time`.
+    public mutating func closedByClick(at time: TimeInterval) { isOpen = false; closedByPressAt = time }
+
+    /// The icon was clicked, released at `time`.
+    public mutating func iconClicked(at time: TimeInterval) -> Action {
+        if isOpen { return .close }
+        if let pressed = closedByPressAt, time >= pressed, time - pressed <= Self.sameClick { closedByPressAt = nil; return .ignore }
+        return .open
+    }
+}
+
+public extension IconClick {
+    /// Where a mouse event is on the screen. A click in another app arrives in screen coordinates, but one on a window
+    /// of the Mac's own menu bar can arrive with that window and a position inside it: read as screen coordinates, it
+    /// lands near the screen's corner, never on the icon.
+    static func screenPoint(location: CGPoint, windowOrigin: CGPoint?) -> CGPoint {
+        guard let o = windowOrigin else { return location }
+        return CGPoint(x: location.x + o.x, y: location.y + o.y)
+    }
+}

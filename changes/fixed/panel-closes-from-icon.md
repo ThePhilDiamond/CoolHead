@@ -1,0 +1,1 @@
+- Clicking the menu bar icon to close the panel no longer sometimes makes it flash and stay open.
