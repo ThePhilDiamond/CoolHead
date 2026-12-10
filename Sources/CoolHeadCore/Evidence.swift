@@ -111,12 +111,10 @@ public struct Evidence {
         }
         let progress = Progress.find(in: writing)
         let written = measured?.written ?? UInt64(max(0, Int64(bitPattern: (u2?.diskWritten ?? 0) &- (u1?.diskWritten ?? 0))))
-        var newest: (Date, String)?
-        for w in writing {
-            guard let m = (try? FileManager.default.attributesOfItem(atPath: w))?[.modificationDate] as? Date else { continue }
-            if newest == nil || m > newest!.0 { newest = (m, w) }
-        }
-        let last = newest.flatMap { lastLineOf($0.1) }
+        let newest = newestOutput(among: writing, since: b.start)
+        // the last line is the newest file's with anything in it, however early it was written: a program that said
+        // "waiting for a job" in its first seconds and went quiet is waiting (the start filter is for output only)
+        let last = newestOutput(among: writing, since: nil).flatMap { lastLineOf($0.1) }
         var workStart: Date? = b.start
         for l in locks {
             guard let n = l.note, n.contains("\(pid)"), let t = isoTime(in: n), t > b.start else { continue }
@@ -148,6 +146,25 @@ public struct Evidence {
                          lastOutput: nil, lastLine: nil, savesAsItGoes: false, workStart: nil, gpuShare: gpu)
         e.servedBy = Served.app(pid: pid, path: path)
         return e
+    }
+
+    /// How long after a program starts a file's change still counts as the start, not output: a file created and opened
+    /// as the program began (a shell's redirect, a log's first touch) carries the start time.
+    static let outputSlack: TimeInterval = 3
+
+    /// The latest change to any of these files that is output: a file with something in it, changed after the program
+    /// started (see `outputSlack`). A file it holds open that is empty, or last changed when it started, is not output,
+    /// so an empty log opened at the start never reads as a sign of life.
+    static func newestOutput(among files: [String], since start: Date?) -> (Date, String)? {
+        var newest: (Date, String)?
+        for w in files {
+            guard let a = try? FileManager.default.attributesOfItem(atPath: w),
+                  let m = a[.modificationDate] as? Date,
+                  ((a[.size] as? NSNumber)?.intValue ?? 0) > 0,
+                  start.map({ m.timeIntervalSince($0) > outputSlack }) ?? true else { continue }
+            if newest == nil || m > newest!.0 { newest = (m, w) }
+        }
+        return newest
     }
 
     /// Only regular files on this Mac's own disks: reading a pipe would wait forever, and a file on a network

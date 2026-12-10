@@ -96,12 +96,13 @@ extension Fixture {
         defer { try? FileManager.default.removeItem(at: log) }
         let job = Process()
         job.executableURL = URL(fileURLWithPath: "/bin/sh")
-        job.arguments = ["-c", "echo '120/500 epochs'; exec sleep 30"]
+        job.arguments = ["-c", "echo '120/500 epochs'; sleep 4; echo '121/500 epochs'; exec sleep 30"]
         FileManager.default.createFile(atPath: log.path, contents: nil)
         job.standardOutput = FileHandle(forWritingAtPath: log.path); job.standardError = FileHandle.nullDevice
         var gathered: Evidence?
         if Fixture.start(job, keepOutput: true) {
-            for _ in 0..<50 where ((try? Data(contentsOf: log))?.isEmpty ?? true) { Thread.sleep(forTimeInterval: 0.1) }
+            // the second line is written after the start's own moment, so it is output (see Evidence.outputSlack)
+            for _ in 0..<200 where ((try? String(contentsOf: log, encoding: .utf8))?.contains("121/500") ?? false) == false { Thread.sleep(forTimeInterval: 0.1) }
             let live = Day(Date(), jobDefaults)
             live.sleep(8 * 60)
             gathered = live.w.gather(job.processIdentifier, measured: (0, 0))
