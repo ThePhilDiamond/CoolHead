@@ -17,8 +17,16 @@ struct EnergyWeek: View {
     @State private var copied = false
     /// With Whimsy on, the waiting box's plain twin is hidden under the wind farm, so it doesn't pulse there unseen.
     @AppStorage(Whimsy.key) private var whimsy = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var history: PowerHistory?
     @State private var loaded = false
+    /// What the read found, kept back while the waiting box finishes its minimum (EnergyWeekRule.hold); shown, and
+    /// cleared into `history` and `loaded` together, by `release()`.
+    @State private var fetched: Fetched?
+    private struct Fetched { let history: PowerHistory? }
+    /// When the waiting box came up, and which one (Whimsy's animation or the plain box): what `seen` is judged from.
+    @State private var appeared: Appeared?
+    private struct Appeared { let at: ContinuousClock.Instant; let whimsy: Bool }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -71,9 +79,42 @@ struct EnergyWeek: View {
         }
         .task {
             guard sample == nil, !screenshot, !loaded else { return }
-            history = await Task.detached(priority: .utility) { PowerHistory.read() }.value
-            loaded = true
+            let start = ContinuousClock.now
+            appeared = Appeared(at: start, whimsy: Whimsy.on())
+            fetched = Fetched(history: await Task.detached(priority: .utility) { PowerHistory.read() }.value)
+            // the waiting box stays up for its minimum, so it has time to show (the animation with Whimsy on, the plain
+            // box with it off); a read that showed at once, or took that long already, or a box seen this run, waits
+            // no longer (EnergyWeekRule.hold)
+            let wait = EnergyWeekRule.hold(took: EnergyWeek.seconds(since: start), reduceMotion: EnergyWeek.reduceMotionNow,
+                                           seen: EnergyWaitSeen.kinds.contains(Whimsy.on()))
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            if !Task.isCancelled { release() }
         }
+        // switching Reduce motion on while the week is held back shows it at once; switching Whimsy changes which box
+        // is up, which has not been seen yet, so the hold carries on
+        .onChange(of: reduceMotion) { _, on in if on { release() } }
+    }
+
+    /// Shows what the read found, once, if it is in hand.
+    private func release() {
+        guard !loaded, let f = fetched else { return }
+        history = f.history
+        loaded = true
+        // a waiting box that was up its whole minimum, with motion on, is not held for again this run: only if the
+        // same box was up throughout (Whimsy not switched meanwhile)
+        if let a = appeared, a.whimsy == Whimsy.on(), EnergyWeekRule.seen(took: EnergyWeek.seconds(since: a.at), reduceMotion: EnergyWeek.reduceMotionNow) {
+            EnergyWaitSeen.kinds.insert(a.whimsy)
+        }
+    }
+
+    /// Reduce motion and Whimsy are read live when the hold is decided and when it ends, never from the copy of the view
+    /// the task captured, which may not see a change made while it waits.
+    private static var reduceMotionNow: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// Seconds since `start`.
+    private static func seconds(since start: ContinuousClock.Instant) -> Double {
+        let d = start.duration(to: .now).components
+        return Double(d.seconds) + Double(d.attoseconds) / 1e18
     }
 
     /// The three that used the most, and the line that opens the rest at 5% or more.
@@ -221,4 +262,11 @@ struct EnergyWeek: View {
         }
     }
 
+}
+
+/// Which waiting boxes on the Power page (the animation with Whimsy on, the plain box with it off) have been up their
+/// whole minimum since the app started: kept in memory only, so a reopen is never held for one already seen, and a
+/// relaunch may hold once more (EnergyWeekRule.hold).
+@MainActor private enum EnergyWaitSeen {
+    static var kinds = Set<Bool>()
 }
