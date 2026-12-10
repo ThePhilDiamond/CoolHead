@@ -932,8 +932,7 @@ public final class Watcher {
             let change = (before != nil && pri != nil) ? " (priority \(before!) → \(pri!))" : ""
             return .done("Slowing \(name)\(change) to keep your Mac cool. It's still working, just more slowly. Speed it up any time from the top of this panel.")
         }
-        // a card's only: a rule's may have been lifted and slowed again
-        let slowedSince = cooled[Watcher.key(c)].flatMap { $0.rule == nil ? $0.since : nil }
+        let slowedSince = slowedAtDates()[p]       // the earliest known: a rule's first slowing, if it had one
         cooled.removeValue(forKey: Watcher.key(c))
         pendingSlow[Watcher.key(c)] = nil
         limiter.remove(Watcher.key(c))
@@ -942,6 +941,7 @@ public final class Watcher {
             log("Back to full speed pressed for \(c.reportSubject): macOS kept it slow for now; Cool Head tries again", about: c.cause)
             return .failed("macOS kept it slow for now; Cool Head keeps trying every few seconds")
         }
+        ruleFirstSlowed[p] = nil
         return .done("\(name) is back to full speed.")
     }
 
@@ -1168,6 +1168,24 @@ public final class Watcher {
     /// record twice a sample. Cleared when it is slowed, or the program is gone from the samples.
     @ObservationIgnored private var ruleRefused: Set<String> = []
 
+    /// When a program a rule slows was first slowed, kept across its app coming to the front and going again: that lifts
+    /// only the program, so what it started while slowed stays slow, and the rule slowing it once more does not make it
+    /// newer than that. Set when a rule slows it (unknown, `distantPast`, if it was slow already), dropped when it is set
+    /// back for good or ends (a different start time is a different program). On the main thread. A launch after a crash
+    /// has only the lines' own `since`, and nothing for a lifted program, so what it does not know sets back everything,
+    /// as before.
+    @ObservationIgnored var ruleFirstSlowed: [pid_t: (start: Double, at: Date)] = [:]
+
+    /// When each held program was first slowed, for leaving what started before (`slowedAt`): its line's `since` (a rule's
+    /// is its first slowing), or for one lifted for now, `ruleFirstSlowed`.
+    private func slowedAtDates() -> [pid_t: Date] {
+        var m: [pid_t: Date] = [:]
+        for (p, f) in ruleFirstSlowed where ToolsCooler.same(p, f.start) { m[p] = f.at }
+        // the earliest known: a newer line (Run it cooler on a program a rule had lifted) is not a newer slowing
+        for i in cooled.values { m[i.pid] = min(m[i.pid] ?? i.since, i.since) }
+        return m
+    }
+
     var hasSetBackAlone: Bool { setBackAlone.values.contains { !$0.isEmpty } }
 
     private func noteAlone(_ rule: String, _ pid: pid_t, _ start: Double?) {
@@ -1250,7 +1268,7 @@ public final class Watcher {
         for k in strays.keys { next[k] = nil }
         if !roots.isEmpty {
             let parent = ToolsCooler.parents()
-            let cardSince = Dictionary(cooled.values.filter { $0.rule == nil }.map { ($0.pid, $0.since.timeIntervalSince1970) }, uniquingKeysWith: { a, _ in a })
+            let cardSince = slowedAtDates().mapValues(\.timeIntervalSince1970)
             // each under the nearest held program above it, so one held under another is never set back with the outer one
             for d in ToolsCooler.descendants(of: Set(roots.keys), parent: parent) where next[d] == nil && !skip.contains(d) && roots[d] == nil
                 && (Proc.schedulingPriority(d) ?? 99) <= 4 {
@@ -1275,6 +1293,7 @@ public final class Watcher {
     /// each started, unless it is only `forNow`, while its app is in front.
     private func liftRule(_ key: String?, forNow: Bool = false) {
         let rules = activeRules
+        let dates = slowedAtDates()
         var lifted: [CooledItem] = []
         for (k, item) in cooled {
             guard let r = item.rule, key.map({ $0 == r }) ?? (rules[r] == nil) else { continue }
@@ -1286,7 +1305,8 @@ public final class Watcher {
         } else {
             // and what was set back alone before, whose app was in front or sped up
             let alone = takeAlone(key)
-            let accepted = setBackWithStarted(lifted.map { ($0.pid, $0.start) } + alone.map { ($0.pid, $0.start) })
+            let accepted = setBackWithStarted(lifted.map { ($0.pid, $0.start) } + alone.map { ($0.pid, $0.start) }, slowedAt: dates)
+            for p in accepted { ruleFirstSlowed[p] = nil }
             // one macOS refused stays remembered, for the next sample's look
             for a in alone where !accepted.contains(a.pid) { noteAlone(a.rule, a.pid, a.start?.timeIntervalSince1970) }
         }
@@ -1309,6 +1329,11 @@ public final class Watcher {
         lastRuled = ruled
         let running = Set(ruled.map(\.id))
         ruleRefused.formIntersection(running)
+        // one that is no longer slow, and not just lifted for its app in front, was set back by something else
+        let liftedNow = Set(setBackAlone.values.flatMap { $0.keys })
+        ruleFirstSlowed = ruleFirstSlowed.filter {
+            ToolsCooler.same($0.key, $0.value.start) && ((Proc.schedulingPriority($0.key) ?? 99) <= 4 || liftedNow.contains($0.key))
+        }
         // a rule switched to This once ends when what was running then has all quit
         let once = onceRules.filter { !$0.value.running.isDisjoint(with: running) }
         if once.count != onceRules.count { setOnceRules(once) }
@@ -1325,17 +1350,25 @@ public final class Watcher {
             if slow, existing == nil {
                 // recorded before it is slowed, unless it would be refused (the protected list), which would write and clear
                 // it on every sample
+                // when it was first slowed: kept if it was lifted for now, unknown if it is slow already
+                let startAt = r.start.timeIntervalSince1970
+                // one lifted before, and not known now (a launch since, or a line with no start time), has what it started still
+                // slow from its first slowing: unknown, so all of it is set back
+                let wasLifted = setBackAlone[r.key]?[r.pid] != nil
+                let first = ruleFirstSlowed[r.pid].flatMap { abs($0.start - startAt) < 1 ? $0.at : nil }
+                    ?? ((Proc.schedulingPriority(r.pid) ?? 99) <= 4 || wasLifted ? Date.distantPast : now)
                 if protects(r.pid) == nil && !ruleRefused.contains(r.id) {
-                    pendingSlow[r.id] = .init(key: r.id, pid: r.pid, start: r.start.timeIntervalSince1970,
-                                              from: onceRules[r.key] != nil ? .once : .rule, rule: r.key, since: now)
+                    pendingSlow[r.id] = .init(key: r.id, pid: r.pid, start: startAt,
+                                              from: onceRules[r.key] != nil ? .once : .rule, rule: r.key, since: first)
                 }
                 defer { pendingSlow[r.id] = nil }
                 slowingHook?(r.pid)
                 guard setBackground(r.pid, true) else { ruleRefused.insert(r.id); continue }
                 ruleRefused.remove(r.id)
                 setBackAlone[r.key]?[r.pid] = nil
+                ruleFirstSlowed[r.pid] = (startAt, first)
                 cooled[r.id] = CooledItem(key: r.id, pid: r.pid, start: r.start, name: rules[r.key] ?? "It", reportSubject: "something on Always cooler",
-                                          since: now, before: nil, after: nil, rule: r.key, trustKey: r.key)
+                                          since: first, before: nil, after: nil, rule: r.key, trustKey: r.key)
             } else if !slow, let (k, item) = existing, item.rule != nil {
                 _ = setBackground(r.pid, false)
                 noteAlone(r.key, r.pid, r.start.timeIntervalSince1970)
@@ -1379,7 +1412,14 @@ public final class Watcher {
             CoolerRules.setLevel(k, level)
             limiter.remove(Watcher.key(c))
         }
-        for (id, item) in cooled where item.trustKey == k || item.pid == c.pid { var i = item; i.rule = k; cooled[id] = i }
+        for (id, item) in cooled where item.trustKey == k || item.pid == c.pid {
+            var i = item; i.rule = k; cooled[id] = i
+            // its first slowing is the card's, which a lift for its app in front must not make newer
+            if let st = i.start?.timeIntervalSince1970 {
+                let kept = ruleFirstSlowed[i.pid].flatMap { abs($0.start - st) < 1 ? $0.at : nil }
+                ruleFirstSlowed[i.pid] = (st, min(kept ?? i.since, i.since))
+            }
+        }
         log("Every time: \(c.reportSubject) runs cooler whenever it runs", about: c.cause)
         refreshTrust()
         return true
@@ -1579,9 +1619,9 @@ public final class Watcher {
         let ended = cards + once
         // a slowing macOS showed late, with no line: set back too, as nothing would at the next launch
         let late = pendingSlow.values.filter { p in !ended.contains { $0.pid == p.pid } }.map { ($0.pid, Optional(Date(timeIntervalSince1970: $0.start))) }
-        // only a line set from a card has an unbroken slowing to date what it started by (a rule's may have been lifted)
         let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + late + takeAlone(nil, all: true).map { ($0.pid, $0.start) },
-                                          slowedAt: Dictionary(cards.map { ($0.pid, $0.since) }, uniquingKeysWith: { a, _ in a }))
+                                          slowedAt: slowedAtDates())
+        for p in accepted { ruleFirstSlowed[p] = nil }
         let freed = ended.filter { accepted.contains($0.pid) }.count
         // a stored rule's lines stay slow, and what started under them; everything else was set back just above
         let now = slowedNow()
@@ -1794,6 +1834,8 @@ public final class Watcher {
                     cooled[e.key] = CooledItem(key: e.key, pid: e.pid, start: Date(timeIntervalSince1970: e.start), name: name,
                                                reportSubject: "something on Always cooler", since: e.since, before: nil, after: nil,
                                                rule: r, trustKey: r, capLevel: CoolerRules.levels[r])
+                    // its first slowing is not known: an earlier build wrote the time of each slowing, which a lift makes newer
+                    ruleFirstSlowed[e.pid] = (e.start, Date.distantPast)
                     lines += 1; continue
                 }
             }
