@@ -1,7 +1,7 @@
 import Foundation
 
 /// Checks for how the panel lays out its cards (Triage.swift): the one action at the top, the rest to act on as rows,
-/// everything working as expected folded into one line with copies of one program together, the header's count, and the
+/// everything monitored folded into one line with copies of one program together, the header's count, and the
 /// bar back to the cards.
 extension Fixture {
     /// No cards of its own: it lays out the others.
@@ -35,7 +35,7 @@ extension Fixture {
         func ids(_ cs: [LiveCard]) -> String { cs.map(\.id).joined(separator: ",") }
 
         // the scene: memory's one click at the top, nehelper's restart as a row, and the compilers (one line for all
-        // three) and the test tools working as expected
+        // three) and the test tools monitored
         let scene = triageScene(now)
         let p = Triage.plan(scene, cooled: never)
         let bar = Triage.bar(p, cooled: never) ?? "none"
@@ -53,7 +53,7 @@ extension Fixture {
                        && Triage.bar(alone, cooled: never) == "To do: \(task?.title ?? "?")",
                        "lead \(alone.lead?.id ?? "none"), rows \(ids(alone.rows)), task \(task?.title ?? "none"), bar \(Triage.bar(alone, cooled: never) ?? "none")"))
 
-        // a warm Mac with nothing working hard ("Let it cool") is working as expected: nothing counted, no bar, though
+        // a warm Mac with nothing working hard ("Let it cool") is monitored: nothing counted, no bar, though
         // it suggests giving it air; the busy form adds heat, so it's to act on until it runs cooler
         let warm = Dictionary(uniqueKeysWithValues: warmLiveSamples(now))
         var warmLine = "no warm samples"
@@ -121,7 +121,7 @@ extension Fixture {
         let wrong = named.filter { acts($0.key) != $0.value }.map(\.key).sorted()
         review.append(("triage-verdicts", hidden.isEmpty && !problems.isEmpty && !calmNoFlag.isEmpty && trustedOK && wrong.isEmpty,
                        "\(problems.count) samples say a problem outside a stuck state, hidden: \(hidden.isEmpty ? "none" : hidden.prefix(5).joined(separator: ", ")); "
-                       + "\(calmNoFlag.count) of \(calmOnes.count) calm verdicts working as expected; \(trustedLine); named samples placed wrongly: \(wrong.isEmpty ? "none" : wrong.joined(separator: ", "))"))
+                       + "\(calmNoFlag.count) of \(calmOnes.count) calm verdicts monitored; \(trustedLine); named samples placed wrongly: \(wrong.isEmpty ? "none" : wrong.joined(separator: ", "))"))
 
         // Run it cooler, once it runs cooler, is no lead: its option reads Back to full speed there
         if let s = Wording.samples().first(where: { $0.1.recommended?.kind == .cooler && $0.1.state == .unknown }) {
@@ -174,9 +174,31 @@ extension Fixture {
         review.append(("triage-red-acts", Triage.plan([copy(22, base)], cooled: never).toActOn == 0 && calmRed.toActOn == 1 && calmHot.toActOn == 1,
                        "working job: \(Triage.plan([copy(22, base)], cooled: never).toActOn), red: \(calmRed.toActOn), safety: \(calmHot.toActOn)"))
 
+        // a card that says only to wait ("Wait a few minutes.", "Let it cool.") is never a cause of heat to act on, even
+        // on a warm Mac where it has something to press: nothing counted, no row, no bar, and the heat line doesn't
+        // blame it; a card busy with no wait verdict is still to act on, and the heat line blames it
+        // (a part's own heat says "Let it cool." too, and is counted for another reason, needing a look; so the check is
+        // that the heat flag adds nothing, and that the wait cards without that other reason are not counted at all)
+        // chosen by verdict here, not by the rule under test, so a verdict dropped from the rule is still caught
+        let waitSamples = all.filter { $0.1.template?.verdict == .waitAFewMinutes || $0.1.template?.verdict == .letItCool }
+        let waitVerdicts = Set(waitSamples.compactMap { $0.1.template?.verdict == .waitAFewMinutes ? "wait" : "cool" })
+        let waitFlagged: [LiveCard] = waitSamples.map { var c = LiveCard.sample($0.0, $0.1); c.heatCause = true; return c }
+        let waitPlain = waitSamples.map { LiveCard.sample($0.0, $0.1) }
+        let watcher = Watcher()
+        let flagAdds = zip(waitFlagged, waitPlain).filter { Triage.plan([$0], cooled: never).toActOn != Triage.plan([$1], cooled: never).toActOn }.map(\.0.id)
+        let calmWaits = waitFlagged.filter { !$0.needsLook && !$0.serious && !$0.safety }
+        let calmPlans = calmWaits.map { Triage.plan([$0], cooled: never) }
+        var judged = unexplained; judged.heatCause = true
+        let waitOK = waitVerdicts == ["wait", "cool"] && !calmWaits.isEmpty && waitFlagged.allSatisfy { !$0.heatCause } && flagAdds.isEmpty
+            && calmPlans.allSatisfy { $0.toActOn == 0 && $0.rows.isEmpty && $0.lead == nil && $0.expected.count == 1 && Triage.bar($0, cooled: never) == nil }
+            && calmWaits.allSatisfy { !watcher.signs([$0]).addingHeat }
+        let judgedOK = judged.heatCause && watcher.signs([judged]).addingHeat
+        review.append(("triage-wait-cards", waitOK && judgedOK,
+                       "\(waitFlagged.count) wait samples on a warm Mac, \(calmWaits.count) with no other reason to count: to act on \(calmPlans.map { String($0.toActOn) }.joined(separator: ",")); heat flag added a count to: \(flagAdds.isEmpty ? "none" : flagAdds.joined(separator: ", ")); busy with no wait verdict blamed for the heat: \(judgedOK)"))
+
         // the words: the header's count and the folded line
-        let words = [Triage.count(1), Triage.count(3), Triage.expectedLine(1), Triage.expectedLine(2)].compactMap { $0 }
-        review.append(("triage-words", words == ["1 to act on", "3 to act on", "1 thing is working as expected", "2 things are working as expected"]
+        let words = [Triage.count(1), Triage.count(3), Triage.monitoringLine(1), Triage.monitoringLine(2)].compactMap { $0 }
+        review.append(("triage-words", words == ["1 to act on", "3 to act on", "Monitoring 1 thing", "Monitoring 2 things"]
                        && Triage.count(0) == nil && Triage.bar(Triage.plan([], cooled: never), cooled: never) == nil, words.joined(separator: " | ")))
         return review
     }
