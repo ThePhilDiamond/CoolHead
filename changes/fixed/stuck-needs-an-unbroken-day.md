@@ -1,2 +1,0 @@
-- A part of macOS is no longer called stuck after a break: quiet for over an hour, or your Mac asleep that long, starts its count again.
-- "Still busy after …" no longer counts the time your Mac was asleep.

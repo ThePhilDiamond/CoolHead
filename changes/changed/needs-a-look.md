@@ -1,1 +1,0 @@
-- The bar back to the cards says "1 card needs a look" when none of them recommends anything, since "watch" now means only the calm state. The yellow level is named "Needs a look" in place of "Worth watching", in Settings and for VoiceOver. The first look says it is "Checking" a busy program for up to a minute, in place of "Watching".

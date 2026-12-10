@@ -1,1 +1,0 @@
-- On a light menu bar on a display without Retina, the menu bar icon's badges and flame have deeper edges, so they stay easy to see; on Retina displays, the drops and puddle have a thin clear gap around them, so they stand apart from the snowflake. Cool Head for Chrome's toolbar icon does the same: deeper edges at its small size, and the gap at its large size.

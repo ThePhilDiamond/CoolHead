@@ -1,2 +1,0 @@
-- A job is no longer called stuck because it was paused, by Cool Head until you connected the charger or by anything else: paused time does not count since its last progress, after a pause of over an hour the count starts again, and its own finish time moves later by the pause.
-- A job Cool Head holds to a CPU limit is no longer called stuck for being slow; the count starts when the limit lifts.

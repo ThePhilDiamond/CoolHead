@@ -1,2 +1,0 @@
-- A job is no longer called stuck because your Mac was asleep: only time awake counts since its last progress, and after more than an hour asleep the count starts again.
-- A job's own finish time moves later by the time your Mac was asleep.

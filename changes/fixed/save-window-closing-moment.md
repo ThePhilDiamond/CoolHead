@@ -1,1 +1,0 @@
-- Cool Head for Chrome: Save this window handles the moment before the window closes better. An http page that moves to https just then is saved once rather than twice, a window still closes if Chrome pauses the extension in that moment (or stays open if you may have gone on using it), and if the window has to stay open the popup says why even when that news arrives early.

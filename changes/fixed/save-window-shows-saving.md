@@ -1,1 +1,0 @@
-- Cool Head for Chrome: Save this window shows that it is saving. Once you press Save and close, a bar and the number of tabs take the button's place, then a tick once the folder is saved, a moment before the window closes, and pressing again no longer saves the window twice. Until then, the line under the field reads "Will be saved as", not "Saved as".

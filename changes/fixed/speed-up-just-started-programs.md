@@ -1,1 +1,0 @@
-- Speeding up an app's tools now also speeds up a program one of them was just starting. Before, such a program could stay slow until it ended.

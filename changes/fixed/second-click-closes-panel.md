@@ -1,1 +1,0 @@
-- Clicking the menu bar icon while the panel is open closes the panel, so you can take a quick look and put it away; before, the panel flickered and stayed open.
