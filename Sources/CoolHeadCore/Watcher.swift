@@ -56,7 +56,13 @@ public struct LiveCard: Identifiable {
     /// True while the Mac is warm or hot and this card is a cause: a busy process, fast charging, or the heat itself
     /// when nothing explains it. Heat with a cause turns the badge yellow, so the cause is flagged rather than
     /// left green under "Running warm". It doesn't notify on its own.
-    public var heatCause = false
+    public var heatCause: Bool {
+        get { heatCauseSet && !Triage.saysWait(card) }
+        set { heatCauseSet = newValue }
+    }
+    /// What the makers set; `heatCause` reads it through the rule that a card saying only to wait is never a cause
+    /// (see `Triage.saysWait`), so the title's count and the heat line, which both read `heatCause`, never disagree.
+    private var heatCauseSet = false
     /// True while this card's cause makes everything on the Mac slower (programs queued for the chip), warm or cool. It
     /// counts in the panel's title and turns the top row to "Everything on your Mac is slower.", as a full memory does,
     /// so a cool Mac's card never sits under "All calm".

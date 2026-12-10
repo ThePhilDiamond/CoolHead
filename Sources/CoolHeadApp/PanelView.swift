@@ -123,7 +123,7 @@ struct PanelView: View {
                     } else {
                         // with other cards still showing, the line sits above them (not during the first look)
                         if !watcher.firstLook, let m = memoryCleared { MemoryClearedLine(cleared: m) }
-                        // what to do first, then the rest to act on, then what's working as expected (see Triage); in
+                        // what to do first, then the rest to act on, then what's being monitored (see Triage); in
                         // one place for the first look and after, so the cards keep what a press did as the first
                         // look ends
                         TriageList(plan: plan, watcher: watcher)
@@ -184,7 +184,7 @@ struct PanelView: View {
     /// The first look with nothing yet needing a look: no green, since nothing has said all is well (see Watcher.firstLook).
     var looking: Bool { watcher.firstLook && level == .good }
 
-    /// The cards laid out: the action at the top, the rest to act on, and what's working as expected (see Triage).
+    /// The cards laid out: the action at the top, the rest to act on, and what's being monitored (see Triage).
     var plan: Triage.Plan {
         let held = PanelFocus.shared.held(in: watcher.panelSession)
         return Triage.plan(shownCards, cooled: watcher.isCooled, held: held.ids, heldLead: held.lead)
@@ -326,11 +326,11 @@ struct FirstLookView: View {
 
 /// The cards laid out so the first thing seen is what to do (Triage.Plan): the action at the top, the one click that
 /// helps most now; under it anything else to act on, one row each, verb first, opening to its card; then everything
-/// working as expected, folded into one line that opens to a line each.
+/// monitored, folded into one line that opens to a line each.
 struct TriageList: View {
     let plan: Triage.Plan
     let watcher: Watcher
-    /// Working as expected, opened; screenshots open it (COOLHEAD_SNAPSHOT_OPEN=expected). Folded again each time the
+    /// Monitoring, opened; screenshots open it (COOLHEAD_SNAPSHOT_OPEN=expected). Folded again each time the
     /// panel opens, as the cards are.
     @State private var expectedOpen = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_OPEN"] == "expected"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -379,15 +379,15 @@ struct TriageList: View {
         .overlay(shape.strokeBorder(Ink.edge, lineWidth: 1))
     }
 
-    /// Everything working as expected: one line, counting programs (copies of one program are one), that opens to a
+    /// Everything monitored: one line, counting programs (copies of one program are one), that opens to a
     /// line each.
     var expected: some View {
         let shape = RoundedRectangle(cornerRadius: 12)
         return VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { expectedOpen.toggle() } } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle").accessibilityHidden(true)
-                    Text(Triage.expectedLine(plan.expected.count))
+                    Image(systemName: "eye").accessibilityHidden(true)
+                    Text(Triage.monitoringLine(plan.expected.count))
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(expectedOpen ? 90 : 0))
                         .accessibilityHidden(true)
@@ -400,13 +400,13 @@ struct TriageList: View {
             .accessibilityValue(expectedOpen ? "Open" : "Closed")
             if expectedOpen {
                 VStack(alignment: .leading, spacing: 10) {
+                    Text(Triage.monitoringNote)
+                        .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                     // each program's first card stands for its copies, keyed by that card: if it ends, the next copy's
                     // line starts afresh (closed), rather than inherit another process's presses
                     ForEach(plan.expected.compactMap { g in g.first.map { (first: $0, group: g) } }, id: \.first.id) { g in
                         CardView(live: g.first, watcher: watcher, style: .quiet, copies: Triage.copies(g.group))
                     }
-                    Text("Nothing to do now. Cool Head keeps watching, and moves one up if that changes.")
-                        .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding([.horizontal, .bottom], 10)
             }
@@ -470,7 +470,7 @@ final class PanelFocus: ObservableObject {
         heldTop = lead
     }
     /// Which card a screenshot opens: the first shown, or, with COOLHEAD_SNAPSHOT_OPEN=row or expected, the first row
-    /// under the action at the top, or the first line in Working as expected (which the screenshot opens too).
+    /// under the action at the top, or the first line in Monitoring (which the screenshot opens too).
     static func snapshotOpens(_ s: CardView.Style) -> Bool {
         switch ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_OPEN"] {
         case "row": return s == .row
@@ -566,9 +566,9 @@ struct GroupBar<Lead: View, Content: View>: View {
 struct CardView: View {
     let live: LiveCard
     let watcher: Watcher
-    /// How it's drawn: as the action at the top, as a row, or as a line in Working as expected (see `Style`).
+    /// How it's drawn: as the action at the top, as a row, or as a line in Monitoring (see `Style`).
     let style: Style
-    /// In Working as expected, for a card standing for several copies of one program (Triage.copies).
+    /// In Monitoring, for a card standing for several copies of one program (Triage.copies).
     var copies: String? = nil
     /// A row opened past its face to the whole card (Explore fixes); folded again when the row closes.
     @State private var more = false
@@ -679,7 +679,7 @@ struct CardView: View {
     }
 
     /// How the card is drawn (see Triage): as the one action at the top of the panel, as a row under it, or as a line in
-    /// Working as expected. Every form opens to the same card, and its options run through `act`, so a press works the
+    /// Monitoring. Every form opens to the same card, and its options run through `act`, so a press works the
     /// same wherever it's made.
     enum Style { case lead, row, quiet }
 
@@ -931,7 +931,7 @@ struct CardView: View {
         .onAppear { snapshotOpen() }
     }
 
-    /// A line in Working as expected (Triage.Plan.expected): what it's about, opening to the whole card. `copies` says
+    /// A line in Monitoring (Triage.Plan.expected): what it's about, opening to the whole card. `copies` says
     /// when it stands for several copies of one program.
     var quietForm: some View {
         let words = VStack(alignment: .leading, spacing: 2) {

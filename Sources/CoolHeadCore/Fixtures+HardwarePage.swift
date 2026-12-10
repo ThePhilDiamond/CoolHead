@@ -351,7 +351,7 @@ extension Fixture {
         var hotQueued = S(); hotQueued.chipQueued = true; hotQueued.partHeat = HardwarePage.PartHeat(part: "battery", level: 2)
         let order = [stuckQueued, hotQueued].map { HardwarePage.running(thermal: "fair", signs: $0, fans: nil) }
         let orderRight = order.map(\.icon) == [2, 2] && order.map(\.meaning) == ["A program is not making progress.", "The battery is hot."]
-        // to act on (Triage), so the title counts it and it shows above what's working as expected: a queue, warm or cool,
+        // to act on (Triage), so the title counts it and it shows above what's monitored: a queue, warm or cool,
         // by its verdict that everything is slower; a calm card isn't
         let calmCard = Watcher.warmLive(state(0.2), together: groups, busiest: nil, now: now)
         let titled = [coolQueued, fullCard, warmBusy, calmCard].map { $0.map { Triage.toActOn($0, cooled: false) } ?? false }

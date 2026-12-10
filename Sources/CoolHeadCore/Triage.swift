@@ -2,14 +2,14 @@ import Foundation
 
 /// How the panel lays out its cards, so the first thing seen is what to do (Panel Triage): one action at the top, the
 /// one click that helps most now; then anything else worth doing, one line each, opening to its card; then everything
-/// working as expected, folded into one line. The header counts what there is to act on, and the bar back to the cards
+/// being monitored, folded into one line. The header counts what there is to act on, and the bar back to the cards
 /// (shown while a tool is open) names the action rather than counting recommendations.
 ///
 /// A card is to act on when it needs a look (stuck, or busy with no explanation), is red, adds heat that isn't already
 /// being eased, or says something is wrong in its own verdict ("It probably forgot to stop.", "The battery drains
 /// while plugged in."; see `saysAProblem`). A card whose verdict says all is as it should be ("This is normal.",
 /// "Let it cool."), and only recommends something to try (a warm Mac with nothing working hard: "Give it air"), is
-/// working as expected, so the bar never calls someone back for something with nothing to press.
+/// monitored, so the bar never calls someone back for something with nothing to press.
 public enum Triage {
     /// The cards, laid out: `lead` is the one action at the top, `rows` the rest to act on, most serious first, and
     /// `expected` everything else, grouped by program, so several copies of one program doing the same are one line.
@@ -25,6 +25,16 @@ public enum Triage {
     /// is being eased.
     public static func toActOn(_ c: LiveCard, cooled: Bool) -> Bool {
         c.needsLook || c.serious || c.safety || (c.heatCause && !cooled) || (!c.trusted && saysAProblem(c.card))
+    }
+
+    /// Whether the card's own verdict says only to wait ("Wait a few minutes.", "Let it cool."): nothing to press that
+    /// helps now, so the card is never a cause of heat to act on, however warm the Mac is, and sits with what's
+    /// monitored. If the program is still adding heat once it has been judged, its card changes and it counts.
+    public static func saysWait(_ card: Card) -> Bool {
+        switch card.template?.verdict {
+        case .waitAFewMinutes?, .letItCool?: return true
+        default: return false
+        }
     }
 
     /// Whether the card's own verdict says something is wrong, as the card was written (CardTemplate.Verdict): a fact
@@ -102,10 +112,14 @@ public enum Triage {
     /// The header's count: "1 to act on", "3 to act on". Nil for none.
     public static func count(_ n: Int) -> String? { n > 0 ? "\(n) to act on" : nil }
 
-    /// The folded line over everything working as expected: "1 thing is working as expected", "3 things are…".
-    public static func expectedLine(_ n: Int) -> String { n == 1 ? "1 thing is working as expected" : "\(n) things are working as expected" }
+    /// The folded line over everything Cool Head is monitoring: "Monitoring 1 thing", "Monitoring 3 things". It holds
+    /// what is fine for now, what is too new to judge, and a warm Mac with nothing working hard: nothing to do now.
+    public static func monitoringLine(_ n: Int) -> String { n == 1 ? "Monitoring 1 thing" : "Monitoring \(n) things" }
 
-    /// Under a program's card in Working as expected, when it runs several times at once: "One of 3 copies of
+    /// Under that line once it is open: what the group means for the person.
+    public static let monitoringNote = "Nothing to do now. If one starts to heat your Mac or leave it slowed by something, Cool Head moves it up, so you do not have to keep checking."
+
+    /// Under a program's card in Monitoring, when it runs several times at once: "One of 3 copies of
     /// swift-frontend running now; the other 2 look the same." Nil for one.
     public static func copies(_ group: [LiveCard]) -> String? {
         guard group.count > 1, let name = group.first?.card.names.first else { return nil }
