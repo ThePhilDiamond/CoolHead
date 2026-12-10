@@ -1,0 +1,1 @@
+- Cool Head can now tell when a program of yours has probably been left running by mistake (whatever started it has closed, and it keeps using the processor or memory). This only decides; nothing shows or stops anything yet.
