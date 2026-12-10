@@ -1,0 +1,1 @@
+- On the light panel, the words and symbols for a reading's level are easier to read on the This Mac, Power, and Network pages: a deeper green and red, and the fair level in dark on yellow. Dark mode keeps its colors.

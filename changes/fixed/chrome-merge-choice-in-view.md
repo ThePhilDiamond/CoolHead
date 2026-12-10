@@ -1,0 +1,1 @@
+- In Cool Head for Chrome, Merge's choice of windows opens directly under the Merge row and in view, and the popup no longer changes width as it opens and closes.
