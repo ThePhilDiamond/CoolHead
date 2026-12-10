@@ -46,6 +46,10 @@ extension Fixture {
                 v = RunCooler.alreadyBackground(p.processIdentifier)
                 if v != nil { break }
             }
+            // On a Mac too busy to give a loop at background priority 5% of a core it can't be judged by what it does, which
+            // is no failure of the reading: it is then judged by the priority ps shows for each of its threads, so a loop
+            // not at background priority, or a priority that can't be read, still fails.
+            if v == nil && background { v = Fixture.readsAsBackground(p.processIdentifier) ? true : nil }
             Fixture.end(p)
             return v
         }

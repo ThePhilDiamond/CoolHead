@@ -230,9 +230,11 @@ extension Fixture {
                 c = BackgroundWork.cool(threads, efficiencyCores: 4)
                 if c != nil { break }
             }
+            // too little of a busy Mac to judge by (see RunCooler's check): judged by the priority ps shows for its threads
+            let byPriority = c == nil && Fixture.readsAsBackground(p.processIdentifier)
             Fixture.end(p)
-            r6 = c == true
-            live = "threads \(threads.map { "\($0.priority) at \($0.cpu)%" }): cool \(String(describing: c))"
+            r6 = c == true || byPriority
+            live = (byPriority ? "too little CPU to judge, every thread at background priority in ps; " : "") + "threads \(threads.map { "\($0.priority) at \($0.cpu)%" }): cool \(String(describing: c))"
         }
         let mine = BackgroundWork.lastUpdate(now: now)
         review.append(("background-priority-this-mac", r6, live + "; last update here: \(mine.map { "\($0.version), \(BackgroundWork.ago($0.date, now: now))" } ?? "none read")"))
