@@ -273,11 +273,15 @@ extension Fixture {
         let reads = Int((window / step).rounded())
         struct Reading {
             var used = -1.0, seconds = 0.0, share = -1.0, steady = false, widest = 0.0, gone: String? = nil
-            var allowed = 0, overdue = 0.0, reading = 0.0, outside = false, late = 0.0
+            var allowed = 0, overdue = 0.0, reading = 0.0, outside = false, late = 0.0, starved = false
         }
         // times from the clock that only moves forward (systemUptime), not the wall clock, and how long the read took
         struct Read { var at: TimeInterval, cpu: Double, took: TimeInterval }
-        func settle(_ key: String, _ p: Process, amount: Double, _ fits: (Double) -> Bool) -> Reading {
+        // Not limiting (the share at 100%) while the loop uses less than the amount: the Mac gave it less than the amount
+        // (on a busy Mac it can for a minute), so the limit can't have been exceeded and can't be seen holding either. Then
+        // what the check asks is that the loop never goes above the amount's range, and still runs, so a limiter that lets
+        // it through, or stops it, still fails; a half second below the band, which a busy Mac causes, isn't counted.
+        func settle(_ key: String, _ p: Process, amount: Double, _ fits: (Double) -> Bool, _ fitsStarved: (Double) -> Bool) -> Reading {
             var times: [Read] = [], r = Reading()
             func rate(_ a: Read, _ b: Read) -> Double { (b.cpu - a.cpu) / max(0.001, b.at - a.at) }
             let start = ProcessInfo.processInfo.systemUptime
@@ -292,10 +296,11 @@ extension Fixture {
                 guard times.count > reads else { continue }
                 let span = Array(times.suffix(reads + 1)), overdue = limiter.overdue
                 r.allowed = 0; r.overdue = 0; r.reading = 0; r.outside = false
+                let starved = (limiter.snapshot[key]?.share ?? 0) >= 0.99 && rate(span[0], span[reads]) < amount
                 r.late = overdue.reduce(0.0) { $0 + max(0, min($1.to, span[reads].at) - max($1.from, span[0].at)) }
                 var worst = 0.0
                 for (a, b) in zip(span, span.dropFirst()) {
-                    let x = rate(a, b), beyond = abs(x - amount) - swing
+                    let x = rate(a, b), beyond = (starved ? x - amount : abs(x - amount)) - swing
                     guard beyond > 1e-9 else { continue }   // 0.55 at Barely running is 0.35000000000000003 off
                     let late = overdue.reduce(0.0) { $0 + max(0, min($1.to, b.at) - max($1.from, a.at)) }
                     let unexplained = beyond - 2 * (late + a.took + b.took)
@@ -308,16 +313,18 @@ extension Fixture {
                 r.used = rate(span[0], span[reads])
                 r.steady = !r.outside && r.allowed * 2 < reads
                 r.share = limiter.snapshot[key]?.share ?? -1
-                if fits(r.used) && r.steady { return r }
+                r.starved = starved
+                if (starved ? fitsStarved(r.used) : fits(r.used)) && r.steady { return r }
             }
             return r
         }
         let barelyFits = { (u: Double) in u > 0 && u < 0.35 }, slowFits = { (u: Double) in abs(u - 0.5) < 0.15 }
+        let slowFitsStarved = { (u: Double) in u > 0 && u < 0.65 }
         let pid = a.processIdentifier
         limiter.set("a", pids: [pid], trust: nil, root: pid, level: .barely)
-        let barely = settle("a", a, amount: 0.2, barelyFits)
+        let barely = settle("a", a, amount: 0.2, barelyFits, barelyFits)
         limiter.set("a", pids: [pid], trust: nil, root: pid, level: .slow)
-        let change = settle("a", a, amount: 0.5, slowFits)
+        let change = settle("a", a, amount: 0.5, slowFits, slowFitsStarved)
         limiter.remove("a")
         // ended before the fresh group starts: let go, it would keep a core busy beside it (on 30 November 2026 it
         // still ran while the fresh group read 0.30 core on a CI runner)
@@ -326,12 +333,12 @@ extension Fixture {
         if let b = busyLoop() {
             let bp = b.processIdentifier
             limiter.set("b", pids: [bp], trust: nil, root: bp, level: .slow)
-            fresh = settle("b", b, amount: 0.5, slowFits)
+            fresh = settle("b", b, amount: 0.5, slowFits, slowFitsStarved)
             limiter.remove("b")
             end(b)
         }
-        let ok = barelyFits(barely.used) && barely.steady && slowFits(change.used) && change.steady
-            && slowFits(fresh.used) && fresh.steady
+        func holds(_ r: Reading, _ fits: (Double) -> Bool, _ fitsStarved: (Double) -> Bool) -> Bool { (r.starved ? fitsStarved(r.used) : fits(r.used)) && r.steady }
+        let ok = holds(barely, barelyFits, barelyFits) && holds(change, slowFits, slowFitsStarved) && holds(fresh, slowFits, slowFitsStarved)
         func say(_ r: Reading) -> String {
             let after = String(format: " after %.1f s", r.seconds)
             if let g = r.gone { return "no reading: " + g + (r.seconds > 0 ? after : "") }
@@ -342,6 +349,7 @@ extension Fixture {
                 + (r.allowed == 0 ? "" : ", allowing \(r.allowed) half second\(r.allowed == 1 ? "" : "s") outside the band for " + why)
                 + (r.outside ? String(format: ", one half second at %.2f", r.widest) + (r.allowed == 0 ? "" : " beyond that")
                    : r.steady ? "" : ", too many half seconds needing allowance to judge")
+                + (r.starved ? ", the Mac gave it less than the amount (judged only as not above it)" : "")
                 + (r.share < 0 ? "" : ", the limiter set to run it " + String(format: "%.0f", r.share * 100) + "% of the time")
                 + String(format: " and recorded late for %.2f s of those 4", r.late)
         }
