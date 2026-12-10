@@ -98,9 +98,9 @@ extension Fixture {
         job.executableURL = URL(fileURLWithPath: "/bin/sh")
         job.arguments = ["-c", "echo '120/500 epochs'; exec sleep 30"]
         FileManager.default.createFile(atPath: log.path, contents: nil)
-        job.standardOutput = FileHandle(forWritingAtPath: log.path)
+        job.standardOutput = FileHandle(forWritingAtPath: log.path); job.standardError = FileHandle.nullDevice
         var gathered: Evidence?
-        if (try? job.run()) != nil {
+        if Fixture.start(job, keepOutput: true) {
             for _ in 0..<50 where ((try? Data(contentsOf: log))?.isEmpty ?? true) { Thread.sleep(forTimeInterval: 0.1) }
             let live = Day(Date(), jobDefaults)
             live.sleep(8 * 60)

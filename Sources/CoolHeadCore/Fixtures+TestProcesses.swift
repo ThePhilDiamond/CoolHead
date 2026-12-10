@@ -12,22 +12,28 @@ import Foundation
 /// closed and never checked or signalled again, since its number can later be another program's. Locked, since
 /// checks may start children from more than one thread, and the stop runs on its own.
 public final class StartedGroups: @unchecked Sendable {
-    public static let shared = StartedGroups()
+    /// Guarded: its groups also end when the selftest is killed outright (see `ParentGuard`).
+    public static let shared = StartedGroups(guarded: true)
     private let lock = NSLock()
+    /// Told of every group added and closed; nil for a list a check makes for itself, or if the guard would not start.
+    let guardian: ParentGuard?
     private var groups: [pid_t] = []
     private var closed: Set<pid_t> = []
     private var stopping = false
-    init() {}
+    init(guarded: Bool = false) { guardian = guarded ? ParentGuard() : nil }
     /// Records a group; once the selftest is stopping, ends it at once instead (a check on another thread started it
     /// after the stop began).
     func add(_ g: pid_t) {
         lock.lock()
         if stopping { lock.unlock(); kill(-g, SIGKILL); return }
-        groups.append(g); closed.remove(g); lock.unlock()
+        groups.append(g); closed.remove(g); guardian?.add(g); lock.unlock()
     }
-    func close(_ g: pid_t) { lock.lock(); closed.insert(g); lock.unlock() }
+    func close(_ g: pid_t) { lock.lock(); closed.insert(g); guardian?.closed(g); lock.unlock() }
     /// Every group started, closed or not (for the count).
     var all: [pid_t] { lock.lock(); defer { lock.unlock() }; return groups }
+    /// Closes every group seen gone, so the guard never signals a number that may be another program's by now (a tree
+    /// whose leader ended while a member ran on is otherwise closed only by `Fixture.end`).
+    func closeGone() { for g in open where !Fixture.groupAlive(g) { close(g) } }
     /// The groups not yet seen gone.
     var open: [pid_t] { lock.lock(); defer { lock.unlock() }; return groups.filter { !closed.contains($0) } }
 
@@ -62,6 +68,7 @@ extension Fixture {
 
     static func start(_ p: Process, keepOutput: Bool = false) -> Bool {
         if !keepOutput { p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice }
+        _ = StartedGroups.shared                       // its guard runs before the first child does
         guard (try? p.run()) != nil else { return false }
         track(p)
         return true
@@ -118,11 +125,13 @@ extension Fixture {
 
     /// The last check: every process group a check started has ended (of those `open`, not yet seen gone). One still
     /// running is named, then ended, and waited for (up to 2 seconds), so even a failing run leaves nothing behind.
-    static func noneLeftRunning(_ open: [pid_t] = StartedGroups.shared.open, started: Int = StartedGroups.shared.all.count) -> (String, Bool, String) {
+    static func noneLeftRunning(_ open: [pid_t] = StartedGroups.shared.open, started: Int = StartedGroups.shared.all.count,
+                                in list: StartedGroups = .shared) -> (String, Bool, String) {
         let left = leftRunning(open)
         for l in left { kill(-l.group, SIGKILL) }
         let deadline = Date().addingTimeInterval(2)
         while left.contains(where: { groupAlive($0.group) }) && Date() < deadline { usleep(20_000) }
+        list.closeGone()
         return ("test-processes-all-ended", started > 0 && left.isEmpty,
                 left.isEmpty ? "\(started) started, all ended"
                              : "still running: " + left.map { "group \($0.group) (\($0.programs.joined(separator: ", ")))" }.joined(separator: "; "))
@@ -277,6 +286,82 @@ extension Fixture {
             out.append(("test-process-groups-closed-and-stopped", closedByItself && endedByStop && endedOnArrival,
                         "closed when it ended by itself \(closedByItself); a stop ended what was open \(endedByStop), and what started after it \(endedOnArrival)"))
         } else { out.append(("test-process-groups-closed-and-stopped", false, "could not start /usr/bin/true")) }
+
+        // The selftest killed outright (SIGKILL: nothing can catch it) leaves nothing running: the guard's pipe closes
+        // when the selftest goes, as `parentGone` does here, and the guard ends every group still open. Each check has a
+        // guard and a list of its own, so the selftest's real ones are untouched.
+        func guarded() -> (list: StartedGroups, guardian: ParentGuard)? {
+            let list = StartedGroups(guarded: true)
+            return list.guardian.map { (list, $0) }
+        }
+        func recorded(_ list: StartedGroups, _ launch: String) -> Process? {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", launch]
+            p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+            guard (try? p.run()) != nil else { return nil }
+            track(p, in: list)
+            return p
+        }
+        // a shell that starts a shell that starts a sleep, and a shell with no end of its own, as the leftovers were; the
+        // first shell is killed alone, so what it started runs on with launchd as its parent
+        if let (list, guardian) = guarded(), let tree = recorded(list, "/bin/sh -c '/bin/sleep 30 & wait' & wait"),
+           let waiting = recorded(list, "while [ ! -f /nonexistent/coolhead-test-never ]; do /bin/sleep 0.05; done") {
+            let g = tree.processIdentifier, w = waiting.processIdentifier
+            let deep = until(3) { Proc.allPIDs().contains { getpgid($0) == g && Proc.path($0) == "/bin/sleep" } }
+            kill(g, SIGKILL); tree.waitUntilExit()
+            let orphaned = groupAlive(g) && groupAlive(w)
+            guardian.parentGone()
+            let ended = until(3) { !groupAlive(g) && !groupAlive(w) }
+            let guardEnded = until(3) { !guardian.isRunning }
+            [tree, waiting].forEach { end($0) }
+            out.append(("selftest-killed-leaves-nothing-running", deep && orphaned && ended && guardEnded,
+                        "grandchild started \(deep), still running after its parent was killed \(orphaned); ended once the selftest had gone \(ended); the guard ended too \(guardEnded)"))
+        } else { out.append(("selftest-killed-leaves-nothing-running", false, "could not start the guard or its test shells")) }
+
+        // a group the selftest saw gone is never signalled, since its number can be another program's by then: here a
+        // sleeper stands for that other program (the number is its own, as a reused one would be)
+        if let (list, guardian) = guarded(), let other = recorded(list, "exec /bin/sleep 20") {
+            let o = other.processIdentifier
+            list.close(o)
+            guardian.parentGone()
+            let guardEnded = until(3) { !guardian.isRunning }
+            let spared = groupAlive(o)
+            end(other)
+            out.append(("selftest-killed-spares-closed-groups", guardEnded && spared, "the guard ended \(guardEnded); a group seen gone was left alone \(spared)"))
+        } else { out.append(("selftest-killed-spares-closed-groups", false, "could not start the guard or /bin/sleep")) }
+
+        // a program the selftest starts after the guard does not keep the guard waiting: the pipe's write end is not
+        // inherited, or the guard would run for as long as any child did, and what it ends would not be ended
+        if let (list, guardian) = guarded(), let later = recorded(list, "exec /bin/sleep 20"), let bystander = sleeper() {
+            guardian.parentGone()
+            let guardEnded = until(3) { !guardian.isRunning }
+            let laterEnded = until(3) { !groupAlive(later.processIdentifier) }
+            end(bystander); end(later)
+            out.append(("selftest-guard-not-held-by-children", guardEnded && laterEnded, "the guard ended with a child still running \(guardEnded); and ended that child \(laterEnded)"))
+        } else { out.append(("selftest-guard-not-held-by-children", false, "could not start the guard or /bin/sleep")) }
+
+        // the selftest's own guard is running and has been told of every group (a guard that would not start, or has
+        // gone, is a selftest whose SIGKILL leaves children behind, so it fails here rather than silently)
+        let shared = StartedGroups.shared.guardian
+        out.append(("selftest-guard-running", shared.map { $0.isRunning && $0.covering } ?? false,
+                    shared == nil ? "the guard did not start" : "running \(shared!.isRunning), covering every group \(shared!.covering)"))
+
+        // the last check closes every group seen gone, so the guard (which also ends what is open when the selftest
+        // exits normally) never signals a number another program may have by then: a shell leaves a sleeper running in
+        // its group, the sleeper ends, and the group is open until the last check closes it
+        let swept = StartedGroups(guarded: true)
+        if let tree = recorded(swept, "/bin/sleep 20 & exit 0") {
+            let g = tree.processIdentifier
+            tree.waitUntilExit()
+            let stayed = until(2) { swept.open.contains(g) && groupAlive(g) }
+            kill(-g, SIGKILL)
+            _ = until(3) { !groupAlive(g) }
+            let openBefore = swept.open.contains(g)
+            _ = noneLeftRunning(swept.open, started: 1, in: swept)
+            out.append(("last-check-closes-groups-seen-gone", stayed && openBefore && !swept.open.contains(g),
+                        "open while a member ran on \(stayed); still open once it ended \(openBefore); closed by the last check \(!swept.open.contains(g))"))
+        } else { out.append(("last-check-closes-groups-seen-gone", false, "could not start /bin/sh")) }
         return out
     }
 
