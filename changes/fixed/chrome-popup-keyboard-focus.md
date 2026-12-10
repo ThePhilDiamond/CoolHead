@@ -1,0 +1,3 @@
+- Cool Head for Chrome's menu shows which tool the keyboard is on: the ring around a row of the tools list was cut off by the list's rounded edge, and is now drawn inside the row, in light, dark, and high-contrast colors.
+  - In the Save this window dialog, a screen reader reads "Will be saved as" when you reach the name field, not at every key you type.
+  - The bar shown while a window is saving now has a name ("Saving 12 tabs…") for a screen reader.

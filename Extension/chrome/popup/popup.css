@@ -46,7 +46,7 @@ svg { flex: none; }
 /* Chrome caps a popup at 600 px: the band and the level bar stay put; the middle scrolls. */
 .popup { position: relative; width: 360px; max-height: 600px; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
 .popup > header, .popup > footer { flex: none; }
-.popup > main { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; }
+.popup > main { scroll-padding-block: 8px 32px;   /* a control scrolled into view clears the edge, and the fade over the bottom 28px when more is below */ flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; }
 .popup > main.more-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), rgba(0, 0, 0, 0.25)); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), rgba(0, 0, 0, 0.25)); }
 
 /* the top band: the level's wash, as in the app */
@@ -332,6 +332,11 @@ button.tabtitle.show:hover svg { color: var(--accent); }
 .lrow .lwhy, .sugrow .lwhy { font-size: 11.5px; color: var(--muted); }
 .lrow .lchev, .sugrow .lchev { flex: none; width: 14px; height: 14px; color: var(--muted); }
 .lrow.on { background: var(--tint); }
+/* The card clips what is drawn outside its rounded edge, so a row's focus ring (the page's, 2 px outside) was cut to
+   slivers. Here it is drawn inside the row; the first and last rows take the card's inside curve, which the ring follows. */
+.lcard > .lrow:focus-visible { outline-offset: -2px; }
+.lcard > .lrow:first-child { border-radius: 11px 11px 0 0; }
+.lcard > .lrow:last-child { border-radius: 0 0 11px 11px; }
 /* Merge's choice, open in the list under its row: no card edge of its own, the list's dividers frame it */
 .lcard .mergepanel { border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: var(--bg); }
 .lcard .mergepanel + .lrow { border-top: 1px solid var(--edge); }
@@ -383,3 +388,4 @@ button.tabtitle.show:hover svg { color: var(--accent); }
 .effline.room { visibility: hidden; }
 .effline.preview { font-style: italic; }
 .effline b { color: var(--text); font-weight: 600; }
+@media (forced-colors: active) { .lcard > .lrow:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; } }
