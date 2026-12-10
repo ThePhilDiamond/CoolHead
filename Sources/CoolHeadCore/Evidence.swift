@@ -54,6 +54,8 @@ public struct Evidence {
     public var servedBy: String? = nil
     /// The launchd job that started it, from its environment (see Proc.job).
     public var job: Job = .unread
+    /// It has an internet socket open (a server, a tunnel, a download); nil when not read (see Proc.hasNetworkSocket).
+    public var network: Bool? = nil
 
     public enum Job: Equatable {
         /// Not read: another user's process, one whose environment macOS hides, or a made-up one.
@@ -132,6 +134,9 @@ public struct Evidence {
                         savesAsItGoes: false, workStart: workStart, gpuShare: gpuShare)
         e.servedBy = Served.app(pid: pid, path: e.path)
         e.job = Proc.job(pid)
+        // read only where the stranded rule looks (a program of yours that launchd has taken over): a browser's
+        // thousands of descriptors cost a call each
+        if b.uid == getuid(), chain.count == 1, chain[0].pid == 1 { e.network = Proc.hasNetworkSocket(pid) }
         return e
     }
 

@@ -204,6 +204,42 @@ public enum Proc {
                      diskWritten: ri.ri_diskio_byteswritten, energyNJ: ri.ri_energy_nj)
     }
 
+    /// Whether the process has a live network socket: a TCP one listening or connecting or connected, or a UDP
+    /// one bound to a port, or a local socket it is listening on (a server, a tunnel, a download, a sync). Local sockets
+    /// it only connects with (macOS uses them everywhere), a closed
+    /// or waiting-to-close connection, and a UDP socket bound to no port (a resolver's) don't count. False when it has
+    /// none; nil when its descriptors can't be read, which is also how macOS answers for a program it restricts.
+    public static func hasNetworkSocket(_ pid: pid_t) -> Bool? {
+        let n = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard n > 0 else { return nil }                      // a running program always has descriptors
+        let stride = MemoryLayout<proc_fdinfo>.stride
+        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(n) / stride + 64)
+        let got = fds.withUnsafeMutableBytes { proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, Int32($0.count)) }
+        guard got > 0 else { return nil }
+        var unread = false
+        for fd in fds.prefix(Int(got) / stride) where fd.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) {
+            var si = socket_fdinfo()
+            let sz = Int32(MemoryLayout<socket_fdinfo>.size)
+            guard proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDSOCKETINFO, &si, sz) == sz else {
+                if errno != ESRCH && errno != EBADF { unread = true }        // one that is gone is no loss; any other is unknown
+                continue
+            }
+            if si.psi.soi_family == AF_UNIX {
+                if si.psi.soi_options & 0x2 != 0 { return true }               // SO_ACCEPTCONN: a server on a local socket
+                continue
+            }
+            guard si.psi.soi_family == AF_INET || si.psi.soi_family == AF_INET6 else { continue }
+            switch Int(si.psi.soi_kind) {
+            case Int(SOCKINFO_TCP):
+                // LISTEN, SYN_SENT, SYN_RECEIVED, ESTABLISHED (netinet/tcp_fsm.h: 1 to 4)
+                if (1...4).contains(Int(si.psi.soi_proto.pri_tcp.tcpsi_state)) { return true }
+            default:
+                if si.psi.soi_proto.pri_in.insi_lport != 0 { return true }
+            }
+        }
+        return unread ? nil : false
+    }
+
     /// Regular files the process has open, and whether each is open for writing.
     public static func openFiles(_ pid: pid_t) -> [OpenFile] {
         let n = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
