@@ -1,0 +1,1 @@
+- Cool Head never offers to stop, slow, or limit security software, VPN software, macOS's own services, or programs that are not yours, and no rule or limit can hold one. Before, Always cooler's + button accepted security and VPN apps, the CPU limit and the rules could hold a program that should never be held, and a quit option could be offered for security software.
