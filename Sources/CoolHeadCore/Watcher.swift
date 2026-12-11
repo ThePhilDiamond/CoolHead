@@ -566,6 +566,12 @@ public final class Watcher {
     /// Each program of 500 MB or more over the last days, one record for every rule about a program's past (see
     /// ProgramSeries and MemoryGrowth). In memory only.
     @ObservationIgnored let programSeries = ProgramSeries.Store()
+    /// Each program at half a core or more, in a store of its own: a build's many busy programs fill its 64 series, never the
+    /// memory record's (see EarlierBursts).
+    @ObservationIgnored let cpuSeries = ProgramSeries.Store()
+    /// The "Earlier today" list, or nil when this copy is not Pro (see EarlierBursts). Reads macOS's reports (about 400 KB
+    /// each for a memory report) on the caller's thread: call it off the main thread.
+    public func earlierToday(pro: Bool, now: Date = Date()) -> EarlierBursts.List? { EarlierBursts.today(pro: pro, store: cpuSeries, now: now) }
     /// Programs whose memory has kept rising for hours (nothing shows this yet).
     public func growingMemory(now: Date = Date()) -> [(key: ProgramSeries.Key, growth: MemoryGrowth.Growth)] { MemoryGrowth.growing(programSeries, now: now) }
     /// macOS's own busy processes, read at most every 30 seconds each (see BackgroundWork).
@@ -2134,6 +2140,14 @@ public final class Watcher {
         }
     }
 
+    /// The record behind "Earlier today" (see EarlierBursts): a program at half a core or more for 30 seconds is noted, never
+    /// Cool Head or a program it started. `bsd`: the checks give their own, so no real process is needed.
+    func noteBusyCPU(pid: pid_t, cores: Double, busySince: Date?, me: pid_t, now: Date, bsd: (pid_t) -> Proc.BSD? = Proc.bsd) {
+        guard EarlierBursts.tracks(cores: cores, busyFor: busySince.map { now.timeIntervalSince($0) } ?? 0, isCoolHead: pid == me),
+              let b = bsd(pid), b.ppid != me else { return }
+        cpuSeries.note(.init(name: b.name, pid: pid, start: b.start), .cpu, value: cores, now: now)
+    }
+
     private func tick() {
         let now = Date()
         let ticked = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
@@ -2260,6 +2274,7 @@ public final class Watcher {
             if tr.cores >= 0.5 || tr.gpu >= GPU.busyShare { tr.busySince = tr.busySince ?? now }
             else if tr.cores < 0.25 && tr.gpu < GPU.quietShare { tr.busySince = nil }
             tracks[pid] = tr
+            noteBusyCPU(pid: pid, cores: tr.cores, busySince: tr.busySince, me: me, now: now)
         }
         // Cool Head's own figures, for its watch of itself, at every sample, light or full: what set this stretch aside is
         // known here (its tasks, the first look, a CPU limit it holds); a window open is known on the main thread. The
@@ -2330,7 +2345,11 @@ public final class Watcher {
             downloadSamples = BusyWith.remember(s, in: downloadSamples)
             return s
         }()
+        // programs whose memory kept growing for hours (see MemoryGrowth), read once for every card of this tick
+        lazy var growing = MemoryGrowth.growing(programSeries, now: now)
         for (pid, tr, e) in gathered {
+            // matched by process number and start time, as the record is keyed; an app's helper has no record of its own
+            let growth = MemoryGrowth.match(growing, pid: pid, start: Proc.bsd(pid)?.start)
             let feed = SyncApps.app(bundle: e.appBundle).flatMap { SyncFeed.find(sync: $0, writers: writers) }
             let backup = Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == "time-machine" ? BackupExclusions.find(writers: fileWriters) : nil
             // another app's background helper, by its program or a program that started it, up to the first regular app
@@ -2345,7 +2364,7 @@ public final class Watcher {
             func make(_ busy: BusyWith?) -> Card {
                 Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
                           syncFeed: feed, agent: agent, backupFeed: backup, disguise: disguise, background: bg, apps: apps, busyWith: busy,
-                          asleep: tr.asleep, signing: signing)
+                          asleep: tr.asleep, signing: signing, memoryGrowth: growth)
             }
             var c = make(nil)
             guard c.state != .quiet else { continue }

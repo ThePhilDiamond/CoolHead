@@ -15,6 +15,9 @@ public struct Edition: Sendable, Equatable {
     public let notes: URL
     /// Where the updater looks for the latest release, and the key its downloads must be signed with.
     public let updates: Updates
+    /// Whether this build is Cool Head Pro. The build this repository makes is not: it starts as `free`, so `pro` is false,
+    /// and only the Pro build's launcher sets it. What is Pro's asks it (`EarlierToday.section`), so nothing else decides it.
+    public let pro: Bool
 
     public struct Updates: Sendable, Equatable {
         /// The latest release, as GitHub's API describes it.
@@ -29,12 +32,13 @@ public struct Edition: Sendable, Equatable {
         }
     }
 
-    public init(repository: URL, newIssue: URL, terms: URL, notes: URL, updates: Updates) {
+    public init(repository: URL, newIssue: URL, terms: URL, notes: URL, updates: Updates, pro: Bool = false) {
         self.repository = repository
         self.newIssue = newIssue
         self.terms = terms
         self.notes = notes
         self.updates = updates
+        self.pro = pro
     }
 
     /// The build this repository makes.

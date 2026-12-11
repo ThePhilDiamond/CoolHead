@@ -22,6 +22,8 @@ struct CleanerView: View {
     @State private var ticks: [String: Bool] = [:]
     /// The first click on a clean button arms it; a second within 5 seconds goes ahead.
     @State private var armed: String?
+    /// How full the startup disk is, shown at the top; read when the Cleaner opens.
+    @State private var space: ThisMac.Space? = StorageMeter.read()
 
     /// In a screenshot, made-up finds (never this Mac's own).
     static let snapshot = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CLEANER"] != nil
@@ -44,6 +46,8 @@ struct CleanerView: View {
             if CleanerView.snapshot && !CleanerView.snapshotLooking {
                 Text("Made-up finds, not this Mac's").font(.caption.weight(.semibold)).foregroundStyle(Ink.warnText)
             }
+            // how full the disk is, first: it is why clearing space matters (it moved here from the This Mac page)
+            if let space { StorageMeter(space: space) }
             if (model.scanning && !CleanerView.snapshot) || CleanerView.snapshotLooking {
                 looking
             } else {
@@ -77,7 +81,7 @@ struct CleanerView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Ink.card, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
-        .onAppear { if !CleanerView.snapshot { model.scan() } }
+        .onAppear { space = StorageMeter.read(); if !CleanerView.snapshot { model.scan() } }
     }
 
     /// While the Cleaner looks: its words, and under them a large box, since the page grows once it has looked whether or

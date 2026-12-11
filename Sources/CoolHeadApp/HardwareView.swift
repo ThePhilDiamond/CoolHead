@@ -28,10 +28,7 @@ struct HardwareView: View {
     /// Made up in a screenshot, never this Mac's own.
     private let model: String? = PanelView.sampleSnapshot ? (MacOutline.laptop ? "MacBook Air (M2, 2022)" : "Mac mini (M2, 2023)") : ThisMac.modelName()
     private let serial: String? = PanelView.sampleSnapshot ? "SAMPLE12345" : ThisMac.serial()
-    private let space: ThisMac.Space? = PanelView.sampleSnapshot
-        ? (ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_LOWDISK"] != nil ? ThisMac.Space(free: 12_400_000_000, total: 245_110_000_000)
-                                                                                  : ThisMac.Space(free: 164_000_000_000, total: 494_380_000_000))
-        : ThisMac.space()
+    private let space: ThisMac.Space? = StorageMeter.read()
     @State private var copiedSerial = false
 
     /// The week's spells of tight memory; made-up ones for screenshots (COOLHEAD_SNAPSHOT_PRESSURE).
@@ -95,6 +92,8 @@ struct HardwareView: View {
             }
             .help("Cool Head keeps when memory was tight on this Mac for 30 days, only to tell whether memory is what slows it. No app names, and nothing leaves your Mac.")
             Divider()
+            // the programs that were busy earlier today (Pro; shows nothing for a copy that is not)
+            EarlierTodayView()
             // what can't be read from inside macOS, the memory among it, and Apple's own test for it
             HStack(spacing: 8) {
                 Image(systemName: "memorychip")
@@ -125,11 +124,11 @@ struct HardwareView: View {
     /// One part: its icon in its level's color, its name, how it is, then its figures and details, with room between
     /// them so it doesn't look cramped; whether the drive is backed up is its own row, the words at the left and the
     /// button to act at the right, as elsewhere on the page.
-    /// How full the startup disk is, under the verdict.
+    /// How full the startup disk is, under the verdict: the free and total space in one row (the bar is at the top of the
+    /// Cleaner, which is where space is cleared). When little is free, the line that says so stays, with Clean up, which opens
+    /// the Cleaner: it is the one way from this page to the tool that can do something about it.
     @ViewBuilder var storage: some View {
         if let space {
-            // how full the startup disk is, free of total, and macOS's own breakdown one click away in its storage
-            // settings, for now; low space points to the Cleaner
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: "internaldrive").levelInk(1, otherwise: space.low ? nil : Ink.text).frame(width: 18)
@@ -137,34 +136,19 @@ struct HardwareView: View {
                     Spacer()
                     Text(space.text)
                 }
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.1))
-                        Capsule().fill(space.low ? NetworkView.color(1) : Ink.accent.opacity(0.7))
-                            .frame(width: max(6, g.size.width * space.used))
-                    }
-                }
-                .frame(height: 6)
-                .accessibilityHidden(true)
-                HStack(spacing: 8) {
-                    if space.low {
+                if space.low {
+                    HStack(spacing: 8) {
                         Text("Under \(MemoryAdvice.diskGB(MemoryAdvice.lowDiskBytes)) free can slow the Mac.").font(.caption).foregroundStyle(Ink.muted)
-                    }
-                    Spacer(minLength: 0)
-                    if space.low {
+                        Spacer(minLength: 0)
                         Button("Clean up") { Tools.shared.hardware = false; Tools.shared.cleaner = true }
                             .panelButton().controlSize(.small)
                             .help("Opens the Cleaner, which finds leftovers that are safe to delete.")
                     }
-                    Button("Storage settings") { NSWorkspace.shared.open(URL(string: ThisMac.storageSettings)!) }
-                        .panelButton().controlSize(.small)
-                        .help("macOS's own Storage page shows what's using the space, by kind, with its suggestions.")
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-        
         }
     }
 
