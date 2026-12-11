@@ -220,6 +220,9 @@ public struct MemoryContext: Equatable {
     public var week: PressureHistory.Week? = nil      // PressureHistory.week
     public var chrome: ChromeParts? = nil             // Chrome's memory by part, when Chrome is among the biggest
     public var memorySaver: ChromeMemorySaver.State? = nil
+    /// Programs whose memory kept growing (MemoryGrowth), largest growth first, each with the key of the memory group it
+    /// belongs to (MemGroup.key); the card names the first that is among the groups and is not a browser or macOS's own.
+    public var growers: [MemoryAdvice.Grower] = []
     public var offerSaverMaximum = false              // ChromeMemorySaver.shouldOffer
     public var companion: ChromeCompanion.Status? = nil
     /// How many tabs Cool Head for Chrome would sleep now (its own count: out of sight, not protected); nil when unknown.

@@ -31,6 +31,31 @@ public struct MemGroup {
 }
 
 public enum MemoryAdvice {
+    /// A program that grew, by the memory group it is counted in.
+    public struct Grower: Equatable {
+        public let groupKey: String
+        public let growth: MemoryGrowth.Growth
+        public init(groupKey: String, growth: MemoryGrowth.Growth) { self.groupKey = groupKey; self.growth = growth }
+    }
+
+    /// The one growth line a memory card says: the largest growth among the groups, never a browser or macOS's own, and
+    /// not the biggest user's when the leak card already says it. "Its" when it is the biggest user (named in the
+    /// headline), else the program's own name. Left out, so it never says something untrue, when:
+    /// - the group is now smaller than the program was when it began to grow (a stale record, or the program was restarted);
+    /// - the group is several processes of one name (`.other`, count over 1), which the record, one process, cannot speak for;
+    /// - the program has the same name as the biggest user, so its name would not tell them apart (see Naming).
+    static func growthLine(_ growers: [Grower], groups: [MemGroup], top: MemGroup, leaking: Bool, now: Date) -> MemoryGrowth.Said? {
+        for gr in growers {
+            guard let g = groups.first(where: { $0.key == gr.groupKey }), MemoryGrowth.tracks(g.kind, bytes: g.bytes),
+                  g.bytes >= gr.growth.from, !(g.kind == .other && g.count > 1), !(leaking && g.key == top.key) else { continue }
+            if g.key == top.key { return MemoryGrowth.said(gr.growth, now: now) }
+            let name = Naming.distinct([top.named, g.named])[1]
+            guard name == g.named.name else { continue }
+            return MemoryGrowth.said(gr.growth, now: now, of: Fmt.sentenceStart(name))
+        }
+        return nil
+    }
+
     static let browsers = ["Google Chrome", "Safari", "Microsoft Edge", "Brave Browser", "Firefox", "Arc", "Opera", "Vivaldi", "Chromium"]
 
     /// What quitting costs, for apps where it costs more than unsaved work (the app asks to save that), and whether it
@@ -338,7 +363,9 @@ public enum MemoryAdvice {
             ?? CardTemplate(head.subject, head.reading, head.verdict,
                             evidence: [expl, top.name == "Google Chrome" && context.companion != .connected ? context.chrome?.hiddenSentence : nil, partsNote].compactMap { $0 },
                             effect: [weekNote].compactMap { $0 }, verdictFirst: true)
-        var card = Card(state: .unknown, template, fixes: fixes)
+        var shownTemplate = template
+        shownTemplate.grew = growthLine(context.growers, groups: groups, top: top, leaking: leaking != nil, now: now)
+        var card = Card(state: .unknown, shownTemplate, fixes: fixes)
         card.names = leaking != nil ? [top.name] : names
         card.facts = also + (context.chrome?.facts ?? []) + card.facts
         return card
