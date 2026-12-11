@@ -222,8 +222,13 @@ public struct Provenance: Equatable {
                 stopHead.append("no program Cool Head can see depends on it")
             } else if ended {
                 // a daemon looks the same (parent 1, no launch item, no children), and Cool Head does not read connections
-                needed = "Nothing started it again and nothing it started is running, but Cool Head cannot see whether a program is connected to it."
-                neededBecause.append("no launch item; its parent is launchd (process 1); 0 programs it started are running; connections to other programs are not read")
+                if e.network == false {
+                    needed = "Nothing started it again, nothing it started is running, and it has no network connection, but Cool Head cannot see whether a program uses it in another way."
+                    neededBecause.append("no launch item; its parent is launchd (process 1); 0 programs it started are running; no open network connection when Cool Head looked; other connections to programs are not read")
+                } else {
+                    needed = "Nothing started it again and nothing it started is running, but Cool Head cannot see whether a program is connected to it."
+                    neededBecause.append("no launch item; its parent is launchd (process 1); 0 programs it started are running; connections to other programs are not read")
+                }
             } else {
                 needed = "Nothing it started is running, but Cool Head cannot tell whether anything else needs it."
                 neededBecause.append("0 programs it started are running; its parent could not be read")
@@ -235,6 +240,19 @@ public struct Provenance: Equatable {
         // 2. Where it came from
         let when = ago.map { " \($0) ago" } ?? ""
         var from: String, fromBecause: [String] = []
+        // its starter is gone; where nothing is connected to it either, and nothing speaks for it (it started nothing, is not an app
+        // or a server or tool left on purpose, and wrote nothing lately), it is probably forgotten (Cool Head reads sockets once)
+        let forgotten = e.network == false && e.childCount == 0 && e.appBundle == nil && !Stranded.names(e).contains(where: Stranded.onPurpose)
+            && !(e.lastOutput.map { now.timeIntervalSince($0) < Stranded.Limits().recentWrite } ?? false)
+        func over() {
+            if forgotten {
+                from += " That session is over, and nothing is connected to the program (no network connection), so it is probably forgotten, though Cool Head cannot be sure."
+                fromBecause.append("its parent is launchd (process 1) and no launch item started it; it had no open network connection when Cool Head looked; it started no program, is not inside an app, and wrote nothing in the last 2 hours")
+            } else {
+                from += " That session is over, so this is a leftover."
+                fromBecause.append("its parent is launchd (process 1) and no launch item started it")
+            }
+        }
         if let app {
             from = "\(app) started it\(when)."
             fromBecause.append("\(app) is its parent or one of its parents")
@@ -242,11 +260,11 @@ public struct Provenance: Equatable {
         } else if !folders.isEmpty {
             from = "Its folder is Claude Code's scratch folder, so Claude Code most likely started it\(when)."
             fromBecause.append("its folder, \(shown(folders[0])), is inside /private/tmp/claude-<user number>, which Claude Code makes for its sessions")
-            if ended { from += " That session is over, so this is a leftover."; fromBecause.append("its parent is launchd (process 1) and no launch item started it") }
+            if ended { over() }
         } else if claudeCodeShell(e) {
             from = "Its command loads one of Claude Code's shell snapshots, so Claude Code most likely started it\(when)."
             fromBecause.append("its command line sources a file in .claude/shell-snapshots, which Claude Code makes for its shells")
-            if ended { from += " That session is over, so this is a leftover."; fromBecause.append("its parent is launchd (process 1) and no launch item started it") }
+            if ended { over() }
         } else if e.launchCommand != nil {
             from = "A command from a window or script started it\(when), and it is still running."
             fromBecause.append("a shell with -c is among its parents, and still running")

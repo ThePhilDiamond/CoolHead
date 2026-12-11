@@ -1,0 +1,1 @@
+- When a program was started by something that has since closed, and nothing is connected to it (no window, no network connection), its story now says it is probably forgotten, with the limit that Cool Head cannot be sure.

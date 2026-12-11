@@ -13,10 +13,10 @@ extension Fixture {
     /// A script as Cool Head sees it, with these parents.
     static func storyProcess(path: String = pythonTools, script: String? = "gen32.py", inline: String? = nil, cwd: String? = scratch, writing: [String] = [scratchOutput],
                              parents: [Evidence.Ancestor] = [Evidence.Ancestor(pid: 1, name: "launchd", path: "/sbin/launchd", args: [])],
-                             job: Evidence.Job = .none, children: Int? = 0, mine: Bool = true, start: Date) -> Evidence {
+                             job: Evidence.Job = .none, children: Int? = 0, mine: Bool = true, lastOutput: Date? = nil, start: Date) -> Evidence {
         var e = Evidence(pid: 99999, name: (path as NSString).lastPathComponent, path: path, args: inline.map { [path, "-c", $0] } ?? script.map { [path, $0] } ?? [path], cwd: cwd,
                          start: start, mine: mine, coresNow: 1, coresAverage: 1, performanceShare: nil, memoryBytes: 500_000_000,
-                         ancestors: parents, writing: writing, locks: [], progress: nil, bytesWrittenDuringSample: 0, lastOutput: nil,
+                         ancestors: parents, writing: writing, locks: [], progress: nil, bytesWrittenDuringSample: 0, lastOutput: lastOutput,
                          lastLine: nil, savesAsItGoes: false, workStart: start)
         e.job = job
         e.childCount = children
@@ -36,6 +36,32 @@ extension Fixture {
             "Its folder is Claude Code's scratch folder, so Claude Code most likely started it about 4 days ago. That session is over, so this is a leftover.",
         ]
         out.append(("story-leftover-scratch-script", paragraphs(leftover) == want, "\(paragraphs(leftover))"))
+
+        // with its connections read and none open, the same program is "probably forgotten", with the limit said
+        var quietLeft = leftover; quietLeft.network = false
+        var wired = leftover; wired.network = true
+        let forgotten = "That session is over, and nothing is connected to the program (no network connection), so it is probably forgotten, though Cool Head cannot be sure."
+        let qp = paragraphs(quietLeft)
+        out.append(("story-leftover-probably-forgotten", qp.count == 2 && qp[1] == "Its folder is Claude Code's scratch folder, so Claude Code most likely started it about 4 days ago. " + forgotten
+                    && paragraphs(wired) == want && paragraphs(leftover) == want, "\(qp)"))
+        // a program started by a shell snapshot gets the same words; one whose starter (a shell) is still there gets none
+        let shellLeft = storyProcess(path: "/bin/zsh", script: nil, inline: "source /Users/x/.claude/shell-snapshots/snapshot-zsh-1.sh && sleep 999", cwd: nil, writing: [], start: start)
+        var shellQuiet = shellLeft; shellQuiet.network = false
+        let alive = storyProcess(parents: [Evidence.Ancestor(pid: 5, name: "zsh", path: "/bin/zsh", args: []), Evidence.Ancestor(pid: 1, name: "launchd", path: "/sbin/launchd", args: [])], start: start)
+        var aliveQuiet = alive; aliveQuiet.network = false
+        let sq = paragraphs(shellQuiet), aq = paragraphs(aliveQuiet)
+        out.append(("story-forgotten-words-need-an-ended-starter", sq.count == 2 && sq[1].hasSuffix(forgotten) && aq.count == 2 && !aq.joined().contains("probably forgotten"),
+                    "\(sq) | \(aq)"))
+        // the same words never sit beside a paragraph that says it may be needed or cannot see a connection
+        out.append(("story-forgotten-agrees-with-needed", sq[0].contains("it has no network connection") && !sq[0].contains("is connected to it") && !sq.joined().contains("no window"), "\(sq)"))
+        // and only when nothing speaks for it: children, an app, a server left on purpose, a recent write
+        func said(path: String = pythonTools, children: Int? = 0, wrote: Date? = nil) -> Bool {
+            var e = storyProcess(path: path, children: children, lastOutput: wrote, start: start); e.network = false
+            return paragraphs(e).joined().contains("probably forgotten")
+        }
+        let speaks = said(children: 2) || said(path: "/Applications/Tool.app/Contents/MacOS/python3") || said(path: "/opt/homebrew/bin/postgres")
+            || said(wrote: now.addingTimeInterval(-60))
+        out.append(("story-forgotten-needs-nothing-to-speak-for-it", !speaks && said() && said(wrote: now.addingTimeInterval(-3 * 3600)), "children, app, server, recent write"))
 
         // the card: the script names it (a scratch folder's name says nothing), and its options say what depends on it, one sentence each
         let card = Card.make(leftover, now: now, busySince: busy)
