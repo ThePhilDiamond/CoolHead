@@ -18,9 +18,17 @@ extension Watcher {
     /// A busy process's card with its Nerdy stuff from its slots, as the panel shows it: made here for the watcher and
     /// the selftest alike, so the check runs the app's own code (verbose mode's key readings come from these slots).
     static func busyCard(_ e: Evidence, pid: pid_t, card c: Card, busySince: Date?, asleep: TimeInterval = 0, now: Date, alsoBusy: [(String, Double)],
-                         log: [LogEntry], origin: NerdyStuff.Origin? = nil) -> LiveCard {
+                         log: [LogEntry], origin: NerdyStuff.Origin? = nil, warm: Bool = false) -> LiveCard {
         var lc = LiveCard(id: "\(pid)-\(c.state.rawValue)", pid: pid, start: e.start, card: c, details: [])
         lc.nerdy = NerdyStuff.busy(e, card: c, busySince: busySince, asleep: asleep, now: now, alsoBusy: alsoBusy, log: log, key: "pid-\(pid)", origin: origin)
+        // flagged only when there's something to press, and not within ten minutes of the job's own end (see `addsHeat`)
+        // carried only by a card that says it ("Finish at", "It is almost done"): another card for the same process (still
+        // adding heat under its limit, a game, a sync) says nothing of an end, so it never gets the grace
+        switch c.template?.verdict {
+        case .finishAt?, .almostDone?: lc.endsBy = Watcher.endEstimate(e.progress, now: now)
+        default: lc.endsBy = nil
+        }
+        lc.heatCause = Watcher.addsHeat(c, warm: warm, endsBy: lc.endsBy, now: now)
         return lc
     }
 
@@ -72,6 +80,9 @@ public struct LiveCard: Identifiable {
     /// What the makers set; `heatCause` reads it through the rule that a card saying only to wait is never a cause
     /// (see `Triage.saysWait`), so the title's count and the heat line, which both read `heatCause`, never disagree.
     var heatCauseSet = false
+    /// When the job's own log says it ends (the "Finish at" or "Almost done" card), carried with the card so the rule
+    /// below needs no guess from the card's words. Nil when the job gives no estimate, or its count started again.
+    public var endsBy: Date? = nil
     /// True while this card's cause makes everything on the Mac slower (programs queued for the chip), warm or cool. It
     /// counts in the panel's title and turns the top row to "Everything on your Mac is slower.", as a full memory does,
     /// so a cool Mac's card never sits under "All calm".
@@ -751,11 +762,30 @@ public final class Watcher {
         return true
     }
 
+    /// How long either side of its own estimate a job counts as nearly done: it ends by itself, so a warm Mac's heat from
+    /// it is not something to act on. Past it, a job still running is an ordinary one adding heat (stuck is judged apart,
+    /// by its log going quiet: `Card.state`).
+    static let nearlyDone: TimeInterval = 600
+
+    /// When the job's own log says it ends, as its card says it ("Finish at", "Almost done"): nil with no estimate, or once
+    /// its count started again after the estimate ran out (the card then says nothing of an end).
+    static func endEstimate(_ p: Progress?, now: Date) -> Date? {
+        guard let p, let f = p.finish, f > now || p.aside.restart == nil else { return nil }
+        return f
+    }
+
+    /// Whether a busy card is a cause of heat: the Mac is warm, the job is working, and there is something to press,
+    /// unless it is within `nearlyDone` of its own estimate. The one rule for the scan and for trust changes.
+    static func addsHeat(_ c: Card, warm: Bool, endsBy: Date?, now: Date) -> Bool {
+        warm && [.working, .starting, .unknown].contains(c.state) && c.hasAction
+            && !(endsBy.map { abs($0.timeIntervalSince(now)) <= nearlyDone } ?? false)
+    }
+
     private func refreshTrust() {
         cards = cards.map { c in
             var c = c
             if c.trustKey != nil, c.causeKey != "memory" {
-                c.heatCause = mac.thermal != "nominal" && [.working, .starting, .unknown].contains(c.card.state) && c.card.hasAction
+                c.heatCause = Watcher.addsHeat(c.card, warm: mac.thermal != "nominal", endsBy: c.endsBy, now: Date())
                 Watcher.applyTrust(&c, thermal: mac.thermal, busyFor: 0)
             } else if c.causeKey == "memory" {
                 Watcher.applyMemoryTrust(&c, critical: mac.memoryPressure == "critical")
@@ -2281,14 +2311,14 @@ public final class Watcher {
             let others = tracks.filter { $0.key != pid && $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
                 .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
             var lc = Watcher.busyCard(e, pid: pid, card: c, busySince: tr.busySince, asleep: tr.asleep, now: now, alsoBusy: others, log: activity,
-                                      origin: Origins.read(e))
+                                      origin: Origins.read(e), warm: warm)
             lc.recordID = cardRecord.id(e, kind: CardRecord.busyKind(e))
             lc.pauseGroup = pauseGroup
             lc.downloadingNow = downloadingNow
             lc.reportSubject = CaseReport.subject(e)
             lc.displaySubject = Card.subject(e)
             // flagged only when there's something to press; normal macOS work is still shown, as the explanation
-            lc.heatCause = (warm && [.working, .starting, .unknown].contains(c.state) && c.hasAction)
+            lc.heatCause = lc.heatCauseSet
                 || c.fixes.contains { $0.kind == .pauseJob }                  // draining the battery counts too
             lc.trustKey = Trust.key(e)
             lc.trustName = e.browserPart != nil ? (e.app ?? Card.subject(e)) : Card.subject(e)   // trusting a tab trusts the browser
