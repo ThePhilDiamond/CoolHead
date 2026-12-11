@@ -394,7 +394,7 @@ extension Fix {
     }
 }
 
-/// What the user sees: one sentence saying what it is and whether it is fine; behind "Explore fixes", a short
+/// What the user sees: one sentence saying what it is and whether it is fine; behind "Show more info and options", a short
 /// explanation of how we know, and the options, each with its consequence, one of them recommended.
 public struct Card {
     public let state: JobState
