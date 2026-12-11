@@ -433,9 +433,9 @@ public enum MemoryAdvice {
     static func pressure(_ s: MacState) -> String {
         var t: String
         if let mb = s.swappedOutMB, mb >= movingSwapMB {
-            t = "Your Mac moved \(Fmt.bytes(UInt64(mb * 1_048_576))) from memory to storage in the last 2 minutes, which is slow."
+            t = "Your Mac moved \(Fmt.bytes(UInt64(mb * 1_048_576))) from memory to storage in the last 2 minutes, which is slow" + (s.swapUsedMB > 50 ? ", and \(Fmt.bytes(UInt64(s.swapUsedMB * 1_048_576))) is there now." : ".")
         } else {
-            t = s.swapUsedMB > 50 ? "Your Mac uses storage as extra memory, which is slow." : "When memory is full, your Mac gets slower."
+            t = s.swapUsedMB > 50 ? "Your Mac uses \(Fmt.bytes(UInt64(s.swapUsedMB * 1_048_576))) of storage as extra memory, which is slow." : "When memory is full, your Mac gets slower."
         }
         if lowDisk(s), let d = s.diskFreeBytes {
             t += " Your storage is also nearly full, with \(diskGB(d)) free, which leaves less room for that."
@@ -467,5 +467,5 @@ public enum MemoryAdvice {
     }
     /// Takes you to Storage settings, where macOS shows what takes the most space and offers ways to free it.
     static let freeDisk = Fix.openApp("disk", "Make room in storage", bundle: "/System/Applications/System Settings.app",
-                                      steps: "Click General, then Storage, to see what uses the most space and what macOS can remove for you.")
+                                      steps: "Click General, then Storage, to see what uses the most space. While Storage is open, macOS measures what uses your storage. Close System Settings when you are done.")
 }
