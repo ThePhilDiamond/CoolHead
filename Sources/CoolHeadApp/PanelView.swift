@@ -1123,6 +1123,9 @@ struct CardView: View {
         case .coolerGroup(let app, let members):
             // the app's busy tools, each through the watcher's own check; the top of the panel undoes it
             show(watcher.setCoolerGroup(app: app, members: members))
+        case .coolerBusiest(let targets):
+            // the busiest programs together, each through the watcher's own check; the top of the panel undoes it
+            show(watcher.setCoolerBusiest(targets))
         case .quitApp(let bundle):
             // found by where the app is installed, not by its display name (which can differ, or be shared)
             if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.path == bundle }) {
@@ -2046,6 +2049,7 @@ enum FrozenItem: Identifiable {
         case .cooled(let c):
             if c.toolsOf != nil {
                 if c.toolsReleasing { return "Going back to full speed: macOS kept \(c.toolsRunning == 1 ? "one" : "\(c.toolsRunning)") slow for now, and Cool Head keeps trying." }
+                if c.programsOnly { return c.toolsRunning == 0 ? "None of them is still running." : "They're still working, just more slowly, since \(Fmt.time(c.since)), and so is what they start." }
                 return c.toolsRunning == 0 ? "None of them is working hard now. Any that starts working hard runs cooler too, until you speed them up."
                     : "They're still working, just more slowly, since \(Fmt.time(c.since)), and so is what they start."
             }

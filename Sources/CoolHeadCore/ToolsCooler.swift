@@ -38,6 +38,10 @@ public final class ToolsCooler: @unchecked Sendable {
         /// Being set back to full speed (Speed up, or the app quitting): no tool joins, and each sample tries again to set
         /// back what macOS kept slow, so a release is never undone by the next sample.
         public var releasing = false
+        /// Set by "Run the busiest programs cooler": the record holds the busy programs of a group (an app's own helpers
+        /// and tools, or one program with no app: `app` is then its own number, `bundle` empty), not only an app's tools.
+        /// Only what was slowed, and what it started, is kept; a program that becomes busy later is not added.
+        public var programs = false
 
         public init(app: Int32, appStart: Double, name: String, bundle: String, since: Date, slowed: [Int32: Double]) {
             self.app = app; self.appStart = appStart; self.name = name; self.bundle = bundle; self.since = since; self.slowed = slowed
@@ -50,6 +54,7 @@ public final class ToolsCooler: @unchecked Sendable {
             since = try c.decode(Date.self, forKey: .since); slowed = try c.decode([Int32: Double].self, forKey: .slowed)
             refused = try c.decodeIfPresent([Int32: Double].self, forKey: .refused) ?? [:]
             releasing = try c.decodeIfPresent(Bool.self, forKey: .releasing) ?? false
+            programs = try c.decodeIfPresent(Bool.self, forKey: .programs) ?? false
         }
     }
 
@@ -169,6 +174,32 @@ public final class ToolsCooler: @unchecked Sendable {
         return (done.count, tools.count)
     }
 
+    /// "Run the busiest programs cooler": the busy programs of one group (`members`: its app's helpers and tools, or the
+    /// one program with no app), each through `set` (Watcher.setBackground, which refuses the protected list and what is
+    /// not yours), recorded under `key` (the app's number, or the program's own) with the same lifetime as an app's
+    /// tools: released by Speed up, by the app quitting, when Cool Head quits, and after a crash. How many were slowed,
+    /// of how many were still running. A record already there (the app's tools run cooler) keeps its kind.
+    public func slowPrograms(key: pid_t, name: String, bundle: String, members: [pid_t], set: (pid_t, Bool) -> Bool) -> (slowed: Int, of: Int) {
+        guard let keyStart = Self.start(key) else { return (0, 0) }
+        // each still running, and the group's own: the key itself or started by it (a number reused since the card was
+        // drawn is someone else's)
+        let parent = Self.parents()
+        let under = Set([key]).union(Self.descendants(of: [key], parent: parent))
+        let running = members.filter { Self.start($0) != nil && under.contains($0) }
+        var done: [Int32: Double] = [:], refused: [Int32: Double] = [:]
+        for p in running { guard let s = Self.start(p) else { continue }; slowing(p); if set(p, true) { done[p] = s } else { refused[p] = s } }
+        guard !done.isEmpty else { return (0, running.count) }
+        lock.lock()
+        var g = groups[key] ?? Group(app: key, appStart: keyStart, name: name, bundle: bundle, since: Date(), slowed: [:])
+        if groups[key] == nil { g.programs = true }
+        g.slowed.merge(done) { new, _ in new }
+        g.refused.merge(refused) { new, _ in new }
+        groups[key] = g
+        save()
+        lock.unlock()
+        return (done.count, running.count)
+    }
+
     /// Each sample, on the watcher's queue: what a recorded tool started (it inherited the slower speed) is recorded, so
     /// it isn't lost when its parent ends; a program under the app that became busy (`busy`) is slowed and recorded, or,
     /// if refused, remembered and not tried again; one that ended is forgotten; an app that quit has its tools released.
@@ -190,7 +221,7 @@ public final class ToolsCooler: @unchecked Sendable {
             if quit || g.releasing {
                 let r = release(app: g.app, set: set, heldElsewhere: heldElsewhere)
                 if quit, !g.releasing, let r {
-                    notes.append("\(g.name) quit, so the tools it started are back to full speed." + (r.failed > 0 ? " macOS kept \(r.failed) slow for now." : ""))
+                    notes.append(g.programs ? "\(g.name) quit, so the programs Cool Head slowed are back to full speed." : "\(g.name) quit, so the tools it started are back to full speed." + (r.failed > 0 ? " macOS kept \(r.failed) slow for now." : ""))
                 }
                 continue
             }
@@ -200,7 +231,7 @@ public final class ToolsCooler: @unchecked Sendable {
                 if let st = Self.start(p) { inherited[p] = st }
             }
             for p in busy where g.slowed[p] == nil && inherited[p] == nil && g.refused[p] == nil && (Proc.schedulingPriority(p) ?? 0) > 4
-                && Self.isTool(p, app: g.app, bundle: g.bundle, parent: parent) {
+                && !g.programs && Self.isTool(p, app: g.app, bundle: g.bundle, parent: parent) {
                 guard let st = Self.start(p) else { continue }
                 slowing(p)
                 if set(p, true) { add[p] = st } else { refused[p] = st }
@@ -218,6 +249,14 @@ public final class ToolsCooler: @unchecked Sendable {
                 continue
             }
             let kept = now.slowed.filter { Self.same($0.key, $0.value) }.merging(inherited.merging(add) { a, _ in a }) { a, _ in a }
+            // a record of the busiest programs with none of them left running has nothing to undo, and would keep the one
+            // click from being offered again for this app (an app's tools stay, as they slow what becomes busy later)
+            if now.programs, kept.isEmpty {
+                groups.removeValue(forKey: g.app)
+                save()
+                lock.unlock()
+                continue
+            }
             let keptRefused = now.refused.filter { Self.same($0.key, $0.value) }.merging(refused) { a, _ in a }
             if kept != now.slowed || keptRefused != now.refused {
                 now.slowed = kept; now.refused = keptRefused
