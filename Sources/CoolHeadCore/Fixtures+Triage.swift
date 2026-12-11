@@ -196,6 +196,35 @@ extension Fixture {
         review.append(("triage-wait-cards", waitOK && judgedOK,
                        "\(waitFlagged.count) wait samples on a warm Mac, \(calmWaits.count) with no other reason to count: to act on \(calmPlans.map { String($0.toActOn) }.joined(separator: ",")); heat flag added a count to: \(flagAdds.isEmpty ? "none" : flagAdds.joined(separator: ", ")); busy with no wait verdict blamed for the heat: \(judgedOK)"))
 
+        // a job within 10 minutes of its own estimate (before it, or after it ran out) ends by itself, so on a warm Mac it
+        // is not a cause of heat to act on; further from it, or with no estimate, it is. Made from real job evidence, so
+        // the card and the estimate come as the scan makes them.
+        func jobHeat(endsInMinutes m: Double?) -> (card: Card, ends: Date?, adds: Bool) {
+            let line = now.addingTimeInterval(-60)
+            let p = Progress(file: "/tmp/train.log", line: "120/500 epochs", done: 120, total: 500, unit: "epochs",
+                             minutesLeft: m.map { $0 + 1 }, lineTime: line)        // the line is a minute old
+            let e = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "train.py"], cwd: "/Users/x/Model",
+                                    start: line - 3600, cores: 1, progress: p, lastOutput: now)
+            let card = Card.make(e, now: now, busySince: line.addingTimeInterval(-3600), warm: true)
+            let lc = Watcher.busyCard(e, pid: e.pid, card: card, busySince: line.addingTimeInterval(-3600), now: now, alsoBusy: [], log: [], warm: true)
+            return (card, lc.endsBy, lc.heatCause)
+        }
+        let nearly = [9.0, 11.0, -9.0, -11.0].map { jobHeat(endsInMinutes: $0) }, noEstimate = jobHeat(endsInMinutes: nil)
+        let nearlyOK = nearly.map(\.adds) == [false, true, false, true] && noEstimate.adds
+            && ([nearly[0], nearly[2]].allSatisfy { $0.card.hasAction && $0.card.state == .working })
+            && !Watcher.addsHeat(nearly[1].card, warm: false, endsBy: nearly[1].ends, now: now)
+        // the same job under another card that does not say it ends (limited and still adding heat) is not given the grace,
+        // however near its estimate
+        let limitedHot = Card(state: .unknown, CardTemplate("python3", .busyFor(3600), .stillAddsHeat), fixes: nearly[0].card.fixes)
+        let limitedLive = Watcher.busyCard(Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "train.py"], cwd: "/Users/x/Model",
+                                                       start: now.addingTimeInterval(-7200), cores: 1,
+                                                       progress: Progress(file: "/tmp/train.log", line: "120/500 epochs", done: 120, total: 500, unit: "epochs",
+                                                                          minutesLeft: 5, lineTime: now.addingTimeInterval(-60)), lastOutput: now),
+                                       pid: 1, card: limitedHot, busySince: nil, now: now, alsoBusy: [], log: [], warm: true)
+        let limitedOK = limitedHot.hasAction && limitedLive.endsBy == nil && limitedLive.heatCause
+        review.append(("triage-nearly-done", nearlyOK && limitedOK,
+                       "warm job ending in 9, 11 minutes, ended 9, 11 minutes ago: adds heat \(nearly.map { String($0.adds) }.joined(separator: ", ")); no estimate \(noEstimate.adds); limited and still hot near its estimate adds heat \(limitedOK); verdicts \(nearly.map { $0.card.template.map { String(describing: $0.verdict) } ?? "none" }.joined(separator: " | "))"))
+
         // the words: the header's count and the folded line
         let words = [Triage.count(1), Triage.count(3), Triage.monitoringLine(1), Triage.monitoringLine(2)].compactMap { $0 }
         review.append(("triage-words", words == ["1 to act on", "3 to act on", "Monitoring 1 thing", "Monitoring 2 things"]
