@@ -424,6 +424,9 @@ public struct Card {
     /// For a script or command-line tool: what it is in plain words (see Provenance), shown on the card before its Nerdy
     /// stuff, and first in its report.
     public var provenance: Provenance? = nil
+    /// For a busy program whose memory kept growing for hours: what the card says of it (see MemoryGrowth). It lives in
+    /// the template, so every rewrite of the card keeps it.
+    public var grew: MemoryGrowth.Said? { template?.grew }
 
     public init(state: JobState, headline: String, explanation: String, fixes: [Fix]) {
         self.state = state; self.headline = headline; self.explanation = explanation
@@ -669,10 +672,11 @@ public struct Card {
                             frontApp: String? = nil, battery: Int? = nil, syncFeed: SyncFeed? = nil,
                             agent: BackgroundAgents.Agent? = nil, backupFeed: BackupFeed? = nil, disguise: Disguise.Finding? = nil,
                             background: BackgroundWork.Reading? = nil, apps: AppBuild.Facts? = nil, busyWith: BusyWith? = nil,
-                            asleep: TimeInterval = 0, signing: Provenance.Signing = .notRead) -> Card {
+                            asleep: TimeInterval = 0, signing: Provenance.Signing = .notRead,
+                            memoryGrowth: MemoryGrowth.Growth? = nil) -> Card {
         make(Situation(e, now: now, busySince: busySince, warm: warm, gameRunning: gameRunning, frontApp: frontApp, battery: battery,
                        syncFeed: syncFeed, agent: agent, backupFeed: backupFeed, disguise: disguise, background: background, apps: apps,
-                       busyWith: busyWith, asleep: asleep, signing: signing))
+                       busyWith: busyWith, asleep: asleep, signing: signing, memoryGrowth: memoryGrowth))
     }
 
     /// Sees every situation `make` is given, for `coolhead cards --why`, which reviews the reasons on every sample and
@@ -683,6 +687,13 @@ public struct Card {
         observer?(s)
         var (c, choice) = Ranker.choose(s)
         c.choice = choice
+        // memory that kept growing for hours: said on the busy-program card only (the catch-all for a busy program), which
+        // is the card this was designed and checked on; the provenance is carried over, as `adding` does not
+        if let g = s.memoryGrowth, c.cardID == JobCard.id, c.state != .quiet, c.template != nil {
+            let story = c.provenance
+            c = c.adding(grew: MemoryGrowth.said(g, now: s.now))
+            c.provenance = story
+        }
         // the processes it names, as shown (see Naming): the process, when the card names it (macOS's own processes and
         // security software are named by what they are instead: "Spotlight", "CrowdStrike Falcon"), and a game it is
         // competing with

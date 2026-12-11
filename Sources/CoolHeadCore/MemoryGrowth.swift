@@ -9,13 +9,34 @@ import Foundation
 /// 10 December 2026, by macOS's own jetsam reports), not from a source: a program of 500 MB or more; at least 6 hours of
 /// hourly readings with no gap over 2 hours (a sleep ends the stretch); the middle reading of the last quarter at least
 /// 500 MB and 1.3 times above the middle reading of the first; and the hourly readings, in six equal parts, rising in at
-/// least 3 of the 5 steps and in the last. Nothing is shown from it yet: it is read by the watcher and by the checks.
+/// least 3 of the 5 steps and in the last. It is shown on a busy-program card (see `Said`), never as a verdict, never as
+/// the word leak: Cool Head can say memory grew, from where it read it, and not why.
 public enum MemoryGrowth {
     public struct Growth: Equatable {
         public let from: UInt64
         public let to: UInt64
         public let since: Date
         public init(from: UInt64, to: UInt64, since: Date) { self.from = from; self.to = to; self.since = since }
+    }
+
+    /// What a card says of a growth: one sentence on the open card, and a shorter line on the closed one. Both give the
+    /// figures and the time, from the record, and what it means for the person; neither says why it grew.
+    public struct Said: Equatable {
+        public let growth: Growth
+        public let span: TimeInterval
+        public let face: String
+        public let closed: String
+    }
+
+    /// "19 hours", or "2 days" from 48 hours (hours alone stop being a figure a person counts).
+    static func spanWords(_ s: TimeInterval) -> String {
+        s >= 48 * 3600 ? "\(Int((s / 86_400).rounded())) days" : "\(max(1, Int((s / 3600).rounded()))) hours"
+    }
+
+    public static func said(_ g: Growth, now: Date) -> Said {
+        let span = max(0, now.timeIntervalSince(g.since))
+        let closed = "Its memory grew from \(Fmt.bytes(g.from)) to \(Fmt.bytes(g.to)) in the last \(spanWords(span))."
+        return Said(growth: g, span: span, face: String(closed.dropLast()) + ", so less is left for other programs.", closed: closed)
     }
 
     /// A program is noted only from this size up, so the record holds programs that matter, not every process.
@@ -61,6 +82,13 @@ public enum MemoryGrowth {
     static func median(_ v: [Double]) -> Double {
         let s = v.sorted()
         return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
+    }
+
+    /// The growth of the program with this process number and start time, from `growing`, or nil: the record is keyed by
+    /// both, so a number macOS reuses, or an app's helper, has none.
+    public static func match(_ growing: [(key: ProgramSeries.Key, growth: Growth)], pid: pid_t, start: Date?) -> Growth? {
+        guard let start else { return nil }
+        return growing.first { $0.key.pid == pid && $0.key.start == start }?.growth
     }
 
     /// Every program in the record whose memory has grown, noted within the last 10 minutes (one that has ended is not

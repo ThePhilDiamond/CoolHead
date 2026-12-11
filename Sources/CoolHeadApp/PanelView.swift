@@ -898,6 +898,10 @@ struct CardView: View {
                             if !open, let flag = live.card.provenance?.flagLine {
                                 Text(flag).font(.caption).foregroundStyle(Ink.alertText).fixedSize(horizontal: false, vertical: true)
                             }
+                            // a program whose memory kept growing for hours, on the folded card too (see MemoryGrowth)
+                            if !open, let grew = live.card.grew?.closed {
+                                Text(grew).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         Spacer(minLength: 0)
                     }
@@ -905,7 +909,7 @@ struct CardView: View {
                 }
                 .buttonStyle(.plain)
                 // what to do, then what it's about, as two sentences; who does it in the hint
-                .accessibilityLabel((red ? "Serious. " : "") + (task != nil && !open ? "\(line). \(headline)" + (live.card.provenance?.flagLine.map { " \($0)" } ?? "") : line))
+                .accessibilityLabel((red ? "Serious. " : "") + (task != nil && !open ? "\(line). \(headline)" + (live.card.provenance?.flagLine.map { " \($0)" } ?? "") + (live.card.grew.map { " \($0.closed)" } ?? "") : line))
                 .accessibilityHint(task.map { $0.doer == .coolHead ? "Cool Head does it in one click." : "You do it, and Cool Head shows how." } ?? "")
                 .accessibilityValue(open ? "Open" : "Closed")
                 if open { clockMenu }

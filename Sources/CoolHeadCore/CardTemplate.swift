@@ -22,6 +22,9 @@ public struct CardTemplate: Equatable {
     /// The verdict leads the headline: on a memory card the verdict is about the whole Mac, and the subject is only who
     /// uses the most ("Apps and programs are using almost all of your Mac's memory. Google Chrome uses the most, 5.1 GB.").
     public var verdictFirst = false
+    /// A program's memory that kept growing for hours (see MemoryGrowth): one sentence on the open card, ahead of what it
+    /// means for you, and a line on the closed card. Set only on a busy-program card (see Card.make).
+    public var grew: MemoryGrowth.Said?
 
     public init(_ subject: String, _ reading: Reading?, _ verdict: Verdict?, evidence: [String] = [], effect: [String] = [], verdictFirst: Bool = false) {
         self.subject = subject; self.reading = reading; self.verdict = verdict; self.evidence = evidence; self.effect = effect
@@ -299,10 +302,15 @@ public struct CardTemplate: Equatable {
     /// first effect stay, and the rest fill in, in order, while they fit; what doesn't fit goes to Nerdy stuff, so it is
     /// moved, not lost (an independent review found optional sentences stacking up to 6 on real inputs).
     public var pieces: (shown: [String], overflow: [String]) {
-        let all = evidence + effect
+        // the growth sentence sits between how Cool Head knows and what it means for you
+        let growth = grew.map { [$0.face] } ?? []
+        let all = evidence + growth + effect
         guard all.map(CardTemplate.sentences).reduce(0, +) > 3 else { return (all, []) }
-        let firstEffect = effect.isEmpty ? nil : evidence.count
-        var order = [0] + (firstEffect.map { [$0] } ?? []) + all.indices.filter { $0 != 0 && $0 != firstEffect }
+        let firstEffect = effect.isEmpty ? nil : evidence.count + growth.count
+        let growthAt = growth.isEmpty ? nil : evidence.count
+        // the first evidence and the first effect stay, then the growth sentence, then the rest in order
+        var order = [0] + (firstEffect.map { [$0] } ?? []) + (growthAt.map { [$0] } ?? [])
+        order += all.indices.filter { !order.contains($0) }
         order = order.filter { all.indices.contains($0) }
         var kept = Set<Int>(), count = 0
         for i in order {
@@ -315,7 +323,7 @@ public struct CardTemplate: Equatable {
     public var explanation: String { pieces.shown.joined(separator: " ") }
 
     /// Verbose mode's explanation: every sentence, in order, with no limit of 3, since nothing moves to Nerdy stuff.
-    public var verboseExplanation: String { (evidence + effect).joined(separator: " ") }
+    public var verboseExplanation: String { (evidence + (grew.map { [$0.face] } ?? []) + effect).joined(separator: " ") }
 
     // MARK: - The check the selftest runs on every card made from the template
 
@@ -446,11 +454,12 @@ extension Card {
 
     /// This card with a sentence added, from an extra or a rule line, written through its template when it has one, so
     /// the 3-sentence limit and the rest of the rules hold; the card's record, names, and facts are kept.
-    public func adding(evidence: String? = nil, effect: String? = nil, fixes newFixes: [Fix]? = nil) -> Card {
+    public func adding(evidence: String? = nil, effect: String? = nil, grew: MemoryGrowth.Said? = nil, fixes newFixes: [Fix]? = nil) -> Card {
         var c: Card
         if var t = template {
             if let evidence { t.evidence.append(evidence.trimmingCharacters(in: .whitespaces)) }
             if let effect { t.effect.append(effect.trimmingCharacters(in: .whitespaces)) }
+            if let grew { t.grew = grew }
             c = Card(state: state, t, fixes: newFixes ?? fixes)
             c.facts = facts.filter { !(template?.pieces.overflow.contains($0) ?? false) } + c.facts
         } else {

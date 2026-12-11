@@ -2330,7 +2330,11 @@ public final class Watcher {
             downloadSamples = BusyWith.remember(s, in: downloadSamples)
             return s
         }()
+        // programs whose memory kept growing for hours (see MemoryGrowth), read once for every card of this tick
+        lazy var growing = MemoryGrowth.growing(programSeries, now: now)
         for (pid, tr, e) in gathered {
+            // matched by process number and start time, as the record is keyed; an app's helper has no record of its own
+            let growth = MemoryGrowth.match(growing, pid: pid, start: Proc.bsd(pid)?.start)
             let feed = SyncApps.app(bundle: e.appBundle).flatMap { SyncFeed.find(sync: $0, writers: writers) }
             let backup = Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == "time-machine" ? BackupExclusions.find(writers: fileWriters) : nil
             // another app's background helper, by its program or a program that started it, up to the first regular app
@@ -2345,7 +2349,7 @@ public final class Watcher {
             func make(_ busy: BusyWith?) -> Card {
                 Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
                           syncFeed: feed, agent: agent, backupFeed: backup, disguise: disguise, background: bg, apps: apps, busyWith: busy,
-                          asleep: tr.asleep, signing: signing)
+                          asleep: tr.asleep, signing: signing, memoryGrowth: growth)
             }
             var c = make(nil)
             guard c.state != .quiet else { continue }

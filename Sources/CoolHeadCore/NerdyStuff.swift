@@ -448,6 +448,10 @@ public struct NerdyStuff {
                              e.mine ? .rusage : .ps, at: now, check: "top -l 2 -pid \(e.pid) -stats pid,command,cpu"))
         n.saw[n.saw.count - 1].brief = String(format: "%.2f cores (%d%% in Activity Monitor)", e.coresNow, pct)
         if e.memoryBytes > 0 { n.saw.append(Reading("Memory (footprint)", Fmt.bytes(e.memoryBytes), .rusage, at: now)) }
+        if let g = c.grew {
+            // the medians the rule used, with where they come from, so the card's sentence can be checked
+            n.saw.append(Reading("Memory growth", "\(Fmt.bytes(g.growth.from)) to \(Fmt.bytes(g.growth.to)) in \(MemoryGrowth.spanWords(g.span)) (the middle reading of the first and of the last quarter of Cool Head's record: a reading every 5 minutes, then every hour)", .coolHead, at: now))
+        }
         if let g = e.gpuShare { n.saw.append(Reading("Graphics chip", "\(Int((g * 100).rounded()))% of its time", .gpu, at: now)) }
         if let s = busySince {
             let slept = asleep >= 60 ? ", not counting \(Fmt.duration(asleep)) your Mac was asleep" : ""
@@ -476,6 +480,9 @@ public struct NerdyStuff {
             } else {
                 n.verdict.append("Usually: no set time, so Cool Head never calls it longer than usual, \(from).")
             }
+        }
+        if c.grew != nil {
+            n.verdict.append("Memory growth: shown for a program of \(MemoryGrowth.floor / 1_000_000) MB or more with at least \(Int(MemoryGrowth.minimumSpan / 3600)) hours of readings and no gap over \(Int(MemoryGrowth.largestGap / 3600)) hours, when its last quarter is at least \(Int(MemoryGrowth.minimumRise / 1_000_000)) MB and \(MemoryGrowth.minimumRatio) times its first, and it rises in at least \(MemoryGrowth.risingSteps) of \(MemoryGrowth.parts - 1) steps and the last. Cool Head can read that memory rose, not why: long work, a growing document, and a fault look the same from outside.")
         }
         // which kind of card won, its score, and the factor that put it ahead of the closest
         if let ch = c.choice {
