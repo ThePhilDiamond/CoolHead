@@ -68,7 +68,7 @@ extension Fixture {
         var bad: [String] = []
         let sources = NerdyStuff.Source.allCases.map { "(\($0.rawValue)" }
         for (id, n) in samples.sorted(by: { $0.key < $1.key }) {
-            let lines = n.lines()
+            let lines = NerdyStuff.withoutPlain(n.lines())
             // the slots' headings, in their fixed order, each once
             let heads = lines.filter(NerdyStuff.headings.contains)
             if heads != NerdyStuff.headings.filter(heads.contains) || Set(heads).count != heads.count { bad.append("\(id): headings \(heads)") }
@@ -83,7 +83,7 @@ extension Fixture {
                 if shown > NerdyStuff.cap + 1 || (l.rows.count > NerdyStuff.cap && shown != NerdyStuff.cap + 1) { bad.append("\(id): \(l.title) shows \(shown) lines") }
             }
             // the word list's rules that hold beyond the cards
-            for l in lines { for p in CardTemplate.clarity(l) { bad.append("\(id): \(p) in \"\(l.prefix(40))\"") } }
+            for l in n.lines() { for p in CardTemplate.clarity(l) { bad.append("\(id): \(p) in \"\(l.prefix(40))\"") } }
             // every option is in Why this option, and the recommended one says so
             if n.option.count != (Wording.samples(now: now).first { $0.0 == id }?.1.fixes.count ?? n.option.count) { bad.append("\(id): not every option is in Why this option") }
         }
@@ -93,10 +93,11 @@ extension Fixture {
         for (id, c) in live {
             guard !c.details.isEmpty else { bad.append("\(id): no Nerdy stuff"); continue }
             if id.hasPrefix("hardware-") && !c.details.contains("Why this verdict") { bad.append("\(id): no rule behind the card") }
-            let heads = c.details.filter(NerdyStuff.headings.contains)
+            let five = NerdyStuff.withoutPlain(c.details)
+            let heads = five.filter(NerdyStuff.headings.contains)
             if heads.isEmpty || heads != NerdyStuff.headings.filter(heads.contains) { bad.append("\(id): headings \(heads)") }
-            let sawEnd = c.details.dropFirst().firstIndex(where: NerdyStuff.headings.contains) ?? c.details.endIndex
-            for l in c.details[1..<sawEnd] where !l.hasPrefix(" ") && !l.hasSuffix(":") && l.contains(": ") && !c.card.facts.contains(l) {
+            let sawEnd = five.dropFirst().firstIndex(where: NerdyStuff.headings.contains) ?? five.endIndex
+            for l in five[1..<sawEnd] where !l.hasPrefix(" ") && !l.hasSuffix(":") && l.contains(": ") && !c.card.facts.contains(l) {
                 if !sources.contains(where: l.contains) { bad.append("\(id): \"\(l.prefix(40))\" names no source") }
             }
             var run = 0

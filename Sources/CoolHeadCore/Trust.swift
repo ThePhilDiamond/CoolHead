@@ -70,6 +70,8 @@ public enum Trust {
         if let script = Evidence.script(path: path, name: name, args: args), let s = scriptPath(script: script, args: args, cwd: cwd) {
             return "script:" + s
         }
+        // a command on the command line has no location of its own: trusting it would trust every command the program runs
+        if Evidence.inlineCommand(path: path, name: name, args: args) != nil { return nil }
         guard let p = path, !CaseReport.isMacOS(p) else { return nil }
         if let r = p.range(of: ".app/") { return key(appPath: String(p[..<r.lowerBound]) + ".app") }
         return "program:" + p

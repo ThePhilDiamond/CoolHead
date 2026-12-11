@@ -775,6 +775,8 @@ struct CardView: View {
                 .font(.callout).foregroundStyle(Ink.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        // a script or command-line tool: what it is in plain words, before the options (see Provenance)
+        if let story = live.card.provenance { ProgramStory(paragraphs: story.paragraphs) }
         VStack(alignment: .leading, spacing: 8) {
             let card = shown
             // the note of an option that has gone (done, or the card changed) stays above the rest, so what
@@ -892,6 +894,10 @@ struct CardView: View {
                             if task != nil, !open {
                                 Text(headline).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                             }
+                            // a program that looks suspicious: why Stop it is the recommendation, on the folded card too
+                            if !open, let flag = live.card.provenance?.flagLine {
+                                Text(flag).font(.caption).foregroundStyle(Ink.alertText).fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         Spacer(minLength: 0)
                     }
@@ -899,7 +905,7 @@ struct CardView: View {
                 }
                 .buttonStyle(.plain)
                 // what to do, then what it's about, as two sentences; who does it in the hint
-                .accessibilityLabel((red ? "Serious. " : "") + (task != nil && !open ? "\(line). \(headline)" : line))
+                .accessibilityLabel((red ? "Serious. " : "") + (task != nil && !open ? "\(line). \(headline)" + (live.card.provenance?.flagLine.map { " \($0)" } ?? "") : line))
                 .accessibilityHint(task.map { $0.doer == .coolHead ? "Cool Head does it in one click." : "You do it, and Cool Head shows how." } ?? "")
                 .accessibilityValue(open ? "Open" : "Closed")
                 if open { clockMenu }
@@ -2202,6 +2208,23 @@ struct FrozenList: View {
     }
 }
 
+/// What a script or command-line tool is, in two or three short paragraphs under a small heading (see Provenance): what it
+/// does and whether anything needs it, where it came from, and a safety line only where there is something to flag.
+struct ProgramStory: View {
+    let paragraphs: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            Text("ABOUT THIS PROGRAM").font(.caption2.weight(.bold)).tracking(0.5).foregroundStyle(Ink.muted)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, p in
+                Text(p).font(.callout).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+        }
+    }
+}
+
 /// Nerdy stuff, open: the details in a small terminal, green on near-black in light and dark mode alike, with scan
 /// lines, and Copy in its title bar: a bit of fun, as Managed by Cool Head has its frost. The dots are dim, so they
 /// don't pass for a window's buttons. A click anywhere on it copies the details, which is what people open it to do,
@@ -2231,7 +2254,7 @@ struct TerminalPane: View {
             VStack(alignment: .leading, spacing: 3) {
                 // the slots' headings in bold; by position, since two lines may read the same
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
-                    Text(l).fontWeight(NerdyStuff.headings.contains(l) ? .bold : .regular)
+                    Text(l).fontWeight(NerdyStuff.headings.contains(l) || l == NerdyStuff.plainHeading ? .bold : .regular)
                 }
             }
             .font(.system(.caption, design: .monospaced))

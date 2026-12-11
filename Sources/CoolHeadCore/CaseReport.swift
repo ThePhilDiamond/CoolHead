@@ -63,11 +63,11 @@ public enum CaseReport {
         if let p = e.path, let app = e.app, inApplications(p), teamID(p) != nil {
             return short ? app : "\(app) (an app installed in Applications)"
         }
-        if e.script != nil {
+        if e.runsCode {
             let runtime = ((e.path ?? e.name) as NSString).lastPathComponent.lowercased()
             let lang = runtime.hasPrefix("python") ? "Python" : runtime.hasPrefix("node") ? "Node.js"
                 : runtime.hasPrefix("ruby") ? "Ruby" : ["bash", "sh", "zsh"].contains(runtime) ? "shell" : "other"
-            return "a \(lang) script (its name is withheld)"
+            return "a \(lang) \(e.script != nil ? "script" : "command") (its name is withheld)"
         }
         if e.app != nil { return "an app (its name is withheld)" }
         return "a command-line tool (its name is withheld)"

@@ -57,7 +57,7 @@ public enum Protected {
     /// The same, for a card's process.
     public static func reason(_ e: Evidence) -> Reason? {
         reason(path: e.path, name: e.name, mine: e.mine, startedByMacOS: e.ancestors.first.map { $0.pid == 1 } ?? true,
-               script: e.script != nil)
+               script: e.runsCode)
     }
 
     /// The same, for a running process by its number, as rules, limits, and paused jobs hold them: read afresh each
@@ -88,7 +88,7 @@ public enum Protected {
     /// program in macOS's folders, even one you started (/usr/bin/zip from Terminal), since it can't tell you what
     /// stopping that breaks; a script macOS's interpreter runs for you is still yours.
     public static func offersActions(_ e: Evidence) -> Bool {
-        reason(e) == nil && !(e.script == nil && (e.path.map(CaseReport.isMacOS) ?? true))
+        reason(e) == nil && !(!e.runsCode && (e.path.map(CaseReport.isMacOS) ?? true))
     }
 
     /// Whether a card offers to quit or force quit it, as the Apple menu's Force Quit does: an app you opened, macOS's

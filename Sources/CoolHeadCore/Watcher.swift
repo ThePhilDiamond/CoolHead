@@ -6,6 +6,15 @@ import Observation
 
 /// A card on screen, with the facts behind it.
 extension Watcher {
+    /// What Cool Head reads of a command-line tool's code signature, for its story (see Provenance): not read for a script
+    /// (its program is its interpreter) or an app; gone where its file is no longer there, unreadable where macOS gives no answer.
+    static func signing(_ e: Evidence) -> Provenance.Signing {
+        guard Provenance.applies(e), !e.runsCode, let path = e.path else { return .notRead }
+        guard FileManager.default.fileExists(atPath: path) else { return .gone }
+        guard let s = Origins.read(e)?.signature else { return .unreadable }
+        return .read(s)
+    }
+
     /// A busy process's card with its Nerdy stuff from its slots, as the panel shows it: made here for the watcher and
     /// the selftest alike, so the check runs the app's own code (verbose mode's key readings come from these slots).
     static func busyCard(_ e: Evidence, pid: pid_t, card c: Card, busySince: Date?, asleep: TimeInterval = 0, now: Date, alsoBusy: [(String, Double)],
@@ -2240,10 +2249,12 @@ public final class Watcher {
             let agent = e.mine ? BackgroundAgents.owner(of: Array(programs)) : nil
             let disguise = Disguise.find(e), bg = background(e, tr, state, now)
             let apps = AppBuild.facts(e, isWindowServer: Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == "windowserver")
+            // the program's signature, for a script's or command-line tool's story (read once per file, see Origins)
+            let signing = Watcher.signing(e)
             func make(_ busy: BusyWith?) -> Card {
                 Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
                           syncFeed: feed, agent: agent, backupFeed: backup, disguise: disguise, background: bg, apps: apps, busyWith: busy,
-                          asleep: tr.asleep)
+                          asleep: tr.asleep, signing: signing)
             }
             var c = make(nil)
             guard c.state != .quiet else { continue }

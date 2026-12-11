@@ -79,7 +79,7 @@ public enum Disguise {
     public static func judge(_ e: Evidence, protection: Protection, signer: (String) -> Signer, launchItems: [LaunchItem]) -> Finding? {
         // the kernel's name, then the name it gave itself (exec -a changes only that one); a script is named by its file
         let given = e.args.first.map { ($0 as NSString).lastPathComponent }
-        if e.script == nil, let name = [e.name, given].compactMap({ $0 }).first(where: Pattern.isMacOSName) {
+        if !e.runsCode, let name = [e.name, given].compactMap({ $0 }).first(where: Pattern.isMacOSName) {
             guard let path = e.path else { return e.pid == 0 ? nil : .unchecked(name: name) }
             if !CaseReport.isMacOS(path) {
                 if signer(path) == .other { return .macOSName(name: name, path: path) }

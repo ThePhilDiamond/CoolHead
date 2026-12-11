@@ -115,7 +115,7 @@ public enum BackgroundWork {
     // MARK: stuck
 
     /// Only macOS's own programs are ever called stuck (a script macOS's interpreter runs is yours, not macOS's).
-    public static func canBeStuck(_ e: Evidence) -> Bool { e.script == nil && e.path.map(CaseReport.isMacOS) == true }
+    public static func canBeStuck(_ e: Evidence) -> Bool { !e.runsCode && e.path.map(CaseReport.isMacOS) == true }
 
     /// What is kept per service: when it began, when it was last seen busy, and the boot it was seen in.
     public struct Record: Codable, Equatable {
@@ -215,7 +215,7 @@ public enum BackgroundWork {
     /// One of macOS's own background services: a program in macOS's folders that launchd started (or whose parents
     /// can't be read, as for root's services), not a command someone ran from a shell (/usr/bin/zip from Terminal).
     public static func isService(_ e: Evidence) -> Bool {
-        guard e.script == nil, let p = e.path, CaseReport.isMacOS(p) else { return false }
+        guard !e.runsCode, let p = e.path, CaseReport.isMacOS(p) else { return false }
         return e.ancestors.first.map { $0.pid == 1 } ?? true
     }
 
