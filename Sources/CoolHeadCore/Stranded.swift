@@ -9,9 +9,10 @@ import Foundation
 ///   launchd job or app started it (`Evidence.job` read "none"). Where macOS hides the environment (its own /bin/sh and
 ///   Python), that can't be read, and only a program in a temp or scratch folder counts.
 /// - It is not an app or part of one (apps have windows and helpers that macOS and the app manage).
-/// - It costs something now, held for long: a quarter of a core on average since it started and still a tenth now, for
+/// - For a card, it costs something now, held for long: a quarter of a core on average since it started and still a tenth now, for
 ///   an hour or more; or 500 MB or more, for a day or more (so a big program doing nothing counts; a small idle one,
 ///   or one that only wakes often, never does).
+///   The Settings list (Pro) drops this and instead asks for a day's age and a home in a temp or scratch folder.
 /// - Nothing speaks for it: no internet socket (a server, tunnel, download, or sync), no database or sync program by
 ///   name, and, unless it lives under a temp or scratch folder, no write to its own files in the last 2 hours
 ///   (a long job saves a checkpoint or log now and then).
@@ -29,6 +30,8 @@ public enum Stranded {
         public var memory: UInt64 = 500_000_000
         public var memoryAge: TimeInterval = 24 * 3600
         public var recentWrite: TimeInterval = 2 * 3600
+        /// How old a leftover with no cost must be to be listed (the list's form of the rule, `listed`).
+        public var quietAge: TimeInterval = 24 * 3600
         public init() {}
     }
 
@@ -45,6 +48,8 @@ public enum Stranded {
     public enum Cost: Equatable {
         case cpu(cores: Double)
         case memory(bytes: UInt64)
+        /// Costs nothing worth a card (the list's form of the rule): it is listed for being left, not for what it uses.
+        case quiet
     }
 
     public struct Verdict: Equatable {
@@ -69,6 +74,19 @@ public enum Stranded {
         return ["/private/tmp", "/tmp", "/private/var/folders", "/var/folders"].contains { p == $0 || p.hasPrefix($0 + "/") }
     }
 
+    /// Whether a shell's `-c` command (`sh -c 'while [ ! -f /tmp/x ]; do sleep 1; done'`) names a path in scratch, other than
+    /// one it only writes to (`> /tmp/log`). Only the argument after `-c` of a shell is read.
+    static func commandMentionsScratch(_ args: [String]) -> Bool {
+        guard let shell = args.first.map({ ($0 as NSString).lastPathComponent }), ["sh", "bash", "zsh", "dash"].contains(shell),
+              let c = args.firstIndex(of: "-c"), c + 1 < args.count else { return false }
+        let tokens = args[c + 1].split(whereSeparator: { " \t\n;&|()[]{}\"'=".contains($0) }).map(String.init)
+        for (i, t) in tokens.enumerated() where isScratch(t) {
+            if i > 0, tokens[i - 1].hasSuffix(">") { continue }
+            return true
+        }
+        return false
+    }
+
     /// Whether a name is one of those, alone or with a suffix (postgres-18, jupyter-lab).
     static func onPurpose(_ name: String) -> Bool {
         leftOnPurpose.contains { name == $0 || name.hasPrefix($0 + "-") }
@@ -82,11 +100,14 @@ public enum Stranded {
         return out
     }
 
-    public static func verdict(_ e: Evidence, limits: Limits = Limits(), now: Date = Date()) -> Verdict? {
+    /// The signals every form of the rule shares: yours, parent gone, no job, not an app, nothing speaks for it. Its
+    /// scratch flag and age; nil when any signal is missing.
+    static func signals(_ e: Evidence, limits: Limits, now: Date, readCommands: Bool = false) -> (scratch: Bool, age: TimeInterval)? {
         guard Protected.reason(e) == nil else { return nil }
         guard e.ancestors.count == 1, e.ancestors[0].pid == 1 else { return nil }          // started by something that has gone
         let home = isScratch(e.cwd) || isScratch(e.path)            // where it lives
-        let scratch = home || e.args.contains { isScratch($0) }      // or works on something there
+        // or works on something there; the list form also reads a shell's `-c` command, which the card form never does
+        let scratch = home || e.args.contains(where: isScratch) || (readCommands && commandMentionsScratch(e.args))
         switch e.job {
         case .none: break
         case .label(let l) where l == "0": break
@@ -104,6 +125,12 @@ public enum Stranded {
         // its output may be anywhere (ffmpeg writing /tmp/out.mp4 from a project folder), so only a program that lives in
         // scratch is excused from the write veto
         if !home, let w = e.lastOutput, now.timeIntervalSince(w) < limits.recentWrite { return nil }
+        return (scratch, age)
+    }
+
+    /// The card's form of the rule: stranded, and it costs something worth a card, held for long.
+    public static func verdict(_ e: Evidence, limits: Limits = Limits(), now: Date = Date()) -> Verdict? {
+        guard let (scratch, age) = signals(e, limits: limits, now: now) else { return nil }
         if age >= limits.cpuAge, e.coresAverage >= limits.cpuAverage, e.coresNow >= limits.cpuNow {
             return Verdict(cost: .cpu(cores: e.coresNow), inScratch: scratch, age: age)
         }
@@ -111,5 +138,17 @@ public enum Stranded {
             return Verdict(cost: .memory(bytes: e.memoryBytes), inScratch: scratch, age: age)
         }
         return nil
+    }
+
+    /// The Settings list's form of the rule (Pro): everything the card finds, and also the quiet leftovers, which use
+    /// almost no processor and so never earn a warning card. With no cost to go by, the rule asks for more of the rest:
+    /// the program lives in or works on something in a temp or scratch folder (where tools leave their work; a project
+    /// folder's `nohup` job is not listed), and it is a day old.
+    public static func listed(_ e: Evidence, limits: Limits = Limits(), now: Date = Date()) -> Verdict? {
+        if let v = verdict(e, limits: limits, now: now) { return v }
+        guard let (scratch, age) = signals(e, limits: limits, now: now, readCommands: true), scratch, age >= limits.quietAge else { return nil }
+        // with no cost to go by, any recent write is a sign of work, even in scratch
+        if let w = e.lastOutput, now.timeIntervalSince(w) < limits.recentWrite { return nil }
+        return Verdict(cost: .quiet, inScratch: true, age: age)
     }
 }
