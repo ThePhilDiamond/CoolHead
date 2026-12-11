@@ -570,7 +570,7 @@ struct CardView: View {
     let style: Style
     /// In Monitoring, for a card standing for several copies of one program (Triage.copies).
     var copies: String? = nil
-    /// A row opened past its face to the whole card (Explore fixes); folded again when the row closes.
+    /// A row opened past its face to the whole card (Show more info and options); folded again when the row closes.
     @State private var more = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var focus = PanelFocus.shared
@@ -824,11 +824,11 @@ struct CardView: View {
         // in blue like the label that opened it, apart from Nerdy stuff by a line and space, so the two
         // aren't mistaken for each other; close together and styled alike, they were hard to click apart
         Divider().padding(.top, 4)
-        Disclosure(title: "Show less", open: true, about: live.card.headline) { close() }
+        Disclosure(place: .cardCloses, open: true, about: live.card.headline) { close() }
     }
 
     /// The one action at the top (Triage.Plan.lead): what it's about, then its recommendation on its face, with what it
-    /// does under it; More fixes opens the whole card in its place. Once the option is done the next recommendation
+    /// does under it; Show more info and options opens the whole card in its place. Once the option is done the next recommendation
     /// takes its place, as inside the card (see `Card.after`).
     var leadForm: some View {
         let shape = RoundedRectangle(cornerRadius: 12)
@@ -851,7 +851,7 @@ struct CardView: View {
             } else {
                 if note != nil, noteFor != card.recommended?.id { noteView }   // a press not on the button below: its note here
                 if let rec = card.recommended { row(rec, compact: true) }
-                if canOpen { Disclosure(title: "More fixes", open: false, about: live.card.headline) { toggle() } }
+                if canOpen { Disclosure(place: .cardOpens, open: false, about: live.card.headline) { toggle() } }
             }
         }
         .padding(12)
@@ -872,7 +872,7 @@ struct CardView: View {
     }
 
     /// A row under the action at the top (Triage.Plan.rows): what to do, verb first, with what it's about under it.
-    /// Opened, the card's face: what it's about as the row's line, its recommendation under it, and Explore fixes for
+    /// Opened, the card's face: what it's about as the row's line, its recommendation under it, and Show more info and options for
     /// the whole card.
     var rowForm: some View {
         let task = rowTask
@@ -926,7 +926,7 @@ struct CardView: View {
                     } else {
                         if note != nil, noteFor != task?.id { noteView }   // a press not on the button below: its note here
                         if let task { row(task, compact: true) }
-                        Disclosure(title: "Explore fixes", open: false, about: headline) { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { more = true } }
+                        Disclosure(place: .groupedCardOpens, open: false, about: headline) { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { more = true } }
                     }
                 }
                 .padding(.leading, 24)
@@ -1795,24 +1795,42 @@ enum Verbose {
 struct Disclosure: View {
     let title: String
     let open: Bool
-    /// What it opens, for VoiceOver ("More fixes: Apps and programs are using…"), since several cards each have one
-    /// and the words alone don't say which.
+    /// What it opens, for VoiceOver ("Show more info and options: Apps and programs are using…"), since several cards each
+    /// have one and the words alone don't say which.
     var about: String? = nil
+    /// A card's control is a button (see MoreButton); a list's is the small blue link.
+    var place: MoreButton.Place = .list
     let action: () -> Void
+
+    init(title: String, open: Bool, about: String? = nil, action: @escaping () -> Void) {
+        self.title = title; self.open = open; self.about = about; self.action = action
+    }
+
+    /// A card's control: the words and the button come from MoreButton.
+    init(place: MoreButton.Place, open: Bool, about: String? = nil, action: @escaping () -> Void) {
+        self.title = MoreButton.title(place) ?? ""; self.open = open; self.about = about; self.place = place; self.action = action
+    }
+
+    private var button: Bool { MoreButton.isButton(place) }
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: button ? 8 : 4) {
                 Text(title)
-                Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption.weight(.bold))
+                Image(systemName: open ? "chevron.up" : "chevron.down").font(button ? .footnote.weight(.heavy) : .caption.weight(.bold))
                     .accessibilityHidden(true)
             }
-            .font(.callout.weight(.semibold))
+            .font(button ? .system(size: MoreButton.textSize, weight: .bold) : .callout.weight(.semibold))
             .foregroundStyle(Ink.accentText)          // a link, so always Cool Head blue, never a status color
-            .contentShape(Rectangle())
+            .frame(maxWidth: button ? .infinity : nil, minHeight: button ? MoreButton.minHeight : nil)
+            .overlay {
+                if button { RoundedRectangle(cornerRadius: MoreButton.cornerRadius).strokeBorder(Ink.accent, lineWidth: MoreButton.borderWidth) }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: button ? MoreButton.cornerRadius : 0))      // the button's own shape for its hit area and focus ring
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(about.map { "\(title): \($0)" } ?? title)
-        .accessibilityValue(open ? "Open" : "Closed")
+        .accessibilityLabel(MoreButton.voiceOver(title: title, about: about))
+        .accessibilityValue(MoreButton.state(open: open))
         .frame(maxWidth: .infinity)          // centered under the card's text
     }
 }
@@ -3120,7 +3138,7 @@ struct FixRow: View {
                 .accessibilityLabel(only: compact, guarded && armed ? "\(warning) Click again to \(title.prefix(1).lowercased() + title.dropFirst())."
                                                     : fix.caution ? "\(title), caution" : title)
                 // compact: what it does, under the tile, in the panel's muted words, read by VoiceOver as its own
-                // line (the hint leaves it out then); the tag and why it's recommended are inside the card (More fixes)
+                // line (the hint leaves it out then); the tag and why it's recommended are inside the card (Show more info and options)
                 if compact, !(guarded && armed), !line.isEmpty {
                     Text(ui: line)
                         .accessibilityLabel(Fmt.plain(line))
