@@ -1,0 +1,1 @@
+- The Storage bar, with how full the disk is, is now at the top of the Cleaner, where space is cleared. The This Mac page keeps one row with the free and total space, and when little is free, the line that says so with Clean up, which opens the Cleaner. The Storage settings button is not repeated: the Cleaner's Open Storage row opens the same page.
