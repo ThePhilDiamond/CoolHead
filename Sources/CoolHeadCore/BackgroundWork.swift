@@ -242,15 +242,31 @@ public enum BackgroundWork {
         let next = watch ? "If it runs for a day, Cool Head shows what to try." : nil
         // what it is: for the network extension helper, what is turned on (a fact Cool Head reads, never a cause)
         let installed = e.name == NetworkExtensions.helperName ? r?.network?.sentence : nil
+        // an hour above background priority says what is read (the priority), not "more than usual": Cool Head has no
+        // record of what is usual for a service it does not know (12 December 2026)
+        let above = watch && r?.cool == false ? "It runs at a priority above background work." : nil
         let unread = !low && !watch
         let what: String
-        if installed != nil { what = "It is macOS's helper for network extensions, such as VPNs" + (unread ? ", and Cool Head cannot read why it is busy." : ".") }
-        else { what = "It is a part of macOS that Cool Head does not know" + (unread ? ", so Cool Head cannot read why it is busy." : ".") }
+        if installed != nil {
+            // nothing read says which one keeps it busy, so none is named; said in the same sentence, so the card's
+            // three-sentence limit keeps it when the hour card adds its own lines
+            what = "\(subject) is macOS's helper for network extensions, such as a VPN, a traffic filter, or a DNS proxy"
+                + (low ? "." : ", and Cool Head cannot read which one keeps it busy.")
+        } else {
+            what = "It is a part of macOS that Cool Head does not know"
+                + (watch ? ", so Cool Head has no record of how long it usually works." : unread ? ", so Cool Head cannot read why it is busy." : ".")
+        }
+        // the way to see what network software is installed, only when Cool Head read at least one extension turned on
+        var fixes: [Fix] = []
+        if installed != nil, !low, let list = r?.network?.extensionList {
+            fixes.append(Fix.openApp("network-extensions", "See what network software is installed", bundle: systemSettings,
+                                     steps: "Click General, then Login Items & Extensions. Scroll down to Extensions and click By Category. Find Network Extensions: it lists \(list.hasSuffix(".") ? String(list.dropLast()) : list). Cool Head does not turn anything off."))
+        }
         return Card(state: watch ? .unknown : .working,
-                    CardTemplate(subject, low ? .words("runs in the background") : reading, watch ? .moreThanUsual : low ? .normal : nil,
-                                 evidence: [what, how, installed].compactMap { $0 } + evidence,
+                    CardTemplate(subject, low ? .words("runs in the background") : reading, low ? .normal : nil,
+                                 evidence: [what, installed, above, how].compactMap { $0 } + evidence,
                                  effect: effect + [next].compactMap { $0 }),
-                    fixes: [Card.lookUp(e.name, recommended: false)])
+                    fixes: fixes + [Card.lookUp(e.name, recommended: false)])
     }
 
     public static func stuckCard(_ e: Evidence, _ r: Reading?, now: Date) -> Card? {

@@ -52,6 +52,14 @@ extension Fixture {
             && docker?.fixes.contains { $0.id == "quit" && $0.consequence == "This stops every container." } == true
         review.append(("catalogue-docker-stops-when-idle", dockerOK, docker.map { $0.headline + " " + $0.explanation } ?? "no card"))
 
+        // how work ends, each line from an Apple page (support.apple.com/102321, 105081, 104984); Photos says nothing of a Mac
+        // being plugged in, which Apple states only for an iPhone or iPad
+        let spot = entry("spotlight")?.usually ?? "", photos = entry("photos-analysis")?.usually ?? "", tmLine = entry("time-machine")?.usually ?? ""
+        review.append(("catalogue-how-it-ends", spot.contains("It ends when indexing finishes, which can take hours or days, and sooner while your Mac is not in use and is plugged in.")
+                       && photos.contains("while you are not using Photos") && photos.contains("a few days") && !photos.contains("plugged in") && tmLine.hasPrefix("A backup ends when it finishes,") && tmLine.filter { $0 == "." }.count == 1 // one sentence, so a backup's own cause still fits on the card
+                       && entry("spotlight")?.endsOnItsOwn == false && entry("photos-analysis")?.endsOnItsOwn == false,
+                       spot))
+
         // every example matches its own entry; macOS's names count only for macOS's own copy
         var wrong: [String] = []
         for x in catalogueExamples(now) {

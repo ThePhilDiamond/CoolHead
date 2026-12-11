@@ -51,13 +51,13 @@ extension Fixture {
         let noAction = [low, normal, short, unread, root].allSatisfy { c in !c.fixes.contains { $0.kind == .stop || $0.kind == .cooler } }
         let r2 = low.headline == "spotlightknowledged runs in the background. This is normal."
             && low.explanation.hasPrefix("It is a part of macOS that Cool Head does not know. It runs at low priority") && low.state == .working
-            && normal.explanation == "It is a part of macOS that Cool Head does not know. If it runs for a day, Cool Head shows what to try."
-            && normal.headline.hasSuffix("This is more than usual.") && normal.state == .unknown && short.state == .working
+            && normal.explanation == "It is a part of macOS that Cool Head does not know, so Cool Head has no record of how long it usually works. It runs at a priority above background work. If it runs for a day, Cool Head shows what to try."
+            && !normal.headline.contains("more than usual") && normal.template?.verdict == nil && normal.state == .unknown && short.state == .working
             && !short.explanation.contains("a day")
             && unread.explanation == "It is a part of macOS that Cool Head does not know, so Cool Head cannot read why it is busy."
             && !root.explanation.contains("If you stop it")
             && low.recommended == nil && low.fixes.map(\.id) == ["lookup"] && normal.recommended == nil && noAction && quiet.state == .quiet
-            && [low, normal, root, rootLong].allSatisfy { words($0) <= 40 }
+            && [low, root].allSatisfy { words($0) <= 40 } && [normal, rootLong].allSatisfy { words($0) <= 55 } // the hour card also says it has no baseline and what is read
         review.append(("unknown-service-card", r2, "\(low.headline) \(low.explanation) | normal: \(normal.explanation) (\(normal.state)) | not read: \(unread.explanation) | quiet: \(quiet.headline)"))
 
         // "This is normal" only for work at background priority (rule 13): above it, or with its priority unread, a service
@@ -68,6 +68,12 @@ extension Fixture {
         let r4 = [loud, unrated, short, unread].allSatisfy { !$0.headline.contains("normal") && $0.template?.verdict == nil && $0.explanation.contains("cannot read why it is busy") }
             && low.template?.verdict == .normal && !Triage.saysAProblem(loud) && loud.state == .working
         review.append(("unknown-service-not-normal-above-background", r4, "\(loud.headline) \(loud.explanation) | not read: \(unrated.headline) | low: \(low.headline)"))
+
+        // an hour busy with the priority unread: the same card, and it does not say the priority is above background work (a
+        // statement only from a reading); at low priority an hour is still "normal"
+        let watchUnrated = card(e, nil, busy: 2 * 3600)
+        review.append(("unknown-service-watch-says-only-what-is-read", watchUnrated.explanation == "It is a part of macOS that Cool Head does not know, so Cool Head has no record of how long it usually works. If it runs for a day, Cool Head shows what to try."
+                       && watchUnrated.template?.verdict == nil && watchUnrated.state == .unknown, watchUnrated.explanation))
 
         // a day or more busy is still the stuck card's (rule 16)
         let stuck = Card.make(e, now: now, busySince: now.addingTimeInterval(-26 * 3600),
