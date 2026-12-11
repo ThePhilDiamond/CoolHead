@@ -27,6 +27,8 @@ public struct Situation {
     public let busyWith: BusyWith?
     /// What Cool Head read of its program's code signature, for a script's or command-line tool's story (see Provenance).
     public let signing: Provenance.Signing
+    /// Its memory has kept growing for hours (see MemoryGrowth): the busy-program card says so.
+    public let memoryGrowth: MemoryGrowth.Growth?
 
     public let onBattery: Bool
     /// Who the card is about, in a word or two (see `Card.subject`).
@@ -65,7 +67,9 @@ public struct Situation {
     public init(_ e: Evidence, now: Date = Date(), busySince: Date? = nil, warm: Bool = false, gameRunning: String? = nil,
                 frontApp: String? = nil, battery: Int? = nil, syncFeed: SyncFeed? = nil, agent: BackgroundAgents.Agent? = nil,
                 backupFeed: BackupFeed? = nil, disguise: Disguise.Finding? = nil, background: BackgroundWork.Reading? = nil,
-                apps: AppBuild.Facts? = nil, busyWith: BusyWith? = nil, asleep: TimeInterval = 0, signing: Provenance.Signing = .notRead) {
+                apps: AppBuild.Facts? = nil, busyWith: BusyWith? = nil, asleep: TimeInterval = 0, signing: Provenance.Signing = .notRead,
+                memoryGrowth: MemoryGrowth.Growth? = nil) {
+        self.memoryGrowth = memoryGrowth
         self.busyWith = busyWith
         self.signing = signing
         slept = asleep >= 60

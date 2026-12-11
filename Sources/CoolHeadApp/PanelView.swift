@@ -880,6 +880,12 @@ struct CardView: View {
         // red (as bad as its cause gets) or a safety matter: marked in red, and said first to VoiceOver
         let red = live.serious || live.safety
         let line = open ? headline : task?.title ?? headline
+        // what VoiceOver says of the folded row: named pieces, so the compiler can type-check this view
+        let flagged: String = live.card.provenance?.flagLine.map { " \($0)" } ?? ""
+        let grown: String = open ? "" : live.card.grew.map { " \($0.closed)" } ?? ""
+        let said: String = task != nil && !open ? "\(line). \(headline)" + flagged : line
+        let closedGrowth: String? = open ? nil : live.card.grew?.closed
+        let spoken: String = (red ? "Serious. " : "") + said + grown
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Button { toggle() } label: {
@@ -898,6 +904,10 @@ struct CardView: View {
                             if !open, let flag = live.card.provenance?.flagLine {
                                 Text(flag).font(.caption).foregroundStyle(Ink.alertText).fixedSize(horizontal: false, vertical: true)
                             }
+                            // a program whose memory kept growing for hours, on the folded card too (see MemoryGrowth)
+                            if let grew = closedGrowth {
+                                Text(grew).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         Spacer(minLength: 0)
                     }
@@ -905,7 +915,7 @@ struct CardView: View {
                 }
                 .buttonStyle(.plain)
                 // what to do, then what it's about, as two sentences; who does it in the hint
-                .accessibilityLabel((red ? "Serious. " : "") + (task != nil && !open ? "\(line). \(headline)" + (live.card.provenance?.flagLine.map { " \($0)" } ?? "") : line))
+                .accessibilityLabel(spoken)
                 .accessibilityHint(task.map { $0.doer == .coolHead ? "Cool Head does it in one click." : "You do it, and Cool Head shows how." } ?? "")
                 .accessibilityValue(open ? "Open" : "Closed")
                 if open { clockMenu }
