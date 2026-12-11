@@ -2260,6 +2260,75 @@ struct TerminalPane: View {
     let copy: () -> Void
     static let screen = Color(red: 0.035, green: 0.065, blue: 0.045)
     static let phosphor = Color(red: 0.45, green: 0.95, blue: 0.56)
+    /// The border's flash on a click (see CopyFlash), so the copy shows when the title bar's Copy is scrolled out of view.
+    @State private var flash = CopyFlash.State()
+    /// Whether the flash's clock is running: set by a click, cleared by the `.task` below when the flash is over, so the pane
+    /// is not redrawn every frame at rest.
+    @State private var flashing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The card's own scheme; the pane itself is dark in both, set below for what is inside it.
+    @Environment(\.colorScheme) private var cardScheme
+
+    private func click() {
+        flash.click(at: ProcessInfo.processInfo.systemUptime)
+        flashing = true
+        copy()
+    }
+
+    /// What restarts the wait for the end of the flash: a click, or Reduce Motion turning on or off (which changes how long it lasts).
+    private struct FlashKey: Equatable { let click: Double; let reduceMotion: Bool }
+    private var flashKey: FlashKey { FlashKey(click: flash.lastClick ?? -1, reduceMotion: reduceMotion) }
+
+    /// The strength of the flash now: 1 at the click, 0 when it is over.
+    private func flashStrength() -> Double {
+        flash.strength(now: ProcessInfo.processInfo.systemUptime, reduceMotion: reduceMotion)
+    }
+
+    /// The border: resting, or flashing after a click; its clock runs only while it flashes.
+    private var flashBorder: some View {
+        TimelineView(.animation(paused: !flashing)) { _ in
+            let s: Double = flashStrength()
+            let color: Color = TerminalPane.phosphor.opacity(CopyFlash.borderOpacity(strength: s))
+            let glowColor: Color = TerminalPane.phosphor.opacity(0.55 * s)
+            let glowRadius: CGFloat = CGFloat(CopyFlash.glow(strength: s, reduceMotion: reduceMotion))
+            RoundedRectangle(cornerRadius: 7)
+                .strokeBorder(color, lineWidth: CGFloat(CopyFlash.borderWidth(strength: s)))
+                .shadow(color: glowColor, radius: glowRadius)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// A dark underlay behind the pane on a light card, where green alone barely shows; nothing at all on a dark card.
+    @ViewBuilder private var flashUnderlay: some View {
+        if cardScheme == .light {
+            TimelineView(.animation(paused: !flashing)) { _ in
+                let s: Double = flashStrength()
+                let opacity: Double = CopyFlash.underlayOpacity(strength: s, lightCard: true)
+                let blur: CGFloat = CGFloat(CopyFlash.underlayBlurRadius(reduceMotion: reduceMotion))
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(Color.black.opacity(opacity))
+                    .padding(-2)
+                    .blur(radius: blur)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Waits until the flash is over, then stops the clock. Cancelled by a newer click or a change of Reduce Motion (the key), so
+    /// the newer wait owns the clock. It waits in short steps while the flash is still on, so a wait that ends just as a new
+    /// click arrives (a sleep can return normally though cancelled) never stops the clock under the new flash.
+    @MainActor private func waitOutFlash() async {
+        guard flash.lastClick != nil else { return }
+        do {
+            while flash.isFlashing(now: ProcessInfo.processInfo.systemUptime, reduceMotion: reduceMotion) {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            try Task.checkCancellation()
+            flashing = false
+        } catch {
+            // cancelled: the newer wait owns the clock
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -2297,16 +2366,19 @@ struct TerminalPane: View {
         }
         .background(TerminalPane.screen)
         .clipShape(RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(TerminalPane.phosphor.opacity(0.22), lineWidth: 1))
+        .overlay(flashBorder)
+        .background(flashUnderlay)
+        // the clock stops once the flash is over, after the frame that draws the resting border; see waitOutFlash
+        .task(id: flashKey) { await waitOutFlash() }
         .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
-        .onTapGesture(perform: copy)
+        .onTapGesture(perform: click)
         .onHover { h in if h { NSCursor.pointingHand.push() } else { NSCursor.pop() } }
         .help(copied ? "Copied" : "Click to copy the details")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(copied ? "Copied." : hint)
-        .accessibilityAction(.default, copy)
+        .accessibilityAction(.default, click)
     }
 }
 
