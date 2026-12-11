@@ -79,6 +79,32 @@ extension Fixture {
         add("real-listening-socket-seen", bound && Proc.hasNetworkSocket(getpid()) == true, "bound \(bound)")
         if sock >= 0 { close(sock) }
 
+        // the list's form: the same signals with no cost, and only in scratch, and a day old
+        func quiet(_ e: Evidence, _ l: Stranded.Limits = Stranded.Limits()) -> Bool { Stranded.listed(e, limits: l, now: now)?.cost == .quiet }
+        let loop = base(name: "sh", path: "/bin/sh", args: ["sh", "-c", "while [ ! -f /private/tmp/claude-501/x/coolhead-test-set-back-1 ]; do sleep 0.05; done"], cwd: "/", age: 1.7 * 86400, avg: 0, cores: 0, memory: 1_000_000, job: .unread)
+        add("list-the-shell-loop", quiet(loop) && Stranded.verdict(loop, now: now) == nil, "0% CPU, 1.7 days: listed, no card")
+        let q = { (_ a: [String]) in Stranded.commandMentionsScratch(a) }
+        add("scratch-in-a-command", q(["sh", "-c", "while [ ! -f /private/tmp/x/y ]; do sleep 1; done"]) && q(["/bin/bash", "-c", "cd /tmp && make"])
+            && !q(["sh", "-c", "echo /Users/x/tmp/file"]) && !q(["sh", "-c", "ls /tmpfoo"]) && !q(["python3", "-c", "print('/tmp/x')"]), "a path inside a shell's command")
+        // a log written to scratch from a project folder is not a sign it lives there; and the card form never reads commands
+        let build = base(name: "sh", path: "/bin/sh", args: ["sh", "-c", "cd /Users/x/proj && make > /tmp/log 2>&1"], cwd: "/Users/x/proj", age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, job: .unread)
+        add("list-skips-a-log-in-scratch", !quiet(build) && !quiet(base(name: "sh", path: "/bin/sh", args: ["sh", "-c", "make >/tmp/log"], cwd: "/Users/x/proj", age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, job: .unread)), "make > /tmp/log")
+        let busyLoop = base(name: "sh", path: "/bin/sh", args: loop.args, cwd: "/", age: 1.7 * 86400, avg: 0.9, cores: 0.9, memory: 1_000_000, job: .unread)
+        add("card-never-reads-commands", Stranded.verdict(busyLoop, now: now) == nil, "an unread job with scratch only in its command gets no card")
+        add("list-has-the-card-cases", Stranded.listed(base(), now: now)?.cost == .cpu(cores: 0.85), "what earns a card is listed as it is")
+        add("list-needs-a-day", !quiet(base(age: 3600, avg: 0, cores: 0, memory: 1_000_000)), "an hour old")
+        add("list-needs-scratch", !quiet(base(args: ["python3", "job.py"], cwd: "/Users/x/work", age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000)), "a project folder's idle job is not listed")
+        let idle = { (_ n: Evidence) in quiet(n) }
+        add("list-keeps-tmux-out", !idle(base(age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, ancestors: tmux)) && idle(base(age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000)), "under tmux")
+        add("list-keeps-a-socket-out", !idle(base(age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, network: true)) && !idle(base(age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, network: nil)), "a socket, or one that cannot be read")
+        add("list-keeps-a-database-out", !idle(base(name: "postgres", path: "/opt/homebrew/bin/postgres", args: ["postgres"], age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000)), "a database")
+        add("list-keeps-a-job-out", !idle(base(age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, job: .label("com.example.agent"))) && idle(base(age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, job: .label("application.com.apple.Terminal.1"))), "a launch agent's job; an app's own label is not one")
+        add("list-keeps-unread-out-of-projects", !idle(base(args: ["sh", "x.sh"], cwd: "/Users/x/work", age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, job: .unread)), "an unread job outside scratch")
+        add("list-keeps-another-user-out", !idle(base(age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, mine: false)), "not mine")
+        add("list-keeps-recent-writers-out", !idle(base(age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, lastOutput: now.addingTimeInterval(-60))) && idle(base(age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, lastOutput: now.addingTimeInterval(-3 * 3600))), "wrote a minute ago, in scratch")
+        var lowQuiet = Stranded.Limits(); lowQuiet.quietAge = 0
+        add("list-limit-lowers", quiet(base(age: 60, avg: 0, cores: 0, memory: 1_000_000), lowQuiet), "a test can lower the day")
+
         // the free and Pro line is one set, and each screen asks it
         add("tier-free-card-line", Stranded.available(.cardLine, pro: false) && Stranded.available(.cardLine, pro: true), "the card line is free")
         add("tier-pro-list", !Stranded.available(.settingsList, pro: false) && Stranded.available(.settingsList, pro: true), "the list is Pro's")
@@ -127,6 +153,32 @@ extension Fixture {
             }
         }
         add("real-orphan-found", realOK, why)
+
+        // a real orphaned idle loop, like the shell loops of 10 December 2026: listed, and no card
+        let idleScript = dir + "coolhead-test-stranded-idle-\(id).sh", idlePid = dir + "coolhead-test-stranded-idle-\(id).pid"
+        defer { try? FileManager.default.removeItem(atPath: idleScript); try? FileManager.default.removeItem(atPath: idlePid) }
+        let wroteIdle = (try? "echo $$ > '\(idlePid)'\nwhile kill -0 \(getpid()); do sleep 0.05; done\n".write(toFile: idleScript, atomically: true, encoding: .utf8)) != nil
+        let idleOuter = Process()
+        idleOuter.executableURL = URL(fileURLWithPath: "/bin/sh")
+        idleOuter.arguments = ["-c", "/bin/sh '\(idleScript)' >/dev/null 2>&1 & exit 0"]
+        var idleOK = false, idleWhy = wroteIdle ? "did not start" : "could not write the test script"
+        if wroteIdle, Fixture.start(idleOuter) {
+            defer { Fixture.end(idleOuter) }
+            let deadline = Date().addingTimeInterval(30)
+            var pid: pid_t = 0
+            while pid == 0 && Date() < deadline {
+                usleep(50_000)
+                pid = (try? String(contentsOfFile: idlePid, encoding: .utf8)).flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
+            }
+            while pid > 0, (Proc.bsd(pid)?.ppid ?? 1) != 1, Date() < deadline { usleep(50_000) }
+            if pid > 0, let e = Evidence.gather(pid: pid, interval: 1.0) {
+                var l = Stranded.Limits(); l.cpuAge = 0; l.quietAge = 0
+                idleOK = Stranded.listed(e, limits: l)?.cost == .quiet && Stranded.verdict(e, limits: l) == nil
+                idleWhy = "parent \(e.ancestors.first?.pid ?? -1), cores \(e.coresNow), listed \(String(describing: Stranded.listed(e, limits: l)?.cost))"
+                kill(pid, SIGKILL)
+            }
+        }
+        add("real-idle-orphan-listed", idleOK, idleWhy)
         return out
     }
 }

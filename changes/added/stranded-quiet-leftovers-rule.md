@@ -1,0 +1,1 @@
+- Cool Head can now also find programs left running that use almost no processor (a forgotten shell loop, say), for a list in Settings. Nothing shows them yet.
