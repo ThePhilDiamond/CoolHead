@@ -561,6 +561,11 @@ public final class Watcher {
     @ObservationIgnored private var agentsReadAt = Date.distantPast
     /// Each open app's memory and windows over the last hours, for spotting a leak (see Leaks).
     @ObservationIgnored let leaks = Leaks.Tracker()
+    /// Each program of 500 MB or more over the last days, one record for every rule about a program's past (see
+    /// ProgramSeries and MemoryGrowth). In memory only.
+    @ObservationIgnored let programSeries = ProgramSeries.Store()
+    /// Programs whose memory has kept rising for hours (nothing shows this yet).
+    public func growingMemory(now: Date = Date()) -> [(key: ProgramSeries.Key, growth: MemoryGrowth.Growth)] { MemoryGrowth.growing(programSeries, now: now) }
     /// macOS's own busy processes, read at most every 30 seconds each (see BackgroundWork).
     @ObservationIgnored private var backgroundReadings: [pid_t: (at: Date, reading: BackgroundWork.Reading)] = [:]
     public func refreshHeldBack(force: Bool = false) {
@@ -2073,6 +2078,26 @@ public final class Watcher {
         aside.with { $0.saw(paused: Set(paused), limited: Set(limited.compactMap(who)), now: now) }
     }
 
+    /// Notes each program of 500 MB or more for MemoryGrowth: every open app (with its helpers; its window count
+    /// restarts the record when it changes, as Leaks does), and every other program by itself. Not browsers, macOS's own,
+    /// security software, or Cool Head (see MemoryGrowth.tracks and Protected).
+    private func noteMemoryGrowth(apps: [(bundle: String, pid: pid_t, bytes: UInt64)], windows: [pid_t: Int], me: pid_t, now: Date) {
+        // macOS's window list can fail (it then reads empty); every app's window count would read 0 and restart its record
+        for a in apps where !windows.isEmpty {
+            let name = ((a.bundle as NSString).lastPathComponent as NSString).deletingPathExtension
+            let kind: MemGroup.Kind = MemoryAdvice.browsers.contains(name) ? .browser : .app
+            guard MemoryGrowth.tracks(kind, bytes: a.bytes), Protected.reason(pid: a.pid) == nil, let b = Proc.bsd(a.pid) else { continue }
+            programSeries.note(.init(name: name, pid: a.pid, start: b.start), .memory, value: Double(a.bytes), tag: windows[a.pid] ?? 0, now: now)
+        }
+        let inApps = Set(apps.map(\.pid))
+        for (pid, tr) in tracks where pid != me && !inApps.contains(pid) && tr.footprint >= MemoryGrowth.floor {
+            guard let g = MemoryAdvice.group(pid: pid, path: Proc.path(pid), args: Proc.args(pid), footprint: tr.footprint),
+                  g.kind == .job || g.kind == .other, MemoryGrowth.tracks(g.kind, bytes: tr.footprint),
+                  Protected.reason(pid: pid) == nil, let b = Proc.bsd(pid) else { continue }
+            programSeries.note(.init(name: b.name, pid: pid, start: b.start), .memory, value: Double(tr.footprint), now: now)
+        }
+    }
+
     private func tick() {
         let now = Date()
         let ticked = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
@@ -2754,7 +2779,9 @@ public final class Watcher {
                 let bytes = paths.filter { $0.value.hasPrefix(b + "/") }.reduce(UInt64(0)) { $0 + (tracks[$1.key]?.footprint ?? 0) }
                 return (b, a.processIdentifier, bytes)
             }
-            leaks.note(apps, windows: Leaks.windowCounts, now: now)
+            let windows = Leaks.windowCounts()
+            leaks.note(apps, windows: { windows }, now: now)
+            noteMemoryGrowth(apps: apps, windows: windows, me: getpid(), now: now)
         }
         if let level = s.memoryLevel {
             // count memory the way a person thinks of it: each app with all its helpers, each job on its own
