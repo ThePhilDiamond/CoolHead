@@ -2260,6 +2260,20 @@ struct TerminalPane: View {
     let copy: () -> Void
     static let screen = Color(red: 0.035, green: 0.065, blue: 0.045)
     static let phosphor = Color(red: 0.45, green: 0.95, blue: 0.56)
+    /// The border's flash on a click (see CopyFlash), so the copy shows when the title bar's Copy is scrolled out of view.
+    @State private var flash = CopyFlash.State()
+    /// Whether the flash's clock is running: set by a click, cleared by the `.task` below when the flash is over, so the pane
+    /// is not redrawn every frame at rest.
+    @State private var flashing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The card's own scheme; the pane itself is dark in both, set below for what is inside it.
+    @Environment(\.colorScheme) private var cardScheme
+
+    private func click() {
+        flash.click(at: ProcessInfo.processInfo.systemUptime)
+        flashing = true
+        copy()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -2297,16 +2311,56 @@ struct TerminalPane: View {
         }
         .background(TerminalPane.screen)
         .clipShape(RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(TerminalPane.phosphor.opacity(0.22), lineWidth: 1))
+        // the border: resting, or flashing after a click; the clock runs only while it flashes
+        .overlay(
+            TimelineView(.animation(paused: !flashing)) { _ in
+                let s = flash.strength(now: ProcessInfo.processInfo.systemUptime, reduceMotion: reduceMotion)
+                RoundedRectangle(cornerRadius: 7)
+                    .strokeBorder(TerminalPane.phosphor.opacity(CopyFlash.borderOpacity(strength: s)), lineWidth: CopyFlash.borderWidth(strength: s))
+                    .shadow(color: TerminalPane.phosphor.opacity(0.55 * s),
+                            radius: CopyFlash.glow(strength: s, reduceMotion: reduceMotion))
+            }
+            .allowsHitTesting(false)
+        )
+        // a dark underlay behind the pane on a light card, where green alone barely shows; not in the tree at all on a dark card
+        .background(
+            Group {
+                if cardScheme == .light {
+                    TimelineView(.animation(paused: !flashing)) { _ in
+                        let s = flash.strength(now: ProcessInfo.processInfo.systemUptime, reduceMotion: reduceMotion)
+                        RoundedRectangle(cornerRadius: 7).fill(Color.black.opacity(CopyFlash.underlayOpacity(strength: s, lightCard: true)))
+                            .padding(-2)
+                            .blur(radius: CopyFlash.underlayBlurRadius(reduceMotion: reduceMotion))
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+        )
+        // the clock stops once the flash is over, after the frame that draws the resting border. Keyed on Reduce Motion as well as
+        // the click, so turning it on or off mid-flash restarts the wait for the other length; a click restarts it too, which
+        // cancels the last wait. It waits in short steps while the flash is still on, so a wait that ends just as a new click
+        // arrives (a sleep can return normally though cancelled) never stops the clock under the new flash.
+        .task(id: [flash.lastClick ?? -1, reduceMotion ? 1 : 0]) {
+            guard flash.lastClick != nil else { return }
+            do {
+                while flash.isFlashing(now: ProcessInfo.processInfo.systemUptime, reduceMotion: reduceMotion) {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                try Task.checkCancellation()
+                flashing = false
+            } catch {
+                // cancelled by a newer click or a change of Reduce Motion: the newer task owns the clock
+            }
+        }
         .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
-        .onTapGesture(perform: copy)
+        .onTapGesture(perform: click)
         .onHover { h in if h { NSCursor.pointingHand.push() } else { NSCursor.pop() } }
         .help(copied ? "Copied" : "Click to copy the details")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(copied ? "Copied." : hint)
-        .accessibilityAction(.default, copy)
+        .accessibilityAction(.default, click)
     }
 }
 
