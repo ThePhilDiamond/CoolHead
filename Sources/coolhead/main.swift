@@ -118,7 +118,7 @@ func find(_ target: String) -> pid_t? {
 
 /// For one of macOS's own processes, a one-off look (no record kept): its priority and a recent update.
 func oneOff(_ e: Evidence, _ mac: MacState) -> BackgroundWork.Reading? {
-    guard e.script == nil, let p = e.path, CaseReport.isMacOS(p) else { return nil }
+    guard !e.runsCode, let p = e.path, CaseReport.isMacOS(p) else { return nil }
     return BackgroundWork.read(e, busySince: nil, efficiencyCores: mac.efficiencyCores, track: false)
 }
 

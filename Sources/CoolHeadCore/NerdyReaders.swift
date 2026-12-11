@@ -23,7 +23,7 @@ public enum Origins {
             o = NerdyStuff.Origin(version: version(app: app), signature: signature(path))
             known.with { if $0.count >= 500 { $0.removeAll() }; $0[key] = o }
         }
-        if e.script != nil { o.version = nil; o.signature = nil }
+        if e.runsCode { o.version = nil; o.signature = nil }
         if let changed = changeTime(path), let start = e.start, changed > start.addingTimeInterval(1), o.version != nil || o.signature != nil {
             o.changedAt = changed
         }

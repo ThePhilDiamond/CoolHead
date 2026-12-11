@@ -22,6 +22,8 @@ enum JobCard: ProcessCard {
 
     static func card(_ s: Situation) -> Card? {
         guard var c = made(s) else { return nil }
+        if c.state != .quiet { c.provenance = Provenance.make(s.e, signing: s.signing, now: s.now) }
+        if c.provenance?.flag == .suspicious, c.fixes.contains(where: { $0.id == "stop" }) { c = c.recommending("stop") }
         c.diagnosis = diagnosis(s)
         c.optionFacts = facts(s)
         return c
@@ -76,13 +78,27 @@ enum JobCard: ProcessCard {
     }
 
     static func made(_ s: Situation) -> Card? {
-        let e = s.e, now = s.now, who = s.who, warm = s.warm, cooler = s.cooler, stop = s.stop
+        let e = s.e, now = s.now, who = s.who, warm = s.warm
+        // a script or command-line tool: what depends on it, from the same signals as its story (see Provenance), in place of
+        // the kind's general words on its options
+        let story = Provenance.make(e, signing: s.signing, now: now)
+        let cooler = s.cooler.map { c -> Fix in
+            guard story != nil, !RunCooler.isVirtualMachine(e) else { return c }
+            return Fix(id: c.id, title: c.title, consequence: Provenance.coolerWords, kind: c.kind, recommended: c.recommended, holdBack: c.holdBack)
+        }
+        // a program that looks suspicious (see Provenance.Flag): Stop it is the recommendation, still with its Caution, as
+        // a stuck job's is
+        let suspicious = story?.flag == .suspicious && s.stop != nil
+        let stop = s.stop.map { f -> Fix in
+            guard let words = story?.stopWords, s.state != .stalled else { return f }
+            return Fix(id: f.id, title: f.title, consequence: words, kind: f.kind, recommended: suspicious || f.recommended)
+        }
         // while a game is being played, other busy work is the thing to slow, so the game runs smoothly
         let forGame = s.gameRunning != nil && cooler != nil
         // on battery, with Save Battery When Unplugged on: a heavy job (a script or command-line tool, never an app)
         // can be frozen until the Mac is plugged in. Nothing is lost, unlike stopping it, which is recommended only
         // when a job has stalled.
-        let pausable = Protected.offersActions(e) && (e.script != nil || e.appBundle == nil)
+        let pausable = Protected.offersActions(e) && (e.runsCode || e.appBundle == nil)
         // only the really hungry or long-running while the battery is healthy; any steady load once it's under half
         let hungry = (e.coresNow >= 2 && s.busyFor >= 600) || (e.coresNow >= 1 && s.busyFor >= 1800)
         let drains = s.onBattery && pausable && s.state != .stalled && e.coresNow >= 1 && s.busyFor >= 600
@@ -141,6 +157,8 @@ enum JobCard: ProcessCard {
                                 forGame ? cool : cooler, gpuQuit,
                                 // when what's at stake is the headline's busy time as shown, it isn't said again
                                 stop.map { f in
+                                    // with a story, its words already say what stopping costs and what depends on it
+                                    if story?.stopWords != nil && s.state != .stalled { return f }
                                     let lose = Fmt.duration(s.atStake) == Fmt.duration(s.busyFor) ? CardTemplate.Loss.workItDid.sentence : f.consequence
                                     return Fix(id: f.id, title: f.title, consequence: JobCard.onlyIfKnown + lose, kind: f.kind) },
                                 Card.share].compactMap { $0 })

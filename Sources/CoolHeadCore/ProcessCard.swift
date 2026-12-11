@@ -25,6 +25,8 @@ public struct Situation {
     public let apps: AppBuild.Facts?
     /// Playing sound or downloading now (see BusyWith): Pause until you plug in isn't offered then, and the card says why.
     public let busyWith: BusyWith?
+    /// What Cool Head read of its program's code signature, for a script's or command-line tool's story (see Provenance).
+    public let signing: Provenance.Signing
 
     public let onBattery: Bool
     /// Who the card is about, in a word or two (see `Card.subject`).
@@ -63,8 +65,9 @@ public struct Situation {
     public init(_ e: Evidence, now: Date = Date(), busySince: Date? = nil, warm: Bool = false, gameRunning: String? = nil,
                 frontApp: String? = nil, battery: Int? = nil, syncFeed: SyncFeed? = nil, agent: BackgroundAgents.Agent? = nil,
                 backupFeed: BackupFeed? = nil, disguise: Disguise.Finding? = nil, background: BackgroundWork.Reading? = nil,
-                apps: AppBuild.Facts? = nil, busyWith: BusyWith? = nil, asleep: TimeInterval = 0) {
+                apps: AppBuild.Facts? = nil, busyWith: BusyWith? = nil, asleep: TimeInterval = 0, signing: Provenance.Signing = .notRead) {
         self.busyWith = busyWith
+        self.signing = signing
         slept = asleep >= 60
         self.e = e; self.now = now; self.busySince = busySince; self.warm = warm; self.gameRunning = gameRunning
         self.frontApp = frontApp; self.battery = battery; self.syncFeed = syncFeed; self.agent = agent
@@ -94,7 +97,7 @@ public struct Situation {
             let lose: CardTemplate.Loss = atStake >= 10 * 60 ? .upTo(atStake) : .workItDid
             return CardTemplate.says(nil, lose) + (output.map { " \($0) may stay unfinished." } ?? "")
         }
-        let appMain = e.script == nil && (e.path.map { $0.components(separatedBy: ".app/").count == 2 && $0.contains(".app/Contents/MacOS/") } ?? false)
+        let appMain = !e.runsCode && (e.path.map { $0.components(separatedBy: ".app/").count == 2 && $0.contains(".app/Contents/MacOS/") } ?? false)
         // never what Protected keeps cards from offering (macOS's programs, security software, what isn't yours); a
         // script run by macOS's own interpreter (/usr/bin/python3) is still the person's job
         let stoppable = Protected.offersActions(e) && !appMain
@@ -272,6 +275,7 @@ public enum Ranker {
         // an extra makes a new card: keep the winner's decision record, and add the extra's
         // an extra may say what it saw (the Electron apps): its diagnosis wins; its option facts join the winner's
         card.diagnosis = card.diagnosis ?? best.card.diagnosis
+        card.provenance = card.provenance ?? best.card.provenance
         card.optionFacts = best.card.optionFacts.merging(card.optionFacts) { _, b in b }
         card.cardID = best.type.id
         let scores = Dictionary(candidates.map { ($0.type.id, $0.score) }, uniquingKeysWith: { a, _ in a })
