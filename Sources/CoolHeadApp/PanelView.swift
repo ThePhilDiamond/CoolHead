@@ -893,7 +893,7 @@ struct CardView: View {
                             Text(line).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                             if task != nil, !open {
                                 Text(headline).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-                            
+                            }
                             // a program that looks suspicious: why Stop it is the recommendation, on the folded card too
                             if !open, let flag = live.card.provenance?.flagLine {
                                 Text(flag).font(.caption).foregroundStyle(Ink.alertText).fixedSize(horizontal: false, vertical: true)
