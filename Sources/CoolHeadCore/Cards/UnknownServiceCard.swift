@@ -12,7 +12,7 @@ enum UnknownServiceCard: ProcessCard {
 
     static func card(_ s: Situation) -> Card? {
         guard var c = made(s) else { return nil }
-        c.diagnosis = Diagnosis(saw: "it's part of macOS, working in the background")
+        c.diagnosis = Diagnosis(saw: "it's part of macOS")
         return c
     }
 
