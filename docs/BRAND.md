@@ -4,7 +4,7 @@ One look and one voice for the Mac app, its Chrome extension, and these pages, o
 
 ## Color
 
-**Cool Head blue** is the color of what Cool Head does and offers: the recommended option, switches that are on, the selected tool, links (including a card's Explore fixes, even on a warning), and focus rings. It's Cool Head's own, not the Mac's accent color, which differs on each Mac and which Chrome hides from extensions. A blue also keeps "do this" apart from the yellow, orange, and red that say "watch out".
+**Cool Head blue** is the color of what Cool Head does and offers: the recommended option, switches that are on, the selected tool, links and the outlined Show more info and options button on a card (even on a warning), and focus rings. It's Cool Head's own, not the Mac's accent color, which differs on each Mac and which Chrome hides from extensions. A blue also keeps "do this" apart from the yellow, orange, and red that say "watch out".
 
 | Use | Light | Dark |
 |---|---|---|

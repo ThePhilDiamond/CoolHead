@@ -395,7 +395,7 @@ extension Fix {
     }
 }
 
-/// What the user sees: one sentence saying what it is and whether it is fine; behind "Explore fixes", a short
+/// What the user sees: one sentence saying what it is and whether it is fine; behind "Show more info and options", a short
 /// explanation of how we know, and the options, each with its consequence, one of them recommended.
 public struct Card {
     public let state: JobState
@@ -421,10 +421,21 @@ public struct Card {
     /// The slots the card was written from, for a card made from the template (see CardTemplate); the selftest checks
     /// its headline against them.
     public var template: CardTemplate? = nil
+    /// For a script or command-line tool: what it is in plain words (see Provenance), shown on the card before its Nerdy
+    /// stuff, and first in its report.
+    public var provenance: Provenance? = nil
 
     public init(state: JobState, headline: String, explanation: String, fixes: [Fix]) {
         self.state = state; self.headline = headline; self.explanation = explanation
         (self.fixes, displaced) = Card.arrange(fixes, state: state)
+    }
+
+    /// The same card with this option the only recommendation (a program that looks suspicious: see Provenance.Flag).
+    func recommending(_ id: String) -> Card {
+        var c = self
+        c.fixes = fixes.map { f in var f = f; f.recommended = f.id == id; return f }
+        c.displaced = nil
+        return c
     }
 
     /// The same card with a unit's options added (see `Units.addOptions`), arranged by the same rules as the card's own,
@@ -622,6 +633,12 @@ public struct Card {
     /// Who the card is about, in a word or two: the project ("Photo Export"), the script, or the app.
     public static func subject(_ e: Evidence) -> String {
         // a script names the job better than its runtime (Homebrew's Python is itself an app bundle)
+        // a scratch folder's name says nothing (Claude Code's are random), so the script names it
+        if let s = e.script, let d = e.cwd, Provenance.temporaryFolder(d), !Provenance.inProject(d) { return "The \(Provenance.language(e).map { "\($0) " } ?? "")script \(s)" }
+        // a command given on the command line is no script, and a folder's name is no program's: it is a shell command
+        if e.inlineCommand != nil {
+            return "A \(Provenance.language(e) ?? "shell") command" + (Provenance.claudeCodeShell(e) ? " started by Claude Code" : "")
+        }
         if e.script != nil { return e.project ?? e.task }
         if let part = e.browserPart, let app = e.app {
             return part == .tab ? "\(app) tab" : part == .extensionPart ? "\(app) extension" : app
@@ -652,10 +669,10 @@ public struct Card {
                             frontApp: String? = nil, battery: Int? = nil, syncFeed: SyncFeed? = nil,
                             agent: BackgroundAgents.Agent? = nil, backupFeed: BackupFeed? = nil, disguise: Disguise.Finding? = nil,
                             background: BackgroundWork.Reading? = nil, apps: AppBuild.Facts? = nil, busyWith: BusyWith? = nil,
-                            asleep: TimeInterval = 0) -> Card {
+                            asleep: TimeInterval = 0, signing: Provenance.Signing = .notRead) -> Card {
         make(Situation(e, now: now, busySince: busySince, warm: warm, gameRunning: gameRunning, frontApp: frontApp, battery: battery,
                        syncFeed: syncFeed, agent: agent, backupFeed: backupFeed, disguise: disguise, background: background, apps: apps,
-                       busyWith: busyWith, asleep: asleep))
+                       busyWith: busyWith, asleep: asleep, signing: signing))
     }
 
     /// Sees every situation `make` is given, for `coolhead cards --why`, which reviews the reasons on every sample and

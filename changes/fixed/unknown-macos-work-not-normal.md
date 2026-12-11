@@ -1,0 +1,2 @@
+- A part of macOS that Cool Head does not know, busy at more than background priority, is no longer called "normal". Its card now says Cool Head cannot read why it is busy. Only work at macOS's background priority, which stays on the efficient cores and makes little heat, is still called normal.
+- On the card for `nehelper`, macOS's helper for network extensions, Cool Head now says what it is, which network extensions are turned on, and whether a VPN is connected. It does not say which one keeps `nehelper` busy, because it cannot read that.

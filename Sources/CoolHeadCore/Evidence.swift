@@ -56,6 +56,8 @@ public struct Evidence {
     public var job: Job = .unread
     /// It has an internet socket open (a server, a tunnel, a download); nil when not read (see Proc.hasNetworkSocket).
     public var network: Bool? = nil
+    /// How many programs it started are still running; nil when not read (another user's process, or a made-up one).
+    public var childCount: Int? = nil
 
     public enum Job: Equatable {
         /// Not read: another user's process, one whose environment macOS hides, or a made-up one.
@@ -137,6 +139,7 @@ public struct Evidence {
         // read only where the stranded rule looks (a program of yours that launchd has taken over): a browser's
         // thousands of descriptors cost a call each
         if b.uid == getuid(), chain.count == 1, chain[0].pid == 1 { e.network = Proc.hasNetworkSocket(pid) }
+        e.childCount = Proc.children(of: pid).count
         return e
     }
 
@@ -226,6 +229,10 @@ extension Evidence {
     /// The script a language runtime is running, if any: "build.py" for `python build.py index`.
     public var script: String? { Evidence.script(path: path, name: name, args: args) }
 
+    /// Whether it runs someone's code: a script it was given, or a command on its command line (`zsh -c "…"`). The runtime
+    /// itself may be macOS's own; what it runs is the person's.
+    public var runsCode: Bool { script != nil || inlineCommand != nil }
+
     /// Whether a program is a language runtime that runs scripts (Python, Node, a shell, and the like): its program's
     /// name is the runtime's, alone or with a version (python3, python3.12, perl5.34). By the whole name, not its start:
     /// by its start, macOS's sharingd and sharedfilelistd read as shells (review of the protected list, 1 December 2026).
@@ -234,9 +241,57 @@ extension Evidence {
         return exe.range(of: #"^(python|node|ruby|perl|bash|sh|zsh|deno|bun|php)[0-9.]*$"#, options: .regularExpression) != nil
     }
 
+    /// Whether an argument tells a runtime that the next one is code to run, not a script: `-c` for a shell (alone or joined
+    /// with other flags, as in -lc) and for Python (-c, -Sc), `-e` and `-p` for Node, `-e` for Ruby and Perl (also joined,
+    /// as in -ne and -lne), `-r` for PHP.
+    static func givesCode(_ a: String, runtime exe: String) -> Bool {
+        func match(_ p: String) -> Bool { a.range(of: p, options: .regularExpression) != nil }
+        let shell = exe.range(of: #"^(bash|sh|zsh)[0-9.]*$"#, options: .regularExpression) != nil
+        if shell { return match(#"^-[a-zA-Z]*c[a-zA-Z]*$"#) }
+        if exe.hasPrefix("python") { return match(#"^-[bBdEIOsSuvx]*c$"#) }
+        if exe.hasPrefix("node") || exe.hasPrefix("bun") { return match(#"^-(e|p|pe|ep)$"#) || a.hasPrefix("--eval") || a.hasPrefix("--print") }
+        if exe.hasPrefix("ruby") || exe.hasPrefix("perl") { return match(#"^-[nplawsc0-9]*[eE]$"#) }
+        if exe.hasPrefix("php") { return a == "-r" }
+        return false
+    }
+
+    /// A flag that takes a value as its next argument, which is no script's name (`zsh --rcfile x.rc run.sh`).
+    static func takesValue(_ a: String, runtime exe: String) -> Bool {
+        if exe.range(of: #"^(bash|sh|zsh)[0-9.]*$"#, options: .regularExpression) != nil { return ["--rcfile", "--init-file", "-o", "+o"].contains(a) }
+        if exe.hasPrefix("python") { return ["-W", "-X", "-Q"].contains(a) }
+        if exe.hasPrefix("node") || exe.hasPrefix("bun") { return ["-r", "--require", "--import", "--loader"].contains(a) }
+        if exe.hasPrefix("ruby") { return ["-I", "-r"].contains(a) }
+        if exe.hasPrefix("perl") { return a == "-I" }
+        return false
+    }
+
+    /// The code a runtime was given on its command line (`zsh -c "…"`, `python -c "…"`): a command, never a script's name.
+    /// Never together with a script: a script named before such a flag is the script's own option (`zsh build.sh -c release`).
+    public var inlineCommand: String? { Evidence.inlineCommand(path: path, name: name, args: args) }
+
+    public static func inlineCommand(path: String?, name: String, args: [String]) -> String? {
+        guard isRuntime(path: path, name: name), script(path: path, name: name, args: args) == nil else { return nil }
+        let exe = ((path.map { ($0 as NSString).lastPathComponent }) ?? name).lowercased()
+        var skip = false
+        for (i, a) in args.enumerated().dropFirst() {
+            if skip { skip = false; continue }
+            if let eq = a.firstIndex(of: "="), a.hasPrefix("--eval=") || a.hasPrefix("--print=") { return String(a[a.index(after: eq)...]) }
+            if givesCode(a, runtime: exe) { return i + 1 < args.count ? args[i + 1] : nil }
+            if takesValue(a, runtime: exe) { skip = true }
+        }
+        return nil
+    }
+
     public static func script(path: String?, name: String, args: [String]) -> String? {
         guard isRuntime(path: path, name: name) else { return nil }
-        for a in args.dropFirst() where !a.hasPrefix("-") {
+        let exe = ((path.map { ($0 as NSString).lastPathComponent }) ?? name).lowercased()
+        var skip = false
+        for a in args.dropFirst() {
+            if skip { skip = false; continue }
+            // what follows a flag that gives code is that code, however much it looks like a path
+            if givesCode(a, runtime: exe) || a.hasPrefix("--eval=") || a.hasPrefix("--print=") { return nil }
+            if takesValue(a, runtime: exe) { skip = true; continue }
+            if a.hasPrefix("-") { continue }
             let last = (a as NSString).lastPathComponent
             if last.contains(".") || a.contains("/") { return last }
         }
@@ -269,14 +324,14 @@ extension Evidence {
     /// The installed app this process belongs to, even when it is a helper deep inside it (a browser's tab process):
     /// the outermost .app in an Applications folder. For offering to quit the whole app.
     public var outerBundle: String? {
-        guard script == nil, let p = path, let r = p.range(of: ".app/") else { return nil }
+        guard !runsCode, let p = path, let r = p.range(of: ".app/") else { return nil }
         let bundle = String(p[..<r.lowerBound]) + ".app"
         return bundle.hasPrefix("/Applications/") || bundle.hasPrefix(NSHomeDirectory() + "/Applications/") ? bundle : nil
     }
 
     /// The bundle path of that app, used to find it among running apps.
     public var quittableBundle: String? {
-        guard script == nil, let p = path else { return nil }
+        guard !runsCode, let p = path else { return nil }
         let home = NSHomeDirectory()
         for root in ["/Applications/", home + "/Applications/"] where p.hasPrefix(root) {
             let rest = p.dropFirst(root.count).split(separator: "/", omittingEmptySubsequences: false)
@@ -291,7 +346,7 @@ extension Evidence {
     /// but the --type argument stays. nil for anything else.
     public enum BrowserPart: Equatable { case tab, extensionPart, graphics }
     public var browserPart: BrowserPart? {
-        guard script == nil, path?.contains(".app/") == true else { return nil }
+        guard !runsCode, path?.contains(".app/") == true else { return nil }
         if args.contains("--type=renderer") { return args.contains("--extension-process") ? .extensionPart : .tab }
         if args.contains("--type=gpu-process") { return .graphics }
         return nil
@@ -311,7 +366,7 @@ extension Evidence {
     /// The game this process belongs to, by its app bundle, wherever it is installed (Steam keeps games in its own
     /// folder): an app whose details say it is a game (any of macOS's game categories), or anything Steam installed.
     public var gameBundle: String? {
-        guard script == nil, let p = path, let r = p.range(of: ".app/") else { return nil }
+        guard !runsCode, let p = path, let r = p.range(of: ".app/") else { return nil }
         let bundle = String(p[..<r.lowerBound]) + ".app"
         if p.contains("/steamapps/common/") { return bundle }
         let category = Bundle(path: bundle)?.infoDictionary?["LSApplicationCategoryType"] as? String ?? ""
@@ -337,7 +392,7 @@ extension Evidence {
                 return detached ? "a background command, from a window or script that is now closed" : "a shell command"
             }
             if a.path == "/usr/bin/login" { return "Terminal (a login shell)" }
-            if a.pid == 1 { return mine && script != nil ? "a command from a window or script that is now closed" : "macOS (launchd)" }
+            if a.pid == 1 { return mine && runsCode ? "a command from a window or script that is now closed" : "macOS (launchd)" }
             // the chain stopped at a parent we can't read (the last one, and not launchd)
             if a.pid > 1 && a.pid == ancestors.last?.pid { return "a program Cool Head cannot see (\(a.name))" }
         }

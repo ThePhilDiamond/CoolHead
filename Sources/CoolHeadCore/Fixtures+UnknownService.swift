@@ -54,11 +54,20 @@ extension Fixture {
             && normal.explanation == "It is a part of macOS that Cool Head does not know. If it runs for a day, Cool Head shows what to try."
             && normal.headline.hasSuffix("This is more than usual.") && normal.state == .unknown && short.state == .working
             && !short.explanation.contains("a day")
-            && unread.explanation == "It is a part of macOS that Cool Head does not know. It runs in the background."
+            && unread.explanation == "It is a part of macOS that Cool Head does not know, so Cool Head cannot read why it is busy."
             && !root.explanation.contains("If you stop it")
             && low.recommended == nil && low.fixes.map(\.id) == ["lookup"] && normal.recommended == nil && noAction && quiet.state == .quiet
             && [low, normal, root, rootLong].allSatisfy { words($0) <= 40 }
         review.append(("unknown-service-card", r2, "\(low.headline) \(low.explanation) | normal: \(normal.explanation) (\(normal.state)) | not read: \(unread.explanation) | quiet: \(quiet.headline)"))
+
+        // "This is normal" only for work at background priority (rule 13): above it, or with its priority unread, a service
+        // nobody catalogued is "busy, and Cool Head cannot read why", with no verdict (nehelper, 10 December 2026: 90% of a core
+        // at priority 31, called normal)
+        let loud = card(unknownService(cores: 0.9, now: now), .init(cool: false), busy: 5 * 60)
+        let unrated = card(unknownService(cores: 0.9, now: now), nil, busy: 5 * 60)
+        let r4 = [loud, unrated, short, unread].allSatisfy { !$0.headline.contains("normal") && $0.template?.verdict == nil && $0.explanation.contains("cannot read why it is busy") }
+            && low.template?.verdict == .normal && !Triage.saysAProblem(loud) && loud.state == .working
+        review.append(("unknown-service-not-normal-above-background", r4, "\(loud.headline) \(loud.explanation) | not read: \(unrated.headline) | low: \(low.headline)"))
 
         // a day or more busy is still the stuck card's (rule 16)
         let stuck = Card.make(e, now: now, busySince: now.addingTimeInterval(-26 * 3600),

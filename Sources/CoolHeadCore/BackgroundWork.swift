@@ -26,7 +26,11 @@ public enum BackgroundWork {
         public var update: Update?
         /// When it is stuck: busy since then, and whether a restart came in between.
         public var stuck: Stuck?
-        public init(cool: Bool? = nil, update: Update? = nil, stuck: Stuck? = nil) { self.cool = cool; self.update = update; self.stuck = stuck }
+        /// For macOS's helper for network extensions (`nehelper`) only: which extensions are turned on and which VPNs are connected (NetworkExtensions).
+        public var network: NetworkExtensions.Facts?
+        public init(cool: Bool? = nil, update: Update? = nil, stuck: Stuck? = nil, network: NetworkExtensions.Facts? = nil) {
+            self.cool = cool; self.update = update; self.stuck = stuck; self.network = network
+        }
     }
 
     public struct Update: Equatable {
@@ -115,7 +119,7 @@ public enum BackgroundWork {
     // MARK: stuck
 
     /// Only macOS's own programs are ever called stuck (a script macOS's interpreter runs is yours, not macOS's).
-    public static func canBeStuck(_ e: Evidence) -> Bool { e.script == nil && e.path.map(CaseReport.isMacOS) == true }
+    public static func canBeStuck(_ e: Evidence) -> Bool { !e.runsCode && e.path.map(CaseReport.isMacOS) == true }
 
     /// What is kept per service: when it began, when it was last seen busy, and the boot it was seen in.
     public struct Record: Codable, Equatable {
@@ -215,7 +219,7 @@ public enum BackgroundWork {
     /// One of macOS's own background services: a program in macOS's folders that launchd started (or whose parents
     /// can't be read, as for root's services), not a command someone ran from a shell (/usr/bin/zip from Terminal).
     public static func isService(_ e: Evidence) -> Bool {
-        guard e.script == nil, let p = e.path, CaseReport.isMacOS(p) else { return false }
+        guard !e.runsCode, let p = e.path, CaseReport.isMacOS(p) else { return false }
         return e.ancestors.first.map { $0.pid == 1 } ?? true
     }
 
@@ -229,14 +233,22 @@ public enum BackgroundWork {
         let low = r?.cool == true
         // an hour or more above background priority: it needs a look, and the stuck card takes over after a day
         let watch = !low && busyFor >= 3600
-        // at low priority there's no load to report: it runs on the efficiency cores and makes little heat; once worth
-        // watching, the verdict says so and the next step replaces how it runs
-        let how = low ? "It runs at low priority, so it makes little heat." : watch ? nil : "It runs in the background."
+        // "This is normal" is said only where there is a source for it: work at background priority, which runs on the
+        // efficiency cores and makes little heat (rule 13). Work above it, or whose priority could not be read (no reading is above it), is not
+        // called normal: Cool Head cannot read why it is busy, and says that (10 December 2026: nehelper at 90% of a core,
+        // threads at priority 31, was called normal)
+        let how = low ? "It runs at low priority, so it makes little heat." : nil
         // no "if you stop it, macOS starts it again": this card offers no Stop, like the catalogue's
         let next = watch ? "If it runs for a day, Cool Head shows what to try." : nil
+        // what it is: for the network extension helper, what is turned on (a fact Cool Head reads, never a cause)
+        let installed = e.name == NetworkExtensions.helperName ? r?.network?.sentence : nil
+        let unread = !low && !watch
+        let what: String
+        if installed != nil { what = "It is macOS's helper for network extensions, such as VPNs" + (unread ? ", and Cool Head cannot read why it is busy." : ".") }
+        else { what = "It is a part of macOS that Cool Head does not know" + (unread ? ", so Cool Head cannot read why it is busy." : ".") }
         return Card(state: watch ? .unknown : .working,
-                    CardTemplate(subject, low ? .words("runs in the background") : reading, watch ? .moreThanUsual : .normal,
-                                 evidence: ["It is a part of macOS that Cool Head does not know.", how].compactMap { $0 } + evidence,
+                    CardTemplate(subject, low ? .words("runs in the background") : reading, watch ? .moreThanUsual : low ? .normal : nil,
+                                 evidence: [what, how, installed].compactMap { $0 } + evidence,
                                  effect: effect + [next].compactMap { $0 }),
                     fixes: [Card.lookUp(e.name, recommended: false)])
     }
@@ -266,6 +278,7 @@ public enum BackgroundWork {
     public static func read(_ e: Evidence, busySince: Date?, asleep: TimeInterval = 0, efficiencyCores: Int, now: Date = Date(), track: Bool) -> Reading {
         var r = Reading()
         r.cool = cool(threads(e.pid), efficiencyCores: efficiencyCores)
+        if e.name == NetworkExtensions.helperName, SlowdownSources.available(.networkExtensionFacts, pro: false) { r.network = NetworkExtensions.read(now: now) }
         if let u = lastUpdate(now: now), now.timeIntervalSince(u.date) < afterUpdate { r.update = u }
         if track, let s = busySince { r.stuck = note(e.name, busySince: s, asleep: asleep, now: now) }
         return r

@@ -77,7 +77,7 @@ public enum AppBuild {
     /// For a busy app on this Mac (nothing for macOS's own programs); the program's header is read once per file.
     public static func facts(_ e: Evidence, isWindowServer: Bool) -> Facts? {
         var f = Facts()
-        if e.script == nil, let p = e.path, !CaseReport.isMacOS(p), e.appBundle != nil {
+        if !e.runsCode, let p = e.path, !CaseReport.isMacOS(p), e.appBundle != nil {
             let archs = archCache.with { c in c[p] ?? { let a = architectures(p); c[p] = a; return a }() }
             f.rosetta = rosetta(translated: translated(e.pid), architectures: archs)
         }

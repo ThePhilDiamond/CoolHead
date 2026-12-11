@@ -96,17 +96,29 @@ public struct NerdyStuff {
     public var option: [String] = []
     public var identity: [String] = []
     public var did: [String] = []
+    /// For a script or command-line tool: what it is in plain words, each line with how Cool Head knows (see Provenance),
+    /// first in the report, before the five parts.
+    public var plain: [String] = []
 
     public init() {}
 
     /// Most rows a list shows before its line for the rest.
     public static let cap = 5
+    /// The plain section's heading: not one of the five parts, which every card has in the same order.
+    public static let plainHeading = "In plain words"
     public static let headings = ["What Cool Head saw", "Why this verdict", "Why this option", "What it is", "What Cool Head did"]
 
     /// The lines the panel shows and copies: each slot under its heading, empty slots left out.
     public func lines() -> [String] {
         let slots: [[String]] = [moved + saw.flatMap(\.lines) + lists.flatMap(\.lines), verdict, option, identity, did]
-        return zip(NerdyStuff.headings, slots).flatMap { h, s in s.isEmpty ? [] : [h] + s }
+        return (plain.isEmpty ? [] : [NerdyStuff.plainHeading] + plain)
+            + zip(NerdyStuff.headings, slots).flatMap { h, s in s.isEmpty ? [] : [h] + s }
+    }
+
+    /// A report's lines without its plain section, for what holds of the five parts alone.
+    public static func withoutPlain(_ lines: [String]) -> [String] {
+        guard lines.first == plainHeading else { return lines }
+        return Array(lines.drop { $0 == plainHeading || !headings.contains($0) })
     }
 
     /// The key readings, for verbose mode's card in place of its explanation: each reading's name and figure, without
@@ -482,6 +494,7 @@ public struct NerdyStuff {
         if let d = e.cwd, d != "/" { n.identity.append("Folder: \(shown(d))") }
         for l in e.locks.prefix(2) { n.identity.append("Lock: \((l.path as NSString).lastPathComponent)" + (l.note.map { ", \(shown($0))" } ?? "")) }
         n.did = did(log, about: key)
+        n.plain = c.provenance?.reportLines ?? []
         return n
     }
 }

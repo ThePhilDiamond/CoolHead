@@ -6,12 +6,29 @@ import Observation
 
 /// A card on screen, with the facts behind it.
 extension Watcher {
+    /// What Cool Head reads of a command-line tool's code signature, for its story (see Provenance): not read for a script
+    /// (its program is its interpreter) or an app; gone where its file is no longer there, unreadable where macOS gives no answer.
+    static func signing(_ e: Evidence) -> Provenance.Signing {
+        guard Provenance.applies(e), !e.runsCode, let path = e.path else { return .notRead }
+        guard FileManager.default.fileExists(atPath: path) else { return .gone }
+        guard let s = Origins.read(e)?.signature else { return .unreadable }
+        return .read(s)
+    }
+
     /// A busy process's card with its Nerdy stuff from its slots, as the panel shows it: made here for the watcher and
     /// the selftest alike, so the check runs the app's own code (verbose mode's key readings come from these slots).
     static func busyCard(_ e: Evidence, pid: pid_t, card c: Card, busySince: Date?, asleep: TimeInterval = 0, now: Date, alsoBusy: [(String, Double)],
-                         log: [LogEntry], origin: NerdyStuff.Origin? = nil) -> LiveCard {
+                         log: [LogEntry], origin: NerdyStuff.Origin? = nil, warm: Bool = false) -> LiveCard {
         var lc = LiveCard(id: "\(pid)-\(c.state.rawValue)", pid: pid, start: e.start, card: c, details: [])
         lc.nerdy = NerdyStuff.busy(e, card: c, busySince: busySince, asleep: asleep, now: now, alsoBusy: alsoBusy, log: log, key: "pid-\(pid)", origin: origin)
+        // flagged only when there's something to press, and not within ten minutes of the job's own end (see `addsHeat`)
+        // carried only by a card that says it ("Finish at", "It is almost done"): another card for the same process (still
+        // adding heat under its limit, a game, a sync) says nothing of an end, so it never gets the grace
+        switch c.template?.verdict {
+        case .finishAt?, .almostDone?: lc.endsBy = Watcher.endEstimate(e.progress, now: now)
+        default: lc.endsBy = nil
+        }
+        lc.heatCause = Watcher.addsHeat(c, warm: warm, endsBy: lc.endsBy, now: now)
         return lc
     }
 
@@ -63,6 +80,9 @@ public struct LiveCard: Identifiable {
     /// What the makers set; `heatCause` reads it through the rule that a card saying only to wait is never a cause
     /// (see `Triage.saysWait`), so the title's count and the heat line, which both read `heatCause`, never disagree.
     var heatCauseSet = false
+    /// When the job's own log says it ends (the "Finish at" or "Almost done" card), carried with the card so the rule
+    /// below needs no guess from the card's words. Nil when the job gives no estimate, or its count started again.
+    public var endsBy: Date? = nil
     /// True while this card's cause makes everything on the Mac slower (programs queued for the chip), warm or cool. It
     /// counts in the panel's title and turns the top row to "Everything on your Mac is slower.", as a full memory does,
     /// so a cool Mac's card never sits under "All calm".
@@ -543,6 +563,11 @@ public final class Watcher {
     @ObservationIgnored private var agentsReadAt = Date.distantPast
     /// Each open app's memory and windows over the last hours, for spotting a leak (see Leaks).
     @ObservationIgnored let leaks = Leaks.Tracker()
+    /// Each program of 500 MB or more over the last days, one record for every rule about a program's past (see
+    /// ProgramSeries and MemoryGrowth). In memory only.
+    @ObservationIgnored let programSeries = ProgramSeries.Store()
+    /// Programs whose memory has kept rising for hours (nothing shows this yet).
+    public func growingMemory(now: Date = Date()) -> [(key: ProgramSeries.Key, growth: MemoryGrowth.Growth)] { MemoryGrowth.growing(programSeries, now: now) }
     /// macOS's own busy processes, read at most every 30 seconds each (see BackgroundWork).
     @ObservationIgnored private var backgroundReadings: [pid_t: (at: Date, reading: BackgroundWork.Reading)] = [:]
     public func refreshHeldBack(force: Bool = false) {
@@ -744,11 +769,30 @@ public final class Watcher {
         return true
     }
 
+    /// How long either side of its own estimate a job counts as nearly done: it ends by itself, so a warm Mac's heat from
+    /// it is not something to act on. Past it, a job still running is an ordinary one adding heat (stuck is judged apart,
+    /// by its log going quiet: `Card.state`).
+    static let nearlyDone: TimeInterval = 600
+
+    /// When the job's own log says it ends, as its card says it ("Finish at", "Almost done"): nil with no estimate, or once
+    /// its count started again after the estimate ran out (the card then says nothing of an end).
+    static func endEstimate(_ p: Progress?, now: Date) -> Date? {
+        guard let p, let f = p.finish, f > now || p.aside.restart == nil else { return nil }
+        return f
+    }
+
+    /// Whether a busy card is a cause of heat: the Mac is warm, the job is working, and there is something to press,
+    /// unless it is within `nearlyDone` of its own estimate. The one rule for the scan and for trust changes.
+    static func addsHeat(_ c: Card, warm: Bool, endsBy: Date?, now: Date) -> Bool {
+        warm && [.working, .starting, .unknown].contains(c.state) && c.hasAction
+            && !(endsBy.map { abs($0.timeIntervalSince(now)) <= nearlyDone } ?? false)
+    }
+
     private func refreshTrust() {
         cards = cards.map { c in
             var c = c
             if c.trustKey != nil, c.causeKey != "memory" {
-                c.heatCause = mac.thermal != "nominal" && [.working, .starting, .unknown].contains(c.card.state) && c.card.hasAction
+                c.heatCause = Watcher.addsHeat(c.card, warm: mac.thermal != "nominal", endsBy: c.endsBy, now: Date())
                 Watcher.applyTrust(&c, thermal: mac.thermal, busyFor: 0)
             } else if c.causeKey == "memory" {
                 Watcher.applyMemoryTrust(&c, critical: mac.memoryPressure == "critical")
@@ -2070,6 +2114,26 @@ public final class Watcher {
         aside.with { $0.saw(paused: Set(paused), limited: Set(limited.compactMap(who)), now: now) }
     }
 
+    /// Notes each program of 500 MB or more for MemoryGrowth: every open app (with its helpers; its window count
+    /// restarts the record when it changes, as Leaks does), and every other program by itself. Not browsers, macOS's own,
+    /// security software, or Cool Head (see MemoryGrowth.tracks and Protected).
+    private func noteMemoryGrowth(apps: [(bundle: String, pid: pid_t, bytes: UInt64)], windows: [pid_t: Int], me: pid_t, now: Date) {
+        // macOS's window list can fail (it then reads empty); every app's window count would read 0 and restart its record
+        for a in apps where !windows.isEmpty {
+            let name = ((a.bundle as NSString).lastPathComponent as NSString).deletingPathExtension
+            let kind: MemGroup.Kind = MemoryAdvice.browsers.contains(name) ? .browser : .app
+            guard MemoryGrowth.tracks(kind, bytes: a.bytes), Protected.reason(pid: a.pid) == nil, let b = Proc.bsd(a.pid) else { continue }
+            programSeries.note(.init(name: name, pid: a.pid, start: b.start), .memory, value: Double(a.bytes), tag: windows[a.pid] ?? 0, now: now)
+        }
+        let inApps = Set(apps.map(\.pid))
+        for (pid, tr) in tracks where pid != me && !inApps.contains(pid) && tr.footprint >= MemoryGrowth.floor {
+            guard let g = MemoryAdvice.group(pid: pid, path: Proc.path(pid), args: Proc.args(pid), footprint: tr.footprint),
+                  g.kind == .job || g.kind == .other, MemoryGrowth.tracks(g.kind, bytes: tr.footprint),
+                  Protected.reason(pid: pid) == nil, let b = Proc.bsd(pid) else { continue }
+            programSeries.note(.init(name: b.name, pid: pid, start: b.start), .memory, value: Double(tr.footprint), now: now)
+        }
+    }
+
     private func tick() {
         let now = Date()
         let ticked = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
@@ -2276,10 +2340,12 @@ public final class Watcher {
             let agent = e.mine ? BackgroundAgents.owner(of: Array(programs)) : nil
             let disguise = Disguise.find(e), bg = background(e, tr, state, now)
             let apps = AppBuild.facts(e, isWindowServer: Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == "windowserver")
+            // the program's signature, for a script's or command-line tool's story (read once per file, see Origins)
+            let signing = Watcher.signing(e)
             func make(_ busy: BusyWith?) -> Card {
                 Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
                           syncFeed: feed, agent: agent, backupFeed: backup, disguise: disguise, background: bg, apps: apps, busyWith: busy,
-                          asleep: tr.asleep)
+                          asleep: tr.asleep, signing: signing)
             }
             var c = make(nil)
             guard c.state != .quiet else { continue }
@@ -2306,14 +2372,14 @@ public final class Watcher {
             let others = tracks.filter { $0.key != pid && $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
                 .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
             var lc = Watcher.busyCard(e, pid: pid, card: c, busySince: tr.busySince, asleep: tr.asleep, now: now, alsoBusy: others, log: activity,
-                                      origin: Origins.read(e))
+                                      origin: Origins.read(e), warm: warm)
             lc.recordID = cardRecord.id(e, kind: CardRecord.busyKind(e))
             lc.pauseGroup = pauseGroup
             lc.downloadingNow = downloadingNow
             lc.reportSubject = CaseReport.subject(e)
             lc.displaySubject = Card.subject(e)
             // flagged only when there's something to press; normal macOS work is still shown, as the explanation
-            lc.heatCause = (warm && [.working, .starting, .unknown].contains(c.state) && c.hasAction)
+            lc.heatCause = lc.heatCauseSet
                 || c.fixes.contains { $0.kind == .pauseJob }                  // draining the battery counts too
             lc.trustKey = Trust.key(e)
             lc.trustName = e.browserPart != nil ? (e.app ?? Card.subject(e)) : Card.subject(e)   // trusting a tab trusts the browser
@@ -2815,7 +2881,9 @@ public final class Watcher {
                 let bytes = paths.filter { $0.value.hasPrefix(b + "/") }.reduce(UInt64(0)) { $0 + (tracks[$1.key]?.footprint ?? 0) }
                 return (b, a.processIdentifier, bytes)
             }
-            leaks.note(apps, windows: Leaks.windowCounts, now: now)
+            let windows = Leaks.windowCounts()
+            leaks.note(apps, windows: { windows }, now: now)
+            noteMemoryGrowth(apps: apps, windows: windows, me: getpid(), now: now)
         }
         if let level = s.memoryLevel {
             // count memory the way a person thinks of it: each app with all its helpers, each job on its own
