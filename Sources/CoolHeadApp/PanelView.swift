@@ -2275,6 +2275,61 @@ struct TerminalPane: View {
         copy()
     }
 
+    /// What restarts the wait for the end of the flash: a click, or Reduce Motion turning on or off (which changes how long it lasts).
+    private struct FlashKey: Equatable { let click: Double; let reduceMotion: Bool }
+    private var flashKey: FlashKey { FlashKey(click: flash.lastClick ?? -1, reduceMotion: reduceMotion) }
+
+    /// The strength of the flash now: 1 at the click, 0 when it is over.
+    private func flashStrength() -> Double {
+        flash.strength(now: ProcessInfo.processInfo.systemUptime, reduceMotion: reduceMotion)
+    }
+
+    /// The border: resting, or flashing after a click; its clock runs only while it flashes.
+    private var flashBorder: some View {
+        TimelineView(.animation(paused: !flashing)) { _ in
+            let s: Double = flashStrength()
+            let color: Color = TerminalPane.phosphor.opacity(CopyFlash.borderOpacity(strength: s))
+            let glowColor: Color = TerminalPane.phosphor.opacity(0.55 * s)
+            let glowRadius: CGFloat = CGFloat(CopyFlash.glow(strength: s, reduceMotion: reduceMotion))
+            RoundedRectangle(cornerRadius: 7)
+                .strokeBorder(color, lineWidth: CGFloat(CopyFlash.borderWidth(strength: s)))
+                .shadow(color: glowColor, radius: glowRadius)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// A dark underlay behind the pane on a light card, where green alone barely shows; nothing at all on a dark card.
+    @ViewBuilder private var flashUnderlay: some View {
+        if cardScheme == .light {
+            TimelineView(.animation(paused: !flashing)) { _ in
+                let s: Double = flashStrength()
+                let opacity: Double = CopyFlash.underlayOpacity(strength: s, lightCard: true)
+                let blur: CGFloat = CGFloat(CopyFlash.underlayBlurRadius(reduceMotion: reduceMotion))
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(Color.black.opacity(opacity))
+                    .padding(-2)
+                    .blur(radius: blur)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Waits until the flash is over, then stops the clock. Cancelled by a newer click or a change of Reduce Motion (the key), so
+    /// the newer wait owns the clock. It waits in short steps while the flash is still on, so a wait that ends just as a new
+    /// click arrives (a sleep can return normally though cancelled) never stops the clock under the new flash.
+    @MainActor private func waitOutFlash() async {
+        guard flash.lastClick != nil else { return }
+        do {
+            while flash.isFlashing(now: ProcessInfo.processInfo.systemUptime, reduceMotion: reduceMotion) {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            try Task.checkCancellation()
+            flashing = false
+        } catch {
+            // cancelled: the newer wait owns the clock
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
@@ -2311,47 +2366,10 @@ struct TerminalPane: View {
         }
         .background(TerminalPane.screen)
         .clipShape(RoundedRectangle(cornerRadius: 7))
-        // the border: resting, or flashing after a click; the clock runs only while it flashes
-        .overlay(
-            TimelineView(.animation(paused: !flashing)) { _ in
-                let s = flash.strength(now: ProcessInfo.processInfo.systemUptime, reduceMotion: reduceMotion)
-                RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(TerminalPane.phosphor.opacity(CopyFlash.borderOpacity(strength: s)), lineWidth: CopyFlash.borderWidth(strength: s))
-                    .shadow(color: TerminalPane.phosphor.opacity(0.55 * s),
-                            radius: CopyFlash.glow(strength: s, reduceMotion: reduceMotion))
-            }
-            .allowsHitTesting(false)
-        )
-        // a dark underlay behind the pane on a light card, where green alone barely shows; not in the tree at all on a dark card
-        .background(
-            Group {
-                if cardScheme == .light {
-                    TimelineView(.animation(paused: !flashing)) { _ in
-                        let s = flash.strength(now: ProcessInfo.processInfo.systemUptime, reduceMotion: reduceMotion)
-                        RoundedRectangle(cornerRadius: 7).fill(Color.black.opacity(CopyFlash.underlayOpacity(strength: s, lightCard: true)))
-                            .padding(-2)
-                            .blur(radius: CopyFlash.underlayBlurRadius(reduceMotion: reduceMotion))
-                    }
-                }
-            }
-            .allowsHitTesting(false)
-        )
-        // the clock stops once the flash is over, after the frame that draws the resting border. Keyed on Reduce Motion as well as
-        // the click, so turning it on or off mid-flash restarts the wait for the other length; a click restarts it too, which
-        // cancels the last wait. It waits in short steps while the flash is still on, so a wait that ends just as a new click
-        // arrives (a sleep can return normally though cancelled) never stops the clock under the new flash.
-        .task(id: [flash.lastClick ?? -1, reduceMotion ? 1 : 0]) {
-            guard flash.lastClick != nil else { return }
-            do {
-                while flash.isFlashing(now: ProcessInfo.processInfo.systemUptime, reduceMotion: reduceMotion) {
-                    try await Task.sleep(for: .milliseconds(100))
-                }
-                try Task.checkCancellation()
-                flashing = false
-            } catch {
-                // cancelled by a newer click or a change of Reduce Motion: the newer task owns the clock
-            }
-        }
+        .overlay(flashBorder)
+        .background(flashUnderlay)
+        // the clock stops once the flash is over, after the frame that draws the resting border; see waitOutFlash
+        .task(id: flashKey) { await waitOutFlash() }
         .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
         .onTapGesture(perform: click)
