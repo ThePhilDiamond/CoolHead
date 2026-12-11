@@ -295,7 +295,7 @@ extension Fixture {
 
         // programs waiting their turn: only with the dial at Heavy and at least twice as many tasks ready now as cores, all
         // from the state the watcher passes; then the card says everything is slower, gives the queue without repeating a
-        // figure (a group using all 8 cores beside an 8-core chip), and recommends See what's busy rather than waiting
+        // figure (a group using all 8 cores beside an 8-core chip), and recommends See what's busy, since nothing here can be slowed
         let queues = [(0.79, 65.7), (0.97, 65.7), (0.97, 15.9), (0.97, 16.0), (0.97, nil), (0.97, Double.infinity)].map { Watcher.queued(load: $0.0, ready: $0.1, cores: 8) }
         let filling = [Watcher.BusyGroup(name: "Claude", cores: 7.8, started: true), Watcher.BusyGroup(name: "Brave Browser", cores: 0.4, started: true)]
         let fullCard = Watcher.warmLive(state(0.97, ready: 65.7), together: filling, busiest: nil, now: now)
@@ -437,6 +437,106 @@ extension Fixture {
         let o3 = guarded == ["none", "none", "cooler 77", "none", "quit Mail.app"]
         review.append(("busy-group-protected", o3, "\(guarded)"))
         review.append(("busy-group-options", o1, "kinds \(kinds); linked \(linked); recommended \(opts.map(\.recommended)); cooled skipped \(skipped.map(kindOf))"))
+
+        // "Run the busiest programs cooler", the queue card's one click: the busiest groups Cool Head may slow, together.
+        // Each group of at least a quarter core; busiest first, three at most, from the whole list (not only the top
+        // three); never the app in front, a part of macOS, something protected or not yours, a group in use (sound, a call,
+        // a download), or one already slowed; shown only when they use a core between them. Recommended, first; the
+        // groups' own options follow, none recommended, and a tools cooler for a group it slows is left out as a copy;
+        // with neither, See what's busy stays the recommended option (Wait is never in the list: each card has a clock)
+        // and the card says nothing here can be slowed
+        func cg(_ name: String, _ key: pid_t, _ cores: Double, app: Bool = true, front: Bool = false, macOS: Bool = false, held: Bool = false,
+                busy: Bool = false, tools: Bool = false) -> Watcher.BusyGroup {
+            var x = Watcher.BusyGroup(name: name, cores: cores, started: tools, macOS: macOS)
+            if app { x.app = (key, "/Applications/\(name).app") }
+            x.members = [key + 1000, key + 2000]; x.front = front; x.held = held; x.busyWith = busy; x.tools = tools
+            return x
+        }
+        func targets(_ f: Fix?) -> [Int32: [Int32]]? { if case .coolerBusiest(let t)? = f?.kind { return t }; return nil }
+        let front = cg("Claude", 1, 2.5, front: true), mac = cg("StorageManagementService", 2, 0.55, app: false, macOS: true)
+        let drive = cg("Google Drive", 3, 0.3, app: false), photos = cg("Photos", 4, 0.8), dropbox = cg("Dropbox", 5, 1.5)
+        let sound = cg("Spotify", 6, 0.9, busy: true), prot = cg("Forcepoint", 7, 0.9, held: true), done = cg("Zoom", 8, 0.9)
+        let q_mine = Watcher.BusyGroup.cooler([dropbox, photos, drive])
+        let o4 = targets(q_mine) == [5: [1005, 2005], 4: [1004, 2004], 1003: [1003, 2003]] && q_mine?.recommended == true && q_mine?.title == "Run the busiest programs cooler"
+            && q_mine?.consequence == "They finish later and make less heat. Nothing is closed or lost, and you can undo this."
+            // the front app, macOS's own, protected, in use, and already slowed are skipped, and the next in line is taken
+            && targets(Watcher.BusyGroup.cooler([front, mac, prot, sound, dropbox, photos], cooledApps: [])) == [5: [1005, 2005], 4: [1004, 2004]]
+            && targets(Watcher.BusyGroup.cooler([dropbox, photos], cooledApps: [5])) == nil
+            && targets(Watcher.BusyGroup.cooler([dropbox, photos, drive, done, cg("Mail", 9, 0.9)])).map { Set($0.keys) } == [5, 4, 1003]
+            // from the whole list: the first three groups have none, the fourth has
+            && targets(Watcher.BusyGroup.cooler([front, mac, prot, dropbox])) == [5: [1005, 2005]]
+            && targets(Watcher.BusyGroup.cooler([front, mac, prot, sound, done, photos, dropbox])) != nil
+            // the floor: 0.9 core between them is too little, a whole core is enough
+            && Watcher.BusyGroup.cooler([cg("A", 10, 0.5), cg("B", 11, 0.4)]) == nil && Watcher.BusyGroup.cooler([cg("A", 10, 0.5), cg("B", 11, 0.5)]) != nil
+        let withClick = Watcher.queueFixes([dropbox, photos, cg("Claude's tools", 12, 0.6, tools: true)], chromeLinked: false, cooledApps: [], now: now)
+        let ownAlone = Watcher.queueFixes([front, cg("Slack", 13, 0.5)], chromeLinked: false, cooledApps: [], now: now)
+        let nothing = Watcher.queueFixes([front, mac, drive], chromeLinked: false, cooledApps: [], now: now)
+        let twin = Watcher.queueFixes([cg("Terminal", 20, 1.2, tools: true)], chromeLinked: false, cooledApps: [], now: now)
+        func rec(_ f: [Fix]) -> [String] { f.filter(\.recommended).map(\.id) }
+        let o5 = withClick.first?.id == "cooler-busiest" && rec(withClick) == ["cooler-busiest"] && withClick.map(\.id).suffix(2) == ["busy", "wait"]
+            && withClick.contains { $0.id == "quit-4" } && rec(ownAlone) == ["quit-13"] && ownAlone.map(\.id) == ["quit-13", "busy", "wait"]
+            && rec(nothing) == ["busy"] && nothing.map(\.id) == ["busy", "wait"]
+            // a tools cooler for a group the click slows is a copy of it: left out
+            && twin.map(\.id) == ["cooler-busiest", "busy", "wait"]
+        let q_quiet = Watcher.warmCard(busiest: nil, memoryFull: false, together: [front, mac, drive], queue: (21, 8), now: now)
+        let busyCard = Watcher.warmCard(busiest: nil, memoryFull: false, together: [dropbox, photos], queue: (21, 8), now: now)
+        let o6 = q_quiet.explanation.hasSuffix("Cool Head has no program here that it may slow and that would help.")
+            && !busyCard.explanation.contains("no program here that it may slow") && q_quiet.fixes.first { $0.recommended }?.id == "busy"
+            && busyCard.fixes.first?.id == "cooler-busiest" && busyCard.fixes.filter(\.recommended).map(\.id) == ["cooler-busiest"]
+        review.append(("queue-click-groups", o4, "click \(String(describing: targets(q_mine)))"))
+        review.append(("queue-click-options", o5, "with \(withClick.map(\.id)) own \(ownAlone.map(\.id)) nothing \(nothing.map(\.id)) twin \(twin.map(\.id))"))
+        review.append(("queue-click-card", o6, "\(q_quiet.fixes.map(\.id)) \(busyCard.fixes.map(\.id)) \(busyCard.explanation)"))
+
+        // the app in front may have no regular app above it (a menu bar utility): it is the front, so never slowed; and
+        // the card claims nothing can be slowed only when that is so, not when the group is slowed already
+        let noApp = Watcher.busyGroups([Watcher.BusyProgram(pid: 500, name: "Launcher", cores: 1.5, app: nil), Watcher.BusyProgram(pid: 501, name: "Other", cores: 0.5, app: nil)], front: 500)
+        let slowedAlready = Watcher.warmCard(busiest: nil, memoryFull: false, together: [cg("Xcode", 9, 1.2, tools: true)], queue: (21, 8), cooledApps: [9], now: now)
+        let o8 = noApp.map(\.front) == [true, false] && Watcher.BusyGroup.cooler(noApp) == nil
+            && !slowedAlready.explanation.contains("no program here that it may slow")
+        review.append(("queue-click-front-and-claim", o8, "front \(noApp.map(\.front)) \(slowedAlready.explanation)"))
+
+        // the record: the busiest programs are kept like an app's tools (released by Speed up, the app quitting, Cool Head
+        // quitting), but under the group's own number, with only what was slowed; a program that becomes busy later is not
+        // added; a record saved before the kind existed still reads
+        let kept = ToolsCooler(defaults: nil), control = ToolsCooler(defaults: nil)
+        let q_outer = Process(); q_outer.executableURL = URL(fileURLWithPath: "/bin/sh"); q_outer.arguments = ["-c", "/bin/sleep 30 & /bin/sleep 30 & wait"]
+        try? q_outer.run()
+        usleep(500_000)
+        let kids = ToolsCooler.descendants(of: [q_outer.processIdentifier], parent: ToolsCooler.parents()).sorted()
+        let app = q_outer.processIdentifier, away = "/nonexistent/Stand-in.app"
+        var setCalls: [(pid_t, Bool)] = [], controlCalls: [(pid_t, Bool)] = []
+        var o7 = kids.count == 2
+        if kids.count == 2 {
+            let slowed = kept.slowPrograms(key: app, name: "Stand-in", bundle: away, members: [kids[0], 999_999, getpid()]) { setCalls.append(($0, $1)); return true }
+            _ = control.slow(app: app, name: "Stand-in", bundle: away, members: [kids[0]]) { controlCalls.append(($0, $1)); return true }
+            let g = kept.all.first
+            // a busy program under the app is slowed later in an app's tools record, and not in this one
+            _ = control.keepUp(busy: [kids[1]], set: { controlCalls.append(($0, $1)); return true })
+            let notes = kept.keepUp(busy: [kids[1]], set: { setCalls.append(($0, $1)); return true })
+            let released = kept.release(app: app, set: { setCalls.append(($0, $1)); return true })
+            let json = g.flatMap { try? JSONEncoder().encode([$0.app: $0]) }
+            let back = json.flatMap { try? JSONDecoder().decode([Int32: ToolsCooler.Group].self, from: $0) }
+            let old = #"{"app":5,"appStart":1.0,"name":"A","bundle":"/A.app","since":0,"slowed":[6,2.0]}"#.data(using: .utf8)
+                .flatMap { try? JSONDecoder().decode(ToolsCooler.Group.self, from: $0) }
+            o7 = slowed.slowed == 1 && slowed.of == 1 && g?.programs == true && g?.app == app && g?.slowed.keys.contains(kids[0]) == true
+                && setCalls.filter { $0.1 }.map(\.0) == [kids[0]] && notes.isEmpty
+                && controlCalls.filter { $0.1 }.map(\.0).contains(kids[1])
+                && released?.back == 1 && kept.all.isEmpty && setCalls.contains { $0.0 == kids[0] && !$0.1 }
+                && back?[app]?.programs == true && old?.programs == false && old?.slowed[6] == 2.0
+        }
+        // every slowed program gone while the app runs: the record goes, so the click can be offered again
+        var emptied = false
+        if kids.count == 2 {
+            let again = ToolsCooler(defaults: nil)
+            _ = again.slowPrograms(key: app, name: "Stand-in", bundle: away, members: [kids[1]]) { _, _ in true }
+            let had = again.all.count
+            kill(kids[1], SIGKILL); usleep(300_000)
+            _ = again.keepUp(busy: [], set: { _, _ in true })
+            emptied = had == 1 && again.all.isEmpty
+        }
+        review.append(("queue-click-record-emptied", emptied, "emptied \(emptied)"))
+        q_outer.terminate()
+        review.append(("queue-click-record", o7, "kids \(kids) calls \(setCalls) control \(controlCalls)"))
 
         // grouping by bundle: an app's own helpers (inside its bundle) are the app; what it started outside its bundle are
         // its tools, and most of its work being tools is what offers Run them cooler; the app in front and a browser by

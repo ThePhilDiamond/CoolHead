@@ -92,6 +92,7 @@ public enum Decision {
         case .stop: return OptionFacts(helps: "ends the load completely", cost: "nothing gets a chance to save")
         case .cooler: return OptionFacts(helps: "moves {who} to background priority, so it uses less power and makes less heat", undo: .anyTime)
         case .coolerGroup: return OptionFacts(helps: "moves the programs {who} started to background priority, so the rest of your Mac stays quick", undo: .anyTime)
+        case .coolerBusiest: return OptionFacts(helps: "moves the busiest programs to background priority, so they use less of the chip and the rest of your Mac stays quick", undo: .anyTime)
         case .cpuCap: return OptionFacts(helps: "holds {who} to the level you choose while you are not using it, so it makes far less heat", undo: .anyTime)
         case .pauseJob: return OptionFacts(helps: "freezes {who} until you connect the charger, when it continues by itself with nothing lost")
         case .quitApp:
