@@ -34,9 +34,14 @@ public enum MemoryGrowth {
         return hours >= 48 ? "\(Int((s / 86_400).rounded())) days" : hours == 1 ? "1 hour" : "\(hours) hours"
     }
 
-    public static func said(_ g: Growth, now: Date) -> Said {
+    /// `of`: the program's name, when the card is not already about it (the memory card names the biggest user in its
+    /// headline, and a smaller program that grew is named in the line, as "Claude's memory grew ...").
+    /// "Claude's", and "Notes'" for a name that ends in s.
+    static func possessive(_ name: String) -> String { name.hasSuffix("s") || name.hasSuffix("S") ? name + "'" : name + "'s" }
+
+    public static func said(_ g: Growth, now: Date, of name: String? = nil) -> Said {
         let span = max(0, now.timeIntervalSince(g.since))
-        let closed = "Its memory grew from \(Fmt.bytes(g.from)) to \(Fmt.bytes(g.to)) in the last \(spanWords(span))."
+        let closed = "\(name.map(possessive) ?? "Its") memory grew from \(Fmt.bytes(g.from)) to \(Fmt.bytes(g.to)) in the last \(spanWords(span))."
         return Said(growth: g, span: span, face: String(closed.dropLast()) + ", so less is left for other programs.", closed: closed)
     }
 

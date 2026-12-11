@@ -2933,8 +2933,16 @@ public final class Watcher {
             let saver = chromeParts != nil ? ChromeMemorySaver.read() : nil
             let offerSaver = chromeParts != nil && ChromeMemorySaver.shouldOffer(saver, week: week, memoryGB: s.memoryGB,
                                                                                  setAt: UserDefaults.standard.object(forKey: ChromeMemorySaver.setKey) as? Date, now: now)
+            // programs whose memory kept growing (see MemoryGrowth), each by the memory group it is counted in
+            let growers: [MemoryAdvice.Grower] = growingMemory(now: now).compactMap { k, growth in
+                // the record is of this process only if its start time is the same (macOS reuses process numbers)
+                guard Proc.bsd(k.pid)?.start == k.start else { return nil }
+                return MemoryAdvice.group(pid: k.pid, path: Proc.path(k.pid), args: Proc.args(k.pid), footprint: 1)
+                    .map { MemoryAdvice.Grower(groupKey: $0.key, growth: growth) }
+            }
             var context = MemoryContext(slowed: slowed, week: week, chrome: chromeParts, memorySaver: saver, offerSaverMaximum: offerSaver,
                                         companion: chromeParts != nil ? ChromeCompanion.status : nil)
+            context.growers = growers
             // the extension's own count of tabs it would sleep (out of sight, not protected), when it's linked and says
             context.take(ChromeLinkServer.shared.summary)
             // Cool Head's reading for the extension, when one is linked (see ChromeLinkServer)
