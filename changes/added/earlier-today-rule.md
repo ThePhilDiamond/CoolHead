@@ -1,0 +1,1 @@
+- Cool Head can now work out which programs were busy earlier today and are not now, from macOS's own reports of programs that used a lot of the processor, wrote a lot to the disk, or were in a memory report, and from its own readings. This is part of Pro and only decides; nothing shows it yet.
