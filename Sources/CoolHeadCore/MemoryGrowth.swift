@@ -30,7 +30,8 @@ public enum MemoryGrowth {
 
     /// "19 hours", or "2 days" from 48 hours (hours alone stop being a figure a person counts).
     static func spanWords(_ s: TimeInterval) -> String {
-        s >= 48 * 3600 ? "\(Int((s / 86_400).rounded())) days" : "\(max(1, Int((s / 3600).rounded()))) hours"
+        let hours = max(1, Int((s / 3600).rounded()))
+        return hours >= 48 ? "\(Int((s / 86_400).rounded())) days" : hours == 1 ? "1 hour" : "\(hours) hours"
     }
 
     public static func said(_ g: Growth, now: Date) -> Said {

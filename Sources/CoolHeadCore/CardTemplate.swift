@@ -308,10 +308,10 @@ public struct CardTemplate: Equatable {
         guard all.map(CardTemplate.sentences).reduce(0, +) > 3 else { return (all, []) }
         let firstEffect = effect.isEmpty ? nil : evidence.count + growth.count
         let growthAt = growth.isEmpty ? nil : evidence.count
-        // the first evidence and the first effect stay, then the growth sentence, then the rest in order
-        var order = [0] + (firstEffect.map { [$0] } ?? []) + (growthAt.map { [$0] } ?? [])
-        order += all.indices.filter { !order.contains($0) }
-        order = order.filter { all.indices.contains($0) }
+        // the growth sentence stays first, so the open card says what the closed card's line says; then the first evidence
+        // and the first effect, then the rest in order (each index once)
+        var order: [Int] = []
+        for i in (growthAt.map { [$0] } ?? []) + [0] + (firstEffect.map { [$0] } ?? []) + Array(all.indices) where all.indices.contains(i) && !order.contains(i) { order.append(i) }
         var kept = Set<Int>(), count = 0
         for i in order {
             let n = CardTemplate.sentences(all[i])

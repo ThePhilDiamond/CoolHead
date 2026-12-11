@@ -41,6 +41,21 @@ extension Fixture {
         }
         out.append(("growth-line-on-every-job-sample", !samples.isEmpty && bad.isEmpty, "\(samples.count) samples; failing: \(bad)"))
 
+        // varied: a warm Mac (an effect sentence), a graphics-chip line, on battery (a battery effect): the open card keeps the
+        // sentence the closed card shows
+        let hot = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "train.py"], cwd: "/Users/x/Model", start: busy, cores: 3)
+        let warmCards = [Card.make(hot, now: now, busySince: busy, warm: true, memoryGrowth: grew),
+                         Card.make(hot, now: now, busySince: busy, warm: true, battery: 40, memoryGrowth: grew),
+                         Card.make(job, now: now, busySince: busy, warm: true, gameRunning: "Hades", memoryGrowth: grew)]
+        let lost = warmCards.filter { $0.grew != nil && !$0.explanation.contains(face) }.count
+        out.append(("growth-line-kept-on-a-warm-card", warmCards.allSatisfy { $0.grew != nil } && lost == 0 && warmCards.allSatisfy { CardTemplate.split($0.explanation).count <= 3 },
+                    warmCards.map(\.explanation).joined(separator: " | ")))
+
+        // the words the card rules ban are in neither the sentence nor Nerdy stuff's lines about it
+        let shownNerdy = NerdyStuff.busy(job, card: with, busySince: busy, now: now)
+        let nerdyWords = (shownNerdy.saw.filter { $0.name == "Memory growth" }.map(\.value) + shownNerdy.verdict.filter { $0.hasPrefix("Memory growth") } + [face, closed])
+        out.append(("growth-line-words-pass-the-rules", nerdyWords.allSatisfy { CardTemplate.clarity($0).isEmpty }, nerdyWords.flatMap { CardTemplate.clarity($0) }.joined(separator: "; ")))
+
         // never the word leak, a verdict, or a reason, on the card, the closed line, or Nerdy stuff
         let nerdy = NerdyStuff.busy(job, card: with, busySince: busy, now: now)
         let said = ([with.headline, with.explanation, with.grew?.closed ?? ""] + nerdy.saw.map(\.value) + nerdy.verdict).joined(separator: " ").lowercased()
@@ -84,14 +99,21 @@ extension Fixture {
         let pieces = t.pieces
         out.append(("growth-line-priority", pieces.shown == ["First.", face, "It adds heat."] && pieces.overflow == ["Second."],
                     "\(pieces.shown) | \(pieces.overflow)"))
+        // a first piece of two sentences, and an effect: the growth sentence still shows (the closed card's line must not
+        // vanish on opening), and what does not fit moves to Nerdy stuff
         var noRoom = t; noRoom.evidence = ["First one. First two."]
-        out.append(("growth-line-priority-first-effect-stays", noRoom.pieces.shown.contains("It adds heat.") && noRoom.pieces.shown.first == "First one. First two.",
+        out.append(("growth-line-priority-shows-first", noRoom.pieces.shown == ["First one. First two.", face] && noRoom.pieces.overflow == ["It adds heat."],
                     "\(noRoom.pieces.shown) | \(noRoom.pieces.overflow)"))
+        // no evidence at all and three effects: each index once, so three sentences show
+        var bare = t; bare.evidence = []; bare.effect = ["One.", "Two.", "Three."]
+        out.append(("growth-line-priority-each-index-once", bare.pieces.shown == [face, "One.", "Two."] && bare.pieces.overflow == ["Three."],
+                    "\(bare.pieces.shown) | \(bare.pieces.overflow)"))
 
         // the time: hours up to 47, days from 48
-        out.append(("growth-line-span-words", MemoryGrowth.spanWords(6 * 3600) == "6 hours" && MemoryGrowth.spanWords(47.4 * 3600) == "47 hours"
-                    && MemoryGrowth.spanWords(48 * 3600) == "2 days" && MemoryGrowth.spanWords(60 * 3600) == "3 days",
-                    "\(MemoryGrowth.spanWords(6 * 3600)), \(MemoryGrowth.spanWords(47.4 * 3600)), \(MemoryGrowth.spanWords(48 * 3600)), \(MemoryGrowth.spanWords(60 * 3600))"))
+        let hours: [Double] = [0, 1, 1.4, 6, 47.4, 47.6, 48, 60]
+        let spans: [String] = hours.map { MemoryGrowth.spanWords($0 * 3600) }
+        let want: [String] = ["1 hour", "1 hour", "1 hour", "6 hours", "47 hours", "2 days", "2 days", "3 days"]
+        out.append(("growth-line-span-words", spans == want, "\(spans)"))
 
         // the record is matched by process number and start time: a reused number, or another start, has no growth
         let key = ProgramSeries.Key(name: "node", pid: 4242, start: busy)

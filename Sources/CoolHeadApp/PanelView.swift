@@ -909,7 +909,8 @@ struct CardView: View {
                 }
                 .buttonStyle(.plain)
                 // what to do, then what it's about, as two sentences; who does it in the hint
-                .accessibilityLabel((red ? "Serious. " : "") + (task != nil && !open ? "\(line). \(headline)" + (live.card.provenance?.flagLine.map { " \($0)" } ?? "") + (live.card.grew.map { " \($0.closed)" } ?? "") : line))
+                .accessibilityLabel((red ? "Serious. " : "") + (task != nil && !open ? "\(line). \(headline)" + (live.card.provenance?.flagLine.map { " \($0)" } ?? "") : line)
+                                     + (!open ? live.card.grew.map { " \($0.closed)" } ?? "" : ""))
                 .accessibilityHint(task.map { $0.doer == .coolHead ? "Cool Head does it in one click." : "You do it, and Cool Head shows how." } ?? "")
                 .accessibilityValue(open ? "Open" : "Closed")
                 if open { clockMenu }
