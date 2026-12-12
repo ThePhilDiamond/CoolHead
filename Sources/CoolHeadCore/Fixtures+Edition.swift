@@ -5,7 +5,7 @@ import Foundation
 extension Fixture {
     static func editionChecks(_ now: Date) -> [(String, Bool, String)] {
         let free = Edition.free
-        let repo = "https://github.com/ThePhilDiamond/CoolHead"
+        let repo = "https://github.com/ThePhilDiamond/SnowSquirrel"
         // every installed copy looks for updates here and checks them against this key, so a change to either is a
         // decision, never a slip
         let expected: [(String, Bool)] = [
@@ -15,9 +15,9 @@ extension Fixture {
             ("newIssue", free.newIssue.absoluteString == repo + "/issues/new"),
             ("terms", free.terms.absoluteString == repo + "/blob/main/TERMS.md"),
             ("notes", free.notes.absoluteString == repo + "/blob/main/CHANGELOG.md"),
-            ("latest", free.updates.latest.absoluteString == "https://api.github.com/repos/ThePhilDiamond/CoolHead/releases/latest"),
+            ("latest", free.updates.latest.absoluteString == "https://api.github.com/repos/ThePhilDiamond/SnowSquirrel/releases/latest"),
             ("publicKey", free.updates.publicKey == "SGry6+624YcbH/CXiGNnZZv/iGwlkWfqjqCxg3JbNI8="),
-            ("repositoryName", free.repositoryName == "github.com/ThePhilDiamond/CoolHead"),
+            ("repositoryName", free.repositoryName == "github.com/ThePhilDiamond/SnowSquirrel"),
         ]
         let changed = expected.filter { !$0.1 }.map(\.0)
         let unchanged = changed.isEmpty
@@ -34,7 +34,7 @@ extension Fixture {
         func has(_ u: URL?, _ part: String) -> Bool { u?.absoluteString.contains(part) == true }
         let follow = at(problem) == "example.invalid/reports/new" && has(problem, "template=problem.yml") && has(problem, "words=w")
             && at(found) == "example.invalid/reports/new" && has(found, "template=case.yml")
-            && at(back) == "github.com/ThePhilDiamond/CoolHead/issues/new" && Edition.current == free
+            && at(back) == "github.com/ThePhilDiamond/SnowSquirrel/issues/new" && Edition.current == free
 
         return [
             ("edition-free-unchanged", unchanged, "changed: \(changed.isEmpty ? "none" : changed.joined(separator: ", ")); about shows \(free.repositoryName); updates from \(free.updates.latest.host ?? "none")"),

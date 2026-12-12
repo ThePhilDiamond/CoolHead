@@ -32,4 +32,4 @@ It does not sell or share anything, use what it reads for advertising or anythin
 
 ## Questions
 
-Ask on [Cool Head's issues page](https://github.com/ThePhilDiamond/CoolHead/issues). The extension's code is open, in [Extension/chrome](https://github.com/ThePhilDiamond/CoolHead/tree/main/Extension/chrome).
+Ask on [Cool Head's issues page](https://github.com/ThePhilDiamond/SnowSquirrel/issues). The extension's code is open, in [Extension/chrome](https://github.com/ThePhilDiamond/SnowSquirrel/tree/main/Extension/chrome).

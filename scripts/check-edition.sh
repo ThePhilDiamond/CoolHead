@@ -5,7 +5,7 @@
 # What's new, the updater).
 set -e
 cd "$(dirname "$0")/.."
-found=$(grep -rnE 'github\.com/ThePhilDiamond/CoolHead|api\.github\.com/repos/ThePhilDiamond|SGry6\+624YcbH' Sources \
+found=$(grep -rnE 'github\.com/ThePhilDiamond/(CoolHead|SnowSquirrel)|api\.github\.com/repos/ThePhilDiamond|SGry6\+624YcbH' Sources \
   | grep -v '^Sources/CoolHeadCore/Edition\.swift:' | grep -v '^Sources/CoolHeadCore/Fixtures+Edition\.swift:' || true)
 if [ -n "$found" ]; then
   echo "Edition check failed: these lines write an address or the update key that belongs in Edition.swift; read it from Edition.current instead:"
