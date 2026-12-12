@@ -1,0 +1,17 @@
+# One-off: the panel open with Whimsy on and off. Not for main.
+name: Overhead Whimsy compare
+on:
+  push:
+    branches: [claude/backlog-tests-ad18c3]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift build -c release
+      - run: scripts/build-app.sh
+      - run: scripts/overhead-whimsy-compare.sh 300
+        timeout-minutes: 30
