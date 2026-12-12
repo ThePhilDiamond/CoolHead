@@ -43,11 +43,11 @@ public struct Edition: Sendable, Equatable {
 
     /// The build this repository makes.
     public static let free = Edition(
-        repository: URL(string: "https://github.com/ThePhilDiamond/CoolHead")!,
-        newIssue: URL(string: "https://github.com/ThePhilDiamond/CoolHead/issues/new")!,
-        terms: URL(string: "https://github.com/ThePhilDiamond/CoolHead/blob/main/TERMS.md")!,
-        notes: URL(string: "https://github.com/ThePhilDiamond/CoolHead/blob/main/CHANGELOG.md")!,
-        updates: Updates(latest: URL(string: "https://api.github.com/repos/ThePhilDiamond/CoolHead/releases/latest")!,
+        repository: URL(string: "https://github.com/ThePhilDiamond/SnowSquirrel")!,
+        newIssue: URL(string: "https://github.com/ThePhilDiamond/SnowSquirrel/issues/new")!,
+        terms: URL(string: "https://github.com/ThePhilDiamond/SnowSquirrel/blob/main/TERMS.md")!,
+        notes: URL(string: "https://github.com/ThePhilDiamond/SnowSquirrel/blob/main/CHANGELOG.md")!,
+        updates: Updates(latest: URL(string: "https://api.github.com/repos/ThePhilDiamond/SnowSquirrel/releases/latest")!,
                          publicKey: "SGry6+624YcbH/CXiGNnZZv/iGwlkWfqjqCxg3JbNI8="))
 
     /// Held behind a lock, because the edition is read from the main thread and from the updater's tasks.

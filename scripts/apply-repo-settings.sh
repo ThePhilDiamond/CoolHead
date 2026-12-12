@@ -7,7 +7,7 @@
 #   the "Protect main" ruleset (.github/rulesets/protect-main.json), private vulnerability reporting
 #   (SECURITY.md relies on it), Dependabot alerts and security updates, secret scanning and push protection.
 set -euo pipefail
-REPO=ThePhilDiamond/CoolHead
+REPO=ThePhilDiamond/SnowSquirrel
 
 gh api -X PATCH "repos/$REPO" --silent \
   -f description="Is your Mac running hot or slow? Cool Head says why in one sentence, with options to act in one click, plus tools to test your network, check your battery and hardware, and clear space. A free, open-source macOS menu bar app. No account, no analytics. Only the network test (Apple and Cloudflare) and update checks (GitHub) go online." \

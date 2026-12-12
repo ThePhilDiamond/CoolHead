@@ -39,8 +39,8 @@ Cool Head is a free Mac app that keeps an eye on your Mac's memory, heat, and ba
 
 Private
 Everything stays on your computer. There's no account, no analytics, and no ads, and the extension itself sends nothing over the internet.
-Privacy: https://github.com/ThePhilDiamond/CoolHead/blob/main/docs/CHROME-PRIVACY.md
-Open source (AGPL): https://github.com/ThePhilDiamond/CoolHead
+Privacy: https://github.com/ThePhilDiamond/SnowSquirrel/blob/main/docs/CHROME-PRIVACY.md
+Open source (AGPL): https://github.com/ThePhilDiamond/SnowSquirrel
 ```
 
 **Category:** Productivity, then Tools (or the closest the dashboard offers). **Language:** English (United States).
@@ -51,8 +51,8 @@ Open source (AGPL): https://github.com/ThePhilDiamond/CoolHead
 - Small promo tile, 440 by 280: `promo-tile.png`.
 - Marquee promo tile, 1400 by 560: `marquee-tile.png`.
 
-**Homepage URL:** https://github.com/ThePhilDiamond/CoolHead/tree/main/Extension/chrome
-**Support URL:** https://github.com/ThePhilDiamond/CoolHead/issues
+**Homepage URL:** https://github.com/ThePhilDiamond/SnowSquirrel/tree/main/Extension/chrome
+**Support URL:** https://github.com/ThePhilDiamond/SnowSquirrel/issues
 
 ## Privacy tab
 
@@ -92,7 +92,7 @@ Asked for only when the person turns on "Keep tabs with unsent typing or a call 
 
 Then tick the three certifications: no selling or transferring to third parties outside the approved uses, no use or transfer for purposes unrelated to the single purpose, and no use or transfer to determine creditworthiness or for lending.
 
-**Privacy policy URL:** https://raw.githubusercontent.com/ThePhilDiamond/CoolHead/main/docs/CHROME-PRIVACY.md (since 1.2.0: the store's link check got an error from github.com's file page, which refuses automated requests, while the raw file answers; it moves to Cool Head's own site once there is one).
+**Privacy policy URL:** https://raw.githubusercontent.com/ThePhilDiamond/SnowSquirrel/main/docs/CHROME-PRIVACY.md (since 1.2.0: the store's link check got an error from github.com's file page, which refuses automated requests, while the raw file answers; it moves to Cool Head's own site once there is one).
 
 ## Distribution tab
 

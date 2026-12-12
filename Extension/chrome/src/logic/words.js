@@ -51,7 +51,7 @@ export function gb(bytes) {
 }
 
 export const NAME = 'Cool Head for Chrome';
-export const COOL_HEAD_URL = 'https://github.com/ThePhilDiamond/CoolHead';
+export const COOL_HEAD_URL = 'https://github.com/ThePhilDiamond/SnowSquirrel';
 
 // ---- the top band ----
 export const MEMORY_TITLE = {

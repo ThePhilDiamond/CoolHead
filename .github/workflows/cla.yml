@@ -28,10 +28,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           path-to-signatures: 'signatures/cla-1.0.json'
-          path-to-document: 'https://github.com/ThePhilDiamond/CoolHead/blob/main/CLA.md'
+          path-to-document: 'https://github.com/ThePhilDiamond/SnowSquirrel/blob/main/CLA.md'
           branch: 'cla-signatures'
           custom-pr-sign-comment: 'I have read Cool Head CLA version 1.0 and I hereby sign it'
-          custom-notsigned-prcomment: 'Thank you for your pull request. Before it can be merged, $you need to sign the [Cool Head Contributor License Agreement](https://github.com/ThePhilDiamond/CoolHead/blob/main/CLA.md), version 1.0, once: everyone whose work is in it signs for themselves. You keep your copyright. To sign, post a comment with exactly this sentence:'
+          custom-notsigned-prcomment: 'Thank you for your pull request. Before it can be merged, $you need to sign the [Cool Head Contributor License Agreement](https://github.com/ThePhilDiamond/SnowSquirrel/blob/main/CLA.md), version 1.0, once: everyone whose work is in it signs for themselves. You keep your copyright. To sign, post a comment with exactly this sentence:'
           # The action names a commit's author by their account, or, when the author has none (a bot such as
           # Dependabot isn't a user account), by the account that committed it: web-flow, GitHub's own committer for
           # commits made on its website and API. People with an account are always named by their own. Bots are named

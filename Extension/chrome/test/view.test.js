@@ -41,7 +41,7 @@ test('alone on a Mac: says so, offers Cool Head, and Auto is unavailable with th
   const v = view([], state({ link: { status: 'notInstalled' }, level: 'balanced' }));
   assert.equal(v.band.title, 'Working on its own');
   assert.deepEqual(v.band.link, { state: 'notLinked', text: 'Not linked to Cool Head' });
-  assert.equal(v.notice.link.url, 'https://github.com/ThePhilDiamond/CoolHead');
+  assert.equal(v.notice.link.url, 'https://github.com/ThePhilDiamond/SnowSquirrel');
   // someone who has Cool Head but has not linked it is told where the link is set up, not only to get the app
   assert.match(v.notice.text, /Have Cool Head already\? In its Settings, press Set up beside Cool Head for Chrome\.$/);
   const auto = v.levels.options.find((o) => o.id === 'auto');
