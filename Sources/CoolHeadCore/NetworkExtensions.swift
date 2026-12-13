@@ -29,6 +29,12 @@ public enum NetworkExtensions {
         public var vpns: [VPN]?
         public init(extensions: [String]?, vpns: [VPN]?) { self.extensions = extensions; self.vpns = vpns }
 
+        /// The extensions macOS runs, as a list for a sentence ("Proton VPN WireGuard"); nil when none was read.
+        public var extensionList: String? {
+            guard let e = extensions, !e.isEmpty else { return nil }
+            return Facts.named(e).text
+        }
+
         /// The one sentence for a card, from what was read; nil when neither list said anything, so a failed read says nothing.
         /// "Proton VPN WireGuard is turned on, and no VPN is connected." Only what the lists say: an extension is "turned on"
         /// when macOS runs it ([activated enabled]); one waiting for approval, turned off, or waiting to be removed is not

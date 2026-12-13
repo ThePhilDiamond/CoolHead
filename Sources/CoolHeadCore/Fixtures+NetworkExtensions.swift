@@ -102,12 +102,29 @@ extension Fixture {
         let other = Card.make(unknownService(now: now), now: now, busySince: now.addingTimeInterval(-5 * 60), background: BackgroundWork.Reading(cool: false, network: facts))
         let unreadFacts = Card.make(e, now: now, busySince: now.addingTimeInterval(-5 * 60), background: BackgroundWork.Reading(cool: false, network: NetworkExtensions.Facts(extensions: nil, vpns: nil)))
         let causeWords = ["because", "caused by", "is the cause", "is using it"]
-        let c1 = card.explanation.contains("macOS's helper for network extensions, such as VPNs, and Cool Head cannot read why it is busy.")
-            && card.explanation.contains("Proton VPN WireGuard is turned on, and no VPN is connected.")
+        let c1 = card.explanation.contains("nehelper is macOS's helper for network extensions, such as a VPN, a traffic filter, or a DNS proxy, and Cool Head cannot read which one keeps it busy. Proton VPN WireGuard is turned on, and no VPN is connected.")
+            && !card.explanation.contains("adds heat") && !card.explanation.contains("battery")
             && !card.headline.contains("normal") && !causeWords.contains { card.explanation.contains($0) }
             && !other.explanation.contains("Proton") && !other.explanation.contains("network extensions")
             && !unreadFacts.explanation.contains("turned on") && unreadFacts.explanation.contains("does not know")
         review.append(("net-ext-card", c1, "\(card.headline) \(card.explanation) | other: \(other.explanation) | unread: \(unreadFacts.explanation)"))
+
+        // the way to see what network software is installed: exact clicks naming the extension Cool Head read, only when one was
+        // read, never for another service or at background priority, and always beside Search the web
+        let step = card.fixes.first { $0.id == "network-extensions" }
+        let noneOn = Card.make(e, now: now, busySince: now.addingTimeInterval(-5 * 60), background: BackgroundWork.Reading(cool: false, network: NetworkExtensions.Facts(extensions: [], vpns: [])))
+        let lowCard = Card.make(e, now: now, busySince: now.addingTimeInterval(-5 * 60), background: BackgroundWork.Reading(cool: true, network: facts))
+        let watching = Card.make(e, now: now, busySince: now.addingTimeInterval(-2 * 3600), background: r)
+        let b1 = step?.title == "See what network software is installed"
+            && step?.consequence == "This opens System Settings. Click General, then Login Items & Extensions. Scroll down to Extensions and click By Category. Find Network Extensions: it lists Proton VPN WireGuard. Cool Head does not turn anything off."
+            && card.fixes.map(\.id) == ["network-extensions", "lookup"] && !(step?.recommended ?? true) && watching.fixes.map(\.id) == ["network-extensions", "lookup"]
+            && watching.explanation.contains("cannot read which one keeps it busy")
+            && !other.fixes.contains { $0.id == "network-extensions" } && !unreadFacts.fixes.contains { $0.id == "network-extensions" }
+            && !noneOn.fixes.contains { $0.id == "network-extensions" } && !lowCard.fixes.contains { $0.id == "network-extensions" }
+        // a name that ends in a period does not give two periods
+        let dotted = Card.make(e, now: now, busySince: now.addingTimeInterval(-5 * 60), background: BackgroundWork.Reading(cool: false, network: NetworkExtensions.Facts(extensions: ["Foo Inc."], vpns: nil)))
+        let b2 = dotted.fixes.first { $0.id == "network-extensions" }?.consequence.contains("it lists Foo Inc. Cool Head does not turn anything off.") == true
+        review.append(("net-ext-where-to-look", b1 && b2, step?.consequence ?? "no step"))
 
         // the watcher's reading carries the facts for the helper only: another service gets none, and a kept reading is used
         NetworkExtensions.cache.value = (now, facts)
