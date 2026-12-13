@@ -1,0 +1,1 @@
+- Pro: Settings, General, gains a check, "Check for stranded programs", for programs you started that are still running after whatever started them is closed, with a Stop it button on each. It only reports until you press Stop it, and a copy that is not Pro does not show it.

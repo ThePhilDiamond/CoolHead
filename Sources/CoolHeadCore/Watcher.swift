@@ -2018,6 +2018,23 @@ public final class Watcher {
         return .done("\(f.name) is back to full speed.")
     }
 
+    // MARK: - Stranded programs (StrandedScan)
+
+    /// Programs of yours that were probably left running (Stranded.listed). Report only. Reads each candidate for a moment, so
+    /// call it off the main thread.
+    public func strandedPrograms() -> [StrandedScan.Found] { StrandedScan.find() }
+
+    /// Stop it for one found program: only if it is still the same program, and it alone, never what it started, and never one
+    /// that is protected.
+    public func stopStranded(_ f: StrandedScan.Found) -> Outcome {
+        guard ToolsCooler.same(f.pid, f.start) else { return .gone }
+        if let why = protects(f.pid) { return .failed(why.why) }
+        guard kill(f.pid, SIGTERM) == 0 else { return .failed(String(cString: strerror(errno))) }
+        if Proc.bsd(f.pid)?.stopped == true { kill(f.pid, SIGCONT) }
+        log("Stopped \(f.name) from the stranded programs list: it looked left running")
+        return .done("Stopped \(f.name).")
+    }
+
     public var needsLook: Bool { level != .good }
 
     /// The battery's or drive's own heat (see `HardwarePage.Signs.partHeat`): set by the app each time it reads its

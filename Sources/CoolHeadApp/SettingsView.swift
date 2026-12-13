@@ -70,6 +70,10 @@ struct SettingsView: View {
                             .padding(.vertical, 2)
                             Divider()
                             SlowedScanSection(watcher: watcher)
+                            if Stranded.available(.settingsList, pro: Edition.current.pro) {
+                                Divider()
+                                StrandedScanSection(watcher: watcher)
+                            }
                         }
                         if ChromeCompanion.status != .noChrome {
                             Text("Chrome").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
