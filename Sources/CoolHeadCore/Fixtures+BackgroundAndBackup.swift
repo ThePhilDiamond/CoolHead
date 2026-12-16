@@ -62,6 +62,10 @@ extension Fixture {
         let tool = Card.make(Evidence.sample(name: "rsync", path: "/usr/bin/rsync", start: now.addingTimeInterval(-3600), cores: 1.2), now: now,
                              busySince: now.addingTimeInterval(-1800), agent: owner)
         review.append(("agent-no-stop-for-macos", tool.fixes.contains { $0.id == "agent" } && !tool.fixes.contains { $0.kind == .stop }, "options \(tool.fixes.map(\.id))"))
+        // stopping a helper helps and no more, and the recommendation says what sets it apart from the steps, which stop it too
+        let stops = (job + [busy]).flatMap(\.fixes).filter { $0.kind == .stop }
+        review.append(("agent-cues", !stops.isEmpty && stops.allSatisfy { $0.impact == "Helps" && $0.own.contains("macOS") }
+                       && busy.why == "Cool Head recommends this because it helps without closing anything.", "\(stops.count) stops; \(busy.why ?? "no line")"))
         review.append(("agent-one-stop", !job.isEmpty && job.allSatisfy { c in c.fixes.filter { $0.kind == .stop }.count == 1 }, "\(job.count) cards with Stop it: one each"))
         review.append(("agent-option", a2, "options \(busy.fixes.map(\.id)); recommended \(busy.recommended?.id ?? "none"); \(opt?.consequence ?? "no option")"))
 

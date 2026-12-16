@@ -98,6 +98,9 @@ public struct Fix: Identifiable {
     public var commands: [Int: String] = [:]
     /// What `commands` holds are folders' paths to paste in a window, not commands for Terminal, so the panel says so.
     public var copiesPaths = false
+    /// Set where a task for you is made that stops the program it is about (turning a helper off in Login Items), which its
+    /// kind can't say: see `closesSomething`.
+    public var stopsIt = false
 
     public init(id: String, title: String, consequence: String, kind: Kind, recommended: Bool = false,
                 resultOverride: Result? = nil, holdBack: Bool = false, cautionOverride: Bool? = nil) {
@@ -271,10 +274,10 @@ public struct Fix: Identifiable {
     /// The same option, marked as losing something reopening can't bring back (see `caution`).
     public func losingWork() -> Fix { var f = self; f.cautionOverride = true; return f }
 
-    /// Closes something you can see: ends it (`interrupts`), or closes tabs (duplicates, hidden groups). What the
+    /// Closes something: ends it (`interrupts`, or a task for you that does, `stopsIt`), or closes tabs (duplicates, hidden groups). What the
     /// recommendation's line calls "without closing anything" is read from this.
     public var closesSomething: Bool {
-        if interrupts { return true }
+        if interrupts || stopsIt { return true }
         // folding groups doesn't close them: their tabs sleep and stay in the tab bar
         if case .chromeCompanion(let a) = kind { return a == "closeDuplicates" }
         return false
