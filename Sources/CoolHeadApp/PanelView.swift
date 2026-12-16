@@ -705,10 +705,6 @@ struct CardView: View {
                     show(watcher.stopAndTrash(live, paths: paths, launchItem: plist))
                 } else if case .deleteBuildData(let folder) = confirmStop?.kind {
                     show(watcher.deleteBuildData(folder))
-                } else if case .stopAgent(let label, let plist) = confirmStop?.kind {
-                    let ok = watcher.turnOffAgent(label: label, plist: plist)
-                    show(ok ? .done("Turned off. It will not start by itself, even after a restart. Turn it back on from the top of this panel.")
-                            : .failed("macOS did not turn it off"))
                 } else {
                     show(confirmStop?.kind == .forceQuit ? watcher.forceQuit(live) : watcher.stop(live))
                 }
@@ -1073,7 +1069,7 @@ struct CardView: View {
             show(watcher.stop(live))
         case .forceQuit:
             show(watcher.forceQuit(live))
-        case .stopAgent, .stopAndTrash, .deleteBuildData:
+        case .stopAndTrash, .deleteBuildData:
             confirmStop = fix
         case .chromeCompanion(let action):
             if action == "setup" {
@@ -1115,11 +1111,6 @@ struct CardView: View {
             }
         case .unloadModels(let names):
             show(watcher.unloadModels(names))
-        case .keepOutOfBackup(let path):
-            let ok = watcher.keepOutOfBackup(path)
-            let name = (path as NSString).lastPathComponent
-            note = ok ? "Time Machine now skips \(name). Back it up again from the top of this panel." : "That did not work: Time Machine's setting for \(name) did not change."
-            noteFailed = !ok; acted = ok
         case .resume:
             show(watcher.resumeStopped(live))
         case .lookUp(let name):
@@ -2262,7 +2253,7 @@ struct ProgramStory: View {
 /// don't pass for a window's buttons. A click anywhere on it copies the details, which is what people open it to do,
 /// so the whole pane is the button; no cursor, since nothing can be typed here.
 struct TerminalPane: View {
-    /// Its title bar: "nerdy stuff" for Nerdy stuff, "Terminal" for a command in a guide.
+    /// Its title bar: "nerdy stuff" for Nerdy stuff, "Terminal" for a command in a guide, "Path" for a folder's path in one.
     var title = "nerdy stuff"
     var hint = "Copies the details."
     let lines: [String]
@@ -3249,7 +3240,7 @@ struct FixRow: View {
                             }
                             // a command to type in Terminal: shown exactly, and copied on a click, so nobody types it
                             if let command = fix.commands[i] {
-                                TerminalPane(title: "Terminal", hint: "Copies the command.", lines: [command], copied: copiedCommand == i) {
+                                TerminalPane(title: fix.copiesPaths ? "Path" : "Terminal", hint: fix.copiesPaths ? "Copies the path." : "Copies the command.", lines: [command], copied: copiedCommand == i) {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(command, forType: .string)
                                     copiedCommand = i

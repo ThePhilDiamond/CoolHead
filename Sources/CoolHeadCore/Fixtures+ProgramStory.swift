@@ -74,7 +74,7 @@ extension Fixture {
         out.append(("story-card-headline-and-options", r2, "\(card.headline) | \(cooler?.consequence ?? "none") | \(stop?.consequence ?? "none") | \(card.recommended?.id ?? "none")"))
 
         // the report: a plain section first, each paragraph with how Cool Head knows, and the five parts after it unchanged
-        func live(_ c: Card) -> LiveCard { Watcher.busyCard(leftover, pid: 99999, card: c, busySince: busy, now: now, alsoBusy: [], log: []) }
+        func live(_ c: Card) -> LiveCard { Watcher.busyCard(leftover, pid: 99999, card: c, helper: nil, buildFolder: nil, busySince: busy, now: now, alsoBusy: [], log: []) }
         let lines = live(card).nerdy?.lines() ?? []
         let five = NerdyStuff.withoutPlain(lines)
         let plain = Array(lines.prefix { $0 != "What Cool Head saw" })

@@ -156,11 +156,20 @@ public enum BackgroundAgents {
         else { UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: m) }
     }
 
-    /// The option, for a card about a process this helper runs.
-    public static func fix(_ a: Agent) -> Fix {
-        let what = a.owner == a.label ? "Whatever it does stops too." : "Whatever it does for \(a.owner), such as updates or syncing, stops too."
-        return Fix(id: "agent", title: "Stop it starting by itself",
-                   consequence: CardTemplate.says("This stops it now and at every login. \(what)", undo: true),
-                   kind: .stopAgent(a.label, a.plist))
+    /// Turning it off by hand, for a card about a process this helper runs. The list in System Settings is named
+    /// differently from one macOS to the next, so the step says what is in it.
+    public static func steps(_ a: Agent) -> Fix {
+        let who = a.owner == a.label ? a.label : a.owner
+        return Fix.guide("agent", "Turn it off in Login Items", "This shows how. \(stopsToo(a))", steps: [
+            "Open \(Fmt.path("System Settings", "General", "Login Items & Extensions")).",
+            "In the list of apps that run in the background, find \(who) or its maker, and turn it off."]).fixingTheCause()
     }
+
+    /// What goes with it, since what a helper does for its app isn't known.
+    public static func stopsToo(_ a: Agent) -> String {
+        a.owner == a.label ? "Whatever it does stops too." : "Whatever it does for \(a.owner), such as updates or syncing, stops too."
+    }
+
+    /// Stopping it once: it is back when macOS starts it again.
+    static let stopNow = Fix(id: "stop", title: "Stop it now", consequence: "This stops it until macOS starts it again, so you may need to do this each time.", kind: .stop)
 }

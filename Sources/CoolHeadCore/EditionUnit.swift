@@ -83,6 +83,8 @@ public struct UnitOption: Equatable {
     /// Times to choose from when it is pressed ("1 hour", "Until 8pm"), shown as the pause choices are; none means it
     /// acts at once. Worked out each time the cards are published, so a time is at most one pass old when chosen.
     public let choices: [Choice]
+    /// The id of the card's own steps for doing the same by hand, which this option takes the place of (see `Card.adding`).
+    public let replaces: String?
 
     public struct Choice: Equatable {
         public let title: String
@@ -91,9 +93,9 @@ public struct UnitOption: Equatable {
     }
 
     public init(unit: String, action: String, doer: Fix.Doer = .coolHead, result: Fix.Result = .eases, symbol: String,
-                interrupts: Bool = false, cautionReason: String? = nil, choices: [Choice] = []) {
+                interrupts: Bool = false, cautionReason: String? = nil, choices: [Choice] = [], replaces: String? = nil) {
         self.unit = unit; self.action = action; self.doer = doer; self.result = result; self.symbol = symbol
-        self.interrupts = interrupts; self.cautionReason = cautionReason; self.choices = choices
+        self.interrupts = interrupts; self.cautionReason = cautionReason; self.choices = choices; self.replaces = replaces
     }
 }
 
@@ -172,6 +174,8 @@ public enum Units {
             guard !extra.isEmpty else { return lc }
             var c = lc
             c.card = lc.card.adding(extra)
+            // Nerdy stuff lists the options too, so it says what the card now offers
+            if c.nerdy?.option.isEmpty == false { let now = NerdyStuff.options(c.card); c.nerdy?.option = now }
             return c
         }
     }

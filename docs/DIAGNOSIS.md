@@ -77,7 +77,7 @@ flowchart TD
     score --> top{"Is one total highest?"}
     top -- Yes --> topWins["That card wins"]
     top -- No --> tie["A tie: the selftest fails and names both.<br/>Merge them if they share the fix;<br/>otherwise change a card's confidence or options, with the reason."]
-    identityWins & topWins --> extras["Extras join the winner:<br/>a helper's Stop it starting by itself, an Intel app's note,<br/>older Electron apps on a busy WindowServer"]
+    identityWins & topWins --> extras["Extras join the winner:<br/>a helper's Stop it now and how to turn it off, an Intel app's note,<br/>older Electron apps on a busy WindowServer"]
     extras --> why["Its Nerdy stuff explains the recommendation,<br/>from the decision record"]
 ```
 
@@ -89,7 +89,7 @@ If two cards tie, the selftest fails and names both. Each card's Nerdy stuff exp
 
 One template turns them into text: "We recommend [doing it] because [what we saw], so [what it means]. That [how it helps]." Then what it costs, or that it takes one click and can be undone, then "Instead, [the stronger option] [how it helps], but [the deciding factor]." For example: "We recommend running Site cooler because it's been busy for 3 hours without saying what it's doing. That moves Site to background priority, so it uses less power and makes less heat. It takes one click and can be undone any time. Stop Site only if you know what it is and don't need it: it ends the load completely, but nothing gets a chance to save, and you could lose up to 3 hours of work." The selftest fails when a card or option the samples reach lacks a fact it needs, and [`GoldenExplanations.swift`](../Sources/CoolHeadCore/GoldenExplanations.swift) records every sample's text, so a change shows in the pull request's diff. `coolhead cards --why` lists every explanation across the samples and checks, each varied in warmth, battery, a game, and the front app. `coolhead cards --json` shows every card's score on every sample. [`GoldenRanking.swift`](../Sources/CoolHeadCore/GoldenRanking.swift) records which card and options every sample card gets; the selftest fails when one changes, until the file is rewritten with `coolhead ranking --write` in the same pull request, so the change shows in its diff.
 
-Then additions join whichever card won: another app's background helper gets **Stop it starting by itself**; an Intel app, or one set to open using Rosetta, gets a sentence and a search; on macOS 26.0 and 26.1, a busy WindowServer names open apps built on an older Electron.
+Then additions join whichever card won: another app's background helper gets **Stop it now** and the steps to turn it off in Login Items; an Intel app, or one set to open using Rosetta, gets a sentence and a search; on macOS 26.0 and 26.1, a busy WindowServer names open apps built on an older Electron.
 
 Some cards are about the whole Mac, not one busy process, and come from their own checks: memory that's tight, the hardware (the drive, battery, charging, crash restarts, and ports), sleep and power (an app keeping the Mac awake, Low Power Mode left on with the charger while the Mac is busy, a battery that drained while asleep), browser settings Cool Head didn't make, and an app that keeps crashing (5 or more crash reports in 24 hours).
 

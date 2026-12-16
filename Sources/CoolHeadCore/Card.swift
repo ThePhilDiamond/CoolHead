@@ -64,8 +64,6 @@ public struct Fix: Identifiable {
         case resume              // SIGCONT for a process something other than Cool Head paused
         case forceQuit           // SIGKILL for an app that isn't responding, after asking: what Force Quit in the Apple menu does
         case restartBrowser(String)   // a normal quit of the browser at this bundle path, then reopen it with its last session
-        case stopAgent(String, String)   // turn off another app's background helper (launchd label, its plist path): stopped now and at every login; undo any time
-        case keepOutOfBackup(String)     // keep this folder out of Time Machine backups (a sticky exclusion, as tmutil addexclusion); undo any time
         case stopAndTrash([String], String?)  // a program pretending to be macOS's (see Disguise): turn off its launch item (this plist), stop it, and move these files to the Trash
         case restartApp(String)          // a normal quit of the app at this bundle path, then open it again (a leak: see Leaks)
         case restartCoolHead             // Cool Head quits and opens again: its own card (see Overhead.SelfCheck): quitApp refuses Cool Head, and restartApp could not open it once it had quit
@@ -98,6 +96,8 @@ public struct Fix: Identifiable {
     /// that copies it on a click, so nobody types a command that needs an administrator's password. Cool Head never
     /// runs it. Commands are not words, so the card's word checks leave them out.
     public var commands: [Int: String] = [:]
+    /// What `commands` holds are folders' paths to paste in a window, not commands for Terminal, so the panel says so.
+    public var copiesPaths = false
 
     public init(id: String, title: String, consequence: String, kind: Kind, recommended: Bool = false,
                 resultOverride: Result? = nil, holdBack: Bool = false, cautionOverride: Bool? = nil) {
@@ -121,9 +121,9 @@ public struct Fix: Identifiable {
 
     /// An option that shows how to do something Cool Head can't do itself: `steps` appear under it when pressed.
     public static func guide(_ id: String, _ title: String, _ consequence: String, steps: [String], commands: [Int: String] = [:],
-                             recommended: Bool = false) -> Fix {
+                             copiesPaths: Bool = false, recommended: Bool = false) -> Fix {
         var f = Fix(id: id, title: title, consequence: consequence, kind: .guide(steps), recommended: recommended)
-        f.commands = commands
+        f.commands = commands; f.copiesPaths = copiesPaths
         return f
     }
 
@@ -144,8 +144,6 @@ public struct Fix: Identifiable {
         case .resume: return .coolHead
         case .forceQuit: return .coolHead
         case .restartBrowser: return .coolHead
-        case .stopAgent: return .coolHead
-        case .keepOutOfBackup: return .coolHead
         case .stopAndTrash: return .coolHead
         case .restartApp: return .coolHead
         case .restartCoolHead, .quitCoolHead: return .coolHead
@@ -188,8 +186,6 @@ public struct Fix: Identifiable {
         case .resume: return .fixesCause
         case .forceQuit: return .fixesCause
         case .restartBrowser: return .fixesCause
-        case .stopAgent: return .fixesCause        // it can't start again by itself
-        case .keepOutOfBackup: return .fixesCause  // later backups skip what the job keeps rewriting
         case .stopAndTrash: return .fixesCause     // it can't run or start again unless put back from the Trash
         case .restartApp: return .fixesCause       // the memory it had built up is given back
         case .restartCoolHead, .quitCoolHead: return .fixesCause   // what it built up, or the work stuck in it, is gone
@@ -223,13 +219,11 @@ public struct Fix: Identifiable {
         case .restartApp: return "arrow.clockwise.circle"
         case .restartCoolHead: return "arrow.clockwise.circle"
         case .quitCoolHead: return "xmark.circle"
-        case .stopAgent: return "power.circle"
         case .unloadModels: return "memorychip"
         // Gmail's settings, like the other settings pages; otherwise the sign that Cool Head and its Chrome extension work together
         case .chromeCompanion(let a): return a == ChromeLink.Action.openChatSettings.rawValue ? "gearshape" : "arrow.triangle.2.circlepath"
         case .deleteBuildData: return "trash"
         case .stopAndTrash: return "trash"
-        case .keepOutOfBackup: return "clock.arrow.circlepath"
         case .unit(let o): return o.symbol
         }
     }
@@ -302,8 +296,6 @@ public struct Fix: Identifiable {
         case .quitApp: return true
         case .forceQuit: return true
         case .restartBrowser: return true
-        case .stopAgent: return true
-        case .keepOutOfBackup: return false
         case .stopAndTrash: return true
         case .restartApp: return true
         case .restartCoolHead, .quitCoolHead: return true
@@ -335,14 +327,12 @@ public struct Fix: Identifiable {
         case .quitApp: return false        // the app asks to save; a quit that loses more is marked losingWork() where it's made
         case .forceQuit: return true       // ends an app without asking it to save
         case .restartBrowser: return true  // private windows, unsent form text and downloads in progress don't come back
-        case .stopAgent: return true       // what the helper does for its app (updates, sync, a licence check) isn't known, so stopping it may break something
         case .stopAndTrash: return true       // what the program was doing isn't known; it can be put back from the Trash
         case .restartApp: return false        // the app asks to save; one that loses more is marked losingWork() where it's made
         case .restartCoolHead, .quitCoolHead: return false   // its card shows only with none of its own tasks running, so nothing is cut short
         case .unloadModels: return false      // nothing is lost: the next question loads it again
         case .chromeCompanion: return false   // asleep tabs stay in the tab bar; protected tabs stay awake
         case .deleteBuildData: return false   // nothing is lost: Xcode rebuilds it, at the cost of a slower next build
-        case .keepOutOfBackup: return false   // known and undoable: only rebuildable build output is offered, and the option says it won't be backed up
         case .wait: return false
         case .cooler, .coolerGroup, .coolerBusiest, .cpuCap: return false
         case .lookUp: return false
@@ -369,7 +359,6 @@ extension Fix {
         case .stop: return "It ends at once, without a chance to save or finish what it was doing."
         case .forceQuit: return "The app ends at once, without a chance to save."
         case .restartBrowser: return "Private windows, text typed into pages, and downloads in progress do not open again."
-        case .stopAgent: return "What it does for its app, such as updates or syncing, stops too, so the app may not work as it should."
         case .stopAndTrash: return "It ends at once, and anything that relies on it stops working until you put it back from the Trash."
         case .restartApp: return "What it's in the middle of stops, and reopening it may not pick up where it left off."
         case .restartCoolHead, .quitCoolHead: return nil
@@ -378,7 +367,6 @@ extension Fix {
         case .deleteBuildData: return nil
         // a quit marked losingWork() where it's made: its description says what is lost
         case .quitApp: return "What it's in the middle of stops, and reopening it may not pick up where it left off."
-        case .keepOutOfBackup: return "It will not be in your backups."
         case .wait: return nil
         case .cooler, .coolerGroup, .coolerBusiest, .cpuCap: return nil
         case .lookUp: return nil
@@ -448,8 +436,11 @@ public struct Card {
         var c = self
         let unrecommended = extra.map { f -> Fix in var f = f; f.recommended = false; return f }
         let arranged = Card.arrange(fixes + unrecommended, state: state)
-        c.fixes = arranged.fixes
-        c.displaced = displaced ?? arranged.displaced
+        // the steps for doing by hand what a unit's option does itself go, unless they are still the recommendation (the
+        // option is Caution, say): only steps, never one of the card's own options that acts
+        let replaced = Set(extra.compactMap { f -> String? in if case .unit(let o) = f.kind { return o.replaces }; return nil })
+        c.fixes = arranged.fixes.filter { f in if case .guide = f.kind, replaced.contains(f.id) { return f.recommended }; return true }
+        c.displaced = (displaced ?? arranged.displaced).flatMap { d in c.fixes.contains { $0.id == d } ? d : nil }
         return c
     }
 
@@ -570,7 +561,6 @@ public struct Card {
         case .cooler, .coolerGroup, .coolerBusiest, .cpuCap: return 1
         case .pauseJob: return 1
         case .resume: return 1
-        case .keepOutOfBackup: return 1
         case .pauseSync: return 2
         case .openPage: return 2
         case .openApp: return 2
@@ -580,7 +570,6 @@ public struct Card {
         case .restartBrowser: return 3     // closes the browser, but its tabs come back: less loss than quitting
         case .quitApp: return 4
         case .forceQuit: return 4
-        case .stopAgent: return 4
         case .stopAndTrash: return 4
         case .restartApp: return 3     // closes the app, but it opens again: less loss than quitting
         case .restartCoolHead: return 3
@@ -613,8 +602,6 @@ public struct Card {
             case .resume: return true
             case .forceQuit: return true
             case .restartBrowser: return true
-            case .stopAgent: return true
-            case .keepOutOfBackup: return true
             case .stopAndTrash: return true
             case .restartApp: return true
             case .restartCoolHead, .quitCoolHead: return true
@@ -624,7 +611,7 @@ public struct Card {
             // opening an app, showing a folder or showing how help, but don't act on the cause
             case .openApp: return false
             case .reveal: return false
-            case .guide: return false
+            case .guide: return f.copiesPaths && f.result == .fixesCause   // steps that name the very folder causing it
             case .share: return false
             case .wait: return false
             // judged by the card's own options, as the watcher judges a card a cause of heat before any unit joins (heatCause)

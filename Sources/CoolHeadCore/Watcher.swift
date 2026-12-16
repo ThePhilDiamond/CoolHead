@@ -17,9 +17,10 @@ extension Watcher {
 
     /// A busy process's card with its Nerdy stuff from its slots, as the panel shows it: made here for the watcher and
     /// the selftest alike, so the check runs the app's own code (verbose mode's key readings come from these slots).
-    static func busyCard(_ e: Evidence, pid: pid_t, card c: Card, busySince: Date?, asleep: TimeInterval = 0, now: Date, alsoBusy: [(String, Double)],
+    static func busyCard(_ e: Evidence, pid: pid_t, card c: Card, helper: BackgroundAgents.Agent?, buildFolder: BackupFeed?, busySince: Date?, asleep: TimeInterval = 0, now: Date, alsoBusy: [(String, Double)],
                          log: [LogEntry], origin: NerdyStuff.Origin? = nil, warm: Bool = false) -> LiveCard {
         var lc = LiveCard(id: "\(pid)-\(c.state.rawValue)", pid: pid, start: e.start, card: c, details: [])
+        lc.carry(helper: helper, buildFolder: buildFolder)
         lc.nerdy = NerdyStuff.busy(e, card: c, busySince: busySince, asleep: asleep, now: now, alsoBusy: alsoBusy, log: log, key: "pid-\(pid)", origin: origin)
         // flagged only when there's something to press, and not within ten minutes of the job's own end (see `addsHeat`)
         // carried only by a card that says it ("Finish at", "It is almost done"): another card for the same process (still
@@ -55,6 +56,14 @@ public struct LiveCard: Identifiable {
     /// The scrambled ID the card record keeps this card as (busy and stuck cards only); set when the card is made, read
     /// when the panel's cards are published (`Watcher.addHistory`).
     public var recordID: String? = nil
+    /// What the card's own steps are about, for a unit that can do them: the background helper ("agent") and the build
+    /// folder ("backup"). Nil when the card shows no such steps.
+    @_spi(CoolHeadEditions) public private(set) var helper: BackgroundAgents.Agent?
+    @_spi(CoolHeadEditions) public private(set) var buildFolder: BackupFeed?
+    @_spi(CoolHeadEditions) public mutating func carry(helper h: BackgroundAgents.Agent?, buildFolder b: BackupFeed?) {
+        helper = card.fixes.contains { $0.id == "agent" } ? h : nil
+        buildFolder = card.fixes.contains { $0.id == "backup" } ? b : nil
+    }
     /// What the panel calls this card's process ("Your Photo Export job export.py", "WhatsApp").
     public var displaySubject = ""
     /// What a report may call this card's process: anonymised as in the case report.
@@ -552,8 +561,9 @@ public final class Watcher {
         refreshChromeLimit()
         return ok
     }
-    /// Other apps' background helpers Cool Head turned off, and build folders it left out of Time Machine: listed at
-    /// the top of the panel with their undo. Read only when Cool Head has done either; helpers at most once a minute,
+    /// Other apps' background helpers that were turned off (by the impostor's card, an earlier version, or a unit), and build
+    /// folders left out of Time Machine (by an earlier version or a unit): listed at the top of the panel with their undo,
+    /// which every edition has, so nobody is left without a way back. Read only when there is either; helpers at most once a minute,
     /// since that runs launchctl.
     public private(set) var agentsOff: [BackgroundAgents.Agent] = []
     public private(set) var backupExcluded: [String] = []
@@ -574,13 +584,6 @@ public final class Watcher {
         if UserDefaults.standard.data(forKey: BackgroundAgents.marker) == nil { agentsOff = [] }
         else if force || Date().timeIntervalSince(agentsReadAt) >= 60 { agentsOff = BackgroundAgents.turnedOff(); agentsReadAt = Date() }
         backupExcluded = UserDefaults.standard.stringArray(forKey: BackupExclusions.marker) == nil ? [] : BackupExclusions.excludedByCoolHead()
-    }
-    @discardableResult public func turnOffAgent(label: String, plist: String) -> Bool {
-        guard let a = BackgroundAgents.agent(plist: plist) ?? BackgroundAgents.disguised(plist: plist), a.label == label else { log("Stop it starting by itself pressed: plist not found"); return false }
-        let ok = BackgroundAgents.turnOff(a)
-        log("Stop it starting by itself pressed for \(a.label): " + (ok ? "turned off" : "failed"))
-        refreshHeldBack(force: true)
-        return ok
     }
     /// For one of macOS's own processes: its priority, a recent update, and whether it is stuck (see BackgroundWork).
     func background(_ e: Evidence, _ tr: Track, _ state: MacState, _ now: Date) -> BackgroundWork.Reading? {
@@ -606,12 +609,6 @@ public final class Watcher {
         let ok = BackgroundAgents.turnOn(a)
         log("Turn back on pressed for \(a.label): " + (ok ? "turned on" : "failed"))
         refreshHeldBack(force: true)
-        return ok
-    }
-    @discardableResult public func keepOutOfBackup(_ path: String) -> Bool {
-        let ok = BackupExclusions.exclude(path)
-        log("Keep out of Time Machine pressed: " + (ok ? "excluded" : "failed"))
-        refreshHeldBack()
         return ok
     }
     @discardableResult public func backUpAgain(_ path: String) -> Bool {
@@ -2382,7 +2379,7 @@ public final class Watcher {
             // all of them, so the line for the rest counts every one (the list shows five)
             let others = tracks.filter { $0.key != pid && $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
                 .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
-            var lc = Watcher.busyCard(e, pid: pid, card: c, busySince: tr.busySince, asleep: tr.asleep, now: now, alsoBusy: others, log: activity,
+            var lc = Watcher.busyCard(e, pid: pid, card: c, helper: agent, buildFolder: backup, busySince: tr.busySince, asleep: tr.asleep, now: now, alsoBusy: others, log: activity,
                                       origin: Origins.read(e), warm: warm)
             lc.recordID = cardRecord.id(e, kind: CardRecord.busyKind(e))
             lc.pauseGroup = pauseGroup
@@ -3172,6 +3169,8 @@ public final class Watcher {
     /// shows what the units hold at once. Called on the main thread.
     public func performUnit(_ o: UnitOption, on card: LiveCard, until: Date?) -> Outcome {
         let r = Units.perform(o, on: card, until: until)
+        // what the option turned off or left out shows at once, with its undo
+        refreshHeldBack(force: true)
         // by the option's id, as the log names no app: a title can (see Protected.Reason.why)
         log("Option unit/\(o.unit)/\(o.action) pressed for \(card.reportSubject): " + Watcher.said(r), about: card.cause)
         unitLines = Units.lines(now: Date())

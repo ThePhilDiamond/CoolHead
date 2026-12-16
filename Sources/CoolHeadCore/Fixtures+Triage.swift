@@ -206,7 +206,7 @@ extension Fixture {
             let e = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "train.py"], cwd: "/Users/x/Model",
                                     start: line - 3600, cores: 1, progress: p, lastOutput: now)
             let card = Card.make(e, now: now, busySince: line.addingTimeInterval(-3600), warm: true)
-            let lc = Watcher.busyCard(e, pid: e.pid, card: card, busySince: line.addingTimeInterval(-3600), now: now, alsoBusy: [], log: [], warm: true)
+            let lc = Watcher.busyCard(e, pid: e.pid, card: card, helper: nil, buildFolder: nil, busySince: line.addingTimeInterval(-3600), now: now, alsoBusy: [], log: [], warm: true)
             return (card, lc.endsBy, lc.heatCause)
         }
         let nearly = [9.0, 11.0, -9.0, -11.0].map { jobHeat(endsInMinutes: $0) }, noEstimate = jobHeat(endsInMinutes: nil)
@@ -220,7 +220,7 @@ extension Fixture {
                                                        start: now.addingTimeInterval(-7200), cores: 1,
                                                        progress: Progress(file: "/tmp/train.log", line: "120/500 epochs", done: 120, total: 500, unit: "epochs",
                                                                           minutesLeft: 5, lineTime: now.addingTimeInterval(-60)), lastOutput: now),
-                                       pid: 1, card: limitedHot, busySince: nil, now: now, alsoBusy: [], log: [], warm: true)
+                                       pid: 1, card: limitedHot, helper: nil, buildFolder: nil, busySince: nil, now: now, alsoBusy: [], log: [], warm: true)
         let limitedOK = limitedHot.hasAction && limitedLive.endsBy == nil && limitedLive.heatCause
         review.append(("triage-nearly-done", nearlyOK && limitedOK,
                        "warm job ending in 9, 11 minutes, ended 9, 11 minutes ago: adds heat \(nearly.map { String($0.adds) }.joined(separator: ", ")); no estimate \(noEstimate.adds); limited and still hot near its estimate adds heat \(limitedOK); verdicts \(nearly.map { $0.card.template.map { String(describing: $0.verdict) } ?? "none" }.joined(separator: " | "))"))

@@ -101,15 +101,13 @@ public enum Decision {
             return OptionFacts(helps: "closes \(app) and ends the work it was doing", cost: !asks && f.caution ? "unsaved work in it may be lost" : nil,
                                stakes: asks ? .protected("\(app) asks about anything unsaved first") : nil)
         case .forceQuit: return OptionFacts(helps: "ends the app at once", cost: "anything unsaved in it is lost")
-        case .stopAgent: return OptionFacts(helps: "stops it and keeps it from starting again by itself",
-                                            cost: "what it does for its app, such as updates or syncing, stops too", undo: .other("You can turn it back on later."))
         case .stopAndTrash: return OptionFacts(helps: "stops it and moves it to the Trash", cost: "anything that relies on it stops working",
                                                undo: .other("You can put it back from the Trash."))
         case .lookUp: return OptionFacts(helps: "may tell you what it is")
         case .share: return OptionFacts(helps: "sends us the details, so we can work out what it is")
         case .wait: return OptionFacts(helps: "gives it time to finish")
         // the rest need words for what they do in their card
-        case .restartBrowser, .keepOutOfBackup, .restartApp, .restartCoolHead, .quitCoolHead, .unloadModels, .chromeCompanion, .deleteBuildData, .resume,
+        case .restartBrowser, .restartApp, .restartCoolHead, .quitCoolHead, .unloadModels, .chromeCompanion, .deleteBuildData, .resume,
              .pauseSync, .openApp, .reveal, .guide, .openPage, .unit:
             return nil
         }

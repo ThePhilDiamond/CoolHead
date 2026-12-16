@@ -4,10 +4,9 @@ import CoreServices
 /// Build output kept out of Time Machine. A build rewrites thousands of files, and Time Machine copies every changed file
 /// at its next backup, so a busy backup can be mostly a build's own output, which the build makes again anyway.
 ///
-/// A "sticky" exclusion, the kind `tmutil addexclusion` sets without -p or -v, follows the folder and needs no
-/// administrator password; only the -p and -v forms need one (from tmutil(8) on macOS
-/// 26.6.2). Cool Head sets it through Core Services (CSBackupSetItemExcluded), and its selftest checks that `tmutil
-/// isexcluded` then agrees. Undone by removing it.
+/// Cool Head names the folder and shows how to keep it out. One that an earlier version left out itself, with the exclusion
+/// `tmutil addexclusion` sets without -p or -v (an attribute on the folder), is still listed at the top of the panel with
+/// its undo.
 ///
 /// Only folders that are build output by their name (see `buildFolders`), inside your home folder: never a project
 /// itself, and never anything a build can't make again.
@@ -16,6 +15,7 @@ public struct BackupFeed: Equatable {
     public let who: String
     /// The build-output folder's full path.
     public let path: String
+    public init(who: String, path: String) { self.who = who; self.path = path }
     public var name: String { (path as NSString).lastPathComponent }
     /// The folder it's in, by name (the project), for the card.
     public var project: String { ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent }
@@ -24,10 +24,13 @@ public struct BackupFeed: Equatable {
         "It probably backs up \(name) in \(project), which \(who) keeps rewriting. Time Machine copies every changed file."
     }
 
-    public func fix(recommended: Bool) -> Fix {
-        Fix(id: "backup", title: "Keep \(name) out of Time Machine",
-            consequence: CardTemplate.says("This makes later backups skip it. A build makes this folder again, so you do not need a backup of it.", undo: true),
-            kind: .keepOutOfBackup(path), recommended: recommended)
+    /// How to keep it out by hand. The folder may be hidden (".build", or inside Library), so its path is there to paste.
+    public func steps(recommended: Bool) -> Fix {
+        Fix.guide("backup", "Keep \(name) out of Time Machine", "This shows how. A build makes this folder again, so you do not need a backup of it.", steps: [
+            "Open \(Fmt.path("System Settings", "General", "Time Machine")), and click \(Fmt.ui("Options")).",
+            "Click the add button (+), then press Command-Shift-G.",
+            "Paste this path, press Return, choose the folder, and click \(Fmt.ui("Done"))."],
+                  commands: [2: (path as NSString).abbreviatingWithTildeInPath], copiesPaths: true, recommended: recommended).fixingTheCause()
     }
 }
 
@@ -71,17 +74,6 @@ public enum BackupExclusions {
         return false
     }
 
-    /// Leaves it out of later backups. True when it took.
-    @discardableResult
-    public static func exclude(_ path: String, marker m: String = marker) -> Bool {
-        guard FileManager.default.fileExists(atPath: path),
-              CSBackupSetItemExcluded(URL(fileURLWithPath: path) as CFURL, true, false) == noErr else { return false }
-        var byPath: DarwinBoolean = false
-        let ok = CSBackupIsItemExcluded(URL(fileURLWithPath: path) as CFURL, &byPath)
-        if ok { record(path, on: true, marker: m) }
-        return ok
-    }
-
     /// Backs it up again. True when it took.
     @discardableResult
     public static func include(_ path: String, marker m: String = marker) -> Bool {
@@ -99,7 +91,7 @@ public enum BackupExclusions {
         (UserDefaults.standard.stringArray(forKey: m) ?? []).filter { FileManager.default.fileExists(atPath: $0) && isExcluded($0) }
     }
 
-    static func record(_ path: String, on: Bool, marker m: String) {
+    @_spi(CoolHeadEditions) public static func record(_ path: String, on: Bool, marker m: String = marker) {
         var list = (UserDefaults.standard.stringArray(forKey: m) ?? []).filter { $0 != path }
         if on { list.append(path) }
         if list.isEmpty { UserDefaults.standard.removeObject(forKey: m) } else { UserDefaults.standard.set(list, forKey: m) }
