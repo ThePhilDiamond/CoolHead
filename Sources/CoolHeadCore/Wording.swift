@@ -50,7 +50,7 @@ public enum Wording {
         out.append(("time-machine-build", Card.make(Fixture.catalogueProcess("backupd", "/System/Library/CoreServices/backupd.bundle/Contents/Resources/backupd", mine: false,
                                                                              start: now.addingTimeInterval(-5 * 3600), cores: 1.5),
                                                     now: now, busySince: now.addingTimeInterval(-50 * 60),
-                                                    backupFeed: BackupFeed(who: "xcodebuild", path: NSHomeDirectory() + "/Library/Developer/Xcode/DerivedData"))))
+                                                    backupFeed: Fixture.buildFeed)))
         // memory
         var tight = MacState(); tight.memoryPressure = "warning"; tight.swapUsedMB = 1500; tight.swapTotalMB = 3000
         func group(_ name: String, _ kind: MemGroup.Kind, _ bundle: String?, _ gb: Double, _ n: Int) -> MemGroup {
@@ -130,7 +130,7 @@ public enum Wording {
             if case .guide(let steps) = f.kind {
                 for (i, step) in steps.enumerated() {
                     s += "      \(i + 1). \(Fmt.plain(step))\n"
-                    if let c = f.commands[i] { s += "         $ \(c)\n" }
+                    if let c = f.commands[i] { s += "         " + (f.copiesPaths ? "" : "$ ") + "\(c)\n" }
                 }
             }
         }
@@ -141,6 +141,8 @@ public enum Wording {
 extension LiveCard {
     /// An example card as the panel shows it, for screenshots (COOLHEAD_SNAPSHOT_SAMPLES): no process behind it.
     public static func sample(_ id: String, _ card: Card, details: [String]? = nil) -> LiveCard {
-        LiveCard(id: id, pid: nil, card: card, details: details ?? card.choice?.line.map { [$0] } ?? [])
+        var c = LiveCard(id: id, pid: nil, card: card, details: details ?? card.choice?.line.map { [$0] } ?? [])
+        c.carry(helper: Fixture.updaterAgent, buildFolder: Fixture.buildFeed)
+        return Units.addOptions([c], now: Date())[0]   // with what this edition's units offer on it
     }
 }

@@ -148,6 +148,25 @@ extension Fixture {
         let chipBusy = (drawing?.gpu ?? 0) > 0.9 && drawing?.busySince == now && drawing?.gpuTime == 2_000_000_000
             && left?.gpu == 0 && left?.gpuTime == nil && left?.busySince == nil
 
+        // a unit's option takes the place of the card's own steps for the same thing, and their recommendation; one that is
+        // Caution can't be put forward, so recommended steps stay beside it; an option that acts is never replaced
+        func swapped(_ steps: Fix, caution: String? = nil, replaces: String = "byhand") -> Card {
+            Card(state: .working, headline: "", explanation: "", fixes: [steps, Fix(id: "look", title: "", consequence: "", kind: .lookUp("x"))])
+                .adding([Fix.unit(UnitOption(unit: "test-a", action: "do", result: .fixesCause, symbol: "bolt", cautionReason: caution, replaces: replaces), title: "Do it", consequence: "")])
+        }
+        let byHand = Fix.guide("byhand", "Show me how", "", steps: ["One"], recommended: true)
+        var offered = byHand; offered.recommended = false
+        let took = swapped(byHand), risky = swapped(byHand, caution: "Why"), beside = swapped(offered, caution: "Why")
+        let acts2 = swapped(Fix(id: "byhand", title: "", consequence: "", kind: .cooler), caution: "Why")
+        // Nerdy stuff lists what the card offers once a unit has joined it
+        var listed = card("c1"), slots = NerdyStuff(); slots.option = NerdyStuff.options(listed.card); listed.nerdy = slots
+        let nerdyOwn = listed.nerdy?.option ?? [], nerdyNow = Units.addOptions([listed], now: now)[0].nerdy?.option ?? []
+        let nerdyListed = !nerdyOwn.contains { $0.contains("Pause it for a while") } && nerdyNow.contains { $0.contains("Pause it for a while") }
+        let replacing = took.recommended?.fromUnit == true && !took.fixes.contains { $0.id == "byhand" } && took.displaced == nil
+            && risky.recommended?.id == "byhand" && risky.fixes.contains(where: \.fromUnit)
+            && beside.recommended == nil && !beside.fixes.contains { $0.id == "byhand" }
+            && acts2.fixes.contains { $0.id == "byhand" }
+
         // the free build again: no unit, so the same pass adds nothing
         Units.start([])
         let after = Watcher.blank()
@@ -161,6 +180,8 @@ extension Fixture {
             ("units-option-acts", acts, "carried out \(acted); line shown \(lineShown); another unit's line left out \(otherLeftOut); unknown unit refused \(unknownRefused)"),
             ("units-step-ends", kept && ended, "kept before its time \(kept); ended after it \(ended)"),
             ("units-sampled", sampled, "handed over: \(handed.map { "\($0.pid) at \($0.cores)" }.joined(separator: ", "))"),
+            ("units-option-in-nerdy-stuff", nerdyListed, "before \(nerdyOwn.count) lines, after \(nerdyNow.count)"),
+            ("units-option-replaces-steps", replacing, "took its place: \(took.fixes.map(\.id)); caution beside a recommendation: \(risky.fixes.map(\.id)); caution alone: \(beside.fixes.map(\.id)); an option that acts: \(acts2.fixes.map(\.id))"),
             ("busy-by-graphics-chip", chipBusy, "drawing: \(drawing?.gpu ?? -1) of the chip, busy \(drawing?.busySince != nil); left the chip: \(left?.gpu ?? -1), busy \(left?.busySince != nil)"),
             ("units-line-undo", released, "undone and gone \(released)"),
         ]

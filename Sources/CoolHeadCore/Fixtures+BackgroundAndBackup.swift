@@ -8,6 +8,9 @@ extension Fixture {
     public static let updaterAgent = BackgroundAgents.Agent(label: "com.google.GoogleUpdater.wake", plist: "/Users/x/Library/LaunchAgents/com.google.GoogleUpdater.wake.plist",
                                                             program: updaterPath, owner: "GoogleUpdater")
 
+    /// A build's folder Time Machine keeps copying, for the example card.
+    static let buildFeed = BackupFeed(who: "xcodebuild", path: NSHomeDirectory() + "/Library/Developer/Xcode/DerivedData")
+
     static func backgroundAndBackupChecks(_ now: Date) -> [(String, Bool, String)] {
         var review: [(String, Bool, String)] = []
         let fm = FileManager.default
@@ -35,17 +38,35 @@ extension Fixture {
             && BackgroundAgents.owner(of: ["/opt/apple/thing"], in: [dir]) == nil && BackgroundAgents.owner(of: ["/bin/sh"], in: [dir]) == nil
         review.append(("agent-found-by-program", a1, "found \(found), updater's owner \(owner?.owner ?? "none"), via its parent \(viaParent?.label ?? "none")"))
 
-        // the option: offered on a busy helper's card, with Caution (what it does for its app isn't known), never the
-        // recommendation, and never for a process that isn't yours or a card that's quiet
+        // the options: on a busy helper's card, Stop it now (Caution) and the steps to turn it off, neither the
+        // recommendation; a unit is told which helper only where the steps are shown; and never for a process that isn't yours or a card that's quiet
         let helper = Evidence.sample(name: "GoogleUpdater", path: updater, start: now.addingTimeInterval(-3600), cores: 1.2)
         let busy = Card.make(helper, now: now, busySince: now.addingTimeInterval(-1800), agent: owner)
         let notMine = catalogueProcess("GoogleUpdater", updater, mine: false, start: now.addingTimeInterval(-3600), cores: 1.2)
         let theirs = Card.make(notMine, now: now, busySince: now.addingTimeInterval(-1800), agent: owner)
         let quiet = Card.make(Evidence.sample(name: "GoogleUpdater", path: updater, start: now.addingTimeInterval(-3600), cores: 0.05), now: now, agent: owner)
         let opt = busy.fixes.first { $0.id == "agent" }
-        let a2 = opt?.title == "Stop it starting by itself" && opt?.caution == true && opt?.interrupts == true && opt?.recommended == false
-            && opt?.doer == .coolHead && opt?.consequence.contains("Whatever it does for GoogleUpdater") == true && busy.hasAction
-            && !theirs.fixes.contains { $0.id == "agent" } && quiet.fixes.isEmpty
+        let stop = busy.fixes.filter { $0.kind == .stop }
+        var steps: [String] = []
+        if case .guide(let s)? = opt?.kind { steps = s }
+        func carried(_ c: Card) -> LiveCard { Watcher.busyCard(helper, pid: 1, card: c, helper: owner, buildFolder: nil, busySince: now, now: now, alsoBusy: [], log: []) }
+        let a2 = opt?.title == "Turn it off in Login Items" && opt?.doer == .you && opt?.recommended == false && steps.count == 2 && steps[1].contains("GoogleUpdater")
+            && opt?.impact == "Fixes the cause" && opt?.consequence.contains("Whatever it does for GoogleUpdater") == true && busy.hasAction
+            && stop.map(\.title) == ["Stop it now"] && stop[0].caution && !stop[0].recommended
+            && !theirs.fixes.contains { $0.id == "agent" || $0.kind == .stop } && quiet.fixes.isEmpty
+            && carried(busy).helper == owner && carried(theirs).helper == nil
+        // a helper whose card has Stop it already keeps that one, and gets no second
+        let job = all(now).map { Card.make($0.evidence, now: now, busySince: now.addingTimeInterval(-$0.busyFor), agent: owner) }
+            .filter { c in c.fixes.contains { $0.id == "agent" } && c.fixes.contains { $0.title == "Stop it" } }
+        // one of macOS's own programs that the helper started: the steps, but nothing to stop it with
+        let tool = Card.make(Evidence.sample(name: "rsync", path: "/usr/bin/rsync", start: now.addingTimeInterval(-3600), cores: 1.2), now: now,
+                             busySince: now.addingTimeInterval(-1800), agent: owner)
+        review.append(("agent-no-stop-for-macos", tool.fixes.contains { $0.id == "agent" } && !tool.fixes.contains { $0.kind == .stop }, "options \(tool.fixes.map(\.id))"))
+        // stopping a helper helps and no more, and the recommendation says what sets it apart from the steps, which stop it too
+        let stops = (job + [busy]).flatMap(\.fixes).filter { $0.kind == .stop }
+        review.append(("agent-cues", !stops.isEmpty && stops.allSatisfy { $0.impact == "Helps" && $0.own.contains("macOS") }
+                       && busy.why == "Cool Head recommends this because it helps without closing anything.", "\(stops.count) stops; \(busy.why ?? "no line")"))
+        review.append(("agent-one-stop", !job.isEmpty && job.allSatisfy { c in c.fixes.filter { $0.kind == .stop }.count == 1 }, "\(job.count) cards with Stop it: one each"))
         review.append(("agent-option", a2, "options \(busy.fixes.map(\.id)); recommended \(busy.recommended?.id ?? "none"); \(opt?.consequence ?? "no option")"))
 
         // and really, in this login session, on a helper of the test's own (one fixed label, so the record launchd keeps
@@ -101,13 +122,18 @@ extension Fixture {
             && skipped?.path == "/Users/x/Code/App/.build" && BackupExclusions.find(writers: [writers[0]], home: home, excluded: { _ in false }) == nil
         review.append(("backup-build-folder", b1 && b2, "folders \(b1); picked \(picked?.path ?? "none") by \(picked?.who ?? "none"); with that excluded, \(skipped?.path ?? "none")"))
 
-        // the option, on Time Machine's card: recommended, not Caution (known and undoable), saying why
+        // the steps, on Time Machine's card: recommended, with the folder's path to copy, saying why; the card still counts
+        // as a cause of heat, and a unit is told the folder only where the steps are shown
         let backupd = catalogueProcess("backupd", "/System/Library/CoreServices/backupd.bundle/Contents/Resources/backupd", mine: false,
                                        start: now.addingTimeInterval(-5 * 3600), cores: 1.5)
         let tm = Card.make(backupd, now: now, busySince: now.addingTimeInterval(-5 * 3600), backupFeed: picked)
         let tmPlain = Card.make(backupd, now: now, busySince: now.addingTimeInterval(-5 * 3600))
         let rec = tm.recommended
-        let b3 = rec?.title == "Keep DerivedData out of Time Machine" && rec?.caution == false && rec?.doer == .coolHead
+        func usual(_ f: BackupFeed?) -> Card { Card.make(backupd, now: now, busySince: now.addingTimeInterval(-50 * 60), backupFeed: f) }
+        func folder(_ c: Card) -> BackupFeed? { var l = LiveCard(id: "x", pid: nil, card: c, details: []); l.carry(helper: nil, buildFolder: picked); return l.buildFolder }
+        let b3 = rec?.title == "Keep DerivedData out of Time Machine" && rec?.caution == false && rec?.doer == .you
+            && rec?.commands == [2: "/Users/x/Library/Developer/Xcode/DerivedData"] && rec?.copiesPaths == true && usual(picked).hasAction && !usual(nil).hasAction
+            && folder(tm) == picked && folder(tmPlain) == nil
             && tm.explanation.contains("It probably backs up DerivedData in Xcode, which xcodebuild keeps rewriting")
             && !tmPlain.fixes.contains { $0.id == "backup" } && !tmPlain.explanation.contains("may be backing up")
         review.append(("backup-option", b3, "\(tm.headline) \(tm.explanation) Recommended: \(rec?.title ?? "none")"))
@@ -116,24 +142,32 @@ extension Fixture {
             String(decoding: Hardware.run("/usr/bin/tmutil", ["isexcluded", p]) ?? Data(), as: UTF8.self)
         }
         // and really, on a folder of the test's own, in Cool Head's own Application Support folder (a temporary folder
-        // won't do: Time Machine always skips those): backed up to start with; left out, and Time Machine's own tmutil
-        // agrees; a file inside counts as left out; backed up again, and tmutil agrees
+        // won't do: Time Machine always skips those): backed up to start with; left out by tmutil and listed as one an earlier
+        // version left out would be; a file inside counts as left out; backed up again, and tmutil agrees
         let own = NSHomeDirectory() + "/Library/Application Support/Cool Head/selftest-\(getpid())"
         let folder = own + "/build"
         try? fm.createDirectory(atPath: folder + "/Release", withIntermediateDirectories: true)
         defer { try? fm.removeItem(atPath: own) }
         let before = !BackupExclusions.isExcluded(folder) && tmutil(folder).contains("[Included]")
         let bmarker = "selftestBackup-\(getpid())"
-        let out = BackupExclusions.exclude(folder, marker: bmarker)
+        _ = Hardware.run("/usr/bin/tmutil", ["addexclusion", folder])
+        BackupExclusions.record(folder, on: true, marker: bmarker)
         let outState = (BackupExclusions.isExcluded(folder), BackupExclusions.isExcluded(folder + "/Release"), tmutil(folder).contains("[Excluded]"))
         let listedB = BackupExclusions.excludedByCoolHead(marker: bmarker) == [folder]
+        // once a unit's option is pressed, what it left out is listed at once, from the app's own list (put back as it was)
+        let w = Watcher.blank(), mine = UserDefaults.standard.stringArray(forKey: BackupExclusions.marker)
+        BackupExclusions.record(folder, on: true)
+        _ = w.performUnit(UnitOption(unit: "not-here", action: "x", symbol: "xmark"), on: LiveCard(id: "x", pid: nil, card: tm, details: []), until: nil)
+        let shownAtOnce = w.backupExcluded.contains(folder)
+        UserDefaults.standard.set(mine, forKey: BackupExclusions.marker)
+        review.append(("backup-listed-at-once", shownAtOnce, "listed after a unit's option \(shownAtOnce)"))
         let back = BackupExclusions.include(folder, marker: bmarker)
         let backState = (BackupExclusions.isExcluded(folder), tmutil(folder).contains("[Included]"))
         let unlistedB = UserDefaults.standard.stringArray(forKey: bmarker) == nil
         UserDefaults.standard.removeObject(forKey: bmarker)
-        let b4 = before && out && outState == (true, true, true) && listedB && back && backState == (false, true) && unlistedB
-        review.append(("backup-really-excludes", b4,
-                       "backed up to start with \(before); left out \(out) (it \(outState.0), inside \(outState.1), tmutil \(outState.2)), listed \(listedB); back \(back) (left out \(backState.0), tmutil included \(backState.1)), unlisted \(unlistedB)"))
+        let b4 = before && outState == (true, true, true) && listedB && back && backState == (false, true) && unlistedB
+        review.append(("backup-really-undone", b4,
+                       "backed up to start with \(before); left out (it \(outState.0), inside \(outState.1), tmutil \(outState.2)), listed \(listedB); back \(back) (left out \(backState.0), tmutil included \(backState.1)), unlisted \(unlistedB)"))
         return review
     }
 

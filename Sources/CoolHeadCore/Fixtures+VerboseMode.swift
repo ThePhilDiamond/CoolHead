@@ -15,7 +15,7 @@ extension Fixture {
         // makes them
         for (id, c) in nerdyLiveSamples(now) where c.nerdy == nil { bad.append("\(id): no key readings (its Nerdy stuff is not set from its slots)") }
         for f in Fixture.all(now) {
-            let lc = Watcher.busyCard(f.evidence, pid: f.evidence.pid, card: Card.make(f.evidence, now: now), busySince: now.addingTimeInterval(-f.busyFor),
+            let lc = Watcher.busyCard(f.evidence, pid: f.evidence.pid, card: Card.make(f.evidence, now: now), helper: nil, buildFolder: nil, busySince: now.addingTimeInterval(-f.busyFor),
                                       now: now, alsoBusy: [], log: [])
             if lc.nerdy == nil || lc.details.isEmpty { bad.append("\(f.id): the watcher's busy card has no key readings") }
             // CPU by its figure alone, not how it was averaged

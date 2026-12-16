@@ -289,7 +289,7 @@ extension Fixture {
                                   progress: Progress(file: "/tmp/build.log", line: "100/26512 passages", done: 100, total: 26512, unit: "passages",
                                                      minutesLeft: 3 * 24 * 60, lineTime: now))
         let farCard = Card.make(far, now: now, busySince: now.addingTimeInterval(-7200)), farHead = farCard.headline
-        let farDetails = Watcher.busyCard(far, pid: far.pid, card: farCard, busySince: now.addingTimeInterval(-7200), now: now, alsoBusy: [], log: []).details
+        let farDetails = Watcher.busyCard(far, pid: far.pid, card: farCard, helper: nil, buildFolder: nil, busySince: now.addingTimeInterval(-7200), now: now, alsoBusy: [], log: []).details
         if !farHead.hasSuffix(" It finishes on \(Fmt.day(finish)).") || !farDetails.contains(where: { $0.hasPrefix("Finishes: about \(Fmt.time(finish)) (") }) {
             verdicts.append("a forecast 3 days off: \(farHead) with Nerdy stuff \(farDetails.filter { $0.hasPrefix("Finishes") })")
         }

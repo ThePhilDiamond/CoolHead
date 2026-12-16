@@ -230,7 +230,7 @@ extension Fixture {
         } else { notes.append("ad hoc not checked outside a build folder") }
         // the watcher's way: this process's own evidence, its origin read, and the busy card made from both
         if let me = Evidence.gather(pid: getpid(), measured: (1, 0), readFiles: false) {
-            let lc = Watcher.busyCard(me, pid: getpid(), card: Card.make(me, now: now), busySince: now.addingTimeInterval(-120), now: now,
+            let lc = Watcher.busyCard(me, pid: getpid(), card: Card.make(me, now: now), helper: nil, buildFolder: nil, busySince: now.addingTimeInterval(-120), now: now,
                                       alsoBusy: [], log: [], origin: Origins.read(me))
             if !lc.details.contains(where: { $0.hasPrefix("Developer: ") }) { bad.append("the busy card of this process has no developer") }
         } else { notes.append("this process could not be gathered") }

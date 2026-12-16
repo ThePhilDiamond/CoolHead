@@ -18,7 +18,7 @@ enum CatalogueCard: ProcessCard {
         let usual = overrun(s, k, updated: updated)
         if let feed = k.id == "time-machine" && s.active ? s.backupFeed : nil {
             c.diagnosis = Diagnosis(saw: "Time Machine keeps copying \(feed.name), the build folder \(feed.who) writes, which changes every time it builds")
-            c.optionFacts["backup"] = OptionFacts(helps: "stops Time Machine copying \(feed.name) again and again", undo: .anyTime,
+            c.optionFacts["backup"] = OptionFacts(helps: "stops Time Machine copying \(feed.name) again and again",
                                                   stakes: .protected("it's build output, which a build makes again"))
         } else if let usual {
             // work that goes on while something uses it has no usual length, only a usual stretch (Pattern.stretch)
@@ -91,7 +91,7 @@ enum CatalogueCard: ProcessCard {
         }
             ?? updated.map { ["You updated to macOS \($0.version) \(BackgroundWork.ago($0.date, now: s.now)).", "Work like this usually continues for hours or days after an update."] }
             ?? [k.usually + (k.endsOnItsOwn ? " It stops on its own." : "")]
-        var fixes: [Fix] = feed.map { [$0.fix(recommended: true)] } ?? []
+        var fixes: [Fix] = feed.map { [$0.steps(recommended: true)] } ?? []
         // a backup running now can be skipped from Time Machine's own menu, before waiting it out
         let skip: [Fix] = k.id == "time-machine" && s.active ? [skipBackup] : []
         if long {
