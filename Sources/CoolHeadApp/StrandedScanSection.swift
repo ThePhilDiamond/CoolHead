@@ -11,6 +11,8 @@ struct StrandedScanSection: View {
     @State private var checkedAt: Date?
     @State private var checking: Bool = false
     @State private var failed: [pid_t: String] = [:]
+    /// The last program in the list was stopped here, so "none found" would misstate what the check read.
+    @State private var emptiedByStop: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -24,14 +26,15 @@ struct StrandedScanSection: View {
     }
 
     private var headline: String {
-        found?.isEmpty == true ? StrandedScan.none : "Check for stranded programs"
+        if found?.isEmpty == true { return emptiedByStop ? "No stranded programs left" : StrandedScan.none }
+        return "Check for stranded programs"
     }
 
     private var caption: String {
         if checking { return "Checking. This takes a few seconds." }
         guard let at = checkedAt else { return StrandedScan.before }
         let clock: String = "Checked at \(Self.clock.string(from: at))."
-        return found?.isEmpty == true ? clock + " " + StrandedScan.noneDetail : clock
+        return found?.isEmpty == true && !emptiedByStop ? clock + " " + StrandedScan.noneDetail : clock
     }
 
     private var buttonTitle: String { found == nil ? "Check" : "Check again" }
@@ -57,8 +60,8 @@ struct StrandedScanSection: View {
                 Image(systemName: "clock.badge.exclamationmark").frame(width: 18).accessibilityHidden(true)
                 Text(StrandedScan.title(f)).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Button("Stop it") { stop(f) }.controlSize(.small).panelButton().fixedSize()
-                    .accessibilityLabel("Stop it, \(f.name)")
+                Button("Stop it") { stop(f) }.controlSize(.small).panelButton().fixedSize().disabled(checking)
+                    .accessibilityLabel("Stop it, \(f.label)")
             }
             Text(StrandedScan.detail(f)).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, 26)
@@ -80,14 +83,15 @@ struct StrandedScanSection: View {
     /// The look reads each program for a moment, so it runs off the main thread.
     private func check() {
         failed = [:]
+        emptiedByStop = false
         checking = true
         let watcher = watcher
-        Task {
+        Task { @MainActor in
             let list: [StrandedScan.Found] = await Task.detached(priority: .utility) { watcher.strandedPrograms() }.value
             found = list
             checkedAt = Date()
             checking = false
-            let names: String = list.map(\.name).joined(separator: ", ")
+            let names: String = list.map(\.label).joined(separator: ", ")
             let count: String = "\(list.count) \(list.count == 1 ? "program looks" : "programs look") left running: " + names
             say(list.isEmpty ? StrandedScan.none : count)
         }
@@ -97,13 +101,15 @@ struct StrandedScanSection: View {
         switch watcher.stopStranded(f) {
         case .failed(let why):
             failed[f.pid] = "That did not work: \(why)."
-            say("That did not work for \(f.name): \(why).")
+            say("That did not work for \(f.label): \(why).")
         case .gone:
             found?.removeAll { $0.pid == f.pid }       // it had ended, or another program has its number
-            say("\(f.name) had already ended, so nothing changed.")
+            emptiedByStop = found?.isEmpty == true
+            say("\(f.label) had already ended, so nothing changed.")
         case .done:
             found?.removeAll { $0.pid == f.pid }
-            say("Stopped \(f.name).")
+            emptiedByStop = found?.isEmpty == true
+            say("Stopped \(f.label).")
         }
     }
 }

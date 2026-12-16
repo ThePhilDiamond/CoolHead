@@ -25,13 +25,22 @@ extension Fixture {
             102: program("quiet", age: 1.5 * 86400),
             103: program("fresh", age: 3600),                                  // an hour old and idle: not listed
             104: program("heavy", age: 2 * 86400, memory: 1_200_000_000, writing: ["/tmp/out.bin"]),
+            105: program("node", age: 2.5 * 86400),
         ]
-        let found = StrandedScan.find(pids: Array(table.keys), me: -1, uid: getuid(), now: now, owner: { _ in (uid: getuid(), ppid: 1) }, gather: { table[$0] })
-        add("lists-oldest-first", found.map(\.name) == ["busy", "heavy", "quiet"], "\(found.map(\.name))")
-        add("skips-another-users", StrandedScan.find(pids: [101], me: -1, uid: getuid(), now: now, owner: { _ in (uid: getuid() &+ 1, ppid: 1) }, gather: { table[$0] }).isEmpty, "uid differs")
-        add("skips-a-program-with-a-parent", StrandedScan.find(pids: [101], me: -1, uid: getuid(), now: now, owner: { _ in (uid: getuid(), ppid: 5) }, gather: { table[$0] }).isEmpty, "not an orphan")
-        add("skips-itself", StrandedScan.find(pids: [101], me: 101, uid: getuid(), now: now, owner: { _ in (uid: getuid(), ppid: 1) }, gather: { table[$0] }).isEmpty, "me")
+        let found = StrandedScan.find(pids: Array(table.keys), me: -1, uid: getuid(), now: now, owner: { _ in (uid: getuid(), ppid: 1) }, gather: { p, _ in table[p] })
+        add("lists-oldest-first", found.map(\.name) == ["busy", "node", "heavy", "quiet"], "\(found.map(\.name))")
+        add("skips-another-users", StrandedScan.find(pids: [101], me: -1, uid: getuid(), now: now, owner: { _ in (uid: getuid() &+ 1, ppid: 1) }, gather: { p, _ in table[p] }).isEmpty, "uid differs")
+        add("skips-a-program-with-a-parent", StrandedScan.find(pids: [101], me: -1, uid: getuid(), now: now, owner: { _ in (uid: getuid(), ppid: 5) }, gather: { p, _ in table[p] }).isEmpty, "not an orphan")
+        add("skips-itself", StrandedScan.find(pids: [101], me: 101, uid: getuid(), now: now, owner: { _ in (uid: getuid(), ppid: 1) }, gather: { p, _ in table[p] }).isEmpty, "me")
 
+        // three programs named node differ by their script, so the line says the script
+        let nodeLine = found.first { $0.name == "node" }
+        add("label-is-the-script", nodeLine?.label == "x.js" && nodeLine.map(StrandedScan.title) == "x.js looks left running" && found.first { $0.name == "quiet" }?.label == "quiet", "\(nodeLine?.label ?? "none")")
+        // files are opened only for a program that passed a first look without them
+        let lock = NSLock(); var reads: [pid_t] = [], looks: [pid_t] = []
+        _ = StrandedScan.find(pids: Array(table.keys), me: -1, uid: getuid(), now: now, owner: { _ in (uid: getuid(), ppid: 1) },
+                              gather: { p, files in lock.lock(); if files { reads.append(p) } else { looks.append(p) }; lock.unlock(); return table[p] })
+        add("opens-files-only-for-suspects", Set(looks) == Set(table.keys) && Set(reads) == [101, 102, 104, 105] && reads.count == 4, "looked \(looks.sorted()), read \(reads.sorted())")
         // each line's words, by what it costs
         func line(_ n: String) -> String { found.first { $0.name == n }.map(StrandedScan.words) ?? "" }
         add("words-cpu", line("busy") == "busy looks left running. Started by a window or script that is now closed, about 4 days ago. It uses about 85% of one core. Stop it ends it now.", line("busy"))
@@ -50,13 +59,13 @@ extension Fixture {
         }
         let script = dir + "coolhead-test-stranded-scan-\(id).sh"
         defer { try? FileManager.default.removeItem(atPath: script) }
-        let wrote = (try? "sleep 120\n".write(toFile: script, atomically: true, encoding: .utf8)) != nil
+        let wrote = (try? "exec sleep 120\n".write(toFile: script, atomically: true, encoding: .utf8)) != nil
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = [script]
         let started = wrote && Fixture.start(p)
         defer { if started { _ = Fixture.end(p) } }
-        let pid = p.processIdentifier
+        let pid: pid_t = started ? p.processIdentifier : 0
         let start = started ? (Proc.bsd(pid)?.start.timeIntervalSince1970 ?? 0) : 0
-        func target(_ s: Double) -> StrandedScan.Found { StrandedScan.Found(pid: pid, start: s, name: "coolhead-test-stranded-scan", verdict: Stranded.Verdict(cost: .quiet, inScratch: true, age: 90_000), writing: false) }
+        func target(_ s: Double) -> StrandedScan.Found { StrandedScan.Found(pid: pid, start: s, name: "coolhead-test-stranded-scan", label: "coolhead-test-stranded-scan", verdict: Stranded.Verdict(cost: .quiet, inScratch: true, age: 90_000), writing: false) }
         func alive() -> Bool { p.isRunning }
         func kind(_ o: Watcher.Outcome) -> String { switch o { case .done: return "done"; case .gone: return "gone"; case .failed: return "failed" } }
         let w = Watcher()
@@ -68,6 +77,23 @@ extension Fixture {
         let refused = w.stopStranded(target(start))
         add("stop-refuses-a-protected-program", started && kind(refused) == "failed" && alive(), "\(kind(refused))")
         w.protects = { _ in nil }
+        // a program that ignores the request is not reported as stopped
+        let stubborn = dir + "coolhead-test-stranded-scan-ignore-\(id).sh"
+        defer { try? FileManager.default.removeItem(atPath: stubborn) }
+        let wroteStubborn = (try? "trap '' TERM\nwhile :; do sleep 1; done\n".write(toFile: stubborn, atomically: true, encoding: .utf8)) != nil
+        let q = Process(); q.executableURL = URL(fileURLWithPath: "/bin/sh"); q.arguments = [stubborn]
+        let qStarted = wroteStubborn && Fixture.start(q)
+        defer { if qStarted { kill(q.processIdentifier, SIGKILL); _ = Fixture.end(q) } }
+        if qStarted {
+            usleep(300_000)
+            let qStart = Proc.bsd(q.processIdentifier)?.start.timeIntervalSince1970 ?? 0
+            let qf = StrandedScan.Found(pid: q.processIdentifier, start: qStart, name: "coolhead-test-stranded-scan-ignore", label: "coolhead-test-stranded-scan-ignore",
+                                        verdict: Stranded.Verdict(cost: .quiet, inScratch: true, age: 90_000), writing: false)
+            let r = w.stopStranded(qf)
+            add("stop-does-not-claim-what-did-not-happen", kind(r) == "failed" && q.isRunning, "\(kind(r)), running \(q.isRunning)")
+        } else {
+            add("stop-does-not-claim-what-did-not-happen", false, "could not start the test program")
+        }
         let stopped = w.stopStranded(target(start))
         var gone = false
         let deadline = Date().addingTimeInterval(5)

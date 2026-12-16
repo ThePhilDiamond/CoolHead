@@ -2031,6 +2031,13 @@ public final class Watcher {
         if let why = protects(f.pid) { return .failed(why.why) }
         guard kill(f.pid, SIGTERM) == 0 else { return .failed(String(cString: strerror(errno))) }
         if Proc.bsd(f.pid)?.stopped == true { kill(f.pid, SIGCONT) }
+        // "Stopped" only once it has gone: a program may ignore the request or take time to close down
+        let deadline = Date().addingTimeInterval(2)
+        while ToolsCooler.same(f.pid, f.start) && Date() < deadline { usleep(50_000) }
+        guard !ToolsCooler.same(f.pid, f.start) else {
+            log("Stop pressed for \(f.name) from the stranded programs list: it was asked to stop, and is still running")
+            return .failed("it is still running; it may be closing down, or it ignores the request")
+        }
         log("Stopped \(f.name) from the stranded programs list: it looked left running")
         return .done("Stopped \(f.name).")
     }
