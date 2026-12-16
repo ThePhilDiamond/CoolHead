@@ -1,0 +1,17 @@
+@_spi(CoolHeadEditions) import CoolHeadCore
+import SwiftUI
+
+/// A unit (see EditionUnit) that also adds a section to the This Mac page, after Memory this week. It is here rather than
+/// in EditionUnit because a section is a view, and CoolHeadCore has none.
+@_spi(CoolHeadEditions) public protocol ThisMacUnit: EditionUnit {
+    /// The section, with its own divider under it, so one with nothing to show leaves no gap. `sample`: the page is being
+    /// drawn for a screenshot, so the section shows made-up content and never reads this Mac.
+    @MainActor func thisMacSection(sample: Bool) -> AnyView
+}
+
+/// The units' sections on the This Mac page, in the order the units started: nothing in the free build, which has none.
+@MainActor struct ThisMacSections: View {
+    var body: some View {
+        ForEach(Units.all.compactMap { $0 as? any ThisMacUnit }, id: \.id) { $0.thisMacSection(sample: PanelView.sampleSnapshot) }
+    }
+}

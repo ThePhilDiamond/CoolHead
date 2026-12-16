@@ -1,7 +1,7 @@
 import Foundation
 
 /// What one program used, hour by hour: one small record, in memory only, that every rule about a program's past reads
-/// (memory growth today; earlier bursts of CPU later), so Cool Head keeps one history of a program, not one per rule.
+/// (memory growth today), so Cool Head keeps one history of a program, not one per rule.
 ///
 /// A reading is a number noted for a program and a metric. Readings are folded into buckets as they arrive, so a
 /// reading every 10 seconds costs no more than one every hour: a bucket keeps its mean and its peak, so a burst that

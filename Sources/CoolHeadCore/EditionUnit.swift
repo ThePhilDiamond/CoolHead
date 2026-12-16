@@ -8,8 +8,8 @@ import Foundation
 /// never loads code from outside its own signed bundle, and nothing here is part of Cool Head's documented interface
 /// (`@_spi(CoolHeadEditions)`): it is for Cool Head's own editions.
 ///
-/// Every call is made on the main thread: options as the watcher publishes its cards, the step and the lines as it
-/// publishes each pass, and carrying out an option or a line's undo when the person presses it. So none may block:
+/// Every call but `sampled` is made on the main thread: options as the watcher publishes its cards, the step and the lines
+/// as it publishes each pass, and carrying out an option or a line's undo when the person presses it. So none may block:
 /// options, the step, and the lines are asked for every card on every pass, and must answer from what the unit already
 /// knows; anything slow (tmutil, launchctl) goes on a queue of its own, with the result read on a later pass.
 ///
@@ -27,6 +27,10 @@ import Foundation
     func perform(_ option: UnitOption, on card: LiveCard, until: Date?) -> Watcher.Outcome
     /// A step on each watcher pass: ending what has reached its time, checking what it holds is still held.
     func step(now: Date)
+    /// One process's CPU, handed over on every sample the watcher takes, for a unit that keeps a record of its own. Called
+    /// on the watcher's own queue, never the main thread, once for each process: so it must be quick, and what it writes
+    /// needs a lock if the main thread reads it. It must never call back into the watcher, whose queue it is on.
+    func sampled(_ reading: ProcessReading, now: Date)
     /// What it is holding back now, as lines in Managed by Cool Head, each with its undo; asked on each pass after
     /// `step`, and again after one of its options or undos.
     func managed(now: Date) -> [ManagedLine]
@@ -40,8 +44,24 @@ import Foundation
         .failed("this option is not available in this version of Cool Head")
     }
     public func step(now: Date) {}
+    public func sampled(_ reading: ProcessReading, now: Date) {}
     public func managed(now: Date) -> [ManagedLine] { [] }
     public func release(_ line: ManagedLine) -> Watcher.Outcome { .failed("this is not available in this version of Cool Head") }
+}
+
+/// One process's CPU on one of the watcher's samples, as `EditionUnit.sampled` is handed it.
+public struct ProcessReading: Equatable, Sendable {
+    public let pid: pid_t
+    /// CPU in cores (0.5 is half of one core), smoothed over two samples.
+    public let cores: Double
+    /// Since when it has been busy (half a core, or half the graphics chip); nil when it isn't.
+    public let busySince: Date?
+    /// Cool Head's own process.
+    public let isCoolHead: Bool
+
+    public init(pid: pid_t, cores: Double, busySince: Date?, isCoolHead: Bool) {
+        self.pid = pid; self.cores = cores; self.busySince = busySince; self.isCoolHead = isCoolHead
+    }
 }
 
 /// An option a unit adds to a card: which unit carries it out, what it asks for, and what the panel needs to show and
@@ -121,7 +141,8 @@ public struct ManagedLine: Equatable, Identifiable {
 }
 
 /// The units the app started with: none in the free build. Set once by the launcher, before the app starts, and by the
-/// selftest, which puts none back in the same check; read on the main thread by the watcher and the panel.
+/// selftest, which puts none back in the same check; read on the main thread by the watcher and the panel, and on the
+/// watcher's queue for `sampled`. Nothing sets it while the watcher runs, so the two never meet.
 public enum Units {
     nonisolated(unsafe) private static var started: [any EditionUnit] = []
 
@@ -159,6 +180,11 @@ public enum Units {
     static func pass(now: Date) -> [ManagedLine] {
         for u in started { u.step(now: now) }
         return lines(now: now)
+    }
+
+    /// Hands one process's reading to each unit; nothing at all when there is none.
+    static func sampled(_ reading: ProcessReading, now: Date) {
+        for u in started { u.sampled(reading, now: now) }
     }
 
     /// What the units hold now, each line under the unit that made it.
