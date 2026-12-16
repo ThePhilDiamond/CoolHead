@@ -12,6 +12,7 @@ extension Fixture {
         let onCards: Set<String>
         var performed: [(action: String, until: Date?)] = []
         var steps = 0
+        var readings: [ProcessReading] = []
         var holds: [String: Date?] = [:]
         init(_ id: String, onCards: Set<String>) { self.id = id; self.onCards = onCards }
 
@@ -35,6 +36,7 @@ extension Fixture {
             steps += 1
             holds = holds.filter { ($0.value ?? .distantFuture) > now }
         }
+        func sampled(_ reading: ProcessReading, now: Date) { readings.append(reading) }
         func managed(now: Date) -> [ManagedLine] {
             func line(_ unit: String, _ key: String, _ ends: Date?) -> ManagedLine {
                 ManagedLine(unit: unit, key: key, line: "Test is paused", detail: "It carries on by itself.", ends: ends, icon: "pause.circle",
@@ -125,6 +127,27 @@ extension Fixture {
             if let line = w.unitLines.first, case .done = w.releaseUnit(line), w.unitLines.isEmpty, case .gone = w.releaseUnit(line) { released = true }
         }
 
+        // a sample: each unit is handed every process once, with its CPU, since when it is busy, and which is Cool Head
+        let sampler = Watcher.blank()
+        let since = now.addingTimeInterval(-60)
+        sampler.tracks[501] = Watcher.Track(cpu: 0, written: 0, cores: 0.9, busySince: since)     // busy already
+        sampler.tracks[502] = Watcher.Track(cpu: 0, written: 0, cores: 0.6)                       // busy from this sample
+        sampler.tracks[503] = Watcher.Track(cpu: 0, written: 0, cores: 0.1, busySince: since)     // quiet again
+        sampler.settleTracks(gpuTimes: [:], dt: 2, me: 502, now: now)
+        let handed = a.readings.sorted { $0.pid < $1.pid }
+        let expected = [ProcessReading(pid: 501, cores: 0.9, busySince: since, isCoolHead: false),
+                        ProcessReading(pid: 502, cores: 0.6, busySince: now, isCoolHead: true),
+                        ProcessReading(pid: 503, cores: 0.1, busySince: nil, isCoolHead: false)]
+        let sampled = handed == expected && b.readings.count == 3 && twin.readings.isEmpty
+        // the graphics chip alone makes a program busy (all of it, for this one); one that left the chip starts again from none
+        let chip = Watcher.blank()
+        chip.tracks[601] = Watcher.Track(cpu: 0, written: 0, gpuTime: 0)
+        chip.tracks[602] = Watcher.Track(cpu: 0, written: 0, busySince: since, gpuTime: 5, gpu: 1)
+        chip.settleTracks(gpuTimes: [601: 2_000_000_000], dt: 2, me: 1, now: now)
+        let drawing = chip.tracks[601], left = chip.tracks[602]
+        let chipBusy = (drawing?.gpu ?? 0) > 0.9 && drawing?.busySince == now && drawing?.gpuTime == 2_000_000_000
+            && left?.gpu == 0 && left?.gpuTime == nil && left?.busySince == nil
+
         // the free build again: no unit, so the same pass adds nothing
         Units.start([])
         let after = Watcher.blank()
@@ -137,6 +160,8 @@ extension Fixture {
             ("units-option-joins", joins, "added \(added?.id ?? "none"), \(unitOptions) unit option(s); recommended \(c1?.card.recommended?.id ?? "none"), with none of its own \(c3?.card.recommended?.id ?? "none"); other card unchanged \(keys(c2) == keys(cards[1]))"),
             ("units-option-acts", acts, "carried out \(acted); line shown \(lineShown); another unit's line left out \(otherLeftOut); unknown unit refused \(unknownRefused)"),
             ("units-step-ends", kept && ended, "kept before its time \(kept); ended after it \(ended)"),
+            ("units-sampled", sampled, "handed over: \(handed.map { "\($0.pid) at \($0.cores)" }.joined(separator: ", "))"),
+            ("busy-by-graphics-chip", chipBusy, "drawing: \(drawing?.gpu ?? -1) of the chip, busy \(drawing?.busySince != nil); left the chip: \(left?.gpu ?? -1), busy \(left?.busySince != nil)"),
             ("units-line-undo", released, "undone and gone \(released)"),
         ]
     }

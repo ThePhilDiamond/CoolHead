@@ -294,7 +294,7 @@ public enum BackgroundWork {
     public static func read(_ e: Evidence, busySince: Date?, asleep: TimeInterval = 0, efficiencyCores: Int, now: Date = Date(), track: Bool) -> Reading {
         var r = Reading()
         r.cool = cool(threads(e.pid), efficiencyCores: efficiencyCores)
-        if e.name == NetworkExtensions.helperName, SlowdownSources.available(.networkExtensionFacts, pro: false) { r.network = NetworkExtensions.read(now: now) }
+        if e.name == NetworkExtensions.helperName { r.network = NetworkExtensions.read(now: now) }
         if let u = lastUpdate(now: now), now.timeIntervalSince(u.date) < afterUpdate { r.update = u }
         if track, let s = busySince { r.stuck = note(e.name, busySince: s, asleep: asleep, now: now) }
         return r

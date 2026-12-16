@@ -566,12 +566,6 @@ public final class Watcher {
     /// Each program of 500 MB or more over the last days, one record for every rule about a program's past (see
     /// ProgramSeries and MemoryGrowth). In memory only.
     @ObservationIgnored let programSeries = ProgramSeries.Store()
-    /// Each program at half a core or more, in a store of its own: a build's many busy programs fill its 64 series, never the
-    /// memory record's (see EarlierBursts).
-    @ObservationIgnored let cpuSeries = ProgramSeries.Store()
-    /// The "Earlier today" list, or nil when this copy is not Pro (see EarlierBursts). Reads macOS's reports (about 400 KB
-    /// each for a memory report) on the caller's thread: call it off the main thread.
-    public func earlierToday(pro: Bool, now: Date = Date()) -> EarlierBursts.List? { EarlierBursts.today(pro: pro, store: cpuSeries, now: now) }
     /// Programs whose memory has kept rising for hours (nothing shows this yet).
     public func growingMemory(now: Date = Date()) -> [(key: ProgramSeries.Key, growth: MemoryGrowth.Growth)] { MemoryGrowth.growing(programSeries, now: now) }
     /// macOS's own busy processes, read at most every 30 seconds each (see BackgroundWork).
@@ -2140,12 +2134,25 @@ public final class Watcher {
         }
     }
 
-    /// The record behind "Earlier today" (see EarlierBursts): a program at half a core or more for 30 seconds is noted, never
-    /// Cool Head or a program it started. `bsd`: the checks give their own, so no real process is needed.
-    func noteBusyCPU(pid: pid_t, cores: Double, busySince: Date?, me: pid_t, now: Date, bsd: (pid_t) -> Proc.BSD? = Proc.bsd) {
-        guard EarlierBursts.tracks(cores: cores, busyFor: busySince.map { now.timeIntervalSince($0) } ?? 0, isCoolHead: pid == me),
-              let b = bsd(pid), b.ppid != me else { return }
-        cpuSeries.note(.init(name: b.name, pid: pid, start: b.start), .cpu, value: cores, now: now)
+    /// The end of each sample, for every process: its share of the graphics chip, whether it is busy, and its reading handed
+    /// to the units (see EditionUnit.sampled; none in the free build).
+    func settleTracks(gpuTimes: [pid_t: UInt64], dt: Double, me: pid_t, now: Date) {
+        // the graphics chip, for every process whoever owns it (macOS's WindowServer draws the screen as another user)
+        for pid in Array(tracks.keys) {
+            guard var tr = tracks[pid] else { continue }
+            if let t = gpuTimes[pid] {
+                if dt > 0, let last = tr.gpuTime {
+                    let g = GPU.share(from: last, to: t, seconds: dt)
+                    tr.gpu = tr.gpu == 0 ? g : 0.5 * tr.gpu + 0.5 * g
+                }
+                tr.gpuTime = t
+            } else { tr.gpuTime = nil; tr.gpu = 0 }
+            // busy: half a core, or half the graphics chip; quiet again under a quarter of both
+            if tr.cores >= 0.5 || tr.gpu >= GPU.busyShare { tr.busySince = tr.busySince ?? now }
+            else if tr.cores < 0.25 && tr.gpu < GPU.quietShare { tr.busySince = nil }
+            tracks[pid] = tr
+            Units.sampled(ProcessReading(pid: pid, cores: tr.cores, busySince: tr.busySince, isCoolHead: pid == me), now: now)
+        }
     }
 
     private func tick() {
@@ -2260,22 +2267,7 @@ public final class Watcher {
             }
         }
         tracks = tracks.filter { seen.contains($0.key) }
-        // the graphics chip, for every process whoever owns it (macOS's WindowServer draws the screen as another user)
-        for pid in Array(tracks.keys) {
-            guard var tr = tracks[pid] else { continue }
-            if let t = gpuTimes[pid] {
-                if dt > 0, let last = tr.gpuTime {
-                    let g = GPU.share(from: last, to: t, seconds: dt)
-                    tr.gpu = tr.gpu == 0 ? g : 0.5 * tr.gpu + 0.5 * g
-                }
-                tr.gpuTime = t
-            } else { tr.gpuTime = nil; tr.gpu = 0 }
-            // busy: half a core, or half the graphics chip; quiet again under a quarter of both
-            if tr.cores >= 0.5 || tr.gpu >= GPU.busyShare { tr.busySince = tr.busySince ?? now }
-            else if tr.cores < 0.25 && tr.gpu < GPU.quietShare { tr.busySince = nil }
-            tracks[pid] = tr
-            noteBusyCPU(pid: pid, cores: tr.cores, busySince: tr.busySince, me: me, now: now)
-        }
+        settleTracks(gpuTimes: gpuTimes, dt: dt, me: me, now: now)
         // Cool Head's own figures, for its watch of itself, at every sample, light or full: what set this stretch aside is
         // known here (its tasks, the first look, a CPU limit it holds); a window open is known on the main thread. The
         // first look is over before any light sample (it is a reason for a full one), so `lookWasOver` holds for those.

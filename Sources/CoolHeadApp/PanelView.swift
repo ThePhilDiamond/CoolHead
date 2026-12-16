@@ -3421,7 +3421,8 @@ enum BarFrost {
 }
 
 /// Text and surface colors chosen for contrast in both light and dark, instead of macOS's paler secondary greys.
-enum Ink {
+/// The two a unit's own section uses are open to Cool Head's editions (see ThisMacUnit).
+@_spi(CoolHeadEditions) public enum Ink {
     /// Main text.
     static let text = Color.primary
     /// Cool Head blue, its own color on every Mac and in its Chrome extension, rather than the Mac's accent color, which
@@ -3429,7 +3430,7 @@ enum Ink {
     /// every computer. Light #1769D1, white text on it 5.3:1 and as text on the panel 4.9:1; dark #4A9EFF, near-black
     /// text on it 7.6:1 and as text 6.1:1. A blue also keeps "do this" apart from the yellow, orange, and red that say
     /// "watch out". See docs/BRAND.md.
-    static let accent = dynamic(0x1769D1, 0x4A9EFF)
+    @_spi(CoolHeadEditions) public static let accent = dynamic(0x1769D1, 0x4A9EFF)
     /// Blue behind text (the recommended option): one deep blue with white text in light and dark,
     /// 7.4:1, the stricter AAA level, where the accent with dimmed text measured 4.0:1 and was harder to read.
     /// Tonal: the other options Cool Head does, a clear light blue (dark blue in dark), not the accent over the gray card,
@@ -3479,7 +3480,7 @@ enum Ink {
     /// in the Mac's own accent color: orange on one Mac, 25 November 2026).
     static let accentNS = dynamicNS(0x1769D1, 0x4A9EFF)
     /// Supporting text: still well above 7:1 contrast on the card in light and dark.
-    static let muted = Color.primary.opacity(0.82)
+    @_spi(CoolHeadEditions) public static let muted = Color.primary.opacity(0.82)
     /// A card: a slightly raised surface with a visible edge.
     static let card = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.19, alpha: 1) : NSColor(white: 0.965, alpha: 1)

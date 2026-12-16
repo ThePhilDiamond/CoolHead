@@ -92,8 +92,8 @@ struct HardwareView: View {
             }
             .help("Cool Head keeps when memory was tight on this Mac for 30 days, only to tell whether memory is what slows it. No app names, and nothing leaves your Mac.")
             Divider()
-            // the programs that were busy earlier today (Pro; shows nothing for a copy that is not)
-            EarlierTodayView()
+            // what a unit adds to this page (see ThisMacUnit); nothing in the free build
+            ThisMacSections()
             // what can't be read from inside macOS, the memory among it, and Apple's own test for it
             HStack(spacing: 8) {
                 Image(systemName: "memorychip")

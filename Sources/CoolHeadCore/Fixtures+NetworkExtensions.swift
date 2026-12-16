@@ -133,14 +133,6 @@ extension Fixture {
         NetworkExtensions.cache.value = (nil, nil)
         review.append(("net-ext-read-only-for-the-helper", helperRead.network == facts && otherRead.network == nil,
                        "helper: \(helperRead.network?.sentence ?? "nil"); other: \(otherRead.network?.sentence ?? "nil")"))
-
-        // the free and Pro line is one set (Phil, 10 December 2026): the explanations are free, the list of past bursts is Pro; a
-        // part moved into the set needs Pro
-        let part = SlowdownSources.Part.networkExtensionFacts, bursts = SlowdownSources.Part.earlierBursts
-        review.append(("net-ext-gate", SlowdownSources.available(part, pro: false) && SlowdownSources.available(part, pro: true)
-                       && !SlowdownSources.available(bursts, pro: false) && SlowdownSources.available(bursts, pro: true)
-                       && !SlowdownSources.available(part, pro: false, proOnly: [part]) && SlowdownSources.available(part, pro: true, proOnly: [part]),
-                       "Pro only: \(SlowdownSources.proOnly)"))
         return review
     }
 }
