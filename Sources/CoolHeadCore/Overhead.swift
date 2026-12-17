@@ -37,8 +37,8 @@ public enum Overhead {
     // MARK: finding Cool Head
 
     /// Where each of Cool Head's programs sits in its app: the app, and the helper Chrome starts for Cool Head for Chrome,
-    /// both of which run on their own. The `coolhead` command in the app runs only when someone types it (the app never
-    /// does), so it is not Cool Head's own load, and a watch run from it would otherwise count itself.
+    /// both of which run on their own. Any other program there, such as a command-line tool, runs only when
+    /// someone types it, so it is not Cool Head's own load.
     static let app = "/Contents/MacOS/Cool Head"
     static let parts = [app, "/Contents/Helpers/coolhead-chrome-host"]
 
