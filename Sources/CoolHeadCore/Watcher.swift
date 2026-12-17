@@ -628,17 +628,17 @@ public final class Watcher {
 
     /// Keeps a job a unit freezes on the list of paused jobs, and takes its card away. The job goes on the saved list before
     /// `freeze` runs, so even if the app ends in between, it is never left frozen: it carries on when Cool Head quits or next
-    /// starts, in any build. `freeze` says whether the job stayed frozen; if not, it comes off the list. False too when the card's
+    /// starts, in any build. `freeze` says whether the job stayed frozen; if not, the list is as it was before. False too when the card's
     /// process is gone, or its start time is unknown, since its number alone could be another program's.
     @_spi(CoolHeadEditions) public func hold(_ c: LiveCard, _ freeze: (pid_t) -> Bool) -> Bool {
         guard let p = c.pid, let start = c.start, sameProcess(c) else { return false }
-        let key = Watcher.key(c)
+        let key = Watcher.key(c), before = pausedJobs
         pausedJobs.removeAll { $0.key == key }
         pausedJobs.append(PausedJob(key: key, pid: p, start: start.timeIntervalSince1970,
                                     name: c.displaySubject.isEmpty ? "It" : c.displaySubject, reportSubject: c.reportSubject, since: Date()))
         PauseStore.save(pausedJobs, "pausedJobs")
         guard freeze(p) else {
-            pausedJobs.removeAll { $0.key == key }
+            pausedJobs = before          // as it was: a job frozen by an earlier press stays listed
             PauseStore.save(pausedJobs, "pausedJobs")
             return false
         }

@@ -119,9 +119,13 @@ extension Fixture {
         // time the freeze is never tried
         let holder = Watcher.blank(); var listedFirst = false, tried = false
         let failed = !holder.hold(one[0]) { p in listedFirst = PauseStore.load("pausedJobs").contains { (j: PausedJob) in j.pid == p }; return false }
+        let cleared = holder.pausedJobs.isEmpty && PauseStore.load("pausedJobs").allSatisfy { (j: PausedJob) in j.pid != getpid() }
         var unknown = one[0]; unknown.start = nil
         let never = !holder.hold(unknown) { _ in tried = true; return true }
-        out.append(("units-hold", failed && listedFirst && never && !tried && holder.pausedJobs.isEmpty && !PauseStore.load("pausedJobs").contains { (j: PausedJob) in j.pid == getpid() },
+        // one already listed from an earlier press stays listed when a second freeze fails
+        let earlier = holder.hold(one[0]) { _ in true }, second = holder.hold(one[0]) { _ in false }, stillListed = holder.pausedJobs.count == 1
+        holder.resumeAllPaused(why: "the checks end")
+        out.append(("units-hold", earlier && !second && stillListed && failed && cleared && listedFirst && never && !tried && holder.pausedJobs.isEmpty && !PauseStore.load("pausedJobs").contains { (j: PausedJob) in j.pid == getpid() },
                     "listed first \(listedFirst); tried with no start time \(tried)"))
 
         // turned off and on again, the same job is not told a second time
