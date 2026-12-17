@@ -1,0 +1,1 @@
+- A job that drains the battery no longer makes the panel say "Your Mac is warm" on a cool Mac.
