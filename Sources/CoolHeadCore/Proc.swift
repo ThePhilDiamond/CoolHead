@@ -10,7 +10,7 @@ public enum Proc {
         public let uid: uid_t
         public let name: String
         public let start: Date
-        /// Frozen with SIGSTOP (Cool Head's "Pause until you plug in", or Control-Z in a Terminal window).
+        /// Frozen with SIGSTOP (by a unit of another build, see Watcher.hold, or Control-Z in a Terminal window).
         public var stopped = false
         /// Attached to a terminal window (it has a controlling terminal).
         public var hasTerminal = false

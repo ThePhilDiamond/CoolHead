@@ -5,8 +5,8 @@ import Foundation
 /// being monitored, folded into one line. The header counts what there is to act on, and the bar back to the cards
 /// (shown while a tool is open) names the action rather than counting recommendations.
 ///
-/// A card is to act on when it needs a look (stuck, or busy with no explanation), is red, adds heat that isn't already
-/// being eased, or says something is wrong in its own verdict ("It probably forgot to stop.", "The battery drains
+/// A card is to act on when it needs a look (stuck, or busy with no explanation), is red, adds heat or drains the battery and isn't
+/// already being eased, or says something is wrong in its own verdict ("It probably forgot to stop.", "The battery drains
 /// while plugged in."; see `saysAProblem`). A card whose verdict says all is as it should be ("This is normal.",
 /// "Let it cool."), and only recommends something to try (a warm Mac with nothing working hard: "Give it air"), is
 /// monitored, so the bar never calls someone back for something with nothing to press.
@@ -24,7 +24,7 @@ public enum Triage {
     /// Whether a card is to act on (stuck cards need a look too). `cooled`: it already runs cooler, so the heat it adds
     /// is being eased.
     public static func toActOn(_ c: LiveCard, cooled: Bool) -> Bool {
-        c.needsLook || c.serious || c.safety || (c.heatCause && !cooled) || (!c.trusted && saysAProblem(c.card))
+        c.needsLook || c.serious || c.safety || ((c.heatCause || c.draining) && !cooled) || (!c.trusted && saysAProblem(c.card))
     }
 
     /// Whether the card's own verdict says only to wait ("Wait a few minutes.", "Let it cool."): nothing to press that

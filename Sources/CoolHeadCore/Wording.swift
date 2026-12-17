@@ -139,9 +139,10 @@ public enum Wording {
 }
 
 extension LiveCard {
-    /// An example card as the panel shows it, for screenshots (COOLHEAD_SNAPSHOT_SAMPLES): no process behind it.
-    public static func sample(_ id: String, _ card: Card, details: [String]? = nil) -> LiveCard {
-        var c = LiveCard(id: id, pid: nil, card: card, details: details ?? card.choice?.line.map { [$0] } ?? [])
+    /// An example card as the panel shows it, for screenshots (COOLHEAD_SNAPSHOT_SAMPLES): no process behind it, unless a
+    /// unit's checks give one.
+    public static func sample(_ id: String, _ card: Card, details: [String]? = nil, pid: pid_t? = nil) -> LiveCard {
+        var c = LiveCard(id: id, pid: pid, start: pid.flatMap { Proc.bsd($0)?.start }, card: card, details: details ?? card.choice?.line.map { [$0] } ?? [])
         c.carry(helper: Fixture.updaterAgent, buildFolder: Fixture.buildFeed)
         return Units.addOptions([c], now: Date())[0]   // with what this edition's units offer on it
     }

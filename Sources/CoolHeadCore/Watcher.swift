@@ -86,6 +86,9 @@ public struct LiveCard: Identifiable {
         get { heatCauseSet && !Triage.saysWait(card) }
         set { heatCauseSet = newValue }
     }
+    /// True while this card's job drains the battery and there is something to recommend: to act on, like a cause of heat,
+    /// but never counted as one, so a cool Mac is not called warm.
+    public var draining: Bool { card.drainsBattery && card.recommended != nil && !trusted && !Triage.saysWait(card) }
     /// What the makers set; `heatCause` reads it through the rule that a card saying only to wait is never a cause
     /// (see `Triage.saysWait`), so the title's count and the heat line, which both read `heatCause`, never disagree.
     var heatCauseSet = false
@@ -99,10 +102,6 @@ public struct LiveCard: Identifiable {
     /// About the Mac as a whole (warm with no single cause, fast charging), not a program: never counted as a job
     /// running in the panel's title.
     public var aboutTheMac = false
-    /// What a card offering Pause until you plug in is about, with the programs it started, and whether that was
-    /// coming in at the download rate in the latest reading: checked again at the click (see BusyWith.atClick).
-    public var pauseGroup: Set<pid_t> = []
-    public var downloadingNow = false
     /// What the card is about, whatever its state: the process, or the Mac-wide condition.
     public var cause: String { causeKey ?? pid.map { "pid-\($0)" } ?? id }
     /// Overrides the cause, so a card keeps one identity as it changes (the memory card, warning or critical).
@@ -161,7 +160,7 @@ public final class Watcher {
     /// Changes each time the panel closes, so it reopens clean: nothing left expanded, no form left open.
     public private(set) var panelSession = 0
     public func panelClosed() {
-        showReport = false; panelSession += 1; notices = []; panelOpen = false; memoryCleared = nil; memoryNote = nil
+        showReport = false; panelSession += 1; notices = []; panelOpen = false; memoryCleared = nil; memoryNote = nil; batteryCardsHidden = nil
         queue.async { [self] in panelSeen = false }
         if let t = panelTask { Overhead.Tasks.shared.end(t); panelTask = nil }
     }
@@ -480,8 +479,7 @@ public final class Watcher {
     /// changed on the main thread (by the panel's buttons) and can't be read from the queue while it is.
     @ObservationIgnored private var cooledSeen: [String: CooledItem] = [:]
     /// Bytes coming in, by process, from the last 30 seconds of nettop readings (see BusyWith). Read once a tick, and
-    /// only while a card offers Pause until you plug in.
-    @ObservationIgnored private var downloadSamples: [BusyWith.Sample] = []
+    /// only while something needs it.
     /// How long programs have queued for the chip; updated and read only in `tick`, on the watcher's queue.
     @ObservationIgnored private var queueHold = QueueHold()
     /// Apps and jobs held to a CPU limit (CPUCap, CPULimiter), by the same key as `cooled`, or "rule:" and the rule's key.
@@ -621,31 +619,70 @@ public final class Watcher {
     @ObservationIgnored public var onReminder: ((String) -> Void)?
     private var batteryAlerted: Set<String> = []
 
-    /// Freezes a job until the Mac is plugged in. Checked by reading back the process's state.
-    public func pauseJob(_ c: LiveCard) -> Outcome {
-        guard let p = c.pid, sameProcess(c) else { log("Pause pressed for \(c.reportSubject): it had already gone", about: c.cause); return .gone }
-        if let no = refuses(p, "Pause", c) { return no }
-        // sound can start between readings, so it's read again now; a download is judged from the latest reading
-        let playing = BusyWith.playingNow()
-        if let r = BusyWith.atClick(group: c.pauseGroup.isEmpty ? [p] : c.pauseGroup, playing: playing,
-                                    soundOpen: playing == nil ? BusyWith.soundOpenNow() : [], downloadingNow: c.downloadingNow) {
-            log("Pause pressed for \(c.reportSubject): not paused, it is \(r == .sound ? "playing sound" : "downloading")", about: c.cause)
-            return .done(r.cardLine)
-        }
-        guard kill(p, SIGSTOP) == 0 else {
-            let why = String(cString: strerror(errno)); log("Pause pressed for \(c.reportSubject): failed (\(why))", about: c.cause); return .failed(why)
-        }
-        usleep(150_000)
-        guard Proc.bsd(p)?.stopped == true else {
-            kill(p, SIGCONT); log("Pause pressed for \(c.reportSubject): it did not stay paused", about: c.cause); return .failed("it did not stay paused")
-        }
-        let name = c.displaySubject.isEmpty ? "It" : c.displaySubject
-        pausedJobs.append(PausedJob(key: Watcher.key(c), pid: p, start: c.start?.timeIntervalSince1970, name: name,
-                                    reportSubject: c.reportSubject, since: Date()))
+    /// Whether a unit may act on this card's process: nil when it may, otherwise what to say (it has gone, or it is one
+    /// Cool Head never acts on, see Protected).
+    @_spi(CoolHeadEditions) public func refusal(_ c: LiveCard, to what: String) -> Outcome? {
+        guard let p = c.pid, sameProcess(c) else { log("\(what) pressed for \(c.reportSubject): it had already gone", about: c.cause); return .gone }
+        return refuses(p, what, c)
+    }
+
+    /// Keeps a job a unit freezes on the list of paused jobs, and takes its card away. The job goes on the saved list before
+    /// `freeze` runs, so even if the app ends in between, it is never left frozen: it carries on when Cool Head quits or next
+    /// starts, in any build. `freeze` says whether the job stayed frozen; if not, the list is as it was before. False too when the card's
+    /// process is gone, or its start time is unknown, since its number alone could be another program's.
+    @_spi(CoolHeadEditions) public func hold(_ c: LiveCard, _ freeze: (pid_t) -> Bool) -> Bool {
+        guard let p = c.pid, let start = c.start, sameProcess(c) else { return false }
+        let key = Watcher.key(c), before = pausedJobs
+        pausedJobs.removeAll { $0.key == key }
+        pausedJobs.append(PausedJob(key: key, pid: p, start: start.timeIntervalSince1970,
+                                    name: c.displaySubject.isEmpty ? "It" : c.displaySubject, reportSubject: c.reportSubject, since: Date()))
         PauseStore.save(pausedJobs, "pausedJobs")
+        guard freeze(p) else {
+            pausedJobs = before          // as it was: a job frozen by an earlier press stays listed
+            PauseStore.save(pausedJobs, "pausedJobs")
+            return false
+        }
         cards.removeAll { $0.cause == c.cause }
-        log("Paused \(c.reportSubject) until plugged in", about: c.cause)
-        return .done("Paused \(name). It carries on by itself when you plug in, and it's listed at the top to resume sooner.")
+        log("Paused \(c.reportSubject)", about: c.cause)
+        return true
+    }
+
+    /// Adds a line to the notes at the top of the panel, for a unit: what it did by itself.
+    @_spi(CoolHeadEditions) public func note(_ line: String) { notices.append(line) }
+
+    /// The cards that went when battery cards were turned off in the open panel, for its note and Undo; nil once the panel
+    /// closes or they are turned back on.
+    public private(set) var batteryCardsHidden: [LiveCard]?
+
+    /// Turns off the cards that show only for the battery: the ones on show go at once, and the panel says so.
+    public func stopBatteryCards() {
+        BatteryCards.off = true
+        batteryCardsHidden = cards.filter(\.card.batteryAlone)
+        cards = Watcher.withoutBattery(cards)
+        log("Battery cards turned off")
+        onPublish?()
+    }
+
+    /// Turns them back on, from Undo or Settings: the ones that went come back at once, if their job is still running.
+    public func showBatteryCards() {
+        BatteryCards.off = false
+        let back = (batteryCardsHidden ?? []).filter { c in sameProcess(c) && !cards.contains { $0.cause == c.cause } }
+        batteryCardsHidden = nil
+        cards += back
+        log("Battery cards turned back on")
+        onPublish?()
+    }
+
+    /// A job's card while battery cards are on or off. Off, one with another reason to show is made again without the battery's
+    /// words. One that shows for the battery alone keeps its marks, so `land` can tell it and leave it out on every pass.
+    static func forBattery(off: Bool, _ make: (_ batteryCards: Bool) -> Card) -> Card {
+        let c = make(true)
+        return off && c.drainsBattery && !c.batteryAlone ? make(false) : c
+    }
+
+    /// The cards without those that show only for the battery, once they are turned off.
+    static func withoutBattery(_ live: [LiveCard]) -> [LiveCard] {
+        BatteryCards.off ? live.filter { !$0.card.batteryAlone } : live
     }
 
     /// Lets a paused job carry on. Only the same process is ever resumed (its number and start time match).
@@ -664,7 +701,7 @@ public final class Watcher {
         return ok ? .done("\(j.name) carries on.") : .failed(String(cString: strerror(errno)))
     }
 
-    /// Resumes every paused job: on plugging in, when Cool Head quits, and when it starts (in case it last quit
+    /// Resumes every paused job: when Cool Head quits, and when it starts (in case it last quit
     /// without the chance), so nothing is ever left frozen.
     public func resumeAllPaused(why: String) {
         for j in pausedJobs { resumeJob(j, why: why) }
@@ -2046,7 +2083,7 @@ public final class Watcher {
         s.memoryTight = cards.contains { memory($0) && $0.severity < 2 && $0.needsLook }
         s.addingHeat = cards.contains { $0.heatCause && !isCooled($0) }
         s.chipQueued = cards.contains { $0.slowsMac }
-        s.toWatch = cards.filter { !memory($0) && $0.card.state != .stalled && $0.needsLook }.count
+        s.toWatch = cards.filter { !memory($0) && $0.card.state != .stalled && ($0.needsLook || ($0.draining && !isCooled($0))) }.count
         s.resumeSync = syncPauses.contains { $0.until <= Date() }                       // time to resume syncing
         s.partHeat = partHeat
         return s
@@ -2312,7 +2349,8 @@ public final class Watcher {
         let game = gathered.first { $0.2.gameBundle != nil }.flatMap { $0.2.gameBundle }
             .map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }
         let front = NSWorkspace.shared.frontmostApplication?.bundleURL?.path
-        let battery = !state.onPower ? state.batteryPercent : nil       // on battery, always (no switch); a desktop has none
+        let battery = !state.onPower ? state.batteryPercent : nil       // a desktop has none
+        let batteryOff = BatteryCards.off
         // processes writing lots to disk right now (over 100 KB a second), for a busy sync app: a build in a folder it
         // syncs makes it upload every file (see SyncFeed). Read only when a sync app is on the list.
         lazy var writers: [(cwd: String, who: String, bytes: UInt64)] = tracks.compactMap { pid, tr in
@@ -2326,14 +2364,6 @@ public final class Watcher {
             guard pid != me, dt > 0, Double(tr.lastWritten) / dt >= 100_000, let b = Proc.bsd(pid), b.uid == getuid() else { return nil }
             return (b.name, Proc.openFiles(pid).filter(\.writable).map(\.path), tr.lastWritten)
         }
-        // playing sound or downloading holds back Pause until you plug in (see BusyWith); read only when a card offers it
-        lazy var playing = BusyWith.playingNow()
-        lazy var soundOpen: Set<pid_t> = playing == nil ? BusyWith.soundOpenNow() : []
-        lazy var incoming: BusyWith.Sample = {
-            let s = BusyWith.readDownloads(now: now)
-            downloadSamples = BusyWith.remember(s, in: downloadSamples)
-            return s
-        }()
         // programs whose memory kept growing for hours (see MemoryGrowth), read once for every card of this tick
         lazy var growing = MemoryGrowth.growing(programSeries, now: now)
         for (pid, tr, e) in gathered {
@@ -2350,24 +2380,11 @@ public final class Watcher {
             let apps = AppBuild.facts(e, isWindowServer: Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == "windowserver")
             // the program's signature, for a script's or command-line tool's story (read once per file, see Origins)
             let signing = Watcher.signing(e)
-            func make(_ busy: BusyWith?) -> Card {
-                Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
-                          syncFeed: feed, agent: agent, backupFeed: backup, disguise: disguise, background: bg, apps: apps, busyWith: busy,
-                          asleep: tr.asleep, signing: signing, memoryGrowth: growth)
-            }
-            var c = make(nil)
+            var c = Watcher.forBattery(off: batteryOff) { batteryCards in Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
+                          syncFeed: feed, agent: agent, backupFeed: backup, disguise: disguise, background: bg, apps: apps, batteryCards: batteryCards,
+                          asleep: tr.asleep, signing: signing, memoryGrowth: growth) }
             guard c.state != .quiet else { continue }
             // something with an every-time rule: the card says so, and doesn't offer Run it cooler again
-            // a job offered Pause until you plug in, with the programs it started: not while it plays sound or downloads,
-            // and the card is made again saying so, so its reasons and recommended option are its own
-            var pauseGroup: Set<pid_t> = [], downloadingNow = false
-            if c.fixes.contains(where: { $0.kind == .pauseJob }) {
-                pauseGroup = Set([pid] + Proc.children(of: pid))
-                downloadingNow = BusyWith.rate(group: pauseGroup, in: incoming) >= BusyWith.downloadRate
-                if let r = BusyWith.reason(group: pauseGroup, playing: playing, soundOpen: soundOpen, samples: downloadSamples, now: now) {
-                    c = make(r)
-                }
-            }
             if let k = Trust.key(e), CoolerRules.contains(k) { c = c.underRule(app: CoolerRules.isApp(k)) }
             // running cooler wasn't enough: still using a core or more a few minutes after, so the limit is offered; once
             // limited and still adding to the heat, the card says where it is and recommends the next level down
@@ -2382,13 +2399,8 @@ public final class Watcher {
             var lc = Watcher.busyCard(e, pid: pid, card: c, helper: agent, buildFolder: backup, busySince: tr.busySince, asleep: tr.asleep, now: now, alsoBusy: others, log: activity,
                                       origin: Origins.read(e), warm: warm)
             lc.recordID = cardRecord.id(e, kind: CardRecord.busyKind(e))
-            lc.pauseGroup = pauseGroup
-            lc.downloadingNow = downloadingNow
             lc.reportSubject = CaseReport.subject(e)
             lc.displaySubject = Card.subject(e)
-            // flagged only when there's something to press; normal macOS work is still shown, as the explanation
-            lc.heatCause = lc.heatCauseSet
-                || c.fixes.contains { $0.kind == .pauseJob }                  // draining the battery counts too
             lc.trustKey = Trust.key(e)
             lc.trustName = e.browserPart != nil ? (e.app ?? Card.subject(e)) : Card.subject(e)   // trusting a tab trusts the browser
             Watcher.applyTrust(&lc, thermal: state.thermal, busyFor: now.timeIntervalSince(tr.awakeSince ?? now))
@@ -2862,7 +2874,6 @@ public final class Watcher {
                 let playing = BusyWith.playingNow(), soundOpen = playing == nil ? BusyWith.soundOpenNow() : []
                 let recording = BusyWith.recordingNow() ?? []
                 let incoming = BusyWith.readDownloads(now: now)
-                downloadSamples = BusyWith.remember(incoming, in: downloadSamples)
                 // the app and everything under it, quiet helpers included (a download or sound often runs in one), not
                 // just the busy programs the group was measured by; no reading at all (nettop failed) counts as unknown,
                 // so no quit is offered on a guess
@@ -3068,11 +3079,18 @@ public final class Watcher {
         DispatchQueue.main.async { [self] in land(state, found, own: own, ruled: ruled, look: look, now: now) }
     }
 
+    /// The low-battery notification: what to open Cool Head for is what this card can do.
+    static func lowBattery(_ c: Card) -> String {
+        var does = c.recommended?.kind == .cooler ? "slow it down" : "see what you can do"
+        if case .unit(let o)? = c.recommended?.kind, let r = o.reminder { does = r }
+        return "Your battery is low and a job is draining it. Open Cool Head to \(does)."
+    }
+
     /// What a pass found, taken in on the main thread: the cards, with the units' options added; what is held back,
     /// kept up to date; and each unit's step. The selftest calls it directly, to run a pass through the units.
     func land(_ state: MacState, _ found: [LiveCard], own: Double, ruled: [Ruled], look: (over: Bool, judging: Int), now: Date) {
         // the units' options join the cards here, on the main thread, as every unit's call is made (see EditionUnit)
-        let live = Units.addOptions(found, now: now)
+        let live = Units.addOptions(Watcher.withoutBattery(found), now: now)
         mac = state
         applyLook(look)
         overhead = own
@@ -3113,17 +3131,12 @@ public final class Watcher {
         firstSeen = firstSeen.filter { ids.contains($0.key) }
         // battery under 20% while a job drains it: say so once per job
         let low = (state.batteryPercent ?? 100) < 20 && !state.onPower
-        let draining = live.filter { c in c.card.fixes.contains { $0.kind == .pauseJob } && !waitingOn(c) && !c.trusted }
+        let draining = live.filter { c in c.card.drainsBattery && !waitingOn(c) && !c.trusted }
         for c in draining where low && batteryAlerted.insert(c.id).inserted {
-            onReminder?("Your battery is low and a job is draining it. Open Cool Head to pause it until you plug in.")
+            onReminder?(Watcher.lowBattery(c.card))
         }
-        batteryAlerted = batteryAlerted.filter { id in draining.contains { $0.id == id } }
-        // plugged in: paused jobs carry on
-        if state.onPower && !pausedJobs.isEmpty {
-            let names = pausedJobs.map(\.name)
-            resumeAllPaused(why: "plugged in")
-            notices.append(Fmt.list(names) + (names.count == 1 ? " carries" : " carry") + " on: you plugged in.")
-        }
+        // a job hidden by turning battery cards off was told about already, so turning them back on does not tell it again
+        batteryAlerted = batteryAlerted.filter { id in BatteryCards.off || draining.contains { $0.id == id } }
         // paused jobs that have ended are forgotten
         let pausedBefore = pausedJobs.count
         pausedJobs.removeAll { j in Proc.bsd(j.pid).map { b in j.start.map { abs(b.start.timeIntervalSince1970 - $0) >= 1 } ?? false } ?? true }

@@ -28,7 +28,7 @@ Every card has one button: the **Show more info and options** button on a card t
 
 | State | Card says | Recommended | Stopping |
 | --- | --- | --- | --- |
-| working | how far along, and when it should finish | nothing while the Mac is cool; run it cooler when it's warm; pause until you plug in when it drains the battery | offered, saying how much work would be lost and what may be left half-written |
+| working | how far along, and when it should finish | nothing while the Mac is cool; run it cooler when it's warm or when it drains the battery | offered, saying how much work would be lost and what may be left half-written |
 | waiting | what it is waiting for | nothing | offered, with the same warning (shown by `coolhead why`; the panel shows only processes busy enough to matter) |
 | stalled | no progress since when | stop it (nothing since its last progress is lost) | recommended |
 | cannot tell | how long it has been busy | look it up, or share the case | offered, with a warning not to stop something unknown |

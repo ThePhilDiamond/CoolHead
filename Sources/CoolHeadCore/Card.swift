@@ -59,7 +59,6 @@ public struct Fix: Identifiable {
         case guide([String])            // a mini-guide: these steps, numbered, under the option
         case share               // show the anonymised case report, then offer to open it as a GitHub issue
         case openPage(String, String)   // open a page of an app's own settings in that app: bundle path, address
-        case pauseJob            // SIGSTOP until the Mac is plugged in; resumed then, or on request, or when Cool Head quits
         case pauseSync(String, String)  // open a sync app (bundle path, name) to pause it, with a reminder to resume
         case resume              // SIGCONT for a process something other than Cool Head paused
         case forceQuit           // SIGKILL for an app that isn't responding, after asking: what Force Quit in the Apple menu does
@@ -143,7 +142,6 @@ public struct Fix: Identifiable {
         case .stop: return .coolHead
         case .cooler, .coolerGroup, .coolerBusiest, .cpuCap: return .coolHead
         case .quitApp: return .coolHead
-        case .pauseJob: return .coolHead
         case .resume: return .coolHead
         case .forceQuit: return .coolHead
         case .restartBrowser: return .coolHead
@@ -184,7 +182,6 @@ public struct Fix: Identifiable {
         case .guide: return .eases
         case .share: return .informs
         case .openPage: return .eases
-        case .pauseJob: return .eases
         case .pauseSync: return .eases
         case .resume: return .fixesCause
         case .forceQuit: return .fixesCause
@@ -214,7 +211,6 @@ public struct Fix: Identifiable {
         case .reveal: return "folder"
         case .guide: return "list.bullet"
         case .openPage: return "gearshape"
-        case .pauseJob: return "pause.circle"
         case .pauseSync: return "pause.circle"
         case .resume: return "play.circle"
         case .forceQuit: return "xmark.octagon"
@@ -313,7 +309,6 @@ public struct Fix: Identifiable {
         case .guide: return false
         case .share: return false
         case .openPage: return false
-        case .pauseJob: return false
         case .pauseSync: return false
         case .resume: return false
         case .unit(let o): return o.interrupts
@@ -344,7 +339,6 @@ public struct Fix: Identifiable {
         case .guide: return false
         case .share: return false
         case .openPage: return false
-        case .pauseJob: return false
         case .pauseSync: return false
         case .resume: return false
         case .unit(let o): return o.cautionReason != nil   // a unit says why whenever it marks one
@@ -378,7 +372,6 @@ extension Fix {
         case .guide: return nil
         case .share: return nil
         case .openPage: return nil
-        case .pauseJob: return nil
         case .pauseSync: return nil
         case .resume: return nil
         case .unit(let o): return o.cautionReason
@@ -391,7 +384,7 @@ extension Fix {
 public struct Card {
     public let state: JobState
     public let headline: String
-    public let explanation: String
+    public internal(set) var explanation: String
     public private(set) var fixes: [Fix]
     /// The card's own recommendation where the one-click rule put an option in one click in its place (see `init`): it
     /// is the next one shown once that option is done (see `after`). Nil where the card's own pick stood.
@@ -409,6 +402,10 @@ public struct Card {
     /// record (see Decision.swift).
     public var diagnosis: Diagnosis? = nil
     public var optionFacts: [String: OptionFacts] = [:]
+    /// About a job that uses a lot of battery power (see JobCard.drains).
+    public internal(set) var drainsBattery = false
+    /// The battery is the only reason the card shows, so it goes once the person has turned battery cards off.
+    public internal(set) var batteryAlone = false
     /// The slots the card was written from, for a card made from the template (see CardTemplate); the selftest checks
     /// its headline against them.
     public var template: CardTemplate? = nil
@@ -433,17 +430,37 @@ public struct Card {
     }
 
     /// The same card with a unit's options added (see `Units.addOptions`), arranged by the same rules as the card's own,
-    /// with everything else it carries kept. A unit's option is never recommended in place of the card's own pick; the
-    /// one-click rule may still put it forward where the card's pick is a task for you, as it would one of the card's own.
-    func adding(_ extra: [Fix]) -> Card {
+    /// with everything else it carries kept. A unit's option is never recommended in place of the card's own pick, unless
+    /// it says it leads (`UnitOption.leads`); the one-click rule may still put it forward where the card's pick is a task
+    /// for you, as it would one of the card's own. `notes` are the units' sentences for the card (`EditionUnit.note`).
+    func adding(_ extra: [Fix], notes: [String] = []) -> Card {
         var c = self
-        let unrecommended = extra.map { f -> Fix in var f = f; f.recommended = false; return f }
-        let arranged = Card.arrange(fixes + unrecommended, state: state)
+        // never one that is Caution, that closes something, or that is a task for you, and never on a program that looks
+        // suspicious, whose card recommends stopping it
+        let lead = provenance?.flag == .suspicious ? nil : extra.first { f in
+            guard case .unit(let o) = f.kind else { return false }
+            return o.leads && f.doer == .coolHead && f.result >= .eases && !f.caution && !f.closesSomething
+        }?.id
+        let all = fixes.map { f -> Fix in var f = f; if lead != nil { f.recommended = false }; return f }
+            + extra.map { f -> Fix in var f = f; f.recommended = f.id == lead; return f }
+        let arranged = Card.arrange(all, state: state)
         // the steps for doing by hand what a unit's option does itself go, unless they are still the recommendation (the
         // option is Caution, say): only steps, never one of the card's own options that acts
         let replaced = Set(extra.compactMap { f -> String? in if case .unit(let o) = f.kind { return o.replaces }; return nil })
         c.fixes = arranged.fixes.filter { f in if case .guide = f.kind, replaced.contains(f.id) { return f.recommended }; return true }
-        c.displaced = (displaced ?? arranged.displaced).flatMap { d in c.fixes.contains { $0.id == d } ? d : nil }
+        // where an option leads, the card's own pick is the next once it is done, or if it can't be
+        c.displaced = (lead != nil ? recommended?.id ?? displaced : displaced ?? arranged.displaced).flatMap { d in c.fixes.contains { $0.id == d } ? d : nil }
+        for n in notes where !n.isEmpty {
+            // through the template, where the card has one, so its limit of 3 sentences holds
+            if var t = c.template, t.explanation == c.explanation {
+                let before = t.pieces.overflow
+                t.effect.append(n)
+                c.facts = c.facts.filter { !before.contains($0) } + t.pieces.overflow
+                c.template = t; c.explanation = t.explanation
+            } else {
+                c.explanation = c.explanation.isEmpty ? n : c.explanation + " " + n
+            }
+        }
         return c
     }
 
@@ -562,7 +579,6 @@ public struct Card {
         // one kind per line, so pull requests adding different kinds edit different lines
         switch f.kind {
         case .cooler, .coolerGroup, .coolerBusiest, .cpuCap: return 1
-        case .pauseJob: return 1
         case .resume: return 1
         case .pauseSync: return 2
         case .openPage: return 2
@@ -600,7 +616,6 @@ public struct Card {
             case .quitApp: return true
             case .lookUp: return true
             case .openPage: return true
-            case .pauseJob: return true
             case .pauseSync: return true
             case .resume: return true
             case .forceQuit: return true
@@ -661,12 +676,12 @@ public struct Card {
     public static func make(_ e: Evidence, now: Date = Date(), busySince: Date? = nil, warm: Bool = false, gameRunning: String? = nil,
                             frontApp: String? = nil, battery: Int? = nil, syncFeed: SyncFeed? = nil,
                             agent: BackgroundAgents.Agent? = nil, backupFeed: BackupFeed? = nil, disguise: Disguise.Finding? = nil,
-                            background: BackgroundWork.Reading? = nil, apps: AppBuild.Facts? = nil, busyWith: BusyWith? = nil,
+                            background: BackgroundWork.Reading? = nil, apps: AppBuild.Facts? = nil, batteryCards: Bool = true,
                             asleep: TimeInterval = 0, signing: Provenance.Signing = .notRead,
                             memoryGrowth: MemoryGrowth.Growth? = nil) -> Card {
         make(Situation(e, now: now, busySince: busySince, warm: warm, gameRunning: gameRunning, frontApp: frontApp, battery: battery,
                        syncFeed: syncFeed, agent: agent, backupFeed: backupFeed, disguise: disguise, background: background, apps: apps,
-                       busyWith: busyWith, asleep: asleep, signing: signing, memoryGrowth: memoryGrowth))
+                       batteryCards: batteryCards, asleep: asleep, signing: signing, memoryGrowth: memoryGrowth))
     }
 
     /// Sees every situation `make` is given, for `coolhead cards --why`, which reviews the reasons on every sample and
@@ -682,6 +697,7 @@ public struct Card {
         if let g = s.memoryGrowth, c.cardID == JobCard.id, c.state != .quiet, c.template != nil {
             let story = c.provenance
             c = c.adding(grew: MemoryGrowth.said(g, now: s.now))
+            c.batteryAlone = false                  // the memory is another reason to show it
             c.provenance = story
         }
         // the processes it names, as shown (see Naming): the process, when the card names it (macOS's own processes and

@@ -65,7 +65,7 @@ public enum Decision {
     }
 
     /// Titles whose "-ing" form isn't the verb swapped.
-    static let phrases = ["Search the web": "searching the web for {who}", "Pause until you connect the charger": "pausing {who} until you connect the charger",
+    static let phrases = ["Search the web": "searching the web for {who}",
                           "Disconnect when you do not need it": "disconnecting it", "Stop and delete it": "stopping and deleting {who}",
                           "Turn off and delete it": "turning off and deleting {who}", "Lower its graphics settings": "lowering {who}'s graphics settings"]
 
@@ -94,7 +94,6 @@ public enum Decision {
         case .coolerGroup: return OptionFacts(helps: "moves the programs {who} started to background priority, so the rest of your Mac stays quick", undo: .anyTime)
         case .coolerBusiest: return OptionFacts(helps: "moves the busiest programs to background priority, so they use less of the chip and the rest of your Mac stays quick", undo: .anyTime)
         case .cpuCap: return OptionFacts(helps: "holds {who} to the level you choose while you are not using it, so it makes far less heat", undo: .anyTime)
-        case .pauseJob: return OptionFacts(helps: "freezes {who} until you connect the charger, when it continues by itself with nothing lost")
         case .quitApp:
             guard let app else { return nil }
             let asks = f.consequence.contains("asks about anything unsaved") || f.consequence.contains(CardTemplate.Loss.asksToSave.sentence)

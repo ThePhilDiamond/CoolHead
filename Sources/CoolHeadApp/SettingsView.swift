@@ -9,6 +9,10 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var tools = Tools.shared
     @AppStorage("notifications") private var notifications = true
+    /// Battery cards were off when Settings opened: only then is there a switch, to turn them back on. It stays until
+    /// Settings closes, so a press never takes it away from under the pointer.
+    @State private var offersBattery = BatteryCards.off || Snapshot.env["COOLHEAD_SNAPSHOT_BATTERY_OFF"] != nil
+    @State private var battery = !BatteryCards.off && Snapshot.env["COOLHEAD_SNAPSHOT_BATTERY_OFF"] == nil
     @AppStorage(Tools.labelsKey) private var labels = true
     @AppStorage("iconStyle") private var iconStyle = "badge"
     @AppStorage(RunningStrip.gaugesKey) private var gauges = false
@@ -42,6 +46,14 @@ struct SettingsView: View {
                         group {
                             SettingSwitch(title: "Notifications", detail: "A quiet note when something needs a look.", on: $notifications)
                             Divider()
+                            if offersBattery {
+                                SettingSwitch(title: "Battery cards", detail: "A card when a job uses a lot of battery power.",
+                                              on: Binding(get: { battery }, set: { on in
+                                                  battery = on
+                                                  if on { watcher.showBatteryCards() } else { watcher.stopBatteryCards() }
+                                              }))
+                                Divider()
+                            }
                             SettingSwitch(title: "Open at login", detail: nil, on: Binding(get: { login }, set: { LoginItem.set($0); login = LoginItem.on }))
                             Divider()
                             // each line under a setting is short, one line, so the page isn't crowded with explanation

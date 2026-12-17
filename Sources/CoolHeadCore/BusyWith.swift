@@ -1,8 +1,8 @@
 import CoreAudio
 import Foundation
 
-/// Whether an app or job is playing sound or downloading right now, so Cool Head doesn't pause it until you plug in,
-/// or stop it under a CPU limit, in the middle of either: a paused app's sound cuts out and its download stalls or
+/// Whether an app or job is playing sound or downloading right now, so nothing stops it, under a CPU limit or by
+/// a unit of another build, in the middle of either: a paused app's sound cuts out and its download stalls or
 /// fails. An app counts as busy if any of its helpers is (Chrome plays sound and downloads from helper processes), so
 /// the caller passes every process of the app's group.
 ///
@@ -67,28 +67,12 @@ public enum BusyWith: Equatable {
     /// The group's bytes coming in, in one reading.
     public static func rate(group: Set<pid_t>, in s: Sample) -> Double { group.reduce(0) { $0 + (s.bytesIn[$1] ?? 0) } }
 
-    /// At the click on Pause until you plug in: sound is read again then, since it can start between readings; for a
-    /// download, the latest reading at the download rate is enough, as there's no time to wait for 10 seconds of them
-    /// and pausing a download is the worse mistake.
-    public static func atClick(group: Set<pid_t>, playing: Set<pid_t>?, soundOpen: Set<pid_t>, downloadingNow: Bool) -> BusyWith? {
-        if playingSound(group: group, playing: playing, soundOpen: soundOpen) { return .sound }
-        return downloadingNow ? .download : nil
-    }
-
     /// Adds a reading and forgets old ones.
     public static func remember(_ s: Sample, in samples: [Sample]) -> [Sample] {
         (samples + [s]).filter { s.at.timeIntervalSince($0.at) <= keep }
     }
 
     // MARK: Words
-
-    /// On a card, in place of Pause until you plug in.
-    public var cardLine: String {
-        switch self {
-        case .sound: return "Cool Head does not pause it while it plays sound."
-        case .download: return "Cool Head does not pause it while it downloads."
-        }
-    }
 
     /// On the pinned line for something under a CPU limit.
     public var pinnedLine: String {

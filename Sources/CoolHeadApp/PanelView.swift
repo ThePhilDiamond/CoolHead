@@ -116,13 +116,15 @@ struct PanelView: View {
                         ProblemView(watcher: watcher)
                     } else if !watcher.firstLook && shownCards.isEmpty && !watcher.syncPauses.contains(where: { $0.until <= Date() }) {
                         // memory cleared while its card was open here: said in place of "Nothing needs a look."
+                        if batteryCardsOff { BatteryCardsOffNote(watcher: watcher) }
                         if let m = memoryCleared { MemoryClearedLine(cleared: m) }
                         // the lake says it; with the lake turned off, these words do
-                        else if !lakeShown { Text("Nothing needs a look.").foregroundStyle(Ink.muted) }
+                        else if !lakeShown, !batteryCardsOff { Text("Nothing needs a look.").foregroundStyle(Ink.muted) }
                         tidyCard
                     } else {
                         // with other cards still showing, the line sits above them (not during the first look)
                         if !watcher.firstLook, let m = memoryCleared { MemoryClearedLine(cleared: m) }
+                        if batteryCardsOff { BatteryCardsOffNote(watcher: watcher) }
                         // what to do first, then the rest to act on, then what's being monitored (see Triage); in
                         // one place for the first look and after, so the cards keep what a press did as the first
                         // look ends
@@ -206,7 +208,7 @@ struct PanelView: View {
     /// tools.
     var emptyMiddle: Bool {
         lakeShown && shownCards.isEmpty && tidy == nil && FrozenItem.all(watcher).isEmpty && watcher.notices.isEmpty && memoryCleared == nil
-            && !watcher.syncPauses.contains(where: { $0.until <= Date() }) && whatsNew == nil
+            && !watcher.syncPauses.contains(where: { $0.until <= Date() }) && whatsNew == nil && !batteryCardsOff
             && !showsWelcome && !askWhimsy && !Updater.shared.phase.showsBanner
     }
     /// The monthly tidy-up under the cards (RuleTidy), with what a press on it did this session; nil when there's
@@ -239,6 +241,9 @@ struct PanelView: View {
         default: watcher.memoryCleared
         }
     }
+    /// Battery cards were just turned off in the open panel (Watcher.stopBatteryCards); COOLHEAD_SNAPSHOT_BATTERY_OFF shows
+    /// its note in a screenshot.
+    var batteryCardsOff: Bool { watcher.batteryCardsHidden != nil || Snapshot.env["COOLHEAD_SNAPSHOT_BATTERY_OFF"] != nil }
     /// The welcome card, the first time, or in screenshots that ask for it (COOLHEAD_SNAPSHOT_WELCOME).
     var showsWelcome: Bool {
         (!welcomed && !PanelView.limitedSnapshot) || Snapshot.env["COOLHEAD_SNAPSHOT_WELCOME"] != nil
@@ -787,6 +792,15 @@ struct CardView: View {
                 }, lead: { if let lead { row(lead) } }, content: { ForEach(rest) { row($0) } })
             }
         }
+        // a card that shows only for the battery can be turned off for good. Not with a unit of another build, whose own
+        // option answers the card
+        if live.card.batteryAlone, Units.count == 0 {
+            Divider()
+            Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { watcher.stopBatteryCards() } } label: {
+                Label("Stop showing battery cards", systemImage: "bell.slash")
+            }
+            .buttonStyle(.link).font(.callout)
+        }
         if sharing, let r = live.report { ShareView(title: r.title, report: r.body) { sharing = false } }
         // the whole line opens it, not just the arrow
         HStack(spacing: 6) {
@@ -1050,8 +1064,6 @@ struct CardView: View {
             show(.failed(r.why)); return
         }
         switch fix.kind {
-        case .pauseJob:
-            show(watcher.pauseJob(live))
         case .unit(let o):
             // carried out by the unit that added it (see EditionUnit); one that offers times waits for one to be chosen
             if !o.choices.isEmpty && until == nil { return }
@@ -1734,6 +1746,30 @@ struct MemoryClearedLine: View {
     }
 }
 
+/// What the panel says once battery cards are turned off: what still shows, where to turn them back on, and Undo, until
+/// the panel closes.
+struct BatteryCardsOffNote: View {
+    let watcher: Watcher
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Battery cards are off.").font(.body.weight(.medium)).foregroundStyle(Ink.text)
+            Text("If a job heats your Mac, it still gets a card. You can turn battery cards back on in Settings.")
+                .font(.callout).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
+            Divider().padding(.vertical, 2)
+            Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { watcher.showBatteryCards() } } label: {
+                Label("Undo", systemImage: "arrow.uturn.backward")
+            }
+            .buttonStyle(.link).font(.callout)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Ink.card))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PillPicker.edge, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// A process running cooler because the person chose it: pinned at the top until it ends or is set back, so it
 /// is clear what Cool Head has changed. Reporting a problem with it sits beside it.
 /// The terms footer: what a word the cards use means, for a reader who doesn't know it (CardTemplate.terms). One
@@ -1920,10 +1956,9 @@ extension View {
     }
 }
 
-/// Something Cool Head is holding back, with its undo: a job running cooler or paused until the Mac is plugged in, a
-/// sync app paused, Chrome's memory limit.
+/// Something Cool Head is holding back, with its undo: a job running cooler, a sync app paused, Chrome's memory limit.
 enum FrozenItem: Identifiable {
-    case cooled(Watcher.CooledItem), paused(PausedJob), sync(SyncPause), chrome(Int), agent(BackgroundAgents.Agent), backup(String)
+    case cooled(Watcher.CooledItem), sync(SyncPause), chrome(Int), agent(BackgroundAgents.Agent), backup(String)
     /// Something a unit of another build holds back (see EditionUnit): the line carries its own words and undo.
     case unit(ManagedLine)
     /// Something a rule is slowing: one line per rule, however many of its processes are slowed (an app's helpers count
@@ -1968,13 +2003,12 @@ enum FrozenItem: Identifiable {
         }
         if let pids = PanelView.onlyPIDs(w) {
             let cooled = split(w.cooledList.filter { pids.contains($0.pid) })
-            return cooled.once + w.pausedJobs.filter { pids.contains($0.pid) }.map { .paused($0) } + cooled.rules
+            return cooled.once + cooled.rules
         }
         // slowed just this once, and the rest of what's held back, first; what rules slow after, as its own group
         let cooled = split(w.cooledList + w.toolsItems, spedUp: w.spedUpItems)
         // built a step at a time: one long chain of + is too slow for the compiler to type-check
         var items: [FrozenItem] = cooled.once
-        items += w.pausedJobs.map { FrozenItem.paused($0) }
         items += w.syncPauses.map { FrozenItem.sync($0) }
         if let mb = w.chromeLimitMB { items.append(.chrome(mb)) }
         items += w.agentsOff.map { FrozenItem.agent($0) }
@@ -2000,7 +2034,6 @@ enum FrozenItem: Identifiable {
     var id: String {
         switch self {
         case .cooled(let c): return "cooled-" + c.key
-        case .paused(let p): return "paused-" + p.key
         case .sync(let s): return "sync-" + s.name
         case .chrome: return "chrome"
         case .agent(let a): return "agent-" + a.label
@@ -2013,7 +2046,6 @@ enum FrozenItem: Identifiable {
     var icon: String {
         switch self {
         case .cooled(let c): return FrozenItem.icon(c.level)
-        case .paused: return "pause.circle.fill"
         case .sync: return due ? "exclamationmark.circle" : "pause.circle"
         case .chrome: return "memorychip"
         case .agent: return "power.circle"
@@ -2030,7 +2062,6 @@ enum FrozenItem: Identifiable {
         // says what's happening, in the present tense, so a slowed job never reads as frozen or stuck: "Running cooler"
         // beside ice and a restore button looked like a job that had stopped
         case .cooled(let c): return c.capLevel.map { "\(c.name) \(FrozenItem.phrase($0))" } ?? "Slowing \(c.name) to keep your Mac cool"
-        case .paused(let p): return "\(p.name) is paused until you plug in"
         case .sync(let s): return due ? "Time to resume \(s.name) syncing" : "\(s.name) syncing is paused"
         case .chrome(let mb): return "Cool Head's \(ChromeLimit.gb(mb)) limit for Chrome is still set"
         case .agent(let a): return a.owner == a.label ? "A background helper is turned off" : "\(a.owner)'s background helper is turned off"
@@ -2050,7 +2081,6 @@ enum FrozenItem: Identifiable {
     var reportDoing: String {
         switch self {
         case .cooled(let c): return "Running \(c.reportSubject) cooler"
-        case .paused(let p): return "Pausing \(p.reportSubject) until plugged in"
         case .sync(let s): return "Pausing \(s.name) syncing"
         case .chrome: return "Chrome's memory limit"
         case .agent(let a): return a.owner == a.label ? "Turning off a background helper" : "Turning off \(a.owner)'s background helper"
@@ -2062,7 +2092,6 @@ enum FrozenItem: Identifiable {
     var reportLine: String {
         switch self {
         case .cooled(let c): return "Slowing \(c.reportSubject)"
-        case .paused(let p): return "\(p.reportSubject) is paused until you plug in"
         case .backup: return "Time Machine skips a build folder"
         case .rule: return "Slowing something on Always cooler"
         case .unit(let l): return l.reportLine
@@ -2080,7 +2109,6 @@ enum FrozenItem: Identifiable {
             }
             if c.capLevel != nil { return "Limited since \(Fmt.time(c.since)). Full speed while it plays sound, records, or downloads." }
             return "It's still working, just more slowly, since \(Fmt.time(c.since))."
-        case .paused(let p): return "Paused since \(Fmt.time(p.since)). Nothing is lost, and it carries on by itself when you plug in."
         case .sync(let s): return due ? "Resume it from its menu bar icon, then press Resumed."
                                       : "We'll remind you to resume at \(Fmt.time(s.until)). Resume it from its menu bar icon."
         case .chrome: return "Chrome only applies it when an organization manages this Mac, so it does nothing here, and it makes Chrome say it's \u{201C}managed by your organization\u{201D}. Removing it changes nothing else."
@@ -2102,7 +2130,6 @@ enum FrozenItem: Identifiable {
     var undo: (title: String, icon: String) {
         switch self {
         case .cooled: return ("Back to full speed", "hare")
-        case .paused: return ("Resume now", "play")
         case .sync: return ("I resumed it", "checkmark")
         case .chrome: return ("Remove the limit", "xmark")
         case .agent: return ("Turn it back on", "power")
@@ -2117,7 +2144,6 @@ enum FrozenItem: Identifiable {
     var button: String {
         switch self {
         case .cooled: return "Speed up"
-        case .paused: return "Resume"
         case .sync: return "I resumed it"
         case .chrome: return "Remove limit"
         case .agent: return "Turn on"
@@ -2489,7 +2515,6 @@ struct FrozenLine: View {
     func undo() {
         switch item {
         case .cooled(let c): if case .failed(let why) = watcher.restore(c) { failed = "That did not work: \(why)." }
-        case .paused(let p): watcher.resumeJob(p, why: "Resume now pressed")
         case .sync(let s): watcher.syncResumed(s.name)
         case .chrome: if !watcher.removeChromeLimit() { failed = "That did not work: Chrome's settings did not change." }
         case .agent(let a): if !watcher.turnOnAgent(a) { failed = "That did not work: macOS did not turn it back on." }
