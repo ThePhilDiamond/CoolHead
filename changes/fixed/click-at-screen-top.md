@@ -1,0 +1,1 @@
+- A click at the very top of the screen, above the menu bar icon, now opens and closes the panel like a click on the icon. It made the panel flash and stay open.
