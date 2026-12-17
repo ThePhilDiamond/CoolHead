@@ -1,0 +1,1 @@
+- Nerdy stuff now hides many more of the ways a password or key appears in a command line, such as `--token abc`, a web request's `Authorization` or `Cookie` header, `curl -u name:password`, and a live stream's address. One given with nothing to say what it is can still show, so check the text before you share it.

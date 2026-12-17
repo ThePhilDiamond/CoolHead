@@ -3269,7 +3269,7 @@ extension Evidence {
     public func lines() -> [String] {
         var out: [String] = []
         out.append("Process: \(name), number \(pid)")
-        if !args.isEmpty { out.append("Command: \(Redact.args(args).joined(separator: " "))") }
+        if !args.isEmpty { out.append("Command: \(Redact.command(args))") }
         out.append("Started by: \(startedBy)")
         if let c = launchCommand { out.append("Launched as: \(Redact.text(c))") }
         if let d = cwd, d != "/" { out.append("Folder: \(d)") }
@@ -3279,36 +3279,6 @@ extension Evidence {
         for w in writing.prefix(3) { out.append("Writing: \(w)") }
         if let p = progress { out.append("Progress: \(p.line) (written \(Fmt.time(p.lineTime)))") }
         for l in locks.prefix(2) { out.append("Lock: \((l.path as NSString).lastPathComponent)" + (l.note.map { ", \($0)" } ?? "")) }
-        return out
-    }
-}
-
-/// Hides values that look like secrets (tokens, keys, passwords, credentials in URLs) wherever command lines are
-/// shown, so they aren't copied into an issue by accident.
-public enum Redact {
-    static let secretFlag = try! NSRegularExpression(
-        pattern: #"((?:^|[\s-])(?:[\w.-]*(?:token|key|secret|password|passwd|pwd|auth|bearer|credential|apikey)[\w.-]*)[=:])\S+"#,
-        options: [.caseInsensitive])
-    static let urlCredential = try! NSRegularExpression(pattern: #"(://[^/\s:@]+:)[^@\s/]+@"#)
-
-    public static func text(_ s: String) -> String {
-        var t = secretFlag.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1[hidden]")
-        t = urlCredential.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "$1[hidden]@")
-        return t
-    }
-
-    /// Also hides the value after a bare secret flag: --token abc123
-    public static func args(_ a: [String]) -> [String] {
-        var out: [String] = []
-        var hideNext = false
-        for x in a {
-            if hideNext { out.append("[hidden]"); hideNext = false; continue }
-            let bare = x.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-            if x.hasPrefix("-") && !x.contains("=") && ["token", "key", "secret", "password", "passwd", "pwd", "auth", "bearer", "apikey", "api-key"].contains(where: { bare.hasSuffix($0) }) {
-                hideNext = true
-            }
-            out.append(text(x))
-        }
-        return out
+        return out.map(Redact.text)
     }
 }
