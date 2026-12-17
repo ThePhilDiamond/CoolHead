@@ -956,10 +956,11 @@ final class MenuPanel: NSPanel {
         }
     }
 
-    /// Whether a point on the screen is on the menu bar icon, where it is now.
+    /// Whether a point on the screen is on the menu bar icon or the strip of menu bar above it, where it is now.
     private func onIcon(_ point: NSPoint) -> Bool {
         guard let button = anchor, let bw = button.window else { return false }
-        return IconClick.onIcon(point, icon: bw.convertToScreen(button.convert(button.bounds, to: nil)))
+        return IconClick.onIcon(point, icon: bw.convertToScreen(button.convert(button.bounds, to: nil)),
+                                screen: bw.screen?.frame ?? .null)
     }
 
     private func fit(_ size: NSSize) {

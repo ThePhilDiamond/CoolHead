@@ -13,12 +13,20 @@ public enum Clicks {
 /// A click on Cool Head's menu bar icon while the panel is open. The panel closes on a click anywhere else, which it
 /// watches for as a click in another app; a click on the icon reaches that watcher too, so the panel closed on the
 /// press and the icon's own click opened it again on the release: a flicker, and the panel never closed. A click on
-/// the icon is left to the icon, which closes the panel. Edges count, since a click at the very top of the screen lands
-/// on the icon's top edge; with no icon on screen (an empty frame), every click is somewhere else.
+/// the icon is left to the icon, which closes the panel.
+///
+/// The icon counts from its bottom edge to the top of its screen, at its own width: the menu bar can reach higher than
+/// the icon's button, so a click at the very top of the screen is above the button's frame and still opens or closes
+/// the panel. Edges count. With no icon on screen (an empty frame), every click is somewhere else; with no screen for
+/// the icon (a null or empty frame), or one whose top is more than a button's height above it, only the icon's own
+/// frame counts.
 public enum IconClick {
-    public static func onIcon(_ point: CGPoint, icon: CGRect) -> Bool {
+    public static func onIcon(_ point: CGPoint, icon: CGRect, screen: CGRect) -> Bool {
         guard !icon.isNull, !icon.isEmpty else { return false }
-        return point.x >= icon.minX && point.x <= icon.maxX && point.y >= icon.minY && point.y <= icon.maxY
+        // only a strip no taller than the button: an icon further from its screen's top is not in a menu bar there (a
+        // status item parked low, or one reporting the screen above), and a null screen's top is infinitely far
+        let top = screen.maxY - icon.maxY <= icon.height ? max(icon.maxY, screen.maxY) : icon.maxY
+        return point.x >= icon.minX && point.x <= icon.maxX && point.y >= icon.minY && point.y <= top
     }
 }
 

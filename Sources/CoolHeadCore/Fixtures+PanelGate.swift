@@ -48,8 +48,9 @@ extension Fixture {
         let icon = CGRect(x: 1200, y: 876, width: 30, height: 24)
         let inWindow = IconClick.screenPoint(location: CGPoint(x: 15, y: 12), windowOrigin: CGPoint(x: 1200, y: 876))
         let bare = IconClick.screenPoint(location: CGPoint(x: 1215, y: 888), windowOrigin: nil)
-        let points = IconClick.onIcon(inWindow, icon: icon) && IconClick.onIcon(bare, icon: icon)
-            && !IconClick.onIcon(CGPoint(x: 15, y: 12), icon: icon)     // the same position read as the screen's: the mistake
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let points = IconClick.onIcon(inWindow, icon: icon, screen: screen) && IconClick.onIcon(bare, icon: icon, screen: screen)
+            && !IconClick.onIcon(CGPoint(x: 15, y: 12), icon: icon, screen: screen)     // the same position read as the screen's: the mistake
 
         return [
             ("panel-gate-plain-cycle", plain, "\(cycle)"),
