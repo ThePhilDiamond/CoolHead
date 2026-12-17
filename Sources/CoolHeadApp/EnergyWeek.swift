@@ -5,8 +5,7 @@ import SwiftUI
 /// The past week's energy use, from macOS's own power log, on the Power page, where it replaced the separate Trends
 /// tool and its wake history. The three that used the most show without a click; one line opens the others at 5% or
 /// more in place; Nerdy stuff lists every one (see PowerHistory.energySplit). Read when the page opens, off the main
-/// thread, never on the refresh loop; nothing is kept but the totals. Every sentence comes from PowerHistory, so
-/// `coolhead history` prints the same words, and the wake history is still there for anyone who wants it.
+/// thread, never on the refresh loop; nothing is kept but the totals. Every sentence comes from PowerHistory.
 struct EnergyWeek: View {
     /// Made-up history for screenshots; nil reads this Mac's power log.
     var sample: PowerHistory? = nil

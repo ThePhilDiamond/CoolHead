@@ -1,0 +1,1 @@
+- The command-line tool, `coolhead`, is no longer in the app. What it printed about a process is on that process's card, with most of the facts behind it under Nerdy stuff.

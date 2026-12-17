@@ -610,22 +610,6 @@ extension HardwareReport {
         // worst first: needs a look before notes
         return out.enumerated().sorted { ($0.element.needsLook ? 0 : 1, $0.offset) < ($1.element.needsLook ? 0 : 1, $1.offset) }.map(\.element)
     }
-
-    /// Every check in plain lines, for `coolhead hardware`: what was found, then what can't be checked.
-    public func summary() -> [String] {
-        var l: [String] = []
-        l.append("Internal drive")
-        l += drive.map { $0.lines } ?? ["  Its health record cannot be read on this Mac."]
-        l.append("Battery")
-        l += battery.map { $0.lines } ?? ["  No battery."]
-        l.append("Crash restarts")
-        l += crashes.lines
-        l.append("Ports")
-        l += ports.isEmpty ? ["No errors counted on any USB-C or MagSafe port."] : ports.map { "\($0.name): too much power asked for \(Hardware.times($0.overCurrent)), failed to connect \(Hardware.times($0.failedToConnect)), link errors \(Hardware.times($0.linkErrors))" }
-        l.append("Not checked")
-        l += Hardware.limits(appleSilicon: appleSilicon)
-        return l.map { ["Internal drive", "Battery", "Crash restarts", "Ports", "Not checked"].contains($0) ? $0 : "  " + $0.trimmingCharacters(in: .whitespaces) }
-    }
 }
 
 /// Shared wording and small helpers for the hardware checks.
@@ -672,7 +656,7 @@ public enum Hardware {
 
     static func recommend(_ f: Fix) -> Fix { var f = f; f.recommended = true; return f }
 
-    static func times(_ n: Int) -> String { n == 1 ? "once" : n == 2 ? "twice" : "\(n) times" }
+    @_spi(CoolHeadEditions) public static func times(_ n: Int) -> String { n == 1 ? "once" : n == 2 ? "twice" : "\(n) times" }
 
     static func count(_ n: UInt64) -> String {
         let f = NumberFormatter(); f.numberStyle = .decimal; f.locale = Locale(identifier: "en_US")

@@ -29,7 +29,7 @@ Every card has one button: the **Show more info and options** button on a card t
 | State | Card says | Recommended | Stopping |
 | --- | --- | --- | --- |
 | working | how far along, and when it should finish | nothing while the Mac is cool; run it cooler when it's warm or when it drains the battery | offered, saying how much work would be lost and what may be left half-written |
-| waiting | what it is waiting for | nothing | offered, with the same warning (shown by `coolhead why`; the panel shows only processes busy enough to matter) |
+| waiting | what it is waiting for | nothing | offered, with the same warning (the panel shows only processes busy enough to matter) |
 | stalled | no progress since when | stop it (nothing since its last progress is lost) | recommended |
 | cannot tell | how long it has been busy | look it up, or share the case | offered, with a warning not to stop something unknown |
 
@@ -114,4 +114,4 @@ Each entry in [`Catalogue.swift`](../Sources/CoolHeadCore/Catalogue.swift) has:
 3. Run `swift build -c release && .build/release/coolhead selftest`. Every example must pass.
 4. In the pull request, link the source and say how you checked it.
 
-If you have seen a process misbehave and don't know why, [open a "pattern" issue](../../../issues/new?template=pattern.yml) with what `coolhead why <name or PID>` printed, with the process's name or PID from Activity Monitor in place of `<name or PID>` (for example `coolhead why mds_stores`). [Command line](../README.md#command-line) in the README shows how to run it, step by step. Read what it prints first: it shows command lines and folder names.
+If you have seen a process misbehave and don't know why, [open a "pattern" issue](../../../issues/new?template=pattern.yml) with what Nerdy stuff on its card showed. Read it first, and remove anything private, such as folder names.
