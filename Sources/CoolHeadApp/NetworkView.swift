@@ -650,7 +650,7 @@ struct NetworkView: View {
             // box under it, there only for its size, doesn't pulse unseen
             if tester.previous.isEmpty {
                 Whimsical { adviceBox(.waiting, pulsing: !whimsy) } scene: {
-                    Color.clear.accessibilityElement().accessibilityLabel(NetworkView.adviceComes).overlay { PlaneScene() }
+                    Color.clear.accessibilityElement().accessibilityLabel(NetworkView.adviceComes).accessibilityAddTraits(.isStaticText).overlay { PlaneScene() }
                 }
             } else { paused(tester.previous) }
         case .done:

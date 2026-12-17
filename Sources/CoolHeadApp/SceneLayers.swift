@@ -112,8 +112,12 @@ final class SceneLayerView: NSView {
         }
         // a still piece macOS couldn't draw (its image empty) is drawn again at the next turn, not left blank
         // (up to three times, so a piece that never draws can't keep the app busy)
-        if Self.unfinished(clock), retries < 3 { retries += 1; builtFor = nil; DispatchQueue.main.async { [weak self] in self?.rebuild() } }
-        else { retries = 0 }
+        let unfinished = Self.unfinished(clock)
+        if unfinished, retries < 3 { retries += 1; builtFor = nil; DispatchQueue.main.async { [weak self] in self?.rebuild() } }
+        else {
+            if unfinished { FileHandle.standardError.write(Data("Cool Head: part of an animation could not be drawn at \(Int(size.width)) by \(Int(size.height)) points after \(retries + 1) tries; it is left out.\n".utf8)) }
+            retries = 0
+        }
     }
 
     /// Whether any still piece in the scene came out without its picture.

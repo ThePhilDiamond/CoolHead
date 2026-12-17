@@ -3,7 +3,8 @@ import Foundation
 /// The sky in the Network page's advice box while a test runs (drawn by CoolHeadApp's PlaneScene.swift,
 /// docs/ANIMATION.md): a folded paper plane crossing on a gentle swell, with clouds, wind curls, and a few small flyers.
 /// Where everything is at each moment is kept here, so the still picture and the moving layers agree and the selftest can
-/// check them (Fixtures+Plane.swift): nothing jumps when the loop starts over, and no flyer runs into the plane.
+/// check them (Fixtures+Plane.swift): nothing jumps when the loop starts over, and neither the bee nor the dragonfly runs
+/// into the plane (at night the fireflies drift behind it).
 public enum PlaneRule {
     /// Everything repeats exactly every `period` seconds; the plane crosses once in that time.
     public static let period = 12.0
@@ -16,10 +17,13 @@ public enum PlaneRule {
     public static let pace = 20
     /// The soft edges: the share of the height at the top and the bottom, and of the width at each side.
     public static let fade = (ends: 0.18, sides: 0.05)
-    /// Half the plane's length and height, and half each flyer's, in points, for keeping them apart.
-    public static let planeHalf = (x: 12.0, y: 5.0), beeHalf = (x: 4.2, y: 4.2), dragonflyHalf = (x: 9.0, y: 5.0)
-    /// How far past each side the plane starts and ends its crossing, so it comes and goes out of sight.
-    public static let beyond = 30.0
+    /// How far each reaches from its middle as PlaneScene draws it, wings up and nose tilted, in points, for keeping them
+    /// apart: the plane ahead and behind, the flyers to either side, as they face both ways; and each up and down.
+    public static let planeReach = (ahead: 15.0, behind: 9.3, up: 5.2, down: 6.7)
+    public static let beeReach = (side: 4.6, up: 5.6, down: 2.4), dragonflyReach = (side: 9.7, up: 7.7, down: 5.3)
+    /// How far before the left side the plane starts its crossing, out of sight, and how far past the right side it ends,
+    /// where its trail has left too.
+    public static let before = 30.0, after = 90.0
 
     public struct Point: Equatable, Sendable { public var x, y: Double; public init(x: Double, y: Double) { self.x = x; self.y = y } }
 
@@ -31,16 +35,16 @@ public enum PlaneRule {
 
     /// The plane `u` of the way across, 0 to 1.
     public static func along(_ u: Double, width w: Double, height h: Double) -> Point {
-        Point(x: -beyond + (w + 2 * beyond) * u, y: h * 0.5 + 4.5 * h / height * sin(3 * .pi * u + 0.6))
+        Point(x: -before + (w + before + after) * u, y: h * 0.5 + 4.5 * h / height * sin(3 * .pi * u + 0.6))
     }
     public static func plane(at t: Double, width w: Double, height h: Double) -> Point { along(share(t), width: w, height: h) }
     /// Which way its nose points there, in radians below level: along its path.
     public static func heading(at t: Double, width w: Double, height h: Double) -> Double {
-        atan2(4.5 * h / height * 3 * .pi * cos(3 * .pi * share(t) + 0.6), w + 2 * beyond)
+        atan2(4.5 * h / height * 3 * .pi * cos(3 * .pi * share(t) + 0.6), w + before + after)
     }
     /// The trail it leaves: dashes along its path, each as long as `dash` of the gap from one to the next. They stay
     /// where it left them and fade, the oldest `trailLength` points behind it.
-    public static let dashes = 118, dash = 0.45, trailLength = 84.0
+    public static let dashes = 134, dash = 0.45, trailLength = 84.0
     /// How strongly the trail shows `d` points behind the plane: nothing right at its tail, then strong, then fading away.
     public static func trailShows(_ d: Double) -> Double { d < 4 || d > trailLength ? 0 : pow(1 - d / trailLength, 2) }
 
@@ -60,7 +64,7 @@ public enum PlaneRule {
     public static let curls = [Curl(x: 0, y: 0.42, size: 3.6, phase: 0.6, across: true), Curl(x: 0.55, y: 0.55, size: 3.2, phase: 0.05, across: false)]
     public static func curl(_ c: Curl, at t: Double, width w: Double, height h: Double) -> Point {
         let u = share(t, c.phase)
-        return Point(x: c.across ? u * (w + 2 * beyond) - beyond : c.x * w + 22 * u, y: c.y * h)
+        return Point(x: c.across ? u * (w + 60) - 30 : c.x * w + 22 * u, y: c.y * h)
     }
     public static func curlShows(_ c: Curl, at t: Double) -> Double { c.across ? 1 : shows(c.phase, at: t) }
 
@@ -75,13 +79,13 @@ public enum PlaneRule {
 
     /// The bee, bumbling about the middle; which way it faces (1 right, -1 left).
     public static func bee(at t: Double, width w: Double, height h: Double) -> Point {
-        let a = turn(t) + .pi / 3
-        return Point(x: 0.40 * w + 30 * sin(a) + 8 * sin(3 * a), y: h * 0.5 + (9 * sin(2 * a + 0.7) + 1.4 * sin(9 * turn(t))) * h / height)
+        let a = turn(t) + .pi * 7 / 24
+        return Point(x: 0.52 * w + 30 * sin(a) + 8 * sin(3 * a), y: h * 0.55 + (10 * sin(2 * a + 0.7) + 1.4 * sin(9 * turn(t))) * h / height)
     }
-    public static func beeFaces(at t: Double) -> Double { let a = turn(t) + .pi / 3; return 30 * cos(a) + 24 * cos(3 * a) >= 0 ? 1 : -1 }
+    public static func beeFaces(at t: Double) -> Double { let a = turn(t) + .pi * 7 / 24; return 30 * cos(a) + 24 * cos(3 * a) >= 0 ? 1 : -1 }
 
     /// The dragonfly hovers at three places a loop, darting from each to the next in under a second.
-    public static let hovers = [Point(x: 0.66, y: 0.30), Point(x: 0.90, y: 0.78), Point(x: 0.14, y: 0.78)]
+    public static let hovers = [Point(x: 0.66, y: 0.36), Point(x: 0.93, y: 0.80), Point(x: 0.14, y: 0.80)]
     static func hover(at t: Double) -> (from: Point, to: Point, dart: Double) {
         let s = (share(t) * 3 + 0.5).truncatingRemainder(dividingBy: 3), i = min(2, Int(s)), part = s - Double(i)
         let d = part < 0.8 ? 0 : (part - 0.8) / 0.2

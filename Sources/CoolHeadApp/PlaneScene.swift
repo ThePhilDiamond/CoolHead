@@ -258,8 +258,14 @@ struct PlaneLayers: LayerScene {
         /// A flyer's drawings, one for each beat, shown in turn.
         func beats(_ l: CALayer, _ box: CGSize, _ drawings: Int, _ draw: @escaping (GraphicsContext, Int) -> Void) {
             let pages = (0..<drawings).compactMap { i in SceneLayers.picture(size: box, scale: scale) { c, s in var g = c; g.translateBy(x: s.width / 2, y: s.height / 2); draw(g, i) } }
-            // a drawing macOS couldn't make: the wings rest on the first one, rather than beat out of step
-            if pages.count == drawings { l.add(SceneLayers.pages(pages, period: Double(drawings) / Double(PlaneRule.pace)), forKey: "beats") }
+            if pages.count == drawings {
+                l.add(SceneLayers.pages(pages, period: Double(drawings) / Double(PlaneRule.pace)), forKey: "beats")
+            } else {
+                // a drawing macOS couldn't make: the flyer is left to the next build, as an empty still piece is, rather
+                // than shown with its wings stuck
+                l.contents = nil; l.name = SceneLayers.stillName
+                FileHandle.standardError.write(Data("Cool Head: \(drawings - pages.count) of \(drawings) drawings of a piece of the network animation could not be drawn; trying again.\n".utf8))
+            }
         }
 
         let sun = point(PlaneRule.sun(width: W, height: H).at)
@@ -302,7 +308,7 @@ struct PlaneLayers: LayerScene {
         window.startPoint = CGPoint(x: 0, y: 0.5); window.endPoint = CGPoint(x: 1, y: 0.5)
         window.colors = PlaneScene.trailStops.map { NSColor.black.withAlphaComponent($0.shows).cgColor }; window.locations = PlaneScene.trailStops.map { NSNumber(value: $0.at) }
         window.anchorPoint = CGPoint(x: 1, y: 0); window.bounds = CGRect(x: 0, y: 0, width: PlaneRule.trailLength, height: H); window.position = CGPoint(x: start, y: 0)
-        window.add(SceneLayers.slide("position.x", from: start, to: start + W + 2 * PlaneRule.beyond, period: P, phase: 0), forKey: "follow")
+        window.add(SceneLayers.slide("position.x", from: start, to: start + W + PlaneRule.before + PlaneRule.after, period: P, phase: 0), forKey: "follow")
         trail.mask = window
         scene.addSublayer(trail)
 
