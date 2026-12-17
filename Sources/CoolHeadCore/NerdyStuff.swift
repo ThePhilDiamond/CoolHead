@@ -494,7 +494,7 @@ public struct NerdyStuff {
         n.identity.append("Process: \(e.name), PID \(e.pid)" + (e.mine ? "" : ", another user's"))
         if let p = e.path { n.identity.append("Path: \(shown(p))") }
         n.identity += origin?.lines ?? []
-        if !e.args.isEmpty { n.identity.append("Command: \(shown(Redact.args(e.args).joined(separator: " "))) (\(Source.procArgs.rawValue))") }
+        if !e.args.isEmpty { n.identity.append("Command: \(shown(Redact.command(e.args))) (\(Source.procArgs.rawValue))") }
         n.identity.append("Started by: \(e.startedBy)")
         if let l = e.launchCommand { n.identity.append("Launched as: \(shown(l))") }
         if let s = e.start { n.identity.append("Started: \(Fmt.time(s)), \(Fmt.duration(now.timeIntervalSince(s))) ago (\(Source.taskInfo.rawValue))") }

@@ -1,0 +1,1 @@
+- Nerdy stuff now hides passwords and keys in the usual ways a command line holds them, such as `--token abc`, a web request's `Authorization` header, or `curl -u name:password`. Before, it hid only some of them. One given with nothing to say what it is can still show, so check the text before you share it.

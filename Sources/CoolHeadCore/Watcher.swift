@@ -3269,7 +3269,7 @@ extension Evidence {
     public func lines() -> [String] {
         var out: [String] = []
         out.append("Process: \(name), number \(pid)")
-        if !args.isEmpty { out.append("Command: \(Redact.args(args).joined(separator: " "))") }
+        if !args.isEmpty { out.append("Command: \(Redact.command(args))") }
         out.append("Started by: \(startedBy)")
         if let c = launchCommand { out.append("Launched as: \(Redact.text(c))") }
         if let d = cwd, d != "/" { out.append("Folder: \(d)") }
@@ -3279,23 +3279,47 @@ extension Evidence {
         for w in writing.prefix(3) { out.append("Writing: \(w)") }
         if let p = progress { out.append("Progress: \(p.line) (written \(Fmt.time(p.lineTime)))") }
         for l in locks.prefix(2) { out.append("Lock: \((l.path as NSString).lastPathComponent)" + (l.note.map { ", \($0)" } ?? "")) }
-        return out
+        return out.map(Redact.text)
     }
 }
 
-/// Hides values that look like secrets (tokens, keys, passwords, credentials in URLs) wherever command lines are
-/// shown, so they aren't copied into an issue by accident.
+/// Hides values that look like secrets (tokens, keys, passwords, credentials in web addresses) wherever command lines are
+/// shown or copied. It goes by how a secret is written, so one given with nothing to say what it is still shows.
 public enum Redact {
-    static let secretFlag = try! NSRegularExpression(
-        pattern: #"((?:^|[\s-])(?:[\w.-]*(?:token|key|secret|password|passwd|pwd|auth|bearer|credential|apikey)[\w.-]*)[=:])\S+"#,
-        options: [.caseInsensitive])
-    static let urlCredential = try! NSRegularExpression(pattern: #"(://[^/\s:@]+:)[^@\s/]+@"#)
+    /// What a name ends with when its value is a secret: --api-key, DB_PASS, "password".
+    private static let word = #"(?:token|key|secret|password|passwd|passphrase|pwd|auth|bearer|credentials?|(?<![a-z])pass)"#
+    /// A value: in quotes, with its spaces, or one word up to a quote, as in -H 'X-Api-Key: abc'.
+    private static let value = #"(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"']+)"#
+    /// Each pattern, and what is kept of a match before "[hidden]".
+    private static let rules: [(NSRegularExpression, String)] = [
+        // Authorization: Bearer abc, and a bearer token anywhere
+        (#"(authorization["']?\s*[:=]\s*["']?(?:(?:bearer|basic|token|digest)\s+)?)[^\s"']+"#, "$1[hidden]"),
+        (#"(\bbearer\s+)[\w.~+/=-]{8,}"#, "$1[hidden]"),
+        // TOKEN=abc, --token=abc, ?access_token=abc, "password": "abc"
+        (#"((?<![\w.-])[\w.-]{0,80}(?:token|key|secret|password|passwd|pwd|auth|bearer|credential)[\w.-]{0,80}(?:["']\s*[=:]\s*|[=:]))"# + value, "$1[hidden]"),
+        (#"((?<![\w.-])[\w.-]{0,80}"# + word + #"(?:["']\s*[=:]\s*|[=:]\s*))"# + value, "$1[hidden]"),
+        // --token abc
+        (#"((?<![\w.-])--?[\w.-]{0,80}"# + word + #"\s+)"# + value, "$1[hidden]"),
+        // curl -u name:abc
+        (#"((?<![\w.-])(?:-u|--user|--proxy-user)[\s=]*["']?[^\s:"'/]+:)[^\s"']+"#, "$1[hidden]"),
+        // sshpass -p abc, mysql -pabc
+        (#"(\bsshpass\s+-p\s*)"# + value, "$1[hidden]"),
+        (#"(\b(?:mysql\w*|mariadb[\w-]*)\s(?:[^|;&]{0,300}?\s)?-p)(?-i:(?=[^\s]))"# + value, "$1[hidden]"),
+        // https://name:abc@host
+        (#"(://[^/\s:@]*:)[^@\s/]+@"#, "$1[hidden]@"),
+        // tokens whose own first letters say what they are: GitHub's, GitLab's, Slack's, OpenAI's and others', AWS's, and JWTs
+        (#"\b(gh[pousr]_|github_pat_|glpat-|xox[a-z]-|sk-|AKIA|eyJ)[\w.-]{12,}"#, "$1[hidden]"),
+    ].map { (try! NSRegularExpression(pattern: $0.0, options: [.caseInsensitive]), $0.1) }
 
     public static func text(_ s: String) -> String {
-        var t = secretFlag.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1[hidden]")
-        t = urlCredential.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "$1[hidden]@")
-        return t
+        rules.reduce(s) { t, rule in
+            rule.0.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: rule.1)
+        }
     }
+
+    /// A command line as one piece of text. Each argument is taken first, so a value with spaces goes whole, then all of
+    /// them together, for a value whose meaning is in the argument before it (sshpass -p abc).
+    public static func command(_ a: [String]) -> String { text(args(a).joined(separator: " ")) }
 
     /// Also hides the value after a bare secret flag: --token abc123
     public static func args(_ a: [String]) -> [String] {
@@ -3303,12 +3327,10 @@ public enum Redact {
         var hideNext = false
         for x in a {
             if hideNext { out.append("[hidden]"); hideNext = false; continue }
-            let bare = x.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-            if x.hasPrefix("-") && !x.contains("=") && ["token", "key", "secret", "password", "passwd", "pwd", "auth", "bearer", "apikey", "api-key"].contains(where: { bare.hasSuffix($0) }) {
-                hideNext = true
-            }
+            hideNext = bareFlag.firstMatch(in: x, range: NSRange(x.startIndex..., in: x)) != nil
             out.append(text(x))
         }
         return out
     }
+    private static let bareFlag = try! NSRegularExpression(pattern: #"^--?[\w.-]{0,80}"# + word + "$", options: [.caseInsensitive])
 }
