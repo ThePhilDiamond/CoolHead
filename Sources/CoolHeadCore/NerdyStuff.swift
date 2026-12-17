@@ -491,7 +491,7 @@ public struct NerdyStuff {
             if let b = ch.because { n.verdict.append("Won on: \(b.kind).") }
         }
         n.option = options(c)
-        n.identity.append("Process: \(e.name), PID \(e.pid)" + (e.mine ? "" : ", another user's"))
+        n.identity.append("Process: \(shown(e.name)), PID \(e.pid)" + (e.mine ? "" : ", another user's"))
         if let p = e.path { n.identity.append("Path: \(shown(p))") }
         n.identity += origin?.lines ?? []
         if !e.args.isEmpty { n.identity.append("Command: \(shown(Redact.command(e.args))) (\(Source.procArgs.rawValue))") }
@@ -499,7 +499,7 @@ public struct NerdyStuff {
         if let l = e.launchCommand { n.identity.append("Launched as: \(shown(l))") }
         if let s = e.start { n.identity.append("Started: \(Fmt.time(s)), \(Fmt.duration(now.timeIntervalSince(s))) ago (\(Source.taskInfo.rawValue))") }
         if let d = e.cwd, d != "/" { n.identity.append("Folder: \(shown(d))") }
-        for l in e.locks.prefix(2) { n.identity.append("Lock: \((l.path as NSString).lastPathComponent)" + (l.note.map { ", \(shown($0))" } ?? "")) }
+        for l in e.locks.prefix(2) { n.identity.append("Lock: \(shown((l.path as NSString).lastPathComponent))" + (l.note.map { ", \(shown($0))" } ?? "")) }
         n.did = did(log, about: key)
         n.plain = c.provenance?.reportLines ?? []
         return n
