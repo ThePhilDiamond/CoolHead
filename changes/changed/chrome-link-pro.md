@@ -1,0 +1,1 @@
+- Linking Cool Head for Chrome to Cool Head is now part of Pro. The extension stays free and works on its own as before: it puts tabs you aren't using to sleep and keeps awake the ones you choose. Without Pro, Chrome's memory card shows the steps to free Chrome's memory yourself, in place of one click for each, and Settings offers the extension's page with a Get button.

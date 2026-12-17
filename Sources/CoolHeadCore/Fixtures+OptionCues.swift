@@ -52,7 +52,7 @@ extension Fixture {
         ]
         let wrong = expected.filter { byID[$0.0]?.why != $0.1 }.map { "\($0.0): \(byID[$0.0].map { $0.why ?? "no line" } ?? "no such card")" }
         // setting up the extension helps later, not now
-        let later = byID["memory-chrome-get-companion"]?.fixes.first { if case .chromeCompanion("setup") = $0.kind { return true }; return false }?.impact
+        let later = byID["memory-chrome-get-companion"]?.fixes.first { $0.kind == .getExtension }?.impact
         let recs = samples.filter { $0.1.recommended != nil }
         let reasons = samples.compactMap(\.1.why).filter { $0 != "Cool Head recommends this." }
         let counts = Fix.impacts.map { i in "\(i) \(samples.flatMap(\.1.fixes).filter { $0.impact == i }.count)" }.joined(separator: ", ")
@@ -125,7 +125,7 @@ extension Fixture {
             journey.append("made-up card: a held-back option put forward")
         }
         // and an option in one click that only tells you more gives way to one in one click that helps
-        let setup = Fix(id: "setup", title: "Set up", consequence: "This sets it up.", kind: .chromeCompanion("setup"), recommended: true)
+        let setup = Fix(id: "setup", title: "Set up", consequence: "This sets it up.", kind: .getExtension, recommended: true)
         let informs = Card(state: .unknown, headline: "x", explanation: "", fixes: [setup, fast])
         if informs.recommended?.id != "fast" { journey.append("made-up card: \(informs.recommended?.id ?? "none") recommended over one click that helps") }
         // a restart the catalogue advises is one click where Cool Head can quit the app (DisplayLink Manager)

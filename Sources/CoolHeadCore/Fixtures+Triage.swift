@@ -22,7 +22,9 @@ extension Fixture {
         let ne = macOSProcess("nehelper", "/usr/libexec/nehelper", start: now.addingTimeInterval(-3 * 86400), cores: 0.6)
         let stuck = Card.make(ne, now: now, busySince: now.addingTimeInterval(-2 * 86400 - 3600),
                               background: .init(stuck: .init(since: now.addingTimeInterval(-2 * 86400 - 3600), afterRestart: false)))
-        var memory = LiveCard.sample("memory-warning", companionCard(now, .connected, toSleep: 14))
+        var memory = LiveCard.sample("memory-warning", MemoryAdvice.card(
+            [MemGroup(key: "o", name: "Ollama", kind: .app, bundle: "/Applications/Ollama.app", bytes: 6_000_000_000, count: 2)] + chromeHeavy,
+            mac: mac("warning", swappedMB: 600), now: now, models: [.init(name: "llama3", bytes: 5_000_000_000)], tabMemoryOn: false))
         memory.causeKey = "memory"
         return [compiler(90001, 4), compiler(90002, 3), compiler(90003, 12),
                 LiveCard(id: "pid-90004", pid: 90004, card: stuck, details: []), memory]

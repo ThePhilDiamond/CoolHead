@@ -184,6 +184,101 @@ extension Fixture {
             ("units-option-replaces-steps", replacing, "took its place: \(took.fixes.map(\.id)); caution beside a recommendation: \(risky.fixes.map(\.id)); caution alone: \(beside.fixes.map(\.id)); an option that acts: \(acts2.fixes.map(\.id))"),
             ("busy-by-graphics-chip", chipBusy, "drawing: \(drawing?.gpu ?? -1) of the chip, busy \(drawing?.busySince != nil); left the chip: \(left?.gpu ?? -1), busy \(left?.busySince != nil)"),
             ("units-line-undo", released, "undone and gone \(released)"),
+        ] + unitsDraftChecks(now)
+    }
+
+    /// A unit that does in one click what the memory card and the busy card show how to do, tells something else of the
+    /// Mac's memory, and carries one option out over time.
+    final class DraftUnit: EditionUnit {
+        let id = "test-draft"
+        var starts = 0, readings: [MemoryReading] = [], places: [CardDraft.ChromePlace] = [], followed: [String] = []
+        func option(_ action: String, result: Fix.Result = .fixesCause, _ traits: UnitOption.Traits = .own) -> Fix {
+            Fix.unit(UnitOption(unit: id, action: action, result: result, symbol: "bolt", traits: traits), title: "Do \(action)", consequence: "")
+        }
+        func started() { starts += 1 }
+        func memoryRead(_ reading: MemoryReading) { readings.append(reading) }
+        func draft(_ card: inout CardDraft) {
+            places.append(card.chrome)
+            card.hiddenTabs = nil
+            card.fixes = card.fixes.map { f in
+                guard f.id == "tabs" || f.id == "saver" else { return f }
+                var mine = option(f.id); mine.recommended = f.recommended; return mine
+            }
+        }
+        func lists(for about: CardDraft.About, chrome: CardDraft.ChromePlace) -> [NerdyStuff.List] {
+            about == .memory && chrome == .biggest ? [NerdyStuff.List("From the unit", ["one row"])] : []
+        }
+        func follow(_ option: UnitOption, titled title: String, on card: LiveCard, say: @escaping @MainActor (UnitNote) -> Void) -> Bool {
+            guard option.action == "slow" else { return false }
+            followed.append(title); return true
+        }
+    }
+
+    /// The points a unit joins a card about the whole Mac at (EditionUnit.draft and the rest), each also with no unit.
+    static func unitsDraftChecks(_ now: Date) -> [(String, Bool, String)] {
+        let was = Units.all
+        defer { Units.start(was) }
+        func text(_ c: Card) -> String { Wording.text(c) + c.fixes.map(\.doneKey).joined() }
+        func busy() -> Card {
+            var chrome = Watcher.BusyGroup(name: "Google Chrome", cores: 1, started: false); chrome.app = (2, "/Applications/Google Chrome.app"); chrome.front = true; chrome.browser = true
+            return Watcher.warmCard(busiest: nil, memoryFull: false, together: [chrome], now: now)
+        }
+        func queued() -> Card {
+            var chrome = Watcher.BusyGroup(name: "Google Chrome", cores: 1, started: false); chrome.app = (2, "/Applications/Google Chrome.app"); chrome.front = true; chrome.browser = true
+            return Watcher.warmCard(busiest: nil, memoryFull: false, together: [chrome], queue: (21, 8), now: now)
+        }
+        Units.start([])
+        let free = [companionCard(now), companionBelowCard(now), busy(), queued()]
+        let u = DraftUnit()
+        Units.start([u])
+        let pro = [companionCard(now), companionBelowCard(now), busy(), queued()]
+        let hidden = "in tabs you are not looking at"
+        let memory = pro[0].recommended?.id == "unit/test-draft/tabs" && !pro[0].fixes.contains { $0.id == "tabs" } && pro[0].displaced == nil
+            && free[0].explanation.contains(hidden) && !pro[0].explanation.contains(hidden)
+        // on both busy cards it takes the steps' place; with programs waiting for the chip, a one click is recommended
+        let busyOnes = [2, 3].allSatisfy { i in pro[i].fixes.contains { $0.id == "unit/test-draft/saver" } && !pro[i].fixes.contains { $0.id == "saver" } && free[i].fixes.contains { $0.id == "saver" } }
+            && pro[3].recommended?.id == "unit/test-draft/saver"
+        let places = u.places == [.biggest, .below, .biggest, .biggest]
+        let nerdy = NerdyStuff.memory(chromeHeavy, mac: mac("warning", swappedMB: 600), card: pro[0], now: now, more: Units.lists(for: .memory, chrome: .biggest)).lines()
+        let listed = nerdy.contains("From the unit:") && Units.lists(for: .busy, chrome: .biggest).isEmpty
+        var parts = ChromeParts(); parts.hiddenBytes = 7
+        Units.memoryRead(MemoryReading(mac: mac("critical", swappedMB: 1), slowed: true, chromeBytes: 5, chrome: parts))
+        Units.appStarted()
+        let told = u.readings.count == 1 && u.readings[0].slowed && u.readings[0].chromeBytes == 5 && u.readings[0].chrome == parts
+            && u.readings[0].mac.memoryPressure == "critical" && u.starts == 1
+        // what the watcher hands over, from its own groups; and Chrome's place, by whether its memory was read by part
+        let other = MemGroup(key: "o", name: "Other", kind: .app, bundle: nil, bytes: 9, count: 1), chrome = MemGroup(key: "c", name: "Google Chrome", kind: .browser, bundle: nil, bytes: 8, count: 1)
+        let handed = MemoryReading(mac("warning", swappedMB: 1), slowed: true, groups: [other, chrome], chrome: parts), none = MemoryReading(mac("normal", swappedMB: nil), slowed: false, groups: [], chrome: nil)
+        let passed = handed.slowed && handed.chromeBytes == 8 && handed.chrome == parts && handed.mac.memoryPressure == "warning" && !none.slowed && none.chromeBytes == 0 && none.chrome == nil
+            && CardDraft.place([other, chrome], chrome: parts) == .below && CardDraft.place([chrome, other], chrome: parts) == .biggest && CardDraft.place([other, chrome], chrome: nil) == .absent
+        let live = LiveCard.sample("x", pro[0])
+        func follows(_ unit: String, _ action: String) -> Bool { Units.follow(UnitOption(unit: unit, action: action, symbol: ""), titled: "Take a while", on: live) { _ in } }
+        let follow = follows("test-draft", "slow") && !follows("test-draft", "tabs") && !follows("gone", "slow") && u.followed == ["Take a while"]
+        // what an option is like, and that an option beside the card's own is never put forward next
+        let closes = u.option("a", [.own, .closes]), opens = u.option("a", .opens), later = u.option("a", result: .informs, .helpsLater), plain = u.option("a", [])
+        let traits = closes.closesSomething && !closes.interrupts && opens.opensElsewhere && later.impact == "Helps later"
+            && !plain.closesSomething && !plain.opensElsewhere && plain.impact == "Fixes the cause"
+        func next(_ f: Fix) -> String? {
+            // the card recommends its own one click, which nothing displaces, then that is done
+            let lead = Fix(id: "lead", title: "", consequence: "", kind: .unloadModels(["x"]), recommended: true)
+            let c = Card(state: .working, headline: "", explanation: "", fixes: [lead, f])
+            return c.recommended?.id == "lead" ? c.after([lead.doneKey]).recommended?.id : "not its own"
+        }
+        // two steps that are yours: the one among the card's own goes with the one clicks, before the one beside them
+        func yours(_ a: String, _ t: UnitOption.Traits) -> Fix { Fix.unit(UnitOption(unit: u.id, action: a, doer: .you, symbol: "bolt", traits: t), title: a, consequence: "") }
+        let order = Card(state: .working, headline: "", explanation: "", fixes: [yours("beside", []), yours("own", .own)]).fixes.map(\.title) == ["own", "beside"]
+        let standing = order && next(u.option("a")) == "unit/test-draft/a" && next(plain) == nil
+            && Card(state: .working, headline: "", explanation: "", fixes: [u.option("a")]).hasAction && !Card(state: .working, headline: "", explanation: "", fixes: [plain]).hasAction
+        Units.start([])
+        let back = [companionCard(now), companionBelowCard(now), busy(), queued()]
+        let same = zip(free, back).allSatisfy { text($0) == text($1) } && Units.lists(for: .memory, chrome: .biggest).isEmpty && !follows("test-draft", "slow")
+        return [
+            ("units-draft-card", memory && busyOnes && places, "memory: \(pro[0].fixes.map(\.id)), displaced \(pro[0].displaced ?? "none"); busy: \(pro[2].fixes.map(\.id)), queued: \(pro[3].recommended?.id ?? "none"); Chrome \(u.places)"),
+            ("units-lists-in-nerdy-stuff", listed, "\(nerdy.suffix(2))"),
+            ("units-told-of-memory-and-start", told && passed, "readings \(u.readings.count), starts \(u.starts)"),
+            ("units-option-over-time", follow, "\(u.followed)"),
+            ("units-option-traits", traits && standing, "cues \(traits); stands among the card's own, or beside them \(standing)"),
+            ("units-draft-none-in-free", same, "the cards with no unit are as before one joined \(same)"),
         ]
     }
 

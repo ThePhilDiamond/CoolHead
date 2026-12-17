@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 import AppKit
-import CoolHeadChromeLink
 import Observation
 
 /// A card on screen, with the facts behind it.
@@ -2541,8 +2540,7 @@ public final class Watcher {
         /// What a record of it is kept under: the app's number, or the program's own when no app is above it.
         var key: pid_t? { app?.pid ?? (macOS ? nil : members.min()) }
         /// What Cool Head can do for this group, or nil when nothing useful (a part of macOS, the app you are using).
-        /// `chromeLinked`: Cool Head for Chrome is linked, so Chrome's tabs can be put to sleep from here.
-        func option(chromeLinked: Bool) -> Fix? {
+        func option() -> Fix? {
             guard !macOS, let a = app else { return nil }
             // the protected list (Protected): never security software or Cool Head, whatever the option; a macOS app
             // (Terminal) may have its tools slowed, each tool checked on its own when it's set (Watcher.setBackground)
@@ -2555,10 +2553,6 @@ public final class Watcher {
             }
             if browser && front {
                 switch name {
-                case "Google Chrome" where chromeLinked:
-                    return Fix(id: "sleep", title: "Sleep Chrome tabs you are not looking at",
-                               consequence: "This keeps them in the tab bar, and each reloads when you click it. Tabs playing sound stay awake.",
-                               kind: .chromeCompanion("sleepHidden"))
                 case "Google Chrome", "Brave Browser":
                     let page = name == "Brave Browser" ? "brave://settings/system" : "chrome://settings/performance"
                     return Fix(id: "saver", title: "Turn on Memory Saver in \(name == "Brave Browser" ? "Brave" : "Chrome")",
@@ -2581,9 +2575,9 @@ public final class Watcher {
         }
         /// One option for each of the busiest groups that has one, busiest first; the first is recommended when asked.
         /// `cooledApps`: apps whose tools already run cooler, so theirs isn't offered again (the top of the panel undoes it).
-        public static func options(_ groups: [BusyGroup], chromeLinked: Bool, recommendFirst: Bool, cooledApps: Set<pid_t> = []) -> [Fix] {
+        public static func options(_ groups: [BusyGroup], recommendFirst: Bool, cooledApps: Set<pid_t> = []) -> [Fix] {
             var out = groups.prefix(3).filter { g in !(g.tools && g.app.map { cooledApps.contains($0.pid) } ?? false) }
-                .compactMap { $0.option(chromeLinked: chromeLinked) }
+                .compactMap { $0.option() }
             if recommendFirst, !out.isEmpty { out[0].recommended = true }
             return out
         }
@@ -2613,9 +2607,9 @@ public final class Watcher {
                        kind: .coolerBusiest(targets), recommended: true)
         }
         /// The names the card shows: the two in its explanation, and each with an option among the three it looks at.
-        static func shown(_ groups: [BusyGroup], chromeLinked: Bool) -> [String] {
+        static func shown(_ groups: [BusyGroup]) -> [String] {
             var seen = Set<String>()
-            return (groups.prefix(2).map(\.name) + groups.prefix(3).filter { $0.option(chromeLinked: chromeLinked) != nil }.map(\.name))
+            return (groups.prefix(2).map(\.name) + groups.prefix(3).filter { $0.option() != nil }.map(\.name))
                 .filter { seen.insert($0).inserted }
         }
         /// For the effect line: a part of macOS among the two named, which Cool Head leaves alone.
@@ -2642,18 +2636,18 @@ public final class Watcher {
     /// - Medium or Heavy: many programs together keep the chip busy, each too briefly or too lightly for a card of its
     ///   own. `together` names the busiest groups. A cause of heat, so the title counts it and the snowflake melts.
     /// Neither the one click nor any group's own option exists: nothing Cool Head may do would help the queue.
-    static func nothingHelps(_ together: [BusyGroup], chromeLinked: Bool, cooledApps: Set<pid_t>) -> Bool {
+    static func nothingHelps(_ together: [BusyGroup], cooledApps: Set<pid_t>) -> Bool {
         BusyGroup.cooler(together, cooledApps: cooledApps) == nil
-            && BusyGroup.options(together, chromeLinked: chromeLinked, recommendFirst: false, cooledApps: cooledApps).isEmpty
+            && BusyGroup.options(together, recommendFirst: false, cooledApps: cooledApps).isEmpty
     }
 
     /// The queued card's options. With the one click: it first and recommended; each group's own option after it, none
     /// recommended, and one that only slows the same group (its tools cooler) left out as a copy of it. Without: each
     /// group's own option, the busiest's recommended; and when there is none, Activity Monitor (as before). Wait is never
     /// listed: the card's clock does that.
-    static func queueFixes(_ together: [BusyGroup], chromeLinked: Bool, cooledApps: Set<pid_t>, now: Date) -> [Fix] {
+    static func queueFixes(_ together: [BusyGroup], cooledApps: Set<pid_t>, now: Date) -> [Fix] {
         let click = BusyGroup.cooler(together, cooledApps: cooledApps)
-        var own = BusyGroup.options(together, chromeLinked: chromeLinked, recommendFirst: click == nil, cooledApps: cooledApps)
+        var own = BusyGroup.options(together, recommendFirst: click == nil, cooledApps: cooledApps)
         var slowed = Set<Int32>()
         if let click, case .coolerBusiest(let t) = click.kind { slowed = Set(t.keys) }
         own.removeAll { if case .coolerGroup(let a, _) = $0.kind { return slowed.contains(a) }; return false }
@@ -2667,7 +2661,12 @@ public final class Watcher {
     /// Its own function, so the selftest checks the same card the panel shows.
     /// `warm` false: the Mac is cool but programs queue for the chip (a sluggish Mac); only the queued form applies.
     static func warmCard(busiest: (String, Double)?, memoryFull: Bool, together: [BusyGroup]? = nil, queue: (ready: Double, cores: Int)? = nil,
-                         chromeLinked: Bool = false, cooledApps: Set<pid_t> = [], warm: Bool = true, now: Date) -> Card {
+                         cooledApps: Set<pid_t> = [], warm: Bool = true, now: Date) -> Card {
+        // the options as another build's units leave them (see EditionUnit.draft)
+        func drafted(_ fixes: [Fix]) -> [Fix] {
+            let chrome: CardDraft.ChromePlace = together?.first?.name == "Google Chrome" ? .biggest : together?.contains { $0.name == "Google Chrome" } == true ? .below : .absent
+            return Units.drafted(CardDraft(about: .busy, chrome: chrome, fixes: fixes)).fixes
+        }
         // on a cool Mac the work, not the heat: nothing says heat to a Mac macOS calls a normal temperature
         let memory = memoryFull ? "Apps and programs also use almost all of its memory, so your Mac moves data between memory and storage, which adds work" + (warm ? " and some heat." : ".") : nil
         // more asked of the chip than it can do: programs wait their turn, so the advice is to find the biggest, not wait
@@ -2677,14 +2676,14 @@ public final class Watcher {
                                                              : "is cool, but many programs together keep its chip fully busy"), .everythingSlower,
                                      evidence: [BusyGroup.sentence(together),
                                                 "About \(Int(q.ready.rounded())) tasks are ready to run, more than twice what the chip can run at once, so each waits its turn."].compactMap { $0 },
-                                     effect: [memory ?? (nothingHelps(together, chromeLinked: chromeLinked, cooledApps: [])
+                                     effect: [memory ?? (nothingHelps(together, cooledApps: [])
                                         ? "Cool Head has no program here that it may slow and that would help."
                                         : BusyGroup.leftAlone(together) ?? "None works hard for long enough to have a card of its own, but together they ask more than the chip can do.")]),
                         // the one click first when the busiest programs can be slowed (closes nothing, loses nothing); then one
                         // option per busy group, the busiest's recommended only when there is no such click; Activity Monitor
                         // is recommended only when neither exists
-                        fixes: queueFixes(together, chromeLinked: chromeLinked, cooledApps: cooledApps, now: now))
-            card.names = BusyGroup.shown(together, chromeLinked: chromeLinked)
+                        fixes: drafted(queueFixes(together, cooledApps: cooledApps, now: now)))
+            card.names = BusyGroup.shown(together)
             return card
         }
         if let together {
@@ -2692,11 +2691,11 @@ public final class Watcher {
                         CardTemplate("Your Mac", .words("is warm, and many programs together keep its chip busy"), .normal,
                                      evidence: [BusyGroup.sentence(together), memory].compactMap { $0 },
                                      effect: [BusyGroup.leftAlone(together) ?? "None works hard for long enough to have a card of its own, and the heat eases as they finish."]),
-                        fixes: [Card.wait(until: nil, now: now, recommended: true)]
-                            + BusyGroup.options(together, chromeLinked: chromeLinked, recommendFirst: false, cooledApps: cooledApps)
+                        fixes: drafted([Card.wait(until: nil, now: now, recommended: true)]
+                            + BusyGroup.options(together, recommendFirst: false, cooledApps: cooledApps)
                             + [Fix.openApp("busy", "See what's busy", bundle: Fix.activityMonitor,
-                                           steps: "Click % CPU to put the busiest first. Quit what you do not need.")])
-            card.names = BusyGroup.shown(together, chromeLinked: chromeLinked)
+                                           steps: "Click % CPU to put the busiest first. Quit what you do not need.")]))
+            card.names = BusyGroup.shown(together)
             return card
         }
         return Card(state: .working,
@@ -2715,7 +2714,7 @@ public final class Watcher {
     /// (`heldQueue`), the cores, and memory. With the dial at Heavy and at least twice as many tasks ready as cores for a
     /// minute, programs wait their turn: the card says everything is slower and recommends finding the biggest, rather
     /// than "This is normal" and waiting. Nil with no load reading, so it never guesses the load is light.
-    static func warmLive(_ s: MacState, together: [BusyGroup], busiest: (String, Double)?, chromeLinked: Bool = false,
+    static func warmLive(_ s: MacState, together: [BusyGroup], busiest: (String, Double)?,
                          cooledApps: Set<pid_t> = [], now: Date) -> LiveCard? {
         guard let load = s.chipLoad else { return nil }
         // on a cool Mac only the queued form: a sluggish Mac gets the card for its causes even when it isn't warm, and it
@@ -2728,7 +2727,7 @@ public final class Watcher {
         let queue = s.heldQueue.map { (ready: $0, cores: s.cores) }
         guard warm || queue != nil else { return nil }
         var lc = LiveCard(id: "heat", pid: nil, card: warmCard(busiest: busiest, memoryFull: memoryFull, together: busy || queue != nil ? together : nil,
-                                                              queue: queue, chromeLinked: chromeLinked, cooledApps: cooledApps, warm: warm, now: now),
+                                                              queue: queue, cooledApps: cooledApps, warm: warm, now: now),
                           details: [], reportSubject: !warm ? "slow from many programs together" : busy ? "warm from many programs together" : "warm with no single cause")
         lc.heatCause = busy && warm
         lc.slowsMac = queue != nil
@@ -2884,7 +2883,7 @@ public final class Watcher {
                 }
             }
             let cooledApps = ToolsCooler.shared.apps
-            if var lc = Watcher.warmLive(s, together: groups, busiest: busiest, chromeLinked: !ChromeLinkServer.shared.summary.reports.isEmpty,
+            if var lc = Watcher.warmLive(s, together: groups, busiest: busiest,
                                          cooledApps: cooledApps, now: now) {
                 let busyList = tracks.filter { $0.key != me && $0.value.cores >= 0.1 }.sorted { $0.value.cores > $1.value.cores }
                     .compactMap { k, t in Proc.bsd(k).map { ($0.name, t.cores) } }
@@ -2941,15 +2940,9 @@ public final class Watcher {
                     .map { MemoryAdvice.Grower(groupKey: $0.key, growth: growth) }
             }
             var context = MemoryContext(slowed: slowed, week: week, chrome: chromeParts, memorySaver: saver, offerSaverMaximum: offerSaver,
-                                        companion: chromeParts != nil ? ChromeCompanion.status : nil)
+                                        offersExtension: chromeParts != nil && ChromeCompanion.hasChrome)
             context.growers = growers
-            // the extension's own count of tabs it would sleep (out of sight, not protected), when it's linked and says
-            context.take(ChromeLinkServer.shared.summary)
-            // Cool Head's reading for the extension, when one is linked (see ChromeLinkServer)
-            let chromeBytes = groups.first { $0.name == "Google Chrome" && $0.kind == .browser }?.bytes ?? 0
-            ChromeLinkServer.shared.publish(ChromeLink.State(memory: ChromeLinkServer.memory(s, slowed: slowed), freeMB: ChromeLinkServer.freeMB(),
-                                                             chromeMB: Int(chromeBytes / 1_048_576), hiddenTabsMB: chromeParts.flatMap { $0.markWorks ? Int($0.hiddenBytes / 1_048_576) : nil },
-                                                             extensionsMB: chromeParts.map { Int($0.extensionBytes / 1_048_576) }, auto: ChromeLinkServer.auto))
+            Units.memoryRead(MemoryReading(s, slowed: slowed, groups: groups, chrome: chromeParts))
             let card = MemoryAdvice.card(groups, mac: s, now: now, context: context, leak: groups.first?.bundle.flatMap { leaks.leak($0) }, models: models,
                                          buildData: MemoryAdvice.lowDisk(s) ? Leftovers.buildDataSize(now: now) : nil)
             let top = groups.first
@@ -2962,7 +2955,7 @@ public final class Watcher {
                               card: card, details: [],
                               reportSubject: subject)
             mc.nerdy = NerdyStuff.memory(groups, mac: s, card: card, now: now, log: activity, key: "memory",
-                                         chrome: ChromeLinkServer.forNerdy(ChromeLinkServer.shared.summary, companion: context.companion))
+                                         more: Units.lists(for: .memory, chrome: CardDraft.place(groups, chrome: chromeParts)))
             mc.causeKey = "memory"
             if let e = top?.evidence { mc.displaySubject = Card.subject(e) }
             // trusting the biggest user never calms the memory card: trust is about how one app behaves, and memory running
@@ -2975,8 +2968,7 @@ public final class Watcher {
             }
             out.append(mc)
         } else {
-            ChromeLinkServer.shared.publish(ChromeLink.State(memory: .fine, freeMB: ChromeLinkServer.freeMB(), chromeMB: 0, hiddenTabsMB: nil,
-                                                             extensionsMB: nil, auto: ChromeLinkServer.auto))
+            Units.memoryRead(MemoryReading(s, slowed: false, groups: [], chrome: nil))
             if PressureHistory.note(&pressure, tight: nil, slowed: false, top: nil, swapOutPages: s.swapOutPages, now: now) { PressureHistory.save(pressure, now: now) }
         }
         return out
@@ -3188,6 +3180,12 @@ public final class Watcher {
         log("Option unit/\(o.unit)/\(o.action) pressed for \(card.reportSubject): " + Watcher.said(r), about: card.cause)
         unitLines = Units.lines(now: Date())
         return r
+    }
+
+    /// Starts a unit's option that takes a while, and says how it goes (see `EditionUnit.follow`): false when it is one that
+    /// `performUnit` carries out. Called on the main thread.
+    public func followUnit(_ o: UnitOption, titled title: String, on card: LiveCard, say: @escaping @MainActor (UnitNote) -> Void) -> Bool {
+        Units.follow(o, titled: title, on: card, say: say)
     }
 
     /// Undoes a unit's line in Managed by Cool Head, as `performUnit` carries out an option. Called on the main thread.

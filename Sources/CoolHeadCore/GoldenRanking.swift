@@ -38,15 +38,11 @@ enum GoldenRanking {
     catalogue-local-ai-model-long · catalogue · unknown · → advice · advice, lookup, share
     catalogue-time-machine · catalogue · working · → none · skip
     catalogue-time-machine-long · catalogue · unknown · → lookup · lookup, skip, share
-    memory-chrome-companion · - · unknown · → sleep · sleep, groups, restart, quit, duplicates, saver, tabmemory, extensions
-    memory-chrome-companion-none-to-sleep · - · unknown · → none · groups, restart, quit, duplicates, saver, tabmemory, sleep, extensions
     memory-chrome-get-companion · - · unknown · → tabs · tabs, restart, quit, saver, tabmemory, extensions, groups, companion
-    memory-chrome-second-companion · - · unknown · → sleep · sleep, restart, quit2
-    chrome-days · - · unknown · → sleep · sleep, groups, restart, quit, duplicates, reload, chat, saver, tabmemory, extensions
+    memory-chrome-second-get-companion · - · unknown · → none · restart, quit2, companion
     memory-chrome-saver-max · - · unknown · → tabs · tabs, saver-max, restart, quit, tabmemory
     memory-chrome-hidden-tabs · - · unknown · → tabs · tabs, restart, quit, saver, tabmemory, extensions, groups
     memory-chrome-grown · - · unknown · → restart · restart, tabs, quit, saver, tabmemory
-    chrome-sync · - · unknown · → sleep · sleep, groups, restart, quit, chat, saver, tabmemory, extensions
     cap-offered · job · unknown · → cpucap · cpucap, lookup, share
     cap-half · - · unknown · → cpucap · cpucap
     crash-loop · - · unknown · → lookup · lookup, console
@@ -59,7 +55,7 @@ enum GoldenRanking {
     warm-calm · - · working · → air · air
     warm-together · - · working · → none · quit-200, cooler-100, busy
     warm-saturated · - · working · → cooler-100 · cooler-100, quit-200, saver, busy
-    warm-saturated-chrome · - · working · → cooler-400 · cooler-400, sleep, busy
+    warm-saturated-chrome · - · working · → cooler-400 · cooler-400, saver, busy
     cool-saturated · - · working · → cooler-100 · cooler-100, quit-200, saver, busy
     memory-leaking-app · - · unknown · → reopen · reopen, quit2
     memory-ollama-model · - · unknown · → unload · unload, quit2, lookup

@@ -18,7 +18,6 @@ struct SettingsView: View {
     @AppStorage(RunningStrip.gaugesKey) private var gauges = false
     @AppStorage(Verbose.key) private var verbose = false
     @AppStorage(AppearanceChoice.key) private var appearance = AppearanceChoice.system.rawValue
-    @AppStorage(ChromeLinkServer.autoKey) private var chromeAuto = true
     @State private var login = LoginItem.on
     @State private var automatic = Updater.shared.automatic
     let updater = Updater.shared
@@ -83,15 +82,9 @@ struct SettingsView: View {
                             Divider()
                             SlowedScanSection(watcher: watcher)
                         }
-                        if ChromeCompanion.status != .noChrome {
+                        if let rows = ChromeRows.view(welcome: false) {
                             Text("Chrome").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
-                            group {
-                                CompanionRow()
-                                Divider()
-                                // whether the extension's Auto may follow Cool Head's reading of memory (sent with each reading as
-                                // `auto`, ChromeLinkServer.auto); off, the extension says so and Auto sleeps nothing
-                                SettingSwitch(title: "Auto in \(ChromeCompanion.name)", detail: "Off: its Auto puts no tabs to sleep.", on: $chromeAuto)
-                            }
+                            group { rows }
                         }
                     }
                     .tabPane(shown: open == .general)
@@ -261,12 +254,14 @@ struct PillPicker: View {
 }
 
 /// A setting that's on or off: its name, a line on what it means where that isn't plain, and a switch.
-struct SettingSwitch: View {
+@_spi(CoolHeadEditions) public struct SettingSwitch: View {
     let title: String
     let detail: String?
     @Binding var on: Bool
 
-    var body: some View {
+    public init(title: String, detail: String?, on: Binding<Bool>) { self.title = title; self.detail = detail; _on = on }
+
+    public var body: some View {
         Toggle(isOn: $on) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.callout)
@@ -338,49 +333,6 @@ struct IconStylePicker: View {
         }
     }
 }
-
-/// Cool Head for Chrome: whether it's working with Cool Head, or how to set it up (see ChromeCompanion). The two-arrow
-/// sign is the one Chrome's one-click options carry too, so "working together" reads the same everywhere.
-struct CompanionRow: View {
-    @State private var status = ChromeCompanion.status
-    @State private var level = ChromeLinkServer.shared.summary.level
-    @AppStorage(ChromeLinkServer.autoKey) private var chromeAuto = true
-    @State private var setUp = false
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Image(systemName: status == .connected ? "arrow.triangle.2.circlepath" : "puzzlepiece.extension")
-                .foregroundStyle(Ink.accent).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(ChromeCompanion.name).font(.callout)
-                // what it does at the level it reports, in its own words (ChromeCompanion.workingLine)
-                Text(status == .connected ? ChromeCompanion.workingLine(level, auto: chromeAuto)
-                     : setUp ? "Set up. If it is not in Chrome yet, press Add to Chrome on the page that opened; it links by itself."
-                     : ChromeCompanion.notLinkedLine)
-                    .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            if status == .connected {
-                Label("Connected", systemImage: "checkmark.circle.fill").font(.caption.weight(.medium)).foregroundStyle(Ink.text)
-                    .accessibilityLabel("\(ChromeCompanion.name) is connected")
-            } else {
-                // the one file Chrome needs to start Cool Head's helper for the extension, then its store page in Chrome
-                Button("Set up") {
-                    setUp = ChromeCompanion.installHostFile()
-                    ChromeCompanion.openStorePage()
-                }
-                .controlSize(.small).panelButton()
-                .help("Lets Chrome start Cool Head's helper for this extension only, then opens its page in the Chrome Web Store, in Chrome.")
-                .accessibilityLabel("Set up \(ChromeCompanion.name)")
-            }
-        }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .contain)
-        // it links within 10 seconds of being added, so the row looks again while it's on screen
-        .task { while !Task.isCancelled { status = ChromeCompanion.status; level = ChromeLinkServer.shared.summary.level; try? await Task.sleep(for: .seconds(3)) } }
-    }
-}
-
 
 /// A tab on top of a page, like a folder's: the open one is the page's own color and edge, open at the bottom into the
 /// page, with its name in Cool Head blue and a short blue bar under it, inset from the tab's sides and above its foot so it

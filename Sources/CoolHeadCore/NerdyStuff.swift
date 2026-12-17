@@ -1,5 +1,4 @@
 import Foundation
-import CoolHeadChromeLink
 
 /// A card's Nerdy stuff, written from fixed slots, in this order, so every family says the same kinds of things in the
 /// same places and a power user can check them (docs/CARD-TEMPLATE.md, Nerdy stuff):
@@ -48,7 +47,6 @@ public struct NerdyStuff {
         case enrollment = "profiles status -type enrollment"
         case procPath = "proc_pidpath"
         case lowPowerNow = "ProcessInfo.isLowPowerModeEnabled"
-        case chromeLink = "Cool Head for Chrome's report"
         case infoPlist = "the app's Info.plist"
         case codeSignature = "code signature, SecCodeCopySigningInformation"
         case launchd = "the launch item's plist"
@@ -310,9 +308,9 @@ public struct NerdyStuff {
 
     /// The memory card's Nerdy stuff: macOS's readings, the biggest users by footprint (five, then the rest totalled),
     /// and the rule that makes memory tight.
-    /// `chrome`: what Cool Head for Chrome reports, every linked profile together, while it is linked.
+    /// `more`: the units' lists (see EditionUnit.lists), last.
     public static func memory(_ groups: [MemGroup], mac s: MacState, card c: Card, now: Date, log: [Watcher.LogEntry] = [], key: String = "",
-                              chrome: ChromeLinkServer.Summary? = nil) -> NerdyStuff {
+                              more: [List] = []) -> NerdyStuff {
         var n = facts([], source: .pressure, verdict: [
             "Tight: macOS says warning or critical, or it moved \(Int(MemoryAdvice.heavySwapMB)) MB or more to storage in 2 minutes while it says normal.",
             "On the card: \(Int(MemoryAdvice.movingSwapMB)) MB or more moved in 2 minutes; less than \(MemoryAdvice.diskGB(MemoryAdvice.lowDiskBytes)) free on the startup disk."],
@@ -325,39 +323,8 @@ public struct NerdyStuff {
         n.lists.append(List("Biggest, by footprint (\(Source.appsMemory.rawValue); 1 GB is 1,024 MB, as Activity Monitor counts)",
                             sorted.map { "\(Fmt.bytes($0.bytes))  \($0.name)" + ($0.count > 1 ? ", \($0.count) processes" : "") },
                             rest: "and \(rest.count) more, \(Fmt.bytes(rest.reduce(0) { $0 + $1.bytes })) in total"))
-        if let chrome, chrome.connected, !chrome.reports.isEmpty { n.lists.append(chromeList(chrome)) }
+        n.lists += more
         return n
-    }
-
-    /// What Cool Head for Chrome is doing, from its report, every linked profile together, so this card says what the
-    /// extension says: its level, tabs asleep, protected and why, a session, duplicates and how many are awake, extensions
-    /// paused, and what it would sleep, fold, or reload now and its Gmail tabs with Chat.
-    /// The extension's reasons a tab stays awake (PROTOCOL.md, `held`), in the order its Protected list shows them, as
-    /// words: "2 on a call", "3 in a session".
-    static let heldWords: [(String, String)] = [("call", "on a call"), ("screen", "sharing the screen"), ("typing", "unsent typing"),
-                                                ("sound", "playing sound"), ("kept", "kept"), ("pinned", "pinned"), ("session", "in a session")]
-
-    static func chromeList(_ c: ChromeLinkServer.Summary) -> List {
-        let t = ChromeLinkServer.together(c.reports)
-        // the reasons Cool Head has words for, in the extension's order, then any it doesn't know yet (one a later
-        // extension adds) by the extension's own name for it, so none is dropped
-        let known = Set(heldWords.map(\.0))
-        let held = heldWords.compactMap { r, words in t.held[r].map { "\($0) \(words)" } }
-            + t.held.keys.filter { !known.contains($0) }.sorted().compactMap { r in t.held[r].map { "\($0) \(r)" } }
-        let profiles = c.reports.count == 1 ? "" : ", \(c.reports.count) profiles together"
-        // the Effort level, as the extension names it; profiles at different levels each say theirs
-        let levels = c.reports.map(\.level.rawValue.capitalized)
-        var rows = ["Level: " + (Set(levels).count == 1 ? levels[0] : levels.joined(separator: ", ")), "Tabs asleep: \(t.asleep)",
-                    "Protected: " + (held.isEmpty ? "none" : held.joined(separator: ", "))]
-        if t.sessions > 0 { rows.append("Session: on, \(t.sessionTabs) \(t.sessionTabs == 1 ? "tab" : "tabs")") }
-        rows.append("Duplicate copies: \(t.duplicates)" + (c.duplicatesAwake.map { " (\($0) awake)" } ?? "") + "; extensions paused: \(t.resting)")
-        var now: [String] = []
-        if let n = c.toSleep { now.append("would sleep \(n)") }
-        if let n = c.groupsToFold { now.append("groups to fold \(n)") }
-        if let n = c.toReload { now.append("open for days \(n)") }
-        if let n = c.chatTabs { now.append("Gmail tabs with Chat \(n)") }
-        if !now.isEmpty { rows.append("Now: " + now.joined(separator: "; ")) }
-        return List("Cool Head for Chrome (\(Source.chromeLink.rawValue)\(profiles))", rows)
     }
 
     // MARK: - Busy apps and jobs

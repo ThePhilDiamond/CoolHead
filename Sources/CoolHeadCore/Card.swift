@@ -1,5 +1,4 @@
 import Foundation
-import CoolHeadChromeLink
 
 /// Whether a busy process is doing its job, and how we know.
 public enum JobState: String {
@@ -68,7 +67,7 @@ public struct Fix: Identifiable {
         case restartCoolHead             // Cool Head quits and opens again: its own card (see Overhead.SelfCheck): quitApp refuses Cool Head, and restartApp could not open it once it had quit
         case quitCoolHead                // Cool Head quits, and stays closed
         case unloadModels([String])      // ask Ollama to unload these models now (see Leftovers); the next question loads one again
-        case chromeCompanion(String)     // ask Cool Head for Chrome to do this: a ChromeLink.Action's name, or "setup" (see ChromeCompanion)
+        case getExtension                // open Cool Head for Chrome's page in the Chrome Web Store, where you add it (see ChromeCompanion)
         case deleteBuildData(String)     // delete the contents of Xcode's DerivedData folder, after asking; Xcode rebuilds what it needs
         case unit(UnitOption)            // an option a unit of another build adds, carried out by that unit (see EditionUnit); its cues travel with it
     }
@@ -149,7 +148,7 @@ public struct Fix: Identifiable {
         case .restartApp: return .coolHead
         case .restartCoolHead, .quitCoolHead: return .coolHead
         case .unloadModels: return .coolHead
-        case .chromeCompanion(let a): return a == "openChatSettings" ? .you : .coolHead   // Gmail's settings open; you turn Chat off there
+        case .getExtension: return .you    // opens its page; you add it there
         case .deleteBuildData: return .coolHead
         case .lookUp: return .you          // opens a web search for you to read
         case .openApp: return .you         // opens the app; you do the steps there
@@ -190,8 +189,7 @@ public struct Fix: Identifiable {
         case .restartApp: return .fixesCause       // the memory it had built up is given back
         case .restartCoolHead, .quitCoolHead: return .fixesCause   // what it built up, or the work stuck in it, is gone
         case .unloadModels: return .fixesCause     // the model's memory is free at once
-        case .chromeCompanion(let a):
-            return Fix.chromeTags[a] ?? .informs
+        case .getExtension: return .informs        // it changes nothing now, so it is never promoted
         case .deleteBuildData: return .fixesCause  // the space is free at once
         case .unit(let o): return o.result
         }
@@ -219,20 +217,19 @@ public struct Fix: Identifiable {
         case .restartCoolHead: return "arrow.clockwise.circle"
         case .quitCoolHead: return "xmark.circle"
         case .unloadModels: return "memorychip"
-        // Gmail's settings, like the other settings pages; otherwise the sign that Cool Head and its Chrome extension work together
-        case .chromeCompanion(let a): return a == ChromeLink.Action.openChatSettings.rawValue ? "gearshape" : "arrow.triangle.2.circlepath"
+        case .getExtension: return "puzzlepiece.extension"
         case .deleteBuildData: return "trash"
         case .stopAndTrash: return "trash"
         case .unit(let o): return o.symbol
         }
     }
 
-    /// Opens something outside Cool Head (a web search, an app's settings, a sync app, Gmail's settings in Chrome): an
+    /// Opens something outside Cool Head (a web search, an app's settings, a sync app, the Chrome Web Store): an
     /// arrow out, not along, at the end of its tile.
     public var opensElsewhere: Bool {
         switch kind {
-        case .lookUp, .openPage, .pauseSync, .openApp, .reveal: return true
-        case .chromeCompanion(let a): return a == ChromeLink.Action.openChatSettings.rawValue   // Gmail's settings, in Chrome
+        case .lookUp, .openPage, .pauseSync, .openApp, .reveal, .getExtension: return true
+        case .unit(let o): return o.traits.contains(.opens)
         default: return false
         }
     }
@@ -240,8 +237,9 @@ public struct Fix: Identifiable {
     /// What it does about the problem, as the tag every option shows: one of `impacts`, so each word means one thing on
     /// every card (docs/CARD-TEMPLATE.md, Option cues).
     public var impact: String {
-        // setting up the extension, and choosing which extensions pause, do nothing now, but help later (Fix.chromeHelpsLater)
-        if case .chromeCompanion(let a) = kind, Fix.chromeHelpsLater.contains(a), resultOverride == nil { return "Helps later" }
+        // adding the extension does nothing now, but helps later; a unit says so of its own options
+        if case .getExtension = kind { return "Helps later" }
+        if case .unit(let o) = kind, o.traits.contains(.helpsLater), resultOverride == nil { return "Helps later" }
         // sending a case does nothing for this card, but lets Cool Head's makers improve it for this and other Macs
         if case .share = kind { return "Improves Cool Head" }
         switch result {
@@ -251,20 +249,6 @@ public struct Fix: Identifiable {
         }
     }
     public static let impacts = ["Fixes the cause", "Helps", "Helps later", "Tells you more", "Improves Cool Head"]
-    /// Each of Cool Head for Chrome's options, by the action it asks for, with its tag, set here one by one rather than
-    /// by a default, so a new action can't take a tag by accident; the selftest (chrome-tags) checks every action Cool
-    /// Head sends has one. As the extension tags the same step: sleeping tabs and folding groups give memory back now;
-    /// reloading tabs open for days, turning off Gmail's Chat, and closing duplicate copies give some back (Helps;
-    /// Close duplicate tabs is offered only while a copy is awake); setting up the extension and choosing which extensions
-    /// pause change nothing now, so they're never promoted.
-    public static let chromeTags: [String: Result] = [
-        "sleepHidden": .fixesCause, "hideUnusedGroups": .fixesCause,
-        "reloadOld": .eases, "openChatSettings": .eases, "closeDuplicates": .eases,
-        "setup": .informs, "openExtensionsList": .informs]
-    /// Of those, the ones whose tag reads Helps later, as Cool Head for Chrome tags the same step (popup/render.js): setting
-    /// up the extension, and choosing which extensions pause, which they do only when memory is full or a session runs.
-    public static let chromeHelpsLater: Set<String> = ["setup", "openExtensionsList"]
-
     /// The same option, marked as one that ends the cause.
     public func fixingTheCause() -> Fix { var f = self; f.resultOverride = .fixesCause; return f }
     /// The same option, marked as losing something reopening can't bring back (see `caution`).
@@ -274,8 +258,7 @@ public struct Fix: Identifiable {
     /// recommendation's line calls "without closing anything" is read from this.
     public var closesSomething: Bool {
         if interrupts || stopsIt { return true }
-        // folding groups doesn't close them: their tabs sleep and stay in the tab bar
-        if case .chromeCompanion(let a) = kind { return a == "closeDuplicates" }
+        if case .unit(let o) = kind { return o.traits.contains(.closes) }
         return false
     }
     /// What marks an option as done on a card (see `Card.after`): its id and what it acts on, so an id the card reuses
@@ -287,6 +270,8 @@ public struct Fix: Identifiable {
     }
     /// Added by a unit of another build (see EditionUnit), not one of the card's own.
     public var fromUnit: Bool { if case .unit = kind { return true }; return false }
+    /// Added by a unit beside the card's own options, not standing among them (see `UnitOption.Traits`).
+    var addedByUnit: Bool { if case .unit(let o) = kind { return !o.traits.contains(.own) }; return false }
     /// Ends or closes something (a process, an app, a browser), whether or not anything is lost: the one-click rule never
     /// puts one of these in place of a task (see `Card.init`). Whether it's risky is `caution`.
     public var interrupts: Bool {
@@ -299,7 +284,7 @@ public struct Fix: Identifiable {
         case .restartApp: return true
         case .restartCoolHead, .quitCoolHead: return true
         case .unloadModels: return false
-        case .chromeCompanion: return false
+        case .getExtension: return false
         case .deleteBuildData: return false
         case .wait: return false
         case .cooler, .coolerGroup, .coolerBusiest, .cpuCap: return false
@@ -329,7 +314,7 @@ public struct Fix: Identifiable {
         case .restartApp: return false        // the app asks to save; one that loses more is marked losingWork() where it's made
         case .restartCoolHead, .quitCoolHead: return false   // its card shows only with none of its own tasks running, so nothing is cut short
         case .unloadModels: return false      // nothing is lost: the next question loads it again
-        case .chromeCompanion: return false   // asleep tabs stay in the tab bar; protected tabs stay awake
+        case .getExtension: return false
         case .deleteBuildData: return false   // nothing is lost: Xcode rebuilds it, at the cost of a slower next build
         case .wait: return false
         case .cooler, .coolerGroup, .coolerBusiest, .cpuCap: return false
@@ -360,7 +345,7 @@ extension Fix {
         case .restartApp: return "What it's in the middle of stops, and reopening it may not pick up where it left off."
         case .restartCoolHead, .quitCoolHead: return nil
         case .unloadModels: return nil
-        case .chromeCompanion: return nil
+        case .getExtension: return nil
         case .deleteBuildData: return nil
         // a quit marked losingWork() where it's made: its description says what is lost
         case .quitApp: return "What it's in the middle of stops, and reopening it may not pick up where it left off."
@@ -529,8 +514,8 @@ public struct Card {
         let left = fixes.filter { !done.contains($0.doneKey) }
         let own = displaced.flatMap { d in left.first { $0.id == d && !$0.caution } }
         let still = recommended.flatMap { r in left.first { $0.id == r.id } }
-        // a unit's option is never the recommendation, here as in `adding`
-        let next = recommended == nil ? nil : still ?? own ?? left.first { $0.kind.isAction && !$0.fromUnit && !$0.caution && !$0.holdBack && !(state == .unknown && $0.interrupts) }
+        // an option a unit added beside the card's own is never the recommendation, here as in `adding`
+        let next = recommended == nil ? nil : still ?? own ?? left.first { $0.kind.isAction && !$0.addedByUnit && !$0.caution && !$0.holdBack && !(state == .unknown && $0.interrupts) }
         var c = self
         c.fixes = Card.ordered(Card.marked(left).map { var f = $0; f.recommended = f.id == next?.id; return f })
         return c
@@ -594,13 +579,14 @@ public struct Card {
         case .restartCoolHead: return 3
         case .quitCoolHead: return 4
         case .unloadModels: return 1
-        case .chromeCompanion: return 1
+        case .getExtension: return 2
         case .deleteBuildData: return 1
         case .stop: return f.id == "stop" ? 5 : 4      // closing one tab or extension loses less than quitting its browser
         case .share: return 6
         case .wait: return 8
         // as the app's own kinds: what closes something with the quits, a task for you with the tasks, else with the undoable
-        case .unit(let o): return o.interrupts ? 4 : o.doer == .you ? 2 : 1
+        // one that stands among the card's own keeps its place beside the one clicks, even where the last step is yours
+        case .unit(let o): return o.interrupts ? 4 : o.doer == .you && !o.traits.contains(.own) ? 2 : 1
         }
     }
 
@@ -624,7 +610,7 @@ public struct Card {
             case .restartApp: return true
             case .restartCoolHead, .quitCoolHead: return true
             case .unloadModels: return true
-            case .chromeCompanion: return true
+            case .getExtension: return false   // it helps later, not now
             case .deleteBuildData: return true
             // opening an app, showing a folder or showing how help, but don't act on the cause
             case .openApp: return false
@@ -632,8 +618,9 @@ public struct Card {
             case .guide: return f.copiesPaths && f.result == .fixesCause   // steps that name the very folder causing it
             case .share: return false
             case .wait: return false
-            // judged by the card's own options, as the watcher judges a card a cause of heat before any unit joins (heatCause)
-            case .unit: return false
+            // judged by the card's own options, as the watcher judges a card a cause of heat before any unit joins
+            // (heatCause); one that stands among them is one
+            case .unit(let o): return o.traits.contains(.own)
             }
         }
     }

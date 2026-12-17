@@ -543,7 +543,7 @@ extension Fixture {
                    ("hang not responding", Hang.card(.notResponding, appE, stuckFor: 60, waiting: ["helper"], now: now))]
         var full = MacState(); full.memoryPressure = "critical"; full.swapUsedMB = 3000; full.swapTotalMB = 4000; full.swappedOutMB = 900; full.diskFreeBytes = 9_000_000_000
         varied.append(("memory, every note", MemoryAdvice.card([MemGroup(key: "c", name: "Google Chrome", kind: .browser, bundle: "/Applications/Google Chrome.app", bytes: 5_500_000_000, count: 41)],
-                                                         mac: full, now: now, context: MemoryContext(week: PressureHistory.Week(count: 3, minutes: 0, chromeCount: 3), chrome: chromeParts(now, browserGB: 3.2), companion: .notInstalled),
+                                                         mac: full, now: now, context: MemoryContext(week: PressureHistory.Week(count: 3, minutes: 0, chromeCount: 3), chrome: chromeParts(now, browserGB: 3.2), offersExtension: true),
                                                          buildData: 14_000_000_000, tabMemoryOn: false)))
         if let rule = samples["app-on-the-graphics-chip"] { varied.append(("rule line", rule.underRule(app: true))) }
         if let cap = samples["job-no-signs"] { varied.append(("cpu limit offered", cap.offeringCap(app: false, cores: 3))) }
