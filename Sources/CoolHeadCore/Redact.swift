@@ -41,11 +41,11 @@ public enum Redact {
         (#"((?:^|(?<=[\s"'{(,;|&]))(?:[\w.-]{0,80}(?:password|passwd|passphrase|secret)|[\w.]{1,80}[-_][\w.-]{0,80}"# + word + #"):\s+)"# + value, "$1[hidden]", names),
         (#"((?:^|(?<=[\s"'{(,;|&]))"# + word + #":\s+)(?=\S*\d)"# + value, "$1[hidden]", names),
         // -H 'Token: abc', where the header's place says the value matters
-        (#"((?:(?<![\w.-])(?:-H|--header)[\s=]*["']?|["'])[\w-]{0,80}"# + word + #":\s*)"# + value, "$1[hidden]", names),
+        (#"((?<![\w.-])(?:-H|--header)[\s=]*["']?[\w-]{0,80}"# + word + #":\s*)"# + value, "$1[hidden]", names),
         // --token abc
         ("(" + start + #"--?[\w.-]{0,80}"# + word + #"\s+)"# + value, "$1[hidden]", names),
         // curl -u name:abc
-        ("(" + start + #"(?:-u|--user|--proxy-user)[\s=]*["']?[^\s:"'/]+:)"# + value, "$1[hidden]", ["-u", "user"]),
+        ("(" + start + #"(?:-u|--user|--proxy-user)[\s=]*["']?[^\s:"'/]+:)"# + value, "$1[hidden]", ["-u"]),
         // programs with a short option of their own
         (program("sshpass|mysql|mysqldump|mysqlimport|mysqlshow|mysqladmin|mariadb[\\w-]*", "-p"), "$1[hidden]", ["sshpass", "mysql", "mariadb"]),
         (#"(\bsshpass\s+-p\s+)"# + value, "$1[hidden]", ["sshpass"]),
@@ -61,13 +61,13 @@ public enum Redact {
         // https://name:abc@host, to the last @, since a password can hold one
         (#"(//[^/\s:@]*:)(?!\[hidden\]@)[^\s/]+@"#, "$1[hidden]@", ["@"]),
         // addresses that are themselves a key: a live stream's, and a webhook's
-        (#"(\brtmps?://[^\s"']+/)(?!\[hidden\])[^\s"'/]+(?=[\s"']|$)"#, "$1[hidden]", ["rtmp"]),
+        (#"(\brtmps?://[^\s"']{1,300}/)(?!\[hidden\])[^\s"'/]+(?=[\s"']|$)"#, "$1[hidden]", ["rtmp"]),
         (#"(\bhooks\.slack\.com/(?:services|workflows|triggers)/|\bdiscord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/|\bapi\.telegram\.org/bot)(?!\[hidden\])[^\s"'?]+"#, "$1[hidden]", ["hooks.slack", "discord", "api.telegram"]),
         // tokens whose own first letters say what they are
-        (#"(?-i:(?<![A-Za-z0-9])(gh[pousr]_|github_pat_|glpat-|xox[a-z]-|xapp-|sk-|[spr]k_(?:live|test)_|whsec_|shp[a-z]{2}_|pypi-|tskey-|ya29\.|AIza|SG\.|eyJ)[\w.-]{12,})"#, "$1[hidden]", ["gh", "pat-", "xox", "xapp-", "sk-", "k_", "whsec_", "shp", "pypi-", "tskey-", "ya29.", "aiza", "sg.", "eyj"]),
+        (#"(?-i:(?<![A-Za-z0-9])(gh[pousr]_|github_pat_|glpat-|xox[a-z]-|xapp-|sk-|[spr]k_(?:live|test)_|whsec_|shp[a-z]{2}_|pypi-|tskey-|ya29\.|AIza|SG\.|eyJ)[\w.-]{12,})"#, "$1[hidden]", ["gh", "github_pat_", "pat-", "xox", "xapp-", "sk-", "k_", "whsec_", "shp", "pypi-", "tskey-", "ya29.", "aiza", "sg.", "eyj"]),
         (#"(?-i:(?<![A-Za-z0-9])(hf_|npm_|AKIA|ASIA)[A-Za-z0-9]{16,})"#, "$1[hidden]", ["hf_", "npm_", "akia", "asia"]),
     ].map { (try! NSRegularExpression(pattern: $0.0, options: [.caseInsensitive]), $0.1, $0.2) }
-    private static let names = ["token", "key", "secret", "pass", "pwd", "auth", "bearer", "credential", "cookie", "signature", "session", "sid", "sig", "pw"]
+    private static let names = ["token", "key", "secret", "pass", "auth", "bearer", "credential", "cookie", "session", "sid", "sig", "pw"]
 
     private static let words = Set(rules.flatMap(\.only))
 

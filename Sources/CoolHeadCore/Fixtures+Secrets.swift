@@ -4,7 +4,7 @@ import Foundation
 /// the value made up here, and ordinary commands left as they are.
 extension Fixture {
     static func secretsChecks(_ now: Date) -> [(String, Bool, String)] {
-        let s = "Zq7hunter2xK9", long = "abcdefghij0123456789" + s
+        let s = "Zq7hunter2xK9", long = "12345678900123456789" + s
         // each way on its own, so a rule for one of them can't go without a check failing
         let written: [(String, [String])] = [
             ("flag", ["tool --token \(s) run", "tool -token \(s)", "tool --api-key \(s)", "tool --pass \(s)", "tool --passphrase \(s)", "cd x && tool --client-secret \(s) && y", "redis-server --requirepass \(s)", "tool --credentials \(s)", "tool --cookie \(s)"]),
@@ -44,7 +44,7 @@ extension Fixture {
         each += ["docker", "podman", "nerdctl", "helm registry", "az", "oc", "skopeo", "buildah"].map { "\($0) login -u me -p \(s) x" }
         each += ["-k ", "-K ", "-pass pass:", "-passin pass:", "-passout pass:"].map { "openssl enc \($0)\(s)" } + ["-p", "-P", "-w"].map { "security x \($0) \(s)" }
         each += ["smbclient", "smbutil", "rpcclient"].flatMap { ["\($0) -U me%\(s)", "\($0) -U 'me%\(s)'"] } + ["rtmp", "rtmps"].map { "ffmpeg \($0)://h/app/\(s)" }
-        each += ["https://hooks.slack.com/workflows/\(s)", "https://hooks.slack.com/triggers/\(s)", "https://discordapp.com/api/v10/webhooks/1/\(s)", "curl -H 'Set-Cookie: \(s)'", "ldapmodify -w\(s)"] + ["password", "passwd", "passphrase", "secret", "X-Api-Key"].map { "\($0): Zqhunterxk" }
+        each += ["https://hooks.slack.com/workflows/\(s)", "https://hooks.slack.com/triggers/\(s)", "https://discordapp.com/api/v10/webhooks/1/\(s)", "curl -H 'Set-Cookie: \(s)'", "ldapmodify -w\(s)"] + ["password", "passwd", "passphrase", "secret", "X-Api-Key"].map { "\($0): Zqhunterxk" } + ["Cookie: Zqhunterxk", "curl -H \"Authorization: x y \(s)\" z"]
         let shows = each.filter { let r = Redact.text($0); return r.contains(s) || r.contains("Zqhunterxk") || !r.contains("[hidden]") }
         out.append(("secrets-each-name", shows.isEmpty, shows.isEmpty ? "\(each.count) ways" : shows.map(Redact.text).joined(separator: " | ")))
 
@@ -61,7 +61,7 @@ extension Fixture {
                      "task-force-one-two-three-four", "compass --run 5", "while :; do sleep 1; done", "step 40/100, 12 minutes left", "mysql -u root -p db",
                      "mysql -h h -P3306 db", "curl https://auth.example.com:8443/a", "curl http://keycloak:8080", "ssh -L 8080:auth-server:80 h", "docker run -v /Users/me/keys:/k img", "PATH=/Users/me/keys:/usr/bin tool",
                      "grep -r api_key= .", "ffmpeg -pass 2 -i in.mov", "git commit -m fix auth: handle an empty name", "open https://x.test/?author=Bob&monkey=1", "compass=north tool", "standard bearer of it", "docker pull asia-southeast1-docker.pkg.dev/a/b",
-                     "run sk-1 and ghp_x", "npm_config_cache=/a/b npm i", "tool a-token-b c", "docker run -p 8080 login", "docker run --name login -p 8080:80 img", "openssl s_client -connect h:443", "Token: expired", "tool notes--token in.txt"]
+                     "run sk-1 and ghp_x", "npm_config_cache=/a/b npm i", "tool a-token-b c", "docker run -p 8080 login", "docker run --name login -p 8080:80 img", "openssl s_client -connect h:443", "Token: expired", "git commit -m \"auth: add login\"", "grep -n \"token: \" in.txt", "tool notes--token in.txt"]
         let changed = plain.filter { Redact.text($0) != $0 || Redact.command($0.components(separatedBy: " ")) != $0 }
         out.append(("secrets-plain-kept", changed.isEmpty, changed.map(Redact.text).joined(separator: " | ")))
 
@@ -85,11 +85,11 @@ extension Fixture {
 
         // command lines made to be slow: opening Nerdy stuff on one never hangs (the limit allows for a very busy Mac)
         let began = Date()
-        for (word, count) in [("a", 200_000), ("key", 30_000), ("-u ", 20_000), ("mysql ", 15_000), ("--token ", 20_000), ("token=\"", 10_000), ("://", 20_000), ("sk-", 30_000), ("word ", 200_000)] {
+        for (word, count) in [("a", 200_000), ("key", 30_000), ("-u ", 20_000), ("mysql ", 15_000), ("--token ", 20_000), ("token=\"", 10_000), ("://", 20_000), ("sk-", 30_000), ("word ", 200_000), ("rtmp://", 6_000)] {
             _ = Redact.text(String(repeating: word, count: count))
         }
         let took = Date().timeIntervalSince(began)
-        out.append(("secrets-quick", took < 20, String(format: "%.1f s for nine made to be slow", took)))
+        out.append(("secrets-quick", took < 20, String(format: "%.1f s for ten made to be slow", took)))
         return out
     }
 
