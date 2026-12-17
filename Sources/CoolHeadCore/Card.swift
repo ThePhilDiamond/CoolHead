@@ -448,7 +448,8 @@ public struct Card {
         // option is Caution, say): only steps, never one of the card's own options that acts
         let replaced = Set(extra.compactMap { f -> String? in if case .unit(let o) = f.kind { return o.replaces }; return nil })
         c.fixes = arranged.fixes.filter { f in if case .guide = f.kind, replaced.contains(f.id) { return f.recommended }; return true }
-        c.displaced = (displaced ?? arranged.displaced).flatMap { d in c.fixes.contains { $0.id == d } ? d : nil }
+        // where an option leads, the card's own pick is the next once it is done, or if it can't be
+        c.displaced = (lead != nil ? recommended?.id ?? displaced : displaced ?? arranged.displaced).flatMap { d in c.fixes.contains { $0.id == d } ? d : nil }
         for n in notes where !n.isEmpty {
             // through the template, where the card has one, so its limit of 3 sentences holds
             if var t = c.template, t.explanation == c.explanation {

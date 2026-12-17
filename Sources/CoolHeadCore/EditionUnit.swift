@@ -187,8 +187,6 @@ public enum Units {
             guard !extra.isEmpty || !notes.isEmpty else { return lc }
             var c = lc
             c.card = lc.card.adding(extra, notes: notes)
-            // an option that leads is something to press, so the job that drains the battery is flagged (see Watcher.tick)
-            if c.card.drainsBattery, c.card.recommended?.fromUnit == true { c.heatCause = true }
             // Nerdy stuff lists the options too, so it says what the card now offers
             if c.nerdy?.option.isEmpty == false { let now = NerdyStuff.options(c.card); c.nerdy?.option = now }
             return c

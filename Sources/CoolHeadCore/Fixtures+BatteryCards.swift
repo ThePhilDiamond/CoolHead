@@ -40,11 +40,36 @@ extension Fixture {
                         && !notBattery.contains { $0.drainsBattery || $0.batteryAlone },
                     "a draining job alone \(plain.batteryAlone); kept for another reason: \(kept.joined(separator: ", "))"))
 
+        // to act on, and the header needs a look, but a cool Mac is never called warm; not once it runs cooler, is trusted, or
+        // has nothing left to recommend. A job whose log says how far it is has nothing else to flag it
+        let log = Wording.samples(now: now).first { $0.0 == "job-with-progress" }!.1
+        var working = LiveCard(id: "w", pid: 1, card: log.adding(fixes: log.fixes.map { f in var f = f; f.recommended = f.kind == .cooler; return f }), details: [])
+        let calmBefore = Triage.toActOn(working, cooled: false)
+        working.card.drainsBattery = true
+        let signs = Watcher.blank().signs([working]), header = HardwarePage.running(thermal: "nominal", signs: signs, fans: nil)
+        var trusted = working; trusted.trusted = true
+        var nothing = working; nothing.card = log.adding(fixes: log.fixes.filter { $0.kind != .cooler }); nothing.card.drainsBattery = true
+        let flagged = !calmBefore && Triage.toActOn(working, cooled: false) && !Triage.toActOn(working, cooled: true)
+            && !Triage.toActOn(trusted, cooled: false) && !Triage.toActOn(nothing, cooled: false)
+        out.append(("battery-not-heat", flagged && !signs.addingHeat && signs.toWatch == 1 && header.icon == 1 && header.meaning == "A normal temperature, at full speed.",
+                    "flagged \(flagged); \(header.meaning)"))
+
         // turned off: no card says the battery is the reason, and one with another reason still says that reason
         let offPlain = batteryCard(now, on: false), offWarm = batteryCard(now, warm: true, on: false)
         out.append(("battery-off-words", !offPlain.drainsBattery && !offPlain.explanation.contains("battery") && !offWarm.explanation.contains("battery")
                         && offWarm.explanation.contains("adds heat") && offWarm.recommended?.kind == .cooler,
                     "\(offPlain.explanation) | \(offWarm.explanation)"))
+
+        // what a pass makes of each while battery cards are off: one for the battery alone keeps its mark, so it is left out every
+        // time and not only on the first; one with another reason stays, without the battery's words
+        let alone = Watcher.forBattery(off: true) { batteryCard(now, on: $0) }, warmOff = Watcher.forBattery(off: true) { batteryCard(now, warm: true, on: $0) }
+        let on = Watcher.forBattery(off: false) { batteryCard(now, warm: true, on: $0) }
+        out.append(("battery-off-every-pass", alone.batteryAlone && !warmOff.drainsBattery && !warmOff.explanation.contains("battery") && on.drainsBattery,
+                    "alone \(alone.batteryAlone); warm \(warmOff.explanation)"))
+
+        // a suspicious program's story stays with its card when it changes, so no unit's option takes the place of stopping it
+        let suspect = others[2].1
+        out.append(("battery-suspicious-kept", suspect.provenance?.flag == .suspicious && suspect.underRule(app: false).provenance?.flag == .suspicious, ""))
 
         // the marks stay on a card changed after it was made (under a rule, offered a limit)
         let changed = [plain.underRule(app: false), plain.adding(evidence: "It is new.")]
@@ -90,6 +115,21 @@ extension Fixture {
         BatteryCards.off = false
         let words = silent.isEmpty && low(one, times: 3) == [slow] && low(one, percent: 25).isEmpty && low(one, power: true).isEmpty
             && Watcher.lowBattery(noCooler) == "Your battery is low and a job is draining it. Open Cool Head to see what you can do."
+        // a job a unit freezes is on the saved list before it is frozen, and off it again if it did not stay frozen; with no start
+        // time the freeze is never tried
+        let holder = Watcher.blank(); var listedFirst = false, tried = false
+        let failed = !holder.hold(one[0]) { p in listedFirst = PauseStore.load("pausedJobs").contains { (j: PausedJob) in j.pid == p }; return false }
+        var unknown = one[0]; unknown.start = nil
+        let never = !holder.hold(unknown) { _ in tried = true; return true }
+        out.append(("units-hold", failed && listedFirst && never && !tried && holder.pausedJobs.isEmpty && !PauseStore.load("pausedJobs").contains { (j: PausedJob) in j.pid == getpid() },
+                    "listed first \(listedFirst); tried with no start time \(tried)"))
+
+        // turned off and on again, the same job is not told a second time
+        var told = 0, mac = MacState()
+        mac.batteryPercent = 15; mac.onPower = false
+        let twice = Watcher.blank(); twice.onReminder = { _ in told += 1 }
+        for off in [false, true, false] { BatteryCards.off = off; twice.land(mac, one, own: 0, ruled: [], look: (false, 0), now: now) }
+        out.append(("battery-low-once", told == 1, "told \(told)"))
         out.append(("battery-low-words", words, "\(low(one)); off: \(silent); with nothing to slow: \(Watcher.lowBattery(noCooler))"))
 
         // a unit's option that leads: recommended in place of the card's own, named in the notification; never when it is
@@ -104,7 +144,7 @@ extension Fixture {
         let led = with(plain, option())
         let refused = [with(plain, option(.you)), with(plain, option(interrupts: true)), with(plain, option(caution: "Why.")), with(plain, option(leads: false)),
                        with(others[2].1, option())]
-        let leads = led.card.recommended?.fromUnit == true && led.card.fixes.filter(\.recommended).count == 1 && led.heatCause && led.card.displaced != "cooler"
+        let leads = led.card.recommended?.fromUnit == true && led.card.fixes.filter(\.recommended).count == 1 && led.draining && !led.heatCause && led.card.displaced == "cooler"
             && Watcher.lowBattery(led.card) == "Your battery is low and a job is draining it. Open Cool Head to pause it."
             && refused.allSatisfy { $0.card.recommended?.fromUnit == false && $0.card.fixes.contains(where: \.fromUnit) }
             && Watcher.lowBattery(refused[3].card) == slow

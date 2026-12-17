@@ -208,7 +208,7 @@ struct PanelView: View {
     /// tools.
     var emptyMiddle: Bool {
         lakeShown && shownCards.isEmpty && tidy == nil && FrozenItem.all(watcher).isEmpty && watcher.notices.isEmpty && memoryCleared == nil
-            && !watcher.syncPauses.contains(where: { $0.until <= Date() }) && whatsNew == nil
+            && !watcher.syncPauses.contains(where: { $0.until <= Date() }) && whatsNew == nil && !batteryCardsOff
             && !showsWelcome && !askWhimsy && !Updater.shared.phase.showsBanner
     }
     /// The monthly tidy-up under the cards (RuleTidy), with what a press on it did this session; nil when there's
@@ -1753,16 +1753,15 @@ struct BatteryCardsOffNote: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Battery cards are off.").font(.body.weight(.medium))
+            Text("Battery cards are off.").font(.body.weight(.medium)).foregroundStyle(Ink.text)
             Text("If a job heats your Mac, it still gets a card. You can turn battery cards back on in Settings.")
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
+                .font(.callout).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
             Divider().padding(.vertical, 2)
             Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { watcher.showBatteryCards() } } label: {
                 Label("Undo", systemImage: "arrow.uturn.backward")
             }
             .buttonStyle(.link).font(.callout)
         }
-        .foregroundStyle(Ink.text)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Ink.card))

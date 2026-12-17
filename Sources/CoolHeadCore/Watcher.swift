@@ -86,6 +86,9 @@ public struct LiveCard: Identifiable {
         get { heatCauseSet && !Triage.saysWait(card) }
         set { heatCauseSet = newValue }
     }
+    /// True while this card's job drains the battery and there is something to recommend: to act on, like a cause of heat,
+    /// but never counted as one, so a cool Mac is not called warm.
+    public var draining: Bool { card.drainsBattery && card.recommended != nil && !trusted && !Triage.saysWait(card) }
     /// What the makers set; `heatCause` reads it through the rule that a card saying only to wait is never a cause
     /// (see `Triage.saysWait`), so the title's count and the heat line, which both read `heatCause`, never disagree.
     var heatCauseSet = false
@@ -477,7 +480,6 @@ public final class Watcher {
     @ObservationIgnored private var cooledSeen: [String: CooledItem] = [:]
     /// Bytes coming in, by process, from the last 30 seconds of nettop readings (see BusyWith). Read once a tick, and
     /// only while something needs it.
-    @ObservationIgnored private var downloadSamples: [BusyWith.Sample] = []
     /// How long programs have queued for the chip; updated and read only in `tick`, on the watcher's queue.
     @ObservationIgnored private var queueHold = QueueHold()
     /// Apps and jobs held to a CPU limit (CPUCap, CPULimiter), by the same key as `cooled`, or "rule:" and the rule's key.
@@ -624,17 +626,25 @@ public final class Watcher {
         return refuses(p, what, c)
     }
 
-    /// Keeps a job a unit has just frozen on the list of paused jobs, and takes its card away. From then on it is the app that
-    /// sees it is never left frozen: it carries on when Cool Head quits or next starts, in any build.
-    @_spi(CoolHeadEditions) public func hold(_ c: LiveCard) {
-        guard let p = c.pid else { return }
+    /// Keeps a job a unit freezes on the list of paused jobs, and takes its card away. The job goes on the saved list before
+    /// `freeze` runs, so even if the app ends in between, it is never left frozen: it carries on when Cool Head quits or next
+    /// starts, in any build. `freeze` says whether the job stayed frozen; if not, it comes off the list. False too when the card's
+    /// process is gone, or its start time is unknown, since its number alone could be another program's.
+    @_spi(CoolHeadEditions) public func hold(_ c: LiveCard, _ freeze: (pid_t) -> Bool) -> Bool {
+        guard let p = c.pid, let start = c.start, sameProcess(c) else { return false }
         let key = Watcher.key(c)
         pausedJobs.removeAll { $0.key == key }
-        pausedJobs.append(PausedJob(key: key, pid: p, start: c.start?.timeIntervalSince1970,
+        pausedJobs.append(PausedJob(key: key, pid: p, start: start.timeIntervalSince1970,
                                     name: c.displaySubject.isEmpty ? "It" : c.displaySubject, reportSubject: c.reportSubject, since: Date()))
         PauseStore.save(pausedJobs, "pausedJobs")
+        guard freeze(p) else {
+            pausedJobs.removeAll { $0.key == key }
+            PauseStore.save(pausedJobs, "pausedJobs")
+            return false
+        }
         cards.removeAll { $0.cause == c.cause }
         log("Paused \(c.reportSubject)", about: c.cause)
+        return true
     }
 
     /// Adds a line to the notes at the top of the panel, for a unit: what it did by itself.
@@ -661,6 +671,13 @@ public final class Watcher {
         cards += back
         log("Battery cards turned back on")
         onPublish?()
+    }
+
+    /// A job's card while battery cards are on or off. Off, one with another reason to show is made again without the battery's
+    /// words. One that shows for the battery alone keeps its marks, so `land` can tell it and leave it out on every pass.
+    static func forBattery(off: Bool, _ make: (_ batteryCards: Bool) -> Card) -> Card {
+        let c = make(true)
+        return off && c.drainsBattery && !c.batteryAlone ? make(false) : c
     }
 
     /// The cards without those that show only for the battery, once they are turned off.
@@ -2066,7 +2083,7 @@ public final class Watcher {
         s.memoryTight = cards.contains { memory($0) && $0.severity < 2 && $0.needsLook }
         s.addingHeat = cards.contains { $0.heatCause && !isCooled($0) }
         s.chipQueued = cards.contains { $0.slowsMac }
-        s.toWatch = cards.filter { !memory($0) && $0.card.state != .stalled && $0.needsLook }.count
+        s.toWatch = cards.filter { !memory($0) && $0.card.state != .stalled && ($0.needsLook || ($0.draining && !isCooled($0))) }.count
         s.resumeSync = syncPauses.contains { $0.until <= Date() }                       // time to resume syncing
         s.partHeat = partHeat
         return s
@@ -2333,7 +2350,7 @@ public final class Watcher {
             .map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }
         let front = NSWorkspace.shared.frontmostApplication?.bundleURL?.path
         let battery = !state.onPower ? state.batteryPercent : nil       // a desktop has none
-        let batteryCards = !BatteryCards.off
+        let batteryOff = BatteryCards.off
         // processes writing lots to disk right now (over 100 KB a second), for a busy sync app: a build in a folder it
         // syncs makes it upload every file (see SyncFeed). Read only when a sync app is on the list.
         lazy var writers: [(cwd: String, who: String, bytes: UInt64)] = tracks.compactMap { pid, tr in
@@ -2363,9 +2380,9 @@ public final class Watcher {
             let apps = AppBuild.facts(e, isWindowServer: Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == "windowserver")
             // the program's signature, for a script's or command-line tool's story (read once per file, see Origins)
             let signing = Watcher.signing(e)
-            var c = Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
+            var c = Watcher.forBattery(off: batteryOff) { batteryCards in Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
                           syncFeed: feed, agent: agent, backupFeed: backup, disguise: disguise, background: bg, apps: apps, batteryCards: batteryCards,
-                          asleep: tr.asleep, signing: signing, memoryGrowth: growth)
+                          asleep: tr.asleep, signing: signing, memoryGrowth: growth) }
             guard c.state != .quiet else { continue }
             // something with an every-time rule: the card says so, and doesn't offer Run it cooler again
             if let k = Trust.key(e), CoolerRules.contains(k) { c = c.underRule(app: CoolerRules.isApp(k)) }
@@ -2384,9 +2401,6 @@ public final class Watcher {
             lc.recordID = cardRecord.id(e, kind: CardRecord.busyKind(e))
             lc.reportSubject = CaseReport.subject(e)
             lc.displaySubject = Card.subject(e)
-            // flagged only when there's something to press; normal macOS work is still shown, as the explanation
-            lc.heatCause = lc.heatCauseSet
-                || (c.drainsBattery && c.recommended != nil)                  // draining the battery counts too
             lc.trustKey = Trust.key(e)
             lc.trustName = e.browserPart != nil ? (e.app ?? Card.subject(e)) : Card.subject(e)   // trusting a tab trusts the browser
             Watcher.applyTrust(&lc, thermal: state.thermal, busyFor: now.timeIntervalSince(tr.awakeSince ?? now))
@@ -2860,7 +2874,6 @@ public final class Watcher {
                 let playing = BusyWith.playingNow(), soundOpen = playing == nil ? BusyWith.soundOpenNow() : []
                 let recording = BusyWith.recordingNow() ?? []
                 let incoming = BusyWith.readDownloads(now: now)
-                downloadSamples = BusyWith.remember(incoming, in: downloadSamples)
                 // the app and everything under it, quiet helpers included (a download or sound often runs in one), not
                 // just the busy programs the group was measured by; no reading at all (nettop failed) counts as unknown,
                 // so no quit is offered on a guess
@@ -3068,7 +3081,7 @@ public final class Watcher {
 
     /// The low-battery notification: what to open Cool Head for is what this card can do.
     static func lowBattery(_ c: Card) -> String {
-        var does = c.fixes.contains { $0.kind == .cooler } ? "slow it down" : "see what you can do"
+        var does = c.recommended?.kind == .cooler ? "slow it down" : "see what you can do"
         if case .unit(let o)? = c.recommended?.kind, let r = o.reminder { does = r }
         return "Your battery is low and a job is draining it. Open Cool Head to \(does)."
     }
@@ -3122,7 +3135,8 @@ public final class Watcher {
         for c in draining where low && batteryAlerted.insert(c.id).inserted {
             onReminder?(Watcher.lowBattery(c.card))
         }
-        batteryAlerted = batteryAlerted.filter { id in draining.contains { $0.id == id } }
+        // a job hidden by turning battery cards off was told about already, so turning them back on does not tell it again
+        batteryAlerted = batteryAlerted.filter { id in BatteryCards.off || draining.contains { $0.id == id } }
         // paused jobs that have ended are forgotten
         let pausedBefore = pausedJobs.count
         pausedJobs.removeAll { j in Proc.bsd(j.pid).map { b in j.start.map { abs(b.start.timeIntervalSince1970 - $0) >= 1 } ?? false } ?? true }

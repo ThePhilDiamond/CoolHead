@@ -385,7 +385,7 @@ public struct Fixture {
             usleep(200_000)
             let pw = Watcher()
             let lc = LiveCard(id: "p", pid: spid, start: Proc.bsd(spid)?.start, card: Card(state: .working, headline: "", explanation: "", fixes: []), details: [])
-            let paused = { kill(spid, SIGSTOP); usleep(150_000); pw.hold(lc); return pw.pausedJobs.contains { $0.pid == spid } }() && Proc.bsd(spid)?.stopped == true
+            let paused = { let held = pw.hold(lc) { kill($0, SIGSTOP); usleep(150_000); return true }; return held && pw.pausedJobs.contains { $0.pid == spid } }() && Proc.bsd(spid)?.stopped == true
             pw.resumeAllPaused(why: "selftest")
             usleep(100_000)
             let resumed = Proc.bsd(spid)?.stopped == false && pw.pausedJobs.isEmpty

@@ -259,7 +259,7 @@ extension Fixture {
             let (p1, p2, p3) = (s1.processIdentifier, s2.processIdentifier, s3.processIdentifier)
             let w = Watcher()
             let slowed = { if case .done = w.setCooler(card(p1), on: true) { return true }; return false }() && (Proc.schedulingPriority(p1) ?? 99) <= 4
-            let paused = { kill(p2, SIGSTOP); usleep(150_000); w.hold(card(p2)); return w.pausedJobs.contains { $0.pid == p2 } }() && Proc.bsd(p2)?.stopped == true
+            let paused = { let held = w.hold(card(p2)) { kill($0, SIGSTOP); usleep(150_000); return true }; return held && w.pausedJobs.contains { $0.pid == p2 } }() && Proc.bsd(p2)?.stopped == true
             // a rule, in a throwaway set of settings
             let suite = "coolhead.selftest.\(UUID().uuidString)"
             let saved = Trust.defaults
