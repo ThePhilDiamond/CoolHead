@@ -3,15 +3,8 @@ import Foundation
 /// Checks for BusyWith: playing sound or downloading holds something back from being paused or stopped; which
 /// reading counts; and nettop's and pmset's text read into it.
 extension Fixture {
-    /// A made-up job on battery: offered Pause until you plug in, then the same card while it plays sound and while it
-    /// downloads (for screenshots: COOLHEAD_SNAPSHOT_SAMPLES).
-    static func busyWithSamples(_ now: Date) -> [(String, Card)] {
-        let job = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "export.py"], cwd: "/Users/x/Photo Export",
-                                  start: now.addingTimeInterval(-2 * 3600), cores: 2)
-        let offered = Card.make(job, now: now, busySince: now.addingTimeInterval(-3600), battery: 80)
-        return [("pause-offered", offered), ("pause-held-sound", Card.make(job, now: now, busySince: now.addingTimeInterval(-3600), battery: 80, busyWith: .sound)),
-                ("pause-held-download", Card.make(job, now: now, busySince: now.addingTimeInterval(-3600), battery: 80, busyWith: .download))]
-    }
+    /// No sample cards of its own for `coolhead wording`.
+    static func busyWithSamples(_ now: Date) -> [(String, Card)] { [] }
 
     static func busyWithChecks(_ now: Date) -> [(String, Bool, String)] {
         var review: [(String, Bool, String)] = []
@@ -80,34 +73,10 @@ extension Fixture {
         let open = BusyWith.soundOpen(PowerState.parseAssertions(pmset))
         review.append(("busy-with-sound-open", open == [85607], "sound open in \(open.sorted())"))
 
-        // on a card: a job on battery is offered Pause until you plug in; while it plays sound, that's taken away and the
-        // card says why; a card with no pause is left as it is
-        let job = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "export.py"], cwd: "/Users/x/Photos",
-                                  start: now.addingTimeInterval(-2 * 3600), cores: 2)
-        let offered = Card.make(job, now: now, busySince: now.addingTimeInterval(-3600), battery: 80)
-        let held = Card.make(job, now: now, busySince: now.addingTimeInterval(-3600), battery: 80, busyWith: .sound)
-        let plugged = Card.make(job, now: now, busySince: now.addingTimeInterval(-900))
-        let offeredBefore = offered.fixes.contains { $0.kind == .pauseJob }
-        let cardOK = offeredBefore && !held.fixes.contains { $0.kind == .pauseJob } && held.explanation.hasSuffix(BusyWith.sound.cardLine)
-            && held.headline == offered.headline && held.fixes.count == offered.fixes.count - 1
-            && held.recommended?.kind != .stop && held.recommended != nil
-            && Card.make(job, now: now, busySince: now.addingTimeInterval(-900), busyWith: .download).explanation == plugged.explanation
-            && !(held.choice?.line ?? "").contains("paus")
-        review.append(("busy-with-card", cardOK, "offered before \(offeredBefore); recommended after: \(held.recommended?.title ?? "none"); \(held.explanation)"))
-
-        // at the click: sound read again then; a download from the latest reading alone
-        let clickSound = BusyWith.atClick(group: app, playing: [503], soundOpen: [], downloadingNow: false)
-        let clickDownload = BusyWith.atClick(group: app, playing: [], soundOpen: [501], downloadingNow: true)
-        let clickNothing = BusyWith.atClick(group: app, playing: [], soundOpen: [501], downloadingNow: false)
-        review.append(("busy-with-at-click", clickSound == .sound && clickDownload == .download && clickNothing == nil,
-                       "sound \(String(describing: clickSound)); downloading now \(String(describing: clickDownload)); neither \(String(describing: clickNothing))"))
-
         // the words
-        let words = BusyWith.sound.cardLine == "Cool Head does not pause it while it plays sound."
-            && BusyWith.download.cardLine == "Cool Head does not pause it while it downloads."
-            && BusyWith.sound.pinnedLine == "Full speed while it's playing sound."
+        let words = BusyWith.sound.pinnedLine == "Full speed while it's playing sound."
             && BusyWith.download.pinnedLine == "Full speed while it's downloading."
-        review.append(("busy-with-words", words, "\(BusyWith.sound.cardLine) / \(BusyWith.download.pinnedLine)"))
+        review.append(("busy-with-words", words, "\(BusyWith.sound.pinnedLine) / \(BusyWith.download.pinnedLine)"))
         return review
     }
 }

@@ -680,11 +680,6 @@ enum Snapshot {
                let c = Watcher.shared.cards.first(where: { $0.card.headline.contains(phrase) }) {
                 _ = Watcher.shared.setCooler(c, on: true)
             }
-            // and pause the card whose headline contains this phrase, to show the paused row
-            if let phrase = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_PAUSE"],
-               let c = Watcher.shared.cards.first(where: { $0.card.headline.contains(phrase) }) {
-                _ = Watcher.shared.pauseJob(c)
-            }
             for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
                 let host = NSHostingView(rootView: PanelView(watcher: Watcher.shared).background(Snapshot.behind))
                 host.appearance = NSAppearance(named: look)

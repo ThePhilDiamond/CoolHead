@@ -19,7 +19,7 @@ extension Fixture {
     /// An option that stops, pauses, slows, or limits.
     static func acts(_ f: Fix) -> Bool {
         switch f.kind {
-        case .stop, .cooler, .pauseJob, .cpuCap: return true
+        case .stop, .cooler, .cpuCap: return true
         default: return false
         }
     }
@@ -128,7 +128,7 @@ extension Fixture {
             Fix(id: "q4", title: "Quit Huddle", consequence: "", kind: .quitApp("/Applications/Huddle.app"))]).fixes.map(\.id).sorted()
         let quitsOK = quits == ["q2", "q4"]
         review.append(("protected-list-cards-offer-nothing", offered.isEmpty && own.contains("stop") && own.contains("cooler")
-                       && ownOnBattery.contains("pausejob") && quitOK && quitsOK,
+                       && ownOnBattery.contains("cooler") && quitOK && quitsOK,
                        offered.isEmpty ? "none offered; your own tool: \(own.joined(separator: ", ")), on battery: \(ownOnBattery.joined(separator: ", ")); force quit Mail \(forceQuits(mail)), GlobalProtect \(forceQuits(gp)); quits kept \(quits)"
                                        : offered.joined(separator: "; ")))
 
@@ -195,7 +195,7 @@ extension Fixture {
             usleep(200_000)
             let sp = s.processIdentifier
             w.protects = { $0 == sp ? .macOS : Protected.reason(pid: $0) }
-            actions.append(("pause", refused(w.pauseJob(card(sp)), .macOS) && Proc.bsd(sp)?.stopped == false))
+            actions.append(("pause", w.refusal(card(sp), to: "Pause").map { refused($0, .macOS) } ?? false))
             actions.append(("stop", refused(w.stop(card(sp)), .macOS) && s.isRunning))
             actions.append(("stop and delete", refused(w.stopAndTrash(card(sp), paths: [], launchItem: nil), .macOS) && s.isRunning))
             actions.append(("force quit macOS's service", refused(w.forceQuit(card(sp)), .macOS) && s.isRunning))
@@ -259,7 +259,7 @@ extension Fixture {
             let (p1, p2, p3) = (s1.processIdentifier, s2.processIdentifier, s3.processIdentifier)
             let w = Watcher()
             let slowed = { if case .done = w.setCooler(card(p1), on: true) { return true }; return false }() && (Proc.schedulingPriority(p1) ?? 99) <= 4
-            let paused = { if case .done = w.pauseJob(card(p2)) { return true }; return false }() && Proc.bsd(p2)?.stopped == true
+            let paused = { kill(p2, SIGSTOP); usleep(150_000); w.hold(card(p2)); return w.pausedJobs.contains { $0.pid == p2 } }() && Proc.bsd(p2)?.stopped == true
             // a rule, in a throwaway set of settings
             let suite = "coolhead.selftest.\(UUID().uuidString)"
             let saved = Trust.defaults

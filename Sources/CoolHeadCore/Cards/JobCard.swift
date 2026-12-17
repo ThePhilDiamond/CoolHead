@@ -6,7 +6,7 @@ enum JobCard: ProcessCard {
     static let name = "a busy program"
     static let id = "job"
     static let kind = CardKind.catchAll
-    static let rule = "Stopping is recommended only when a job has stalled; on battery, only the really hungry or long-running are paused"
+    static let rule = "Stopping is recommended only when a job has stalled; on battery, only the really hungry or long-running are said to drain it"
     /// It fits any busy program, so it knows least; its reason is what it does know, from the job's own signs.
     static func confidence(_ s: Situation) -> Confidence {
         switch s.state {
@@ -26,6 +26,9 @@ enum JobCard: ProcessCard {
         if c.provenance?.flag == .suspicious, c.fixes.contains(where: { $0.id == "stop" }) { c = c.recommending("stop") }
         c.diagnosis = diagnosis(s)
         c.optionFacts = facts(s)
+        c.drainsBattery = drains(s)
+        // a card with another reason to show (heat, a game it slows, a suspicious program) stays when battery cards are off
+        c.batteryAlone = c.drainsBattery && !(s.warm && s.heating) && s.gameRunning == nil && c.provenance?.flag != .suspicious
         return c
     }
 
@@ -77,6 +80,16 @@ enum JobCard: ProcessCard {
         return out
     }
 
+    /// On battery, and heavy enough to matter: a script or command-line tool, never an app. Only the really hungry or
+    /// long-running while the battery is healthy; any steady load once it's under half.
+    static func drains(_ s: Situation) -> Bool {
+        let e = s.e
+        let hungry = (e.coresNow >= 2 && s.busyFor >= 600) || (e.coresNow >= 1 && s.busyFor >= 1800)
+        return s.onBattery && s.batteryCards && Protected.offersActions(e) && (e.runsCode || e.appBundle == nil)
+            && s.state != .stalled && s.state != .waiting && s.state != .quiet && e.coresNow >= 1 && s.busyFor >= 600
+            && (hungry || (s.battery ?? 100) < 50)
+    }
+
     static func made(_ s: Situation) -> Card? {
         let e = s.e, now = s.now, who = s.who, warm = s.warm
         // a script or command-line tool: what depends on it, from the same signals as its story (see Provenance), in place of
@@ -95,21 +108,10 @@ enum JobCard: ProcessCard {
         }
         // while a game is being played, other busy work is the thing to slow, so the game runs smoothly
         let forGame = s.gameRunning != nil && cooler != nil
-        // on battery, with Save Battery When Unplugged on: a heavy job (a script or command-line tool, never an app)
-        // can be frozen until the Mac is plugged in. Nothing is lost, unlike stopping it, which is recommended only
-        // when a job has stalled.
-        let pausable = Protected.offersActions(e) && (e.runsCode || e.appBundle == nil)
-        // only the really hungry or long-running while the battery is healthy; any steady load once it's under half
-        let hungry = (e.coresNow >= 2 && s.busyFor >= 600) || (e.coresNow >= 1 && s.busyFor >= 1800)
-        let drains = s.onBattery && pausable && s.state != .stalled && e.coresNow >= 1 && s.busyFor >= 600
-            && (hungry || (s.battery ?? 100) < 50)
-        // not while it's playing sound or downloading (see BusyWith): the card says why instead
-        let pauseFix: Fix? = drains && s.busyWith == nil
-            ? Fix(id: "pausejob", title: "Pause until you connect the charger",
-                  consequence: CardTemplate.says(nil, .nothing) + " A download may stop.",
-                  kind: .pauseJob, recommended: true) : nil
+        // on battery, slowing a heavy job is the thing to do, as it uses less power and loses nothing
+        let drains = drains(s)
         let cool = cooler.map { c -> Fix in
-            var c = c; c.recommended = (warm || forGame) && !RunCooler.isVirtualMachine(e)   // slowing a VM slows all of it: offered, not advised
+            var c = c; c.recommended = (warm || forGame || drains) && !RunCooler.isVirtualMachine(e)   // slowing a VM slows all of it: offered, not advised
             if let g = s.gameRunning { c = Fix(id: c.id, title: c.title, consequence: CardTemplate.says("This lets \(g) run faster.", undo: true), kind: c.kind, recommended: c.recommended) }
             return c
         }
@@ -123,7 +125,6 @@ enum JobCard: ProcessCard {
         let effect = [CardTemplate.it([warm && s.heating ? "adds heat" : nil, game.map { "slows \($0)" },
                                        drains ? "uses a lot of battery power" : nil])].compactMap { $0 }
             + (gpuApp != nil ? ["If you pause or close a video, animation, or 3D view in it, the graphics chip can rest."] : [])
-            + (drains ? s.busyWith.map { [$0.cardLine] } ?? [] : [])
         // how we know, with the graphics chip's share (the job card's reading is never the graphics chip)
         func evidence(_ first: String?) -> [String] { [first, s.graphics].compactMap { $0 } }
         switch s.state {
@@ -135,10 +136,10 @@ enum JobCard: ProcessCard {
                 let verdict: CardTemplate.Verdict = p.finish.map { $0 > now ? .finishAt($0) : p.aside.restart == nil ? .almostDone : .normal } ?? .normal
                 let reading: CardTemplate.Reading = p.fraction.map { .done($0) } ?? .working
                 return Card(state: s.state, CardTemplate(who, reading, verdict, evidence: evidence("Its own log reports this."), effect: effect),
-                            fixes: [pauseFix, Card.wait(until: p.finish, now: now, recommended: !warm || cooler == nil), cool, gpuQuit, stop].compactMap { $0 })
+                            fixes: [Card.wait(until: p.finish, now: now, recommended: !warm || cooler == nil), cool, gpuQuit, stop].compactMap { $0 })
             }
             return Card(state: s.state, CardTemplate(who, .working, .normal, evidence: evidence("It is still writing its results. Cool Head cannot see how far along it is."), effect: effect),
-                        fixes: [pauseFix, Card.wait(until: nil, now: now, recommended: !warm || cooler == nil), cool, gpuQuit, stop].compactMap { $0 })
+                        fixes: [Card.wait(until: nil, now: now, recommended: !warm || cooler == nil), cool, gpuQuit, stop].compactMap { $0 })
         case .waiting:
             return Card(state: s.state, CardTemplate(who, .waitsFor("another job"), .normal, evidence: ["It does almost no work while it waits."]),
                         fixes: [Card.wait(until: nil, now: now, recommended: true), stop].compactMap { $0 })
@@ -153,8 +154,8 @@ enum JobCard: ProcessCard {
             // nothing says what it's doing, and the card doesn't say so either: a card says what Cool Head knows, so
             // where it says nothing, Cool Head doesn't know; the verdict says it costs more than usual
             return Card(state: s.state, CardTemplate(who, .busyFor(s.busyFor), .moreThanUsual, evidence: evidence(nil), effect: effect),
-                        fixes: [pauseFix, Card.lookUp(e.name, recommended: !forGame), Card.wait(until: nil, now: now, recommended: false),
-                                forGame ? cool : cooler, gpuQuit,
+                        fixes: [Card.lookUp(e.name, recommended: !forGame), Card.wait(until: nil, now: now, recommended: false),
+                                forGame || drains ? cool : cooler, gpuQuit,
                                 // when what's at stake is the headline's busy time as shown, it isn't said again
                                 stop.map { f in
                                     // with a story, its words already say what stopping costs and what depends on it
@@ -164,7 +165,7 @@ enum JobCard: ProcessCard {
                                 Card.share].compactMap { $0 })
         case .starting:
             return Card(state: s.state, CardTemplate(who, .startedAt(e.start ?? now), .waitAFewMinutes, evidence: evidence(nil), effect: effect),
-                        fixes: [pauseFix, Card.wait(until: nil, now: now, recommended: true), forGame ? cool : cooler, gpuQuit, stop].compactMap { $0 })
+                        fixes: [Card.wait(until: nil, now: now, recommended: true), forGame || drains ? cool : cooler, gpuQuit, stop].compactMap { $0 })
         case .quiet:
             return Card(state: s.state, CardTemplate(who, .quiet, nil), fixes: [])
         }

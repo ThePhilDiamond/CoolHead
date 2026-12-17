@@ -20,11 +20,9 @@ enum GoldenRanking {
     spotlight-after-update · catalogue · working · → none · no options
     stuck-macos-service · background-stuck · unknown · → restart · restart, share
     stuck-after-restart · background-stuck · unknown · → update · update, feedback, share
+    battery-job · job · unknown · → cooler · cooler, stop, lookup, share
     browser-policy · - · unknown · → policy-page · policy-page, profiles
     browser-scripted · - · unknown · → reveal-extension · reveal-extension, quit
-    pause-offered · job · unknown · → pausejob · pausejob, stop, cooler, lookup, share
-    pause-held-sound · job · unknown · → cooler · cooler, stop, lookup, share
-    pause-held-download · job · unknown · → cooler · cooler, stop, lookup, share
     catalogue-docker-vm · catalogue · working · → none · quit
     catalogue-sound · catalogue · working · → none · no options
     catalogue-sound-long · catalogue · unknown · → advice · advice, lookup, share
@@ -119,7 +117,7 @@ enum GoldenRanking {
     vpn · security-software · working · → none · disconnect, lookup
     game · game · working · → settings · settings, quit
     app-on-the-graphics-chip · job · unknown · → lookup · lookup, quit, share
-    job-unknown-warm-on-battery-during-a-game · job · unknown · → pausejob · pausejob, stop, cooler, lookup, share
+    job-unknown-warm-on-battery-during-a-game · job · unknown · → cooler · cooler, stop, lookup, share
     job-just-started · job · starting · → none · stop, cooler
     hardware-drive-fault · - · unknown · → backup · backup, diagnostics
     hardware-drive-errors · - · unknown · → backup · backup, diagnostics

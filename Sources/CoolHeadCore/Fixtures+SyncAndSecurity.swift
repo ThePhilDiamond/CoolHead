@@ -13,7 +13,7 @@ extension Fixture {
         let fc = Card.make(falcon, now: now, busySince: now.addingTimeInterval(-3600), warm: true)
         let wc = Card.make(warp, now: now, busySince: now.addingTimeInterval(-3600), warm: true)
         let noHarm = { (c: Card) in !c.fixes.contains { f in
-            switch f.kind { case .stop, .cooler, .quitApp, .forceQuit, .pauseJob: return true; default: return false } } }
+            switch f.kind { case .stop, .cooler, .quitApp, .forceQuit: return true; default: return false } } }
         let secOK = fc.headline.contains("CrowdStrike Falcon is security software") && noHarm(fc) && wc.headline.contains("VPN") && noHarm(wc)
             && SecuritySoftware.product(path: reset.path, name: reset.name) == nil
         let drive = "/Applications/Google Drive.app"

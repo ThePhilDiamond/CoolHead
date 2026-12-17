@@ -353,15 +353,15 @@ public struct Fixture {
         let gd = Evidence.sample(name: "Google Drive", path: "/Applications/Google Drive.app/Contents/MacOS/Google Drive",
                                  args: ["/Applications/Google Drive.app/Contents/MacOS/Google Drive", "--single_process"],
                                  start: now.addingTimeInterval(-3 * 3600), cores: 2)
-        // Battery: on battery, a heavy job (a script or tool, never an app) recommends Pause until you plug in and says
-        // it's draining the battery; plugged in, it doesn't; a stuck job isn't paused
+        // Battery: on battery, a heavy job (a script or tool, never an app) recommends Run it cooler and says it's draining
+        // the battery; plugged in, it doesn't
         let heavy = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "export.py"], cwd: "/Users/x/Photos",
                                     start: now.addingTimeInterval(-2 * 3600), cores: 2)
         let steady = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "index.py"], cwd: "/Users/x/Notes",
                                      start: now.addingTimeInterval(-2 * 3600), cores: 1.2)
         let min15 = now.addingTimeInterval(-900), hour = now.addingTimeInterval(-3600)
-        func pauses(_ c: Card) -> Bool { c.recommended?.kind == Fix.Kind.pauseJob }
-        // Above 50% battery, only the really hungry or long-running are paused; below it, any steady load
+        func drains(_ c: Card) -> Bool { c.drainsBattery && c.recommended?.kind == Fix.Kind.cooler && c.explanation.contains("uses a lot of battery power") }
+        // Above 50% battery, only the really hungry or long-running are; below it, any steady load
         let hungryAt80 = Card.make(heavy, now: now, busySince: min15, battery: 80)          // 2 cores, 15 minutes: yes
         let steadyAt80 = Card.make(steady, now: now, busySince: min15, battery: 80)         // 1.2 cores, 15 minutes: no
         let longAt80 = Card.make(steady, now: now, busySince: hour, battery: 80)            // 1.2 cores, an hour: yes
@@ -372,11 +372,11 @@ public struct Fixture {
         let gdBat = Card.make(gd, now: now, busySince: min15, battery: 40)
         // a sync app on battery: Run it cooler (one click) is recommended, and Pause syncing is still offered
         let syncKind = gdBat.recommended?.kind == Fix.Kind.cooler && gdBat.fixes.contains { if case .pauseSync = $0.kind { return true }; return false }
-        let batteryLimits = pauses(hungryAt80) && !pauses(steadyAt80) && pauses(longAt80) && pauses(steadyAt40)
-        let batteryOK = batteryLimits && hungryAt80.explanation.contains("uses a lot of battery power")
-            && !plugged.fixes.contains { $0.kind == Fix.Kind.pauseJob } && !appOnBat.fixes.contains { $0.kind == Fix.Kind.pauseJob } && syncKind
-        review.append(("battery-pauses-jobs", batteryOK, "hungry at 80%: \(pauses(hungryAt80)), steady at 80%: \(pauses(steadyAt80)), long at 80%: \(pauses(longAt80)), steady at 40%: \(pauses(steadyAt40))"))
-        // and pausing for real: a child process is frozen, then carries on, and nothing is left on the list
+        let batteryLimits = drains(hungryAt80) && !drains(steadyAt80) && !steadyAt80.drainsBattery && drains(longAt80) && drains(steadyAt40)
+        let batteryOK = batteryLimits && !plugged.drainsBattery && !plugged.explanation.contains("battery")
+            && !appOnBat.drainsBattery && !appOnBat.explanation.contains("battery") && syncKind
+        review.append(("battery-slows-jobs", batteryOK, "hungry at 80%: \(drains(hungryAt80)), steady at 80%: \(drains(steadyAt80)), long at 80%: \(drains(longAt80)), steady at 40%: \(drains(steadyAt40))"))
+        // a job a unit froze: listed, then let go for real as Cool Head starts or quits, with nothing left on the list
         let sleeper = Process()
         sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
         sleeper.arguments = ["20"]
@@ -385,7 +385,7 @@ public struct Fixture {
             usleep(200_000)
             let pw = Watcher()
             let lc = LiveCard(id: "p", pid: spid, start: Proc.bsd(spid)?.start, card: Card(state: .working, headline: "", explanation: "", fixes: []), details: [])
-            let paused = { if case .done = pw.pauseJob(lc) { return true }; return false }() && Proc.bsd(spid)?.stopped == true
+            let paused = { kill(spid, SIGSTOP); usleep(150_000); pw.hold(lc); return pw.pausedJobs.contains { $0.pid == spid } }() && Proc.bsd(spid)?.stopped == true
             pw.resumeAllPaused(why: "selftest")
             usleep(100_000)
             let resumed = Proc.bsd(spid)?.stopped == false && pw.pausedJobs.isEmpty

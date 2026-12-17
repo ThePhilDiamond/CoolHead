@@ -22,6 +22,9 @@ import Foundation
     /// Options to add to this card, made with `Fix.unit`; none by default. Asked each time the watcher publishes its
     /// cards, so an option can come and go with what the card shows.
     func options(for card: LiveCard, now: Date) -> [Fix]
+    /// A sentence to add to this card, such as why an option of its own is not there now; nil by default. Asked with
+    /// `options`, on the same card.
+    func note(for card: LiveCard, now: Date) -> String?
     /// Carries out one of its own options, pressed on this card: `until` is the time the person chose, when the option
     /// offers `UnitOption.choices`. What it returns is said under the option, as every option's outcome is.
     func perform(_ option: UnitOption, on card: LiveCard, until: Date?) -> Watcher.Outcome
@@ -40,6 +43,7 @@ import Foundation
 
 @_spi(CoolHeadEditions) extension EditionUnit {
     public func options(for card: LiveCard, now: Date) -> [Fix] { [] }
+    public func note(for card: LiveCard, now: Date) -> String? { nil }
     public func perform(_ option: UnitOption, on card: LiveCard, until: Date?) -> Watcher.Outcome {
         .failed("this option is not available in this version of Cool Head")
     }
@@ -85,6 +89,12 @@ public struct UnitOption: Equatable {
     public let choices: [Choice]
     /// The id of the card's own steps for doing the same by hand, which this option takes the place of (see `Card.adding`).
     public let replaces: String?
+    /// The card's recommendation, in place of its own pick; only for an option that Cool Head does in one click, that helps,
+    /// and that is neither Caution nor closes anything (see `Card.adding`).
+    public let leads: Bool
+    /// How the low-battery notification ends when this option leads a card about a job that drains the battery: "Open Cool
+    /// Head to ...". Nil leaves the app's own words.
+    public let reminder: String?
 
     public struct Choice: Equatable {
         public let title: String
@@ -93,9 +103,11 @@ public struct UnitOption: Equatable {
     }
 
     public init(unit: String, action: String, doer: Fix.Doer = .coolHead, result: Fix.Result = .eases, symbol: String,
-                interrupts: Bool = false, cautionReason: String? = nil, choices: [Choice] = [], replaces: String? = nil) {
+                interrupts: Bool = false, cautionReason: String? = nil, choices: [Choice] = [], replaces: String? = nil,
+                leads: Bool = false, reminder: String? = nil) {
         self.unit = unit; self.action = action; self.doer = doer; self.result = result; self.symbol = symbol
         self.interrupts = interrupts; self.cautionReason = cautionReason; self.choices = choices; self.replaces = replaces
+        self.leads = leads; self.reminder = reminder
     }
 }
 
@@ -171,9 +183,12 @@ public enum Units {
                 if case .unit(let o) = f.kind { return o.unit == u.id && ids.insert(f.id).inserted }
                 return false
             } }
-            guard !extra.isEmpty else { return lc }
+            let notes = started.compactMap { $0.note(for: lc, now: now) }
+            guard !extra.isEmpty || !notes.isEmpty else { return lc }
             var c = lc
-            c.card = lc.card.adding(extra)
+            c.card = lc.card.adding(extra, notes: notes)
+            // an option that leads is something to press, so the job that drains the battery is flagged (see Watcher.tick)
+            if c.card.drainsBattery, c.card.recommended?.fromUnit == true { c.heatCause = true }
             // Nerdy stuff lists the options too, so it says what the card now offers
             if c.nerdy?.option.isEmpty == false { let now = NerdyStuff.options(c.card); c.nerdy?.option = now }
             return c

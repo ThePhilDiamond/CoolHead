@@ -1,0 +1,131 @@
+import Foundation
+
+/// Checks for the cards that show only because a job drains the battery (see BatteryCards): which cards those are, turning
+/// them off and on, the low-battery notification's words, and a unit's option and sentence on one.
+extension Fixture {
+    /// A made-up job that drains the battery (for screenshots: COOLHEAD_SNAPSHOT_SAMPLES).
+    static func batteryCardsSamples(_ now: Date) -> [(String, Card)] { [("battery-job", batteryCard(now))] }
+
+    static func batteryCard(_ now: Date, cores: Double = 2, battery: Int? = 80, busyFor: TimeInterval = 3600, warm: Bool = false, game: String? = nil,
+                            on: Bool = true, signing: Provenance.Signing = .notRead, path: String = "/usr/bin/python3",
+                            grew: MemoryGrowth.Growth? = nil) -> Card {
+        let script = path == "/usr/bin/python3"
+        let job = Evidence.sample(name: (path as NSString).lastPathComponent, path: path, args: script ? ["python3", "export.py"] : [path],
+                                  cwd: "/Users/x/Photo Export", start: now.addingTimeInterval(-2 * 3600), cores: cores)
+        return Card.make(job, now: now, busySince: now.addingTimeInterval(-busyFor), warm: warm, gameRunning: game, battery: battery,
+                         batteryCards: on, signing: signing, memoryGrowth: grew)
+    }
+
+    /// A unit with one option and a sentence for every card.
+    final class LeadUnit: EditionUnit {
+        let id = "test-lead"
+        var option: UnitOption, said: String?
+        init(_ option: UnitOption, said: String? = nil) { self.option = option; self.said = said }
+        func options(for card: LiveCard, now: Date) -> [Fix] { [Fix.unit(option, title: "Do it", consequence: "Nothing is lost.")] }
+        func note(for card: LiveCard, now: Date) -> String? { said }
+    }
+
+    static func batteryCardsChecks(_ now: Date) -> [(String, Bool, String)] {
+        var out: [(String, Bool, String)] = []
+        let tmp = "/private/tmp/x/miner"
+        let grew = MemoryGrowth.Growth(from: 1_000_000_000, to: 6_000_000_000, since: now.addingTimeInterval(-4 * 3600))
+        let plain = batteryCard(now)
+
+        // alone: a card that shows for the battery and nothing else; each other reason to show keeps a card
+        let others: [(String, Card)] = [("a warm Mac", batteryCard(now, warm: true)), ("a game", batteryCard(now, game: "Lumen")),
+                                        ("suspicious", batteryCard(now, signing: .read(.unsigned), path: tmp)), ("growing memory", batteryCard(now, grew: grew))]
+        let kept = others.filter { $0.1.drainsBattery && !$0.1.batteryAlone }.map(\.0)
+        let notBattery = [batteryCard(now, battery: nil), batteryCard(now, cores: 0.9), batteryCard(now, busyFor: 300)]
+        out.append(("battery-alone", plain.drainsBattery && plain.batteryAlone && kept.count == others.count
+                        && !notBattery.contains { $0.drainsBattery || $0.batteryAlone },
+                    "a draining job alone \(plain.batteryAlone); kept for another reason: \(kept.joined(separator: ", "))"))
+
+        // turned off: no card says the battery is the reason, and one with another reason still says that reason
+        let offPlain = batteryCard(now, on: false), offWarm = batteryCard(now, warm: true, on: false)
+        out.append(("battery-off-words", !offPlain.drainsBattery && !offPlain.explanation.contains("battery") && !offWarm.explanation.contains("battery")
+                        && offWarm.explanation.contains("adds heat") && offWarm.recommended?.kind == .cooler,
+                    "\(offPlain.explanation) | \(offWarm.explanation)"))
+
+        // the marks stay on a card changed after it was made (under a rule, offered a limit)
+        let changed = [plain.underRule(app: false), plain.adding(evidence: "It is new.")]
+        out.append(("battery-marks-kept", changed.allSatisfy { $0.drainsBattery && $0.batteryAlone }, "\(changed.map(\.batteryAlone))"))
+
+        // the switch, in settings of the selftest's own
+        let suite = "coolhead.selftest.\(UUID().uuidString)", saved = BatteryCards.defaults
+        guard let d = UserDefaults(suiteName: suite) else { return out + [("battery-switch", false, "no settings to test with")] }
+        BatteryCards.defaults = d
+        defer { BatteryCards.defaults = saved; UserDefaults.standard.removePersistentDomain(forName: suite) }
+        func live(_ id: String, _ c: Card, pid: pid_t? = getpid()) -> LiveCard { LiveCard(id: id, pid: pid, start: pid.flatMap { Proc.bsd($0)?.start }, card: c, details: []) }
+        let cards = [live("battery", plain), live("gone", plain, pid: 99_998), live("warm", batteryCard(now, warm: true), pid: 1)]
+        let pass = { (w: Watcher) in w.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now) }
+        func ids(_ w: Watcher) -> [String] { w.cards.map(\.id).sorted() }
+        let w = Watcher.blank()
+        pass(w); let before = ids(w)
+        w.stopBatteryCards(); let pressed = ids(w), hidden = w.batteryCardsHidden?.count
+        // a pass already under way when it was pressed brings none of them back
+        pass(w); let next = ids(w)
+        w.showBatteryCards(); let undone = ids(w), noteGone = w.batteryCardsHidden == nil
+        pass(w); let again = ids(w)
+        out.append(("battery-switch", before == ["battery", "gone", "warm"] && pressed == ["warm"] && hidden == 2 && next == ["warm"]
+                        // a job that ended meanwhile does not come back with Undo
+                        && undone == ["battery", "warm"] && noteGone && again == before && d.object(forKey: BatteryCards.key) == nil,
+                    "before \(before); pressed \(pressed); next pass \(next); undone \(undone); next pass \(again)"))
+        // the note goes when the panel closes, and the cards stay off, in a new watcher too
+        w.stopBatteryCards(); w.panelClosed()
+        let fresh = Watcher.blank(); pass(fresh)
+        let stays = w.batteryCardsHidden == nil && BatteryCards.off && ids(fresh) == ["warm"] && fresh.batteryCardsHidden == nil
+        out.append(("battery-switch-lasts", stays, "note gone \(w.batteryCardsHidden == nil); still off \(BatteryCards.off); a new start shows \(ids(fresh))"))
+
+        // the low-battery notification says what the card can do, once for each job, and not at all for one whose card is off
+        func low(_ c: [LiveCard], percent: Int = 15, power: Bool = false, times: Int = 1) -> [String] {
+            var said: [String] = [], mac = MacState()
+            mac.batteryPercent = percent; mac.onPower = power
+            let w = Watcher.blank(); w.onReminder = { said.append($0) }
+            for i in 0..<times { w.land(mac, c, own: 0, ruled: [], look: (false, 0), now: now.addingTimeInterval(Double(i) * 10)) }
+            return said
+        }
+        let one = [live("battery", plain)], slow = "Your battery is low and a job is draining it. Open Cool Head to slow it down."
+        var noCooler = plain.adding(evidence: nil, fixes: plain.fixes.filter { $0.kind != .cooler }); noCooler.drainsBattery = true
+        let silent = low(one)
+        BatteryCards.off = false
+        let words = silent.isEmpty && low(one, times: 3) == [slow] && low(one, percent: 25).isEmpty && low(one, power: true).isEmpty
+            && Watcher.lowBattery(noCooler) == "Your battery is low and a job is draining it. Open Cool Head to see what you can do."
+        out.append(("battery-low-words", words, "\(low(one)); off: \(silent); with nothing to slow: \(Watcher.lowBattery(noCooler))"))
+
+        // a unit's option that leads: recommended in place of the card's own, named in the notification; never when it is
+        // Caution, closes something, or is a task for you, nor on a suspicious program
+        func with(_ c: Card, _ o: UnitOption, said: String? = nil) -> LiveCard {
+            Units.start([LeadUnit(o, said: said)]); defer { Units.start([]) }
+            return Units.addOptions([live("battery", c)], now: now)[0]
+        }
+        func option(_ doer: Fix.Doer = .coolHead, _ result: Fix.Result = .eases, interrupts: Bool = false, caution: String? = nil, leads: Bool = true) -> UnitOption {
+            UnitOption(unit: "test-lead", action: "go", doer: doer, result: result, symbol: "circle", interrupts: interrupts, cautionReason: caution, leads: leads, reminder: "pause it")
+        }
+        let led = with(plain, option())
+        let refused = [with(plain, option(.you)), with(plain, option(interrupts: true)), with(plain, option(caution: "Why.")), with(plain, option(leads: false)),
+                       with(others[2].1, option())]
+        let leads = led.card.recommended?.fromUnit == true && led.card.fixes.filter(\.recommended).count == 1 && led.heatCause && led.card.displaced != "cooler"
+            && Watcher.lowBattery(led.card) == "Your battery is low and a job is draining it. Open Cool Head to pause it."
+            && refused.allSatisfy { $0.card.recommended?.fromUnit == false && $0.card.fixes.contains(where: \.fromUnit) }
+            && Watcher.lowBattery(refused[3].card) == slow
+        out.append(("units-option-leads", leads, "led \(led.card.recommended?.id ?? "none"); refused: \(refused.map { $0.card.recommended?.id ?? "none" })"))
+
+        // a unit's sentence joins the card, within its limit of 3 sentences, and nothing of the card's own is lost
+        let note = "Cool Head does not pause it now."
+        let noted = with(plain, option(), said: note).card, full = with(others[3].1.adding(evidence: "One more."), option(), said: note).card
+        let bare = with(Card(state: .working, headline: "Test", explanation: "", fixes: []), option(), said: note).card
+        let keptAll = others[3].1.explanation.isEmpty ? false : CardTemplate.split(full.explanation).count <= 3 && (full.explanation + full.facts.joined()).contains(note)
+        out.append(("units-note", noted.explanation == plain.explanation + " " + note && bare.explanation == note && keptAll && noted.batteryAlone,
+                    "\(noted.explanation) | full: \(full.explanation) | more: \(full.facts)"))
+
+        // what a unit asks before it acts on a card's process: gone, protected, or fine
+        let ask = Watcher.blank(); ask.protects = { _ in nil }
+        var gone = false, refusedOne = false
+        if case .gone? = ask.refusal(live("gone", plain, pid: 99_998), to: "Pause") { gone = true }
+        let fine = ask.refusal(live("battery", plain), to: "Pause") == nil
+        ask.protects = { _ in .macOS }
+        if case .failed? = ask.refusal(live("battery", plain), to: "Pause") { refusedOne = true }
+        out.append(("units-refusal", gone && fine && refusedOne, "gone \(gone); fine \(fine); protected \(refusedOne)"))
+        return out
+    }
+}

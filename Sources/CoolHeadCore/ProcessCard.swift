@@ -23,8 +23,8 @@ public struct Situation {
     public let disguise: Disguise.Finding?
     public let background: BackgroundWork.Reading?
     public let apps: AppBuild.Facts?
-    /// Playing sound or downloading now (see BusyWith): Pause until you plug in isn't offered then, and the card says why.
-    public let busyWith: BusyWith?
+    /// Whether a card may be about the battery; false once the person has turned those off (see BatteryCards).
+    public let batteryCards: Bool
     /// What Cool Head read of its program's code signature, for a script's or command-line tool's story (see Provenance).
     public let signing: Provenance.Signing
     /// Its memory has kept growing for hours (see MemoryGrowth): the busy-program card says so.
@@ -67,10 +67,10 @@ public struct Situation {
     public init(_ e: Evidence, now: Date = Date(), busySince: Date? = nil, warm: Bool = false, gameRunning: String? = nil,
                 frontApp: String? = nil, battery: Int? = nil, syncFeed: SyncFeed? = nil, agent: BackgroundAgents.Agent? = nil,
                 backupFeed: BackupFeed? = nil, disguise: Disguise.Finding? = nil, background: BackgroundWork.Reading? = nil,
-                apps: AppBuild.Facts? = nil, busyWith: BusyWith? = nil, asleep: TimeInterval = 0, signing: Provenance.Signing = .notRead,
+                apps: AppBuild.Facts? = nil, batteryCards: Bool = true, asleep: TimeInterval = 0, signing: Provenance.Signing = .notRead,
                 memoryGrowth: MemoryGrowth.Growth? = nil) {
         self.memoryGrowth = memoryGrowth
-        self.busyWith = busyWith
+        self.batteryCards = batteryCards
         self.signing = signing
         slept = asleep >= 60
         self.e = e; self.now = now; self.busySince = busySince; self.warm = warm; self.gameRunning = gameRunning

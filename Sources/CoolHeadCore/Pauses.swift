@@ -1,7 +1,8 @@
 import Foundation
 
-/// A job Cool Head froze to save battery ("Pause until you plug in"). It is resumed when the Mac is plugged in, when
-/// the person asks, when Cool Head quits, and when Cool Head next starts, so nothing is ever left frozen.
+/// A job a unit of another build froze (see EditionUnit, `Watcher.hold`), or that an earlier Cool Head did. The app itself
+/// pauses nothing, but always lets a job on this list carry on: when Cool Head quits and when it next starts, whichever
+/// build that is, so nothing is ever left frozen.
 public struct PausedJob: Codable, Identifiable {
     public var id: String { key }
     public let key: String
@@ -35,6 +36,15 @@ enum PauseStore {
     }
 }
 
-// Battery Saver was a switch (stored as "saveBatteryUnplugged", now unread); since 19 November 2026 there's none: on
-// battery a heavy job always gets its card, with Pause until you plug in, and Trust quiets a job that's meant to run. A
-// card when the problem is seen does the switch's job without a setting to find.
+/// Cards that show only because a job uses a lot of battery power. They show until the person turns them off, on such a card;
+/// after that, Settings offers to turn them back on. A card with another reason to show (heat, a game, a stuck job) still
+/// shows, without the battery words.
+public enum BatteryCards {
+    public static let key = "batteryCardsOff"
+    /// The selftest uses settings of its own.
+    nonisolated(unsafe) static var defaults = UserDefaults.standard
+    public static var off: Bool {
+        get { defaults.bool(forKey: key) }
+        set { if newValue { defaults.set(true, forKey: key) } else { defaults.removeObject(forKey: key) } }
+    }
+}
