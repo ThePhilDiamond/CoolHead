@@ -32,10 +32,26 @@ extension Fixture {
             return ("secrets-\(kind)", bad.isEmpty && shown == shown.map(Redact.text), bad.isEmpty ? shown[0] : bad.joined(separator: " | "))
         }
 
+        // every name and program the rule lists, one at a time
+        let names = ["token", "key", "secret", "password", "passwd", "passphrase", "requirepass", "pwd", "auth", "bearer", "credential", "credentials", "cookie", "signature", "session-id", "session_id", "sessionid", "pass", "sid", "sig", "pw"]
+        var each = names.flatMap { ["tool --\($0) \(s)", "\($0)=\(s) tool", "curl -H '\($0): Zqhunterxk'", "{\"\($0)\":\"\(s)\"}"] }
+        each += ["token", "key", "secret", "password", "passwd", "passphrase", "pwd", "auth", "signature", "sid", "sig", "pass", "pw", "sessionid", "apikey", "accesstoken", "my_key"].map { "srt://h?a=1&\($0)=\(s)" }
+        each += ["token", "key", "secret", "password", "passwd", "pwd", "auth", "bearer", "credential"].flatMap { ["MY_\($0)_2=\(s) tool", "my_\($0)_2:\(s)"] }
+        each += ["Bearer", "Basic", "Token", "Digest", "Negotiate", "ApiKey"].flatMap { ["Authorization: \($0) \(s)", "curl -H 'Proxy-Authorization: \($0) \(s)' x"] }
+        each += ["sshpass", "mysql", "mysqldump", "mysqlimport", "mysqlshow", "mysqladmin", "mariadb", "mariadb-dump"].map { "\($0) -p\(s) x" }
+        each += ["mongo", "mongosh", "mongodump", "mongorestore", "mongoexport", "mongoimport", "yt-dlp", "youtube-dl"].map { "\($0) -p \(s) x" }
+        each += ["sqlcmd", "bcp", "mosquitto_pub", "mosquitto_sub"].map { "\($0) -P \(s) x" } + ["redis-cli", "redis-benchmark"].flatMap { ["\($0) -a \(s)", "\($0) auth \(s)"] }
+        each += ["docker", "podman", "nerdctl", "helm registry", "az", "oc", "skopeo", "buildah"].map { "\($0) login -u me -p \(s) x" }
+        each += ["-k ", "-K ", "-pass pass:", "-passin pass:", "-passout pass:"].map { "openssl enc \($0)\(s)" } + ["-p", "-P", "-w"].map { "security x \($0) \(s)" }
+        each += ["smbclient", "smbutil", "rpcclient"].flatMap { ["\($0) -U me%\(s)", "\($0) -U 'me%\(s)'"] } + ["rtmp", "rtmps"].map { "ffmpeg \($0)://h/app/\(s)" }
+        each += ["https://hooks.slack.com/workflows/\(s)", "https://hooks.slack.com/triggers/\(s)", "https://discordapp.com/api/v10/webhooks/1/\(s)", "curl -H 'Set-Cookie: \(s)'", "ldapmodify -w\(s)"] + ["password", "passwd", "passphrase", "secret", "X-Api-Key"].map { "\($0): Zqhunterxk" }
+        let shows = each.filter { let r = Redact.text($0); return r.contains(s) || r.contains("Zqhunterxk") || !r.contains("[hidden]") }
+        out.append(("secrets-each-name", shows.isEmpty, shows.isEmpty ? "\(each.count) ways" : shows.map(Redact.text).joined(separator: " | ")))
+
         // as a process holds them: each argument on its own, its quotes gone
         let split = [["sshpass", "-p", s, "ssh"], ["curl", "-H", "Authorization: Bearer \(s)"], ["curl", "-u", "me:\(s)"], ["sh", "-c", "tool --token \(s)"],
                      ["mysql", "-p" + s, "db"], ["tool", "--password", "\(s) \(s)"], ["tool", "--client-secret", s], ["tool", "-d", "{\"password\":\"\(s)\"}"],
-                     ["curl", "-H", "Authorization: Digest username=\"a\", response=\"\(s)\"", "x"], ["curl", "-HCookie: a=b; c=\(s)"], ["redis-cli", "-a", s]]
+                     ["curl", "-H", "Authorization: Digest username=\"a\", response=\"\(s)\"", "x"], ["curl", "-HCookie: a=b; c=\(s)"], ["curl", "-H", "Proxy-Authorization: x\n y \(s)"], ["curl", "-H", "Token: \(s)"], ["redis-cli", "-a", s]]
         let joined = split.map(Redact.command).filter { $0.contains(s) }
         out.append(("secrets-arguments", joined.isEmpty, joined.joined(separator: " | ")))
 
@@ -45,7 +61,7 @@ extension Fixture {
                      "task-force-one-two-three-four", "compass --run 5", "while :; do sleep 1; done", "step 40/100, 12 minutes left", "mysql -u root -p db",
                      "mysql -h h -P3306 db", "curl https://auth.example.com:8443/a", "curl http://keycloak:8080", "ssh -L 8080:auth-server:80 h", "docker run -v /Users/me/keys:/k img", "PATH=/Users/me/keys:/usr/bin tool",
                      "grep -r api_key= .", "ffmpeg -pass 2 -i in.mov", "git commit -m fix auth: handle an empty name", "open https://x.test/?author=Bob&monkey=1", "compass=north tool", "standard bearer of it", "docker pull asia-southeast1-docker.pkg.dev/a/b",
-                     "run sk-1 and ghp_x", "npm_config_cache=/a/b npm i", "tool a-token-b c", "docker run -p 8080 login", "openssl s_client -connect h:443", "Token: expired", "tool notes--token in.txt"]
+                     "run sk-1 and ghp_x", "npm_config_cache=/a/b npm i", "tool a-token-b c", "docker run -p 8080 login", "docker run --name login -p 8080:80 img", "openssl s_client -connect h:443", "Token: expired", "tool notes--token in.txt"]
         let changed = plain.filter { Redact.text($0) != $0 || Redact.command($0.components(separatedBy: " ")) != $0 }
         out.append(("secrets-plain-kept", changed.isEmpty, changed.map(Redact.text).joined(separator: " | ")))
 
@@ -69,11 +85,11 @@ extension Fixture {
 
         // command lines made to be slow: opening Nerdy stuff on one never hangs (the limit allows for a very busy Mac)
         let began = Date()
-        for (word, count) in [("a", 200_000), ("key", 30_000), ("-u ", 20_000), ("mysql ", 15_000), ("--token ", 20_000), ("token=\"", 10_000), ("://", 20_000), ("sk-", 30_000)] {
+        for (word, count) in [("a", 200_000), ("key", 30_000), ("-u ", 20_000), ("mysql ", 15_000), ("--token ", 20_000), ("token=\"", 10_000), ("://", 20_000), ("sk-", 30_000), ("word ", 200_000)] {
             _ = Redact.text(String(repeating: word, count: count))
         }
         let took = Date().timeIntervalSince(began)
-        out.append(("secrets-quick", took < 20, String(format: "%.1f s for eight made to be slow", took)))
+        out.append(("secrets-quick", took < 20, String(format: "%.1f s for nine made to be slow", took)))
         return out
     }
 

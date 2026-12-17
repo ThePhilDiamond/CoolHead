@@ -22,48 +22,54 @@ public enum Redact {
         #"(\b(?:"# + names + #")\s(?:[^|;&]{0,200}?\s)?(?-i:"# + flags + "))" + value
     }
 
-    /// Each pattern, and what is kept of a match before "[hidden]".
-    private static let rules: [(NSRegularExpression, String)] = [
+    /// Each pattern, what is kept of a match before "[hidden]", and the words of which a text must have one for it to be worth
+    /// trying (a process can have a megabyte of arguments).
+    private static let rules: [(pattern: NSRegularExpression, kept: String, only: [String])] = [
         // a whole Authorization or Cookie header, in its quotes, then one without
-        (#"('(?:proxy-)?(?:authorization|(?:set-)?cookie)\s*[:=]\s*)[^']+"#, "$1[hidden]"),
-        (#"("(?:proxy-)?(?:authorization|(?:set-)?cookie)\s*[:=]\s*)(?:[^"\\]|\\.)+"#, "$1[hidden]"),
-        (#"((?:authorization|cookie)\s*[:=]\s*)(?!\[hidden\])(?:(?:bearer|basic|token|digest|negotiate|apikey)\s+)?"# + value, "$1[hidden]"),
-        (#"(\bbearer\s+)(?!\[hidden\])[\w.~+/=-]{8,}"#, "$1[hidden]"),
+        (#"('(?:proxy-)?(?:authorization|(?:set-)?cookie)\s*[:=]\s*)[^']+"#, "$1[hidden]", ["authorization", "cookie"]),
+        (#"("(?:proxy-)?(?:authorization|(?:set-)?cookie)\s*[:=]\s*)(?:[^"\\]|\\.)+"#, "$1[hidden]", ["authorization", "cookie"]),
+        (#"((?:authorization|cookie)\s*[:=]\s*)(?!\[hidden\])(?:(?:bearer|basic|token|digest|negotiate|apikey)\s+)?"# + value, "$1[hidden]", ["authorization", "cookie"]),
+        (#"(\bbearer\s+)(?!\[hidden\])[\w.~+/=-]{8,}"#, "$1[hidden]", ["bearer"]),
         // ?access_token=abc&a=1 keeps what follows the &
-        (#"([?&](?:[\w.-]{0,80}[-_.])?(?:api|access|auth|refresh|session)?(?:token|key|secret|password|passwd|pwd|auth|signature|sid|sig|pass|pw|sessionid)=)(?!\[hidden\])[^\s"'&]+"#, "$1[hidden]"),
+        (#"([?&](?:[\w.-]{0,80}[-_.])?(?:api|access|auth|refresh|session)?(?:token|key|secret|password|passwd|passphrase|pwd|auth|signature|sid|sig|pass|pw|sessionid)=)(?!\[hidden\])[^\s"'&]+"#, "$1[hidden]", names),
         // TOKEN=abc, --token=abc, "password": "abc", password = abc
-        ("(" + #"(?<![\w.?&-])[\w.-]{0,80}"# + part + #"[\w.-]{0,80}(?:"# + quote + #"\s*[=:]\s*|=))"# + value, "$1[hidden]"),
-        ("(" + #"(?<![\w.?&-])[\w.-]{0,80}"# + word + "(?:" + quote + #"\]?\s*[=:]\s*|\s+=\s+|=))"# + value, "$1[hidden]"),
+        ("(" + #"(?<![\w.?&-])[\w.-]{0,80}"# + part + #"[\w.-]{0,80}(?:"# + quote + #"\s*[=:]\s*|=))"# + value, "$1[hidden]", names),
+        ("(" + #"(?<![\w.?&-])[\w.-]{0,80}"# + word + "(?:" + quote + #"\]?\s*[=:]\s*|\s+=\s+|=))"# + value, "$1[hidden]", names),
         // key:abc at the start of a word, so not a server's port or a folder inside one (https://auth.test:8443, /a/keys:/b)
-        (#"((?:^|(?<=[\s"'{(,;|&]))[\w.-]{0,80}"# + part + #"[\w.-]{0,80}:)"# + value, "$1[hidden]"),
+        (#"((?:^|(?<=[\s"'{(,;|&]))[\w.-]{0,80}"# + part + #"[\w.-]{0,80}:)"# + value, "$1[hidden]", names),
         // password: abc and X-Api-Key: abc; for a plain word (auth: fix it), only a value with a figure in it
-        (#"((?:^|(?<=[\s"'{(,;|&]))(?:[\w.-]{0,80}(?:password|passwd|passphrase|secret)|[\w.]{1,80}[-_][\w.-]{0,80}"# + word + #"):\s+)"# + value, "$1[hidden]"),
-        (#"((?:^|(?<=[\s"'{(,;|&]))"# + word + #":\s+)(?=\S*\d)"# + value, "$1[hidden]"),
+        (#"((?:^|(?<=[\s"'{(,;|&]))(?:[\w.-]{0,80}(?:password|passwd|passphrase|secret)|[\w.]{1,80}[-_][\w.-]{0,80}"# + word + #"):\s+)"# + value, "$1[hidden]", names),
+        (#"((?:^|(?<=[\s"'{(,;|&]))"# + word + #":\s+)(?=\S*\d)"# + value, "$1[hidden]", names),
+        // -H 'Token: abc', where the header's place says the value matters
+        (#"((?:(?<![\w.-])(?:-H|--header)[\s=]*["']?|["'])[\w-]{0,80}"# + word + #":\s*)"# + value, "$1[hidden]", names),
         // --token abc
-        ("(" + start + #"--?[\w.-]{0,80}"# + word + #"\s+)"# + value, "$1[hidden]"),
+        ("(" + start + #"--?[\w.-]{0,80}"# + word + #"\s+)"# + value, "$1[hidden]", names),
         // curl -u name:abc
-        ("(" + start + #"(?:-u|--user|--proxy-user)[\s=]*["']?[^\s:"'/]+:)"# + value, "$1[hidden]"),
+        ("(" + start + #"(?:-u|--user|--proxy-user)[\s=]*["']?[^\s:"'/]+:)"# + value, "$1[hidden]", ["-u", "user"]),
         // programs with a short option of their own
-        (program("sshpass|mysql|mysqldump|mysqlimport|mysqlshow|mysqladmin|mariadb[\\w-]*", "-p"), "$1[hidden]"),
-        (#"(\bsshpass\s+-p\s+)"# + value, "$1[hidden]"),
-        (program("redis-cli|redis-benchmark", #"(?:-a|AUTH|auth)\s+"#), "$1[hidden]"),
-        (program("mongo|mongosh|mongodump|mongorestore|mongoexport|mongoimport|yt-dlp|youtube-dl", #"-p\s+"#), "$1[hidden]"),
-        (program("sqlcmd|bcp|mosquitto_pub|mosquitto_sub", #"-P\s*"#), "$1[hidden]"),
-        (program(#"ldap\w+"#, #"-w\s*"#), "$1[hidden]"),
-        (program("docker|podman|nerdctl|helm|az|oc|skopeo|buildah|crane", #"login\s(?:[^|;&]{0,200}?\s)?-p\s*"#), "$1[hidden]"),
-        (program("openssl", #"-[kK]\s+"#), "$1[hidden]"),
-        (program("security", #"-[pPw]\s+"#), "$1[hidden]"),
-        (program("mysqladmin", #"password\s+"#), "$1[hidden]"),
-        (program("smbclient|smbutil|rpcclient", #"-U\s*["']?[^\s%"']+%"#), "$1[hidden]"),
+        (program("sshpass|mysql|mysqldump|mysqlimport|mysqlshow|mysqladmin|mariadb[\\w-]*", "-p"), "$1[hidden]", ["sshpass", "mysql", "mariadb"]),
+        (#"(\bsshpass\s+-p\s+)"# + value, "$1[hidden]", ["sshpass"]),
+        (program("redis-cli|redis-benchmark", #"(?:-a|AUTH|auth)\s+"#), "$1[hidden]", ["redis-"]),
+        (program("mongo|mongosh|mongodump|mongorestore|mongoexport|mongoimport|yt-dlp|youtube-dl", #"-p\s+"#), "$1[hidden]", ["mongo", "yt-dlp", "youtube-dl"]),
+        (program("sqlcmd|bcp|mosquitto_pub|mosquitto_sub", #"-P\s*"#), "$1[hidden]", ["sqlcmd", "bcp", "mosquitto"]),
+        (program(#"ldap\w+"#, #"-w\s*"#), "$1[hidden]", ["ldap"]),
+        (program(#"(?:docker|podman|nerdctl|helm|az|oc|skopeo|buildah)\s+(?:registry\s+)?login"#, #"-p\s*"#), "$1[hidden]", ["login"]),
+        (program("openssl", #"(?:-[kK]\s+|-pass(?:in|out)?\s+pass:)"#), "$1[hidden]", ["openssl"]),
+        (program("security", #"-[pPw]\s+"#), "$1[hidden]", ["security"]),
+        (program("mysqladmin", #"password\s+"#), "$1[hidden]", ["mysqladmin"]),
+        (program("smbclient|smbutil|rpcclient", #"-U\s*["']?[^\s%"']+%"#), "$1[hidden]", ["smb", "rpcclient"]),
         // https://name:abc@host, to the last @, since a password can hold one
-        (#"(//[^/\s:@]*:)(?!\[hidden\]@)[^\s/]+@"#, "$1[hidden]@"),
+        (#"(//[^/\s:@]*:)(?!\[hidden\]@)[^\s/]+@"#, "$1[hidden]@", ["@"]),
         // addresses that are themselves a key: a live stream's, and a webhook's
-        (#"(\brtmps?://[^\s"']+/)(?!\[hidden\])[^\s"'/]+(?=[\s"']|$)"#, "$1[hidden]"),
-        (#"(\bhooks\.slack\.com/(?:services|workflows|triggers)/|\bdiscord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/|\bapi\.telegram\.org/bot)(?!\[hidden\])[^\s"'?]+"#, "$1[hidden]"),
+        (#"(\brtmps?://[^\s"']+/)(?!\[hidden\])[^\s"'/]+(?=[\s"']|$)"#, "$1[hidden]", ["rtmp"]),
+        (#"(\bhooks\.slack\.com/(?:services|workflows|triggers)/|\bdiscord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/|\bapi\.telegram\.org/bot)(?!\[hidden\])[^\s"'?]+"#, "$1[hidden]", ["hooks.slack", "discord", "api.telegram"]),
         // tokens whose own first letters say what they are
-        (#"(?-i:(?<![A-Za-z0-9])(gh[pousr]_|github_pat_|glpat-|xox[a-z]-|xapp-|sk-|[spr]k_(?:live|test)_|whsec_|shp[a-z]{2}_|pypi-|tskey-|ya29\.|AIza|SG\.|eyJ)[\w.-]{12,})"#, "$1[hidden]"),
-        (#"(?-i:(?<![A-Za-z0-9])(hf_|npm_|AKIA|ASIA)[A-Za-z0-9]{16,})"#, "$1[hidden]"),
-    ].map { (try! NSRegularExpression(pattern: $0.0, options: [.caseInsensitive]), $0.1) }
+        (#"(?-i:(?<![A-Za-z0-9])(gh[pousr]_|github_pat_|glpat-|xox[a-z]-|xapp-|sk-|[spr]k_(?:live|test)_|whsec_|shp[a-z]{2}_|pypi-|tskey-|ya29\.|AIza|SG\.|eyJ)[\w.-]{12,})"#, "$1[hidden]", ["gh", "pat-", "xox", "xapp-", "sk-", "k_", "whsec_", "shp", "pypi-", "tskey-", "ya29.", "aiza", "sg.", "eyj"]),
+        (#"(?-i:(?<![A-Za-z0-9])(hf_|npm_|AKIA|ASIA)[A-Za-z0-9]{16,})"#, "$1[hidden]", ["hf_", "npm_", "akia", "asia"]),
+    ].map { (try! NSRegularExpression(pattern: $0.0, options: [.caseInsensitive]), $0.1, $0.2) }
+    private static let names = ["token", "key", "secret", "pass", "pwd", "auth", "bearer", "credential", "cookie", "signature", "session", "sid", "sig", "pw"]
+
+    private static let words = Set(rules.flatMap(\.only))
 
     /// The argument that is a whole header: -H, then "Authorization: Digest username=…". All of it after the name goes.
     private static let header = try! NSRegularExpression(pattern: #"^((?:-H|--header=)?\s*(?:proxy-)?(?:authorization|(?:set-)?cookie)\s*:\s*).+$"#,
@@ -72,7 +78,11 @@ public enum Redact {
 
     // MARK: hiding
 
-    public static func text(_ s: String) -> String { rules.reduce(s) { replace($1.0, in: $0, with: $1.1) } }
+    public static func text(_ s: String) -> String {
+        let small = Data(s.lowercased().utf8)
+        let there = words.filter { small.range(of: Data($0.utf8)) != nil }
+        return rules.reduce(s) { t, rule in there.isDisjoint(with: rule.only) ? t : replace(rule.pattern, in: t, with: rule.kept) }
+    }
 
     /// A command line as one piece of text. Each argument is taken first, so a value with spaces goes whole, then all of
     /// them together, for a value whose meaning is in an argument before it (sshpass -p abc).
