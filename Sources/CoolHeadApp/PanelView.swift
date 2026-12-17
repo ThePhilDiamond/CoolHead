@@ -1,7 +1,6 @@
 import AppKit
 import CoolHeadCore
 import SwiftUI
-import CoolHeadChromeLink
 
 struct PanelView: View {
     let watcher: Watcher
@@ -590,7 +589,7 @@ struct CardView: View {
     @State private var noteFor: String?       // the option it's about, so it shows right under that button
     @State private var copiedFacts = false
     @State private var noteFailed = false      // the note reports a failure (orange, with a way to report it)
-    /// The note says a press worked and did nothing (ChromeLinkServer.didNothing): information in the text color, not a
+    /// The note says a press worked and did nothing (UnitNote.Stage.nothing): information in the text color, not a
     /// success in green. Cleared with the note at the next press.
     @State private var noteInfo = false
     /// The note is a reading still to be made again ("measuring again in 45 seconds…"): only its first line is kept for
@@ -643,7 +642,7 @@ struct CardView: View {
     }
 
     var body: some View {
-        content.onAppear { presetEveryTime(); presetSleep() }
+        content.onAppear { presetEveryTime() }
             .onChange(of: note) { recordMemoryNote() }
             .onChange(of: noteInterim) { recordMemoryNote() }
     }
@@ -653,27 +652,6 @@ struct CardView: View {
     func recordMemoryNote() {
         guard live.causeKey == "memory", let n = note else { return }
         watcher.memoryNote = noteInterim ? n.components(separatedBy: "\n").first : n
-    }
-
-    /// For screenshots (COOLHEAD_SNAPSHOT_SLEEP=measuring, after, small, flat, up, quit, or none): the card just after "Sleep
-    /// tabs you aren't looking at", with made-up figures, never this Mac's; none: it slept no tabs, with 42 asleep and 3
-    /// kept awake for sound.
-    func presetSleep() {
-        let before: UInt64 = 5_480_000_000
-        let afters: [String: UInt64?] = ["after": 3_330_000_000, "small": before - 55_000_000, "flat": before - 20_000_000,
-                                         "up": before + 210_000_000, "quit": nil]
-        guard let shot = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SLEEP"], shot == "measuring" || afters[shot] != nil,
-              live.card.fixes.contains(where: { $0.id == "sleep" }) else {
-            if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SLEEP"] == "none", live.card.fixes.contains(where: { $0.id == "sleep" }) {
-                let report = ChromeLink.Report(asleep: 42, held: ["sound": 2, "pinned": 1], session: .init(active: false, tabs: 0), duplicates: 0,
-                                               extensionsResting: 0, level: .balanced, toSleep: 0)
-                note = ChromeLinkServer.nothingSlept(ChromeLinkServer.Summary(connected: true, report: report, toSleep: 0, reports: [report]))
-                noteFor = "sleep"; noteFailed = false; noteInfo = true; acted = true; presetGone()
-            }
-            return
-        }
-        note = ChromeParts.gaveBack(count: 12, done: "", before: before, after: afters[shot] ?? nil, measuring: shot == "measuring")
-        noteFor = "sleep"; noteFailed = false; acted = true; presetGone()
     }
 
     /// For screenshots (COOLHEAD_SNAPSHOT_EVERY_OFFER): a card with Run it cooler as it looks just after it worked.
@@ -1067,6 +1045,15 @@ struct CardView: View {
         case .unit(let o):
             // carried out by the unit that added it (see EditionUnit); one that offers times waits for one to be chosen
             if !o.choices.isEmpty && until == nil { return }
+            // one that takes a while says how it goes; a later press has its own note, so what comes after that isn't shown
+            var asked = false
+            if watcher.followUnit(o, titled: fix.title, on: live, say: { n in
+                // only this option's own wait ends with its answer, never one of a later press
+                if n.stage == .waiting { asked = true; pending = true } else if asked { asked = false; pending = false }
+                guard noteFor == id else { return }
+                note = n.text; noteFailed = n.stage == .failed; noteInfo = n.stage == .nothing; noteInterim = n.stage == .measuring
+                acted = n.stage != .failed
+            }) { return }
             show(watcher.performUnit(o, on: live, until: until))
         case .pauseSync(let bundle, let name):
             // Cool Head can't pause a sync app itself: it opens it, and reminds you to resume (saved, so it survives a restart)
@@ -1083,44 +1070,10 @@ struct CardView: View {
             show(watcher.forceQuit(live))
         case .stopAndTrash, .deleteBuildData:
             confirmStop = fix
-        case .chromeCompanion(let action):
-            if action == "setup" {
-                // the one file Chrome needs to start Cool Head's helper for the extension, then its store page in Chrome
-                let ok = ChromeCompanion.installHostFile()
-                ChromeCompanion.openStorePage()
-                note = ok ? "Set up. If \(ChromeCompanion.name) is not in Chrome yet, press Add to Chrome on the page that opened; it links to Cool Head by itself."
-                          : "That did not work: Cool Head could not write Chrome's file for its helper."
-                noteFailed = !ok; acted = ok
-                watcher.log("Set up Cool Head for Chrome pressed: " + (ok ? "done" : "failed"))
-            } else if let a = ChromeLink.Action(rawValue: action) {
-                // asked of the extension, which says what it did (see ChromeLinkServer)
-                note = "Asked \(ChromeCompanion.name)."; noteFailed = false; acted = true; pending = true
-                watcher.log("Asked \(ChromeCompanion.name): \(fix.title)", about: live.cause)
-                // sleeping tabs: Chrome's memory read before, and again once Chrome has closed the slept tabs' processes,
-                // so the card says what it gave back, measured, never a promise beforehand
-                let before = a == .sleepHidden ? ChromeParts.footprintNow() : nil
-                Task {
-                    // opening the extensions list asks one profile, so it opens once, not in every profile's window
-                    let r = await withCheckedContinuation { c in ChromeLinkServer.shared.request(a, one: a == .openExtensionsList) { c.resume(returning: $0) } }
-                    pending = false
-                    watcher.log("\(ChromeCompanion.name) answered \(fix.title): " + ChromeLinkServer.note(a, r), about: live.cause)
-                    // a later press has its own note: this answer is only written while its option is the one pressed
-                    guard noteFor == id else { return }
-                    // its own sentence, or Cool Head's when it gave none (ChromeLinkServer.note)
-                    note = ChromeLinkServer.note(a, r)
-                    noteFailed = r?.ok != true; acted = r?.ok == true
-                    // worked and did nothing: said as information; for Sleep, in Cool Head's words from the extension's counts
-                    noteInfo = ChromeLinkServer.didNothing(a, r)
-                    if a == .sleepHidden, noteInfo { note = ChromeLinkServer.nothingSlept(ChromeLinkServer.shared.summary) }
-                    guard a == .sleepHidden, let r, r.ok, let n = r.count, n > 0 else { return }
-                    noteInterim = true
-                    note = ChromeParts.gaveBack(count: n, done: r.done, before: before, after: nil, measuring: true)
-                    try? await Task.sleep(for: .seconds(ChromeParts.measureAfter))
-                    guard noteFor == id else { return }
-                    note = ChromeParts.gaveBack(count: n, done: r.done, before: before, after: ChromeParts.footprintNow(), measuring: false)
-                    noteInterim = false
-                }
-            }
+        case .getExtension:
+            ChromeCompanion.openStorePage()
+            note = "Opened its page in the Chrome Web Store. Press Add to Chrome there to add it."; noteFailed = false; acted = true
+            watcher.log("Get Cool Head for Chrome pressed", about: live.cause)
         case .unloadModels(let names):
             show(watcher.unloadModels(names))
         case .resume:
@@ -1684,7 +1637,7 @@ struct WelcomeCard: View {
             SettingSwitch(title: "Open at login", detail: nil, on: Binding(get: { login }, set: { LoginItem.set($0); login = LoginItem.on }))
             WhimsyRow()
             // offered at the start to people who use Chrome, so they find the extension while setting up Cool Head
-            if ChromeCompanion.status == .notInstalled { CompanionRow() }
+            if ChromeCompanion.hasChrome { ChromeRows(welcome: true) }
             Text("Click the snowflake to open. Change these and more any time with the gear below.")
                 .font(.callout).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
             Button("Got it", action: done).panelButton(prominent: true).controlSize(.small)
@@ -3358,7 +3311,7 @@ struct PanelButtonStyle: ButtonStyle {
 
 extension View {
     /// The panel's own button (PanelButtonStyle); `prominent` for the page's main action.
-    func panelButton(prominent: Bool = false) -> some View { buttonStyle(PanelButtonStyle(prominent: prominent)) }
+    @_spi(CoolHeadEditions) public func panelButton(prominent: Bool = false) -> some View { buttonStyle(PanelButtonStyle(prominent: prominent)) }
 }
 
 /// A small label on an option, top right or under its name, with a symbol, in its color.
@@ -3440,7 +3393,7 @@ enum BarFrost {
 /// The two a unit's own section uses are open to Cool Head's editions (see ThisMacUnit).
 @_spi(CoolHeadEditions) public enum Ink {
     /// Main text.
-    static let text = Color.primary
+    @_spi(CoolHeadEditions) public static let text = Color.primary
     /// Cool Head blue, its own color on every Mac and in its Chrome extension, rather than the Mac's accent color, which
     /// is blue, orange, or another on each Mac and which Chrome hides from extensions, so Cool Head looks the same on
     /// every computer. Light #1769D1, white text on it 5.3:1 and as text on the panel 4.9:1; dark #4A9EFF, near-black

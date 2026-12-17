@@ -224,30 +224,11 @@ public struct MemoryContext: Equatable {
     /// belongs to (MemGroup.key); the card names the first that is among the groups and is not a browser or macOS's own.
     public var growers: [MemoryAdvice.Grower] = []
     public var offerSaverMaximum = false              // ChromeMemorySaver.shouldOffer
-    public var companion: ChromeCompanion.Status? = nil
-    /// How many tabs Cool Head for Chrome would sleep now (its own count: out of sight, not protected); nil when unknown.
-    public var tabsToSleep: Int? = nil
-    /// Tabs open for days Cool Head for Chrome would reload, and Gmail tabs with Chat loaded (its own counts); nil when unknown.
-    public var tabsToReload: Int? = nil
-    public var chatTabs: Int? = nil
-    /// Duplicate copies Cool Head for Chrome sees, every profile together, and those of them whose page is loaded (from
-    /// 1.4.0); nil when unknown.
-    public var chromeDuplicates: Int? = nil
-    public var chromeDuplicatesAwake: Int? = nil
-    /// Tab groups Cool Head for Chrome would fold, and whether it can see unsent typing and calls (after 1.4.0); nil when
-    /// unknown, an extension from before included.
-    public var chromeGroupsToFold: Int? = nil
-    public var chromeChecksTyping: Bool? = nil
-    /// The link's counts, every profile's together (ChromeLinkServer.Summary), only while the extension is linked.
-    public mutating func take(_ link: ChromeLinkServer.Summary) {
-        let on = companion == .connected
-        tabsToSleep = on ? link.toSleep : nil; tabsToReload = on ? link.toReload : nil; chatTabs = on ? link.chatTabs : nil
-        chromeDuplicates = on ? link.duplicates : nil; chromeDuplicatesAwake = on ? link.duplicatesAwake : nil
-        chromeGroupsToFold = on ? link.groupsToFold : nil; chromeChecksTyping = on ? link.checksTyping : nil
-    }
+    /// Cool Head for Chrome can be offered: the Chrome it is for is in Applications.
+    public var offersExtension = false
     public init(slowed: Bool? = nil, week: PressureHistory.Week? = nil, chrome: ChromeParts? = nil,
-                memorySaver: ChromeMemorySaver.State? = nil, offerSaverMaximum: Bool = false, companion: ChromeCompanion.Status? = nil) {
+                memorySaver: ChromeMemorySaver.State? = nil, offerSaverMaximum: Bool = false, offersExtension: Bool = false) {
         self.slowed = slowed; self.week = week; self.chrome = chrome; self.memorySaver = memorySaver; self.offerSaverMaximum = offerSaverMaximum
-        self.companion = companion
+        self.offersExtension = offersExtension
     }
 }

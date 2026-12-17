@@ -18,6 +18,12 @@ public struct MemGroup {
     /// from a terminal. Taken from `kind` when not set.
     public var what: Naming.What? = nil
 
+    public init(key: String, name: String, kind: Kind, bundle: String?, bytes: UInt64, count: Int, evidence: Evidence? = nil, pid: pid_t? = nil,
+                what: Naming.What? = nil) {
+        self.key = key; self.name = name; self.kind = kind; self.bundle = bundle; self.bytes = bytes; self.count = count
+        self.evidence = evidence; self.pid = pid; self.what = what
+    }
+
     public var named: Naming.Named {
         let w: Naming.What
         switch kind {
@@ -279,13 +285,6 @@ public enum MemoryAdvice {
         case .macOS, .other:
             fixes.append(Fix(id: "lookup", title: "Search the web", consequence: "This searches for \u{201C}\(top.name)\u{201D} in your browser.", kind: .lookUp(top.name)))
         }
-        // Chrome among the biggest but not the biggest, with Cool Head for Chrome linked: sleeping the tabs you aren't
-        // looking at gives back some of Chrome's memory and closes nothing, so it comes before Restart and Quit, and is the
-        // recommendation when nothing else is. (When Chrome is the biggest, the extension's options replace Chrome's own, below.)
-        let chromeBelowTop = top.name != "Google Chrome" && shown.dropFirst().contains { $0.name == "Google Chrome" && $0.kind == .browser && $0.bundle != nil }
-        if chromeBelowTop, context.companion == .connected {
-            fixes.append(sleepChromeTabs(context, chrome: true, recommended: !fixes.contains { $0.recommended }))
-        }
         // a Chromium browser among the biggest: restarting it frees the memory it has built up, and its tabs come back
         // (see BrowserRestart); before Quit, since it loses less, and never recommended, since it closes the browser
         // you may be using and doesn't bring back private windows, unsent form text or downloads
@@ -325,43 +324,21 @@ public enum MemoryAdvice {
         // a leak: the growth and the verdict lead, with the evidence and advice alone, and a plain quit of the same app isn't offered too,
         // so the choice is easy
         if leaking != nil { fixes.removeAll { $0.id == "quit" } }
-        // Cool Head for Chrome connected: the recommendation to close Chrome's heaviest tabs becomes one click, and the
-        // tabs it protects stay awake. An extension can't see each tab's memory, so "heaviest" becomes the tabs
-        // you aren't looking at; the extension's own count says how many. Not connected, and memory has slowed the
-        // Mac twice this week: it's offered.
-        if top.name == "Google Chrome", top.bundle != nil {
-            if context.companion == .connected {
-                let swaps: [String: Fix] = [
-                    "tabs": sleepChromeTabs(context, chrome: false, recommended: true),
-                    // the extension pauses extensions itself only when memory is very tight or a session runs; this opens
-                    // its list, where you choose which, so it helps later, as the extension tags it (Fix.chromeTags)
-                    "extensions": Fix(id: "extensions", title: "Choose which Chrome extensions pause",
-                                      consequence: "This opens the list in \(ChromeCompanion.name) where you choose which extensions pause during a session, or when your Mac's memory is full.",
-                                      kind: .chromeCompanion("openExtensionsList")),
-                    // the extension folds a group none of whose tabs was used today and sleeps its tabs; they stay in the
-                    // tab bar (not Chrome's Hide group, which takes them off it)
-                    "groups": Fix(id: "groups", title: "Fold tab groups not used today",
-                                  consequence: "This folds each tab group not used today and puts its tabs to sleep. They stay in the tab bar, and each reloads when you click it.",
-                                  kind: .chromeCompanion("hideUnusedGroups"))]
-                // a count of 0: nothing to sleep, so it isn't the recommendation (sleepChromeTabs)
-                fixes = fixes.map { f in swaps[f.id].map { var n = $0; n.recommended = f.recommended && !(n.id == "sleep" && context.tabsToSleep == 0); return n } ?? f }
-                // no group the extension would fold: the option isn't offered, by its own count
-                if context.chromeGroupsToFold == 0 { fixes.removeAll { $0.id == "groups" } }
-                if let f = closeDuplicates(context) { fixes.append(f) }
-                fixes += chromeDays(context)
-            }
+        // Chrome among the biggest, and memory has slowed the Mac twice this week: Cool Head for Chrome is offered, as it
+        // works on its own
+        let chromeBelowTop = top.name != "Google Chrome" && shown.dropFirst().contains { $0.name == "Google Chrome" && $0.kind == .browser && $0.bundle != nil }
+        let chrome: CardDraft.ChromePlace = top.name == "Google Chrome" && top.bundle != nil ? .biggest : chromeBelowTop ? .below : .absent
+        if chrome != .absent, context.offersExtension, (context.week?.count ?? 0) >= 2 {
+            fixes.append(Fix(id: "companion", title: "Get \(ChromeCompanion.name)", consequence: ChromeCompanion.offer, kind: .getExtension))
         }
-        // Not linked, and memory has slowed the Mac twice this week: the extension is offered whenever Chrome is among the biggest.
-        if top.name == "Google Chrome" ? top.bundle != nil : chromeBelowTop, context.companion == .notInstalled, (context.week?.count ?? 0) >= 2 {
-            fixes.append(Fix(id: "companion", title: "Get \(ChromeCompanion.name)",
-                             consequence: "This links Cool Head to Chrome and shows how to add the extension. " + ChromeCompanion.pitch + " It is free.",
-                             kind: .chromeCompanion("setup")))
-        }
+        // what another build's units do in one click takes the place of the steps here (see EditionUnit.draft)
+        let draft = Units.drafted(CardDraft(about: .memory, chrome: chrome, fixes: fixes, hiddenTabs: top.name == "Google Chrome" ? context.chrome?.hiddenSentence : nil))
+        fixes = draft.fixes
         // a leak: the growth is the reading and the leak the verdict, with the evidence alone; otherwise who uses the most,
         // and the verdict on memory (docs/BRAND.md, Card template)
         let template = leaking.map { CardTemplate(top.name, $0.reading, .probablyLeaks, evidence: [$0.sentence], effect: [s.memoryPressure == "critical" ? "Your Mac's memory is now full." : "Your Mac's memory is now almost full."]) }
             ?? CardTemplate(head.subject, head.reading, head.verdict,
-                            evidence: [expl, top.name == "Google Chrome" && context.companion != .connected ? context.chrome?.hiddenSentence : nil, partsNote].compactMap { $0 },
+                            evidence: [expl, draft.hiddenTabs, partsNote].compactMap { $0 },
                             effect: [weekNote].compactMap { $0 }, verdictFirst: true)
         var shownTemplate = template
         shownTemplate.grew = growthLine(context.growers, groups: groups, top: top, leaking: leaking != nil, now: now)
@@ -369,63 +346,6 @@ public enum MemoryAdvice {
         card.names = leaking != nil ? [top.name] : names
         card.facts = also + (context.chrome?.facts ?? []) + card.facts
         return card
-    }
-
-    /// Cool Head for Chrome's one click for Chrome's memory: the tabs out of sight sleep. The title carries the
-    /// extension's own count (it leaves out the tabs it protects), so the figure is said once, where it's seen first
-    /// (docs/BRAND.md, Voice). `chrome`: say "Chrome tabs", when the card is about another app. Never an amount of memory,
-    /// which can't be known beforehand (memory already compressed or on the disk, protected tabs among those out of
-    /// sight): afterwards the card says what Chrome gave back (ChromeParts.gaveBack).
-    /// With a count of 0 (every tab out of sight already asleep or kept awake) it says so, isn't recommended, is tagged
-    /// Tells you more, and is held back from the one-click rule and the next recommendation.
-    static func sleepChromeTabs(_ context: MemoryContext, chrome: Bool, recommended: Bool) -> Fix {
-        let n = context.tabsToSleep ?? 0
-        let tabs = (chrome ? "Chrome " : "") + (n == 1 ? "tab" : "tabs")
-        // unsent typing and calls are promised only when the extension can see them (access to all sites, which setup
-        // lets people decline): one profile without it, or an extension that does not say, and the card says where to turn it on
-        let checks = context.chromeChecksTyping == true
-        let what = context.tabsToSleep == 0
-            ? "This finds no tab to sleep now. The tabs out of sight are already asleep or kept awake, like " + (checks ? "calls, sound, and unsent typing." : "tabs you keep or ones playing sound.")
-            : (n == 1 ? "This keeps it in the tab bar, and it reloads when you click it." : "This keeps them in the tab bar, and each reloads when you click it.")
-                + (checks ? " Tabs and sites you keep, calls, sound, and unsent typing stay awake."
-                          : " Tabs and sites you keep, and tabs playing sound, stay awake. Unsent typing can be lost unless Keep tabs with unsent typing or a call awake is on in \(ChromeCompanion.name).")
-        var f = Fix(id: "sleep", title: "Sleep " + (n > 0 ? "\(n) " : "") + tabs + " you are not looking at",
-                    consequence: what, kind: .chromeCompanion("sleepHidden"), recommended: recommended && context.tabsToSleep != 0)
-        // nothing to sleep: it frees nothing, so it only tells you that, and nothing puts it forward
-        if context.tabsToSleep == 0 { f.resultOverride = .informs; f.holdBack = true }
-        return f
-    }
-
-    /// Close duplicate tabs, by the extension's own counts: only while a copy to close is awake, since closing a sleeping
-    /// copy frees nothing (the popup tags it Helps only then too); from an extension from before that count, while there
-    /// are copies at all; and while a profile has not reported yet, offered without a count. Its title says how many
-    /// copies close, the sleeping ones included.
-    static func closeDuplicates(_ context: MemoryContext) -> Fix? {
-        let offered = context.chromeDuplicatesAwake.map { $0 > 0 } ?? context.chromeDuplicates.map { $0 > 0 } ?? true
-        guard offered else { return nil }
-        let title = context.chromeDuplicates.map { "Close \($0) duplicate \($0 == 1 ? "tab" : "tabs")" } ?? "Close duplicate tabs"
-        return Fix(id: "duplicates", title: title, consequence: "This keeps the one you used last of each.", kind: .chromeCompanion("closeDuplicates"))
-    }
-
-    /// Cool Head for Chrome's two cards that sleeping does not reach, offered here too, by the extension's own counts:
-    /// tabs open for days to reload (one click), and Gmail's Chat to turn off (you do it, in Gmail's settings, which open
-    /// in Chrome). Each only while its count is more than 0, so neither shows for a profile that has nothing to do.
-    static func chromeDays(_ context: MemoryContext) -> [Fix] {
-        var out: [Fix] = []
-        if let n = context.tabsToReload, n > 0 {
-            out.append(Fix(id: "reload", title: "Reload \(n) Chrome \(n == 1 ? "tab" : "tabs") open for days",
-                           consequence: (n == 1 ? "This reloads it" : "This reloads them") + ", which frees memory a page builds while it stays open. Tabs with typing not sent, a call, or sound are left alone.",
-                           kind: .chromeCompanion("reloadOld")))
-        }
-        if let n = context.chatTabs, n > 0 {
-            out.append(Fix(id: "chat", title: "Turn off Chat in Gmail",
-                           consequence: "This opens Gmail's settings at Chat and Meet in Chrome. If you do not use Chat, turning it off frees about 300 MB"
-                               + (n > 1 ? " in each of your \(n) Gmail tabs." : ".")
-                               // someone who uses Chat says so in the extension's popup, which stops it being offered here too
-                               + " If you use Chat, press I use Chat in \(ChromeCompanion.name)'s popup, and this goes.",
-                           kind: .chromeCompanion("openChatSettings")))
-        }
-        return out
     }
 
     /// Why tight memory matters: how much the Mac is moving to its disk (or that it's using its disk at all), and, when

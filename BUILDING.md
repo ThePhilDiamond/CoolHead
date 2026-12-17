@@ -24,7 +24,7 @@ swift build -c release
 scripts/build-app.sh
 ```
 
-This builds `build/Cool Head.app`, ad-hoc signed, with the helper that links it with Cool Head for Chrome, `coolhead-chrome-host`, in `Contents/Helpers`. Open it from Finder; it appears in the menu bar, not the Dock. Because the build is not notarized by Apple, macOS may ask you to confirm the first time you open it.
+This builds `build/Cool Head.app`, ad-hoc signed. Open it from Finder; it appears in the menu bar, not the Dock. Because the build is not notarized by Apple, macOS may ask you to confirm the first time you open it.
 
 To see the panel without clicking (for screenshots or checks), this waits 25 seconds and writes `/tmp/panel-light.png`, `/tmp/panel-dark.png` and `/tmp/panel-menu.png` (the menu bar icons), then quits. The value of `COOLHEAD_SNAPSHOT`, here `/tmp/panel`, is the prefix: the start of each file's path, which the settings below call `<prefix>`.
 
@@ -35,7 +35,7 @@ COOLHEAD_SNAPSHOT=/tmp/panel "build/Cool Head.app/Contents/MacOS/Cool Head"
 Screenshots for the project must never show your own processes. These settings shape them; each goes before the command, like `COOLHEAD_SNAPSHOT` above:
 
 - `COOLHEAD_SNAPSHOT_SAMPLES=<sample names>`, such as `COOLHEAD_SNAPSHOT_SAMPLES="crash-loop|job-with-progress"`: show made-up example cards instead of this Mac's. The names are the ones in square brackets in what `.build/release/coolhead wording` prints; separate several with `|`, and keep the quotes.
-- `COOLHEAD_SNAPSHOT_RUNNING=cool`, `warm`, `warm-medium`, `warm-busy`, `cool-busy`, `hot`, or `fire`: show made-up values at the top of the panel (heat and fans) instead of this Mac's. `warm` is warm with a light chip load, `warm-medium` with a medium one, and `warm-busy` with a heavy one; with them, the samples `warm-calm`, `warm-together`, `warm-saturated`, and `warm-saturated-chrome` show the warm card in each of its forms, with an option for each kind of busy group (`warm-saturated-chrome` as if Cool Head for Chrome were linked). `cool-busy` is a normal temperature with a heavy load; with it, the sample `cool-saturated` shows the card a cool Mac gets when programs queue for the chip (busy without a queue, a cool Mac gets none).
+- `COOLHEAD_SNAPSHOT_RUNNING=cool`, `warm`, `warm-medium`, `warm-busy`, `cool-busy`, `hot`, or `fire`: show made-up values at the top of the panel (heat and fans) instead of this Mac's. `warm` is warm with a light chip load, `warm-medium` with a medium one, and `warm-busy` with a heavy one; with them, the samples `warm-calm`, `warm-together`, `warm-saturated`, and `warm-saturated-chrome` show the warm card in each of its forms, with an option for each kind of busy group. `cool-busy` is a normal temperature with a heavy load; with it, the sample `cool-saturated` shows the card a cool Mac gets when programs queue for the chip (busy without a queue, a cool Mac gets none).
 
 - `COOLHEAD_SNAPSHOT_ONLY=<phrase>`, such as `COOLHEAD_SNAPSHOT_ONLY=Spotlight`: show only cards whose headline contains that phrase (and no welcome or What's new). For several, separate them with `|` and put the whole value in quotes.
 - `COOLHEAD_SNAPSHOT_AFTER=<seconds>`, such as `COOLHEAD_SNAPSHOT_AFTER=70`: wait this many seconds first (a job needs a minute of being busy before it gets a card).
@@ -93,8 +93,6 @@ The menu bar icon, a snowflake, is drawn in `Sources/CoolHeadApp/CoolHeadApp.swi
 
 - `Sources/CoolHeadCore`: everything that reads the Mac and decides what a card says. `Proc.swift` (kernel calls), `MacState.swift` (heat, power, battery, memory), `Evidence.swift` (the facts about one process, including games and browser parts), `Progress.swift` (reading a job's own progress lines), `Catalogue.swift` (known patterns), `Card.swift` (the decision, and the order of options), `MemoryAdvice.swift` (the memory card), `Protected.swift` (security software and sync apps), `Trust.swift` (Always trust and its limits), `Pauses.swift` (paused jobs and sync reminders), `CaseReport.swift` and `ProblemReport.swift` (the anonymised reports), `Watcher.swift` (sampling, in memory only), `Fixtures.swift` (examples for selftest).
 - `Sources/coolhead`: the command-line tool for working on the code, which no app contains.
-- `Sources/CoolHeadChromeLink`: the link with Cool Head for Chrome: how messages are framed, what they hold, the socket, and the file that tells Chrome where the helper is.
-- `Sources/coolhead-chrome-host`: that helper, which Chrome starts and which relays messages between Chrome and Cool Head.
 - `Sources/CoolHeadApp`: the SwiftUI menu bar app, including `Updater.swift` (signed updates). It builds as a library, `CoolHeadAppKit`, so that a build can start the same app with more added.
 - `Sources/CoolHeadAppLauncher`: the app's starting point, which starts that library with nothing added: the free build.
 - `scripts`: packaging and icon drawing.

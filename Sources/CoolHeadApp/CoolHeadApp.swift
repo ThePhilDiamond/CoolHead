@@ -1,5 +1,4 @@
 import AppKit
-import CoolHeadChromeLink
 import CoolHeadCore
 import ImageIO
 import ServiceManagement
@@ -88,14 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             MainActor.assumeIsolated { guard let self else { return }; self.turnLookRing(self.lastLooking) }
         }
         watcher.start()
-        // the link with Cool Head for Chrome, not while taking screenshots (see ChromeLinkServer)
-        if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT"] == nil {
-            ChromeLinkServer.shared.start()
-            // a Cool Head that moved since Set up, or an update that allows a new extension ID: the file is written again
-            if FileManager.default.fileExists(atPath: ChromeCompanion.hostsFolder + "/" + ChromeLink.hostName + ".json"), !ChromeCompanion.hostFileInstalled() {
-                ChromeCompanion.installHostFile()
-            }
-        }
+        // what another build's units start with the app, not while taking screenshots (see EditionUnit)
+        if ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT"] == nil { Units.appStarted() }
         HardwareWatch.shared.onAlert = { Alerts.remind($0) }
         for source in CardSources.all { source.start(watcher) }    // see CardSources.swift
         Updater.shared.schedule()

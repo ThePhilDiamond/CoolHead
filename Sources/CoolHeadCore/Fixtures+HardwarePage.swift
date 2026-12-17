@@ -407,7 +407,6 @@ extension Fixture {
             switch f.kind {
             case .coolerGroup(let p, _): return "cooler \(p)"
             case .quitApp(let b): return "quit \((b as NSString).lastPathComponent)" + (f.cautionOverride == true ? " losing" : "")
-            case .chromeCompanion(let a): return "link \(a)"
             case .openPage(_, let page): return "page \(page)"
             default: return "other"
             }
@@ -415,13 +414,12 @@ extension Fixture {
         let kinds = [grp("Claude", 1, tools: true), grp("Google Chrome", 2, front: true, browser: true), grp("Brave Browser", 3, front: true, browser: true),
                      grp("Microsoft Edge", 4, front: true, browser: true), grp("Safari", 5, front: true, browser: true), grp("Slack", 6),
                      grp("Slack", 7, front: true), grp("Slack", 8, busy: true), grp("Brave Browser", 9, browser: true), grp("nehelper", nil, macOS: true),
-                     grp("train.py", nil)].map { kindOf($0.option(chromeLinked: false)) }
-        let linked = kindOf(grp("Google Chrome", 2, front: true, browser: true).option(chromeLinked: true))
-        let opts = Watcher.BusyGroup.options([grp("nehelper", nil, macOS: true), grp("Claude", 1, tools: true), grp("Slack", 6)], chromeLinked: false, recommendFirst: true)
-        let skipped = Watcher.BusyGroup.options([grp("Claude", 1, tools: true), grp("Slack", 6)], chromeLinked: false, recommendFirst: true, cooledApps: [1])
+                     grp("train.py", nil)].map { kindOf($0.option()) }
+        let opts = Watcher.BusyGroup.options([grp("nehelper", nil, macOS: true), grp("Claude", 1, tools: true), grp("Slack", 6)], recommendFirst: true)
+        let skipped = Watcher.BusyGroup.options([grp("Claude", 1, tools: true), grp("Slack", 6)], recommendFirst: true, cooledApps: [1])
         let o1 = kinds == ["cooler 1", "page chrome://settings/performance", "page brave://settings/system", "page edge://settings/system", "none",
                            "quit Slack.app", "none", "none", "quit Brave Browser.app losing", "none", "none"]
-            && linked == "link sleepHidden" && opts.map(\.recommended) == [true, false] && kindOf(opts.first) == "cooler 1"
+            && opts.map(\.recommended) == [true, false] && kindOf(opts.first) == "cooler 1"
             && skipped.map(kindOf) == ["quit Slack.app"] && skipped.first?.recommended == true
             && Watcher.BusyGroup.leftAlone([grp("Claude", 1, tools: true), grp("nehelper", nil, macOS: true)]) == "nehelper is a part of macOS, so Cool Head leaves it alone."
             && Watcher.BusyGroup.leftAlone([grp("Claude", 1, tools: true), grp("Slack", 6), grp("nehelper", nil, macOS: true)]) == nil
@@ -429,14 +427,14 @@ extension Fixture {
         // that's an app (the Dock) is never offered a quit, while an app of macOS's you open (Mail) is
         func at(_ name: String, _ bundle: String, tools: Bool = false) -> String {
             var x = Watcher.BusyGroup(name: name, cores: 1, started: tools); x.app = (77, bundle); x.tools = tools
-            return kindOf(x.option(chromeLinked: false))
+            return kindOf(x.option())
         }
         let guarded = [at("Forcepoint", "/Applications/Forcepoint.app"), at("Forcepoint", "/Applications/Forcepoint.app", tools: true),
                        at("Terminal", "/System/Applications/Utilities/Terminal.app", tools: true), at("Dock", "/System/Library/CoreServices/Dock.app"),
                        at("Mail", "/System/Applications/Mail.app")]
         let o3 = guarded == ["none", "none", "cooler 77", "none", "quit Mail.app"]
         review.append(("busy-group-protected", o3, "\(guarded)"))
-        review.append(("busy-group-options", o1, "kinds \(kinds); linked \(linked); recommended \(opts.map(\.recommended)); cooled skipped \(skipped.map(kindOf))"))
+        review.append(("busy-group-options", o1, "kinds \(kinds); recommended \(opts.map(\.recommended)); cooled skipped \(skipped.map(kindOf))"))
 
         // "Run the busiest programs cooler", the queue card's one click: the busiest groups Cool Head may slow, together.
         // Each group of at least a quarter core; busiest first, three at most, from the whole list (not only the top
@@ -468,10 +466,10 @@ extension Fixture {
             && targets(Watcher.BusyGroup.cooler([front, mac, prot, sound, done, photos, dropbox])) != nil
             // the floor: 0.9 core between them is too little, a whole core is enough
             && Watcher.BusyGroup.cooler([cg("A", 10, 0.5), cg("B", 11, 0.4)]) == nil && Watcher.BusyGroup.cooler([cg("A", 10, 0.5), cg("B", 11, 0.5)]) != nil
-        let withClick = Watcher.queueFixes([dropbox, photos, cg("Claude's tools", 12, 0.6, tools: true)], chromeLinked: false, cooledApps: [], now: now)
-        let ownAlone = Watcher.queueFixes([front, cg("Slack", 13, 0.5)], chromeLinked: false, cooledApps: [], now: now)
-        let nothing = Watcher.queueFixes([front, mac, drive], chromeLinked: false, cooledApps: [], now: now)
-        let twin = Watcher.queueFixes([cg("Terminal", 20, 1.2, tools: true)], chromeLinked: false, cooledApps: [], now: now)
+        let withClick = Watcher.queueFixes([dropbox, photos, cg("Claude's tools", 12, 0.6, tools: true)], cooledApps: [], now: now)
+        let ownAlone = Watcher.queueFixes([front, cg("Slack", 13, 0.5)], cooledApps: [], now: now)
+        let nothing = Watcher.queueFixes([front, mac, drive], cooledApps: [], now: now)
+        let twin = Watcher.queueFixes([cg("Terminal", 20, 1.2, tools: true)], cooledApps: [], now: now)
         func rec(_ f: [Fix]) -> [String] { f.filter(\.recommended).map(\.id) }
         let o5 = withClick.first?.id == "cooler-busiest" && rec(withClick) == ["cooler-busiest"] && withClick.map(\.id).suffix(2) == ["busy", "wait"]
             && withClick.contains { $0.id == "quit-4" } && rec(ownAlone) == ["quit-13"] && ownAlone.map(\.id) == ["quit-13", "busy", "wait"]
@@ -850,17 +848,17 @@ extension Fixture {
                       g("nehelper", 0.6, macOS: true)]
         var mac = MacState(); mac.thermal = "fair"; mac.memoryPressure = "normal"; mac.cores = 8
         let busiest = [("Terminal", 0.4), ("bash", 0.38), ("nehelper", 0.3), ("mds_stores", 0.2)]
-        let forms: [(String, Double, [Watcher.BusyGroup], Double?, Bool)] = [("warm-calm", 0.18, together, nil, false), ("warm-together", 0.66, together, 6.0, false),
-                                                                             ("warm-saturated", 0.97, filling, 65.7, false), ("warm-saturated-chrome", 0.95, chrome, 41.2, true)]
+        let forms: [(String, Double, [Watcher.BusyGroup], Double?)] = [("warm-calm", 0.18, together, nil), ("warm-together", 0.66, together, 6.0),
+                                                                             ("warm-saturated", 0.97, filling, 65.7), ("warm-saturated-chrome", 0.95, chrome, 41.2)]
         // cool: only programs queued for the chip get the card (a sluggish Mac); busy without a queue gets none, which
         // the selftest's sluggish-cool-mac-card checks
-        let cool: [(String, Double, [Watcher.BusyGroup], Double?, Bool)] = [("cool-saturated", 0.97, filling, 65.7, false)]
-        return (forms + cool).compactMap { id, load, groups, ready, linked in
+        let cool: [(String, Double, [Watcher.BusyGroup], Double?)] = [("cool-saturated", 0.97, filling, 65.7)]
+        return (forms + cool).compactMap { id, load, groups, ready in
             var m = mac; m.chipLoad = load; m.readyNow = ready
             if id.hasPrefix("cool") { m.thermal = "nominal" }
             // a queue that has lasted a minute, as the watcher sets it (QueueHold)
             if Watcher.queued(load: load, ready: ready, cores: m.cores) { m.heldQueue = ready }
-            guard var lc = Watcher.warmLive(m, together: groups, busiest: busiest[0], chromeLinked: linked, now: now) else { return nil }
+            guard var lc = Watcher.warmLive(m, together: groups, busiest: busiest[0], now: now) else { return nil }
             lc.nerdy = NerdyStuff.warm(m, card: lc.card, busiest: busiest, now: now)
             return (id, lc)
         }
