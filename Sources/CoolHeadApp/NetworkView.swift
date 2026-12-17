@@ -160,6 +160,7 @@ final class NetworkTester: ObservableObject {
 }
 
 struct NetworkView: View {
+    @AppStorage(Whimsy.key) private var whimsy = false
     @ObservedObject var tester: NetworkTester
     let watcher: Watcher
     @State private var note: String?
@@ -645,7 +646,13 @@ struct NetworkView: View {
         case .reading, .ready:
             adviceBox(.waiting)
         case .testing:
-            if tester.previous.isEmpty { adviceBox(.waiting, pulsing: true) } else { paused(tester.previous) }
+            // with Whimsy on, a sky in the waiting box's place (PlaneScene); VoiceOver still reads the box's words, and the
+            // box under it, there only for its size, doesn't pulse unseen
+            if tester.previous.isEmpty {
+                Whimsical { adviceBox(.waiting, pulsing: !whimsy) } scene: {
+                    Color.clear.accessibilityElement().accessibilityLabel(NetworkView.adviceComes).overlay { PlaneScene() }
+                }
+            } else { paused(tester.previous) }
         case .done:
             if let r, let s = tester.setup {
                 if !tester.advice.isEmpty { fixList(tester.advice) }
@@ -660,6 +667,8 @@ struct NetworkView: View {
     }
 
     enum AdviceBox { case waiting, goodNews, noAdvice }
+    /// What the box says before there is advice, read by VoiceOver while the sky shows in its place too.
+    static let adviceComes = "Any advice from the test will appear here."
 
     /// The box before advice, or in place of it when there's none; the same size whichever it shows (one line each).
     /// The words are never faded, so they stay easy to read; only the box behind them is, and pulses while the test runs.
@@ -668,7 +677,7 @@ struct NetworkView: View {
         let (symbol, tint, words): (String, Color, String) = {
             switch kind {
             // no promise that advice will come: a fine verdict can name slow uploads or a weak signal and bring none
-            case .waiting: return ("lightbulb", Ink.muted, "Any advice from the test will appear here.")
+            case .waiting: return ("lightbulb", Ink.muted, NetworkView.adviceComes)
             case .goodNews: return ("checkmark.seal.fill", Ink.goodText, "Good news: the test found nothing to improve.")
             case .noAdvice: return ("info.circle", Ink.muted, "No advice for this result.")
             }

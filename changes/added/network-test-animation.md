@@ -1,0 +1,1 @@
+- With Whimsy on, the Network page shows an animation in the advice box while a test runs. With Whimsy off, the box pulses as before; Reduce motion holds the animation still.
