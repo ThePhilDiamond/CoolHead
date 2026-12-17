@@ -82,9 +82,9 @@ struct SettingsView: View {
                             Divider()
                             SlowedScanSection(watcher: watcher)
                         }
-                        if ChromeCompanion.hasChrome {
+                        if let rows = ChromeRows.view(welcome: false) {
                             Text("Chrome").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
-                            group { ChromeRows(welcome: false) }
+                            group { rows }
                         }
                     }
                     .tabPane(shown: open == .general)

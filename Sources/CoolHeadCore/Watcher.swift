@@ -2942,8 +2942,7 @@ public final class Watcher {
             var context = MemoryContext(slowed: slowed, week: week, chrome: chromeParts, memorySaver: saver, offerSaverMaximum: offerSaver,
                                         offersExtension: chromeParts != nil && ChromeCompanion.hasChrome)
             context.growers = growers
-            Units.memoryRead(MemoryReading(mac: s, slowed: slowed, chromeBytes: groups.first { $0.name == "Google Chrome" && $0.kind == .browser }?.bytes ?? 0,
-                                           chrome: chromeParts))
+            Units.memoryRead(MemoryReading(s, slowed: slowed, groups: groups, chrome: chromeParts))
             let card = MemoryAdvice.card(groups, mac: s, now: now, context: context, leak: groups.first?.bundle.flatMap { leaks.leak($0) }, models: models,
                                          buildData: MemoryAdvice.lowDisk(s) ? Leftovers.buildDataSize(now: now) : nil)
             let top = groups.first
@@ -2956,7 +2955,7 @@ public final class Watcher {
                               card: card, details: [],
                               reportSubject: subject)
             mc.nerdy = NerdyStuff.memory(groups, mac: s, card: card, now: now, log: activity, key: "memory",
-                                         more: Units.lists(for: .memory, chrome: chromeParts == nil ? .absent : groups.first?.name == "Google Chrome" ? .biggest : .below))
+                                         more: Units.lists(for: .memory, chrome: CardDraft.place(groups, chrome: chromeParts)))
             mc.causeKey = "memory"
             if let e = top?.evidence { mc.displaySubject = Card.subject(e) }
             // trusting the biggest user never calms the memory card: trust is about how one app behaves, and memory running
@@ -2969,7 +2968,7 @@ public final class Watcher {
             }
             out.append(mc)
         } else {
-            Units.memoryRead(MemoryReading(mac: s, slowed: false, chromeBytes: 0, chrome: nil))
+            Units.memoryRead(MemoryReading(s, slowed: false, groups: [], chrome: nil))
             if PressureHistory.note(&pressure, tight: nil, slowed: false, top: nil, swapOutPages: s.swapOutPages, now: now) { PressureHistory.save(pressure, now: now) }
         }
         return out

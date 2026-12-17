@@ -1637,7 +1637,7 @@ struct WelcomeCard: View {
             SettingSwitch(title: "Open at login", detail: nil, on: Binding(get: { login }, set: { LoginItem.set($0); login = LoginItem.on }))
             WhimsyRow()
             // offered at the start to people who use Chrome, so they find the extension while setting up Cool Head
-            if ChromeCompanion.hasChrome { ChromeRows(welcome: true) }
+            if let rows = ChromeRows.view(welcome: true) { rows }
             Text("Click the snowflake to open. Change these and more any time with the gear below.")
                 .font(.callout).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
             Button("Got it", action: done).panelButton(prominent: true).controlSize(.small)
@@ -3390,7 +3390,7 @@ enum BarFrost {
 }
 
 /// Text and surface colors chosen for contrast in both light and dark, instead of macOS's paler secondary greys.
-/// The two a unit's own section uses are open to Cool Head's editions (see ThisMacUnit).
+/// Those a unit's own views use are open to Cool Head's editions (see ThisMacUnit and ChromeRowsUnit).
 @_spi(CoolHeadEditions) public enum Ink {
     /// Main text.
     @_spi(CoolHeadEditions) public static let text = Color.primary

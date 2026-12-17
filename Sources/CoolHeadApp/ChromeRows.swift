@@ -4,16 +4,17 @@ import SwiftUI
 /// A unit (see EditionUnit) that links Cool Head for Chrome to Cool Head, and so has rows of its own in place of the one
 /// that offers it. It is here rather than in EditionUnit because a row is a view, and CoolHeadCore has none.
 @_spi(CoolHeadEditions) public protocol ChromeRowsUnit: EditionUnit {
-    /// Its rows under Chrome on the Settings page, or on the welcome: an empty view where it has nothing to show.
-    @MainActor func chromeRows(welcome: Bool) -> AnyView
+    /// Its rows under Chrome on the Settings page, or on the welcome: nil where it has none to show.
+    @MainActor func chromeRows(welcome: Bool) -> AnyView?
 }
 
-/// What the Settings page and the welcome say of Cool Head for Chrome, to people who have Chrome: a unit's rows, or in the
-/// free build the extension's own, with its page to open.
-@MainActor struct ChromeRows: View {
-    let welcome: Bool
-    var body: some View {
-        if let u = Units.all.compactMap({ $0 as? any ChromeRowsUnit }).first { u.chromeRows(welcome: welcome) } else { GetExtensionRow() }
+/// What the Settings page and the welcome say of Cool Head for Chrome: a unit's rows, or in the free build the extension's
+/// own, to people who have Chrome, with its page to open. The unit says itself when it has none, since a linked Chrome can
+/// be anywhere on the Mac. One unit links the extension, so the first with rows is the one.
+@MainActor enum ChromeRows {
+    static func view(welcome: Bool) -> AnyView? {
+        if let u = Units.all.compactMap({ $0 as? any ChromeRowsUnit }).first { return u.chromeRows(welcome: welcome) }
+        return ChromeCompanion.hasChrome ? AnyView(GetExtensionRow()) : nil
     }
 }
 

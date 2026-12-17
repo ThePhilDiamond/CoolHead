@@ -246,6 +246,11 @@ extension Fixture {
         Units.appStarted()
         let told = u.readings.count == 1 && u.readings[0].slowed && u.readings[0].chromeBytes == 5 && u.readings[0].chrome == parts
             && u.readings[0].mac.memoryPressure == "critical" && u.starts == 1
+        // what the watcher hands over, from its own groups; and Chrome's place, by whether its memory was read by part
+        let other = MemGroup(key: "o", name: "Other", kind: .app, bundle: nil, bytes: 9, count: 1), chrome = MemGroup(key: "c", name: "Google Chrome", kind: .browser, bundle: nil, bytes: 8, count: 1)
+        let handed = MemoryReading(mac("warning", swappedMB: 1), slowed: true, groups: [other, chrome], chrome: parts), none = MemoryReading(mac("normal", swappedMB: nil), slowed: false, groups: [], chrome: nil)
+        let passed = handed.slowed && handed.chromeBytes == 8 && handed.chrome == parts && handed.mac.memoryPressure == "warning" && !none.slowed && none.chromeBytes == 0 && none.chrome == nil
+            && CardDraft.place([other, chrome], chrome: parts) == .below && CardDraft.place([chrome, other], chrome: parts) == .biggest && CardDraft.place([other, chrome], chrome: nil) == .absent
         let live = LiveCard.sample("x", pro[0])
         func follows(_ unit: String, _ action: String) -> Bool { Units.follow(UnitOption(unit: unit, action: action, symbol: ""), titled: "Take a while", on: live) { _ in } }
         let follow = follows("test-draft", "slow") && !follows("test-draft", "tabs") && !follows("gone", "slow") && u.followed == ["Take a while"]
@@ -259,7 +264,10 @@ extension Fixture {
             let c = Card(state: .working, headline: "", explanation: "", fixes: [lead, f])
             return c.recommended?.id == "lead" ? c.after([lead.doneKey]).recommended?.id : "not its own"
         }
-        let standing = next(u.option("a")) == "unit/test-draft/a" && next(plain) == nil
+        // two steps that are yours: the one among the card's own goes with the one clicks, before the one beside them
+        func yours(_ a: String, _ t: UnitOption.Traits) -> Fix { Fix.unit(UnitOption(unit: u.id, action: a, doer: .you, symbol: "bolt", traits: t), title: a, consequence: "") }
+        let order = Card(state: .working, headline: "", explanation: "", fixes: [yours("beside", []), yours("own", .own)]).fixes.map(\.title) == ["own", "beside"]
+        let standing = order && next(u.option("a")) == "unit/test-draft/a" && next(plain) == nil
             && Card(state: .working, headline: "", explanation: "", fixes: [u.option("a")]).hasAction && !Card(state: .working, headline: "", explanation: "", fixes: [plain]).hasAction
         Units.start([])
         let back = [companionCard(now), companionBelowCard(now), busy(), queued()]
@@ -267,7 +275,7 @@ extension Fixture {
         return [
             ("units-draft-card", memory && busyOnes && places, "memory: \(pro[0].fixes.map(\.id)), displaced \(pro[0].displaced ?? "none"); busy: \(pro[2].fixes.map(\.id)), queued: \(pro[3].recommended?.id ?? "none"); Chrome \(u.places)"),
             ("units-lists-in-nerdy-stuff", listed, "\(nerdy.suffix(2))"),
-            ("units-told-of-memory-and-start", told, "readings \(u.readings.count), starts \(u.starts)"),
+            ("units-told-of-memory-and-start", told && passed, "readings \(u.readings.count), starts \(u.starts)"),
             ("units-option-over-time", follow, "\(u.followed)"),
             ("units-option-traits", traits && standing, "cues \(traits); stands among the card's own, or beside them \(standing)"),
             ("units-draft-none-in-free", same, "the cards with no unit are as before one joined \(same)"),

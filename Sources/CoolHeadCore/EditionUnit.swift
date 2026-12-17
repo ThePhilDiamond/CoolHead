@@ -8,8 +8,10 @@ import Foundation
 /// never loads code from outside its own signed bundle, and nothing here is part of Cool Head's documented interface
 /// (`@_spi(CoolHeadEditions)`): it is for Cool Head's own editions.
 ///
-/// Every call but `sampled` is made on the main thread: options as the watcher publishes its cards, the step and the lines
-/// as it publishes each pass, and carrying out an option or a line's undo when the person presses it. So none may block:
+/// `sampled`, `memoryRead`, `draft`, and `lists` are called on the watcher's own queue (the last two on the main thread
+/// too, for a screenshot), so what they share with the rest needs a lock. Every other call is made on the main thread:
+/// options as the watcher publishes its cards, the step and the lines as it publishes each pass, and carrying out an
+/// option or a line's undo when the person presses it. None may block:
 /// options, the step, and the lines are asked for every card on every pass, and must answer from what the unit already
 /// knows; anything slow (tmutil, launchctl) goes on a queue of its own, with the result read on a later pass.
 ///
@@ -51,7 +53,8 @@ import Foundation
     /// Lists to add to that card's Nerdy stuff, once the card is made; called as `draft` is.
     func lists(for about: CardDraft.About, chrome: CardDraft.ChromePlace) -> [NerdyStuff.List]
     /// Carries out an option that takes a while, in place of `perform`: true when it does, and it then says how it goes
-    /// with `say`, on the main thread, as often as it likes. False, the default, leaves the option to `perform`.
+    /// with `say`, on the main thread, as often as it likes, the first time before it returns, so a second press finds the
+    /// first. False, the default, leaves the option to `perform`.
     func follow(_ option: UnitOption, titled title: String, on card: LiveCard, say: @escaping @MainActor (UnitNote) -> Void) -> Bool
 }
 
@@ -84,6 +87,10 @@ public struct MemoryReading {
     public init(mac: MacState, slowed: Bool, chromeBytes: UInt64, chrome: ChromeParts?) {
         self.mac = mac; self.slowed = slowed; self.chromeBytes = chromeBytes; self.chrome = chrome
     }
+    /// From what uses the memory, as the watcher has it: no groups while memory is fine.
+    init(_ mac: MacState, slowed: Bool, groups: [MemGroup], chrome: ChromeParts?) {
+        self.init(mac: mac, slowed: slowed, chromeBytes: groups.first { $0.name == "Google Chrome" && $0.kind == .browser }?.bytes ?? 0, chrome: chrome)
+    }
 }
 
 /// A card about the whole Mac while the app makes it, as `EditionUnit.draft` is handed it.
@@ -101,6 +108,10 @@ public struct CardDraft {
 
     public init(about: About, chrome: ChromePlace, fixes: [Fix], hiddenTabs: String? = nil) {
         self.about = about; self.chrome = chrome; self.fixes = fixes; self.hiddenTabs = hiddenTabs
+    }
+    /// Chrome's place on the memory card: absent unless it is among the biggest, when its memory is read by part.
+    static func place(_ groups: [MemGroup], chrome: ChromeParts?) -> ChromePlace {
+        chrome == nil ? .absent : groups.first?.name == "Google Chrome" ? .biggest : .below
     }
 }
 
@@ -236,7 +247,7 @@ public struct ManagedLine: Equatable, Identifiable {
 
 /// The units the app started with: none in the free build. Set once by the launcher, before the app starts, and by the
 /// selftest, which puts none back in the same check; read on the main thread by the watcher and the panel, and on the
-/// watcher's queue for `sampled`. Nothing sets it while the watcher runs, so the two never meet.
+/// watcher's queue for `sampled`, `memoryRead`, `draft`, and `lists`. Nothing sets it while the watcher runs, so the two never meet.
 public enum Units {
     nonisolated(unsafe) private static var started: [any EditionUnit] = []
 
