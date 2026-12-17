@@ -290,7 +290,7 @@ public enum BackgroundWork {
     // MARK: reading one process
 
     /// Everything above, for one of macOS's own processes on this Mac. `track` keeps the record that tells a restart
-    /// apart (the watcher); a one-off look (`coolhead why`) doesn't.
+    /// apart (the watcher); a one-off look doesn't.
     public static func read(_ e: Evidence, busySince: Date?, asleep: TimeInterval = 0, efficiencyCores: Int, now: Date = Date(), track: Bool) -> Reading {
         var r = Reading()
         r.cool = cool(threads(e.pid), efficiencyCores: efficiencyCores)

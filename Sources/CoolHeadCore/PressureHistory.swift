@@ -214,7 +214,7 @@ public enum MemoryGate {
 }
 
 /// What the memory card knows beyond the Mac's state now. Each field nil means "not judged", and the card behaves as it
-/// did before it existed (the selftests' cards, and `coolhead memory`).
+/// did before it existed (the selftests' cards, and a one-off look).
 public struct MemoryContext: Equatable {
     public var slowed: Bool? = nil                    // MemoryGate.slowed
     public var week: PressureHistory.Week? = nil      // PressureHistory.week

@@ -428,7 +428,7 @@ extension Data {
     }
 }
 
-// MARK: - the words, written by hand, shared by the panel and `coolhead history`
+// MARK: - the words, written by hand
 
 extension PowerHistory {
     /// "The past 9 days".
@@ -512,24 +512,6 @@ extension PowerHistory {
             let reasons = Array(Set(wakes.map(\.reason))).sorted().prefix(2).map { "“\($0)”" }
             return "macOS records \(reasons.count == 1 ? "the reason" : "the reasons") as \(reasons.joined(separator: " and ")), which Cool Head does not recognize."
         }
-    }
-
-    /// The whole history as text, for `coolhead history`.
-    public var text: String {
-        var out = [title, PowerHistory.source, ""]
-        let energy = energyRows()
-        if !energy.isEmpty {
-            out.append(PowerHistory.energyHeading)
-            for r in energy {
-                out.append("  \(PowerHistory.share(r.share).padding(toLength: 9, withPad: " ", startingAt: 0)) \(r.name)" + (r.what.map { " (\($0.lowercased()))" } ?? ""))
-                out.append("            \(r.detail)")
-            }
-            out.append("")
-        }
-        out.append(PowerHistory.wakesHeading)
-        out.append("  " + wakesSummary)
-        for (cause, w) in wakesByCause { out.append("  · " + PowerHistory.sentence(cause, w)) }
-        return out.joined(separator: "\n")
     }
 }
 

@@ -1,0 +1,1 @@
+- The command-line tool, `coolhead`, is no longer in the app built from this code. A process's card has most of what it printed, under Nerdy stuff. The list of why your Mac woke is no longer shown anywhere.

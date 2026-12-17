@@ -8,7 +8,7 @@ Most of the work on Cool Head starts with a report. [Open an issue](../../issues
 
 - the Cool Head version and your macOS version,
 - what you saw on the card, and what you think was really going on,
-- what `coolhead why <name or PID>` printed for that process, with the process's name or PID from Activity Monitor in place of `<name or PID>` (for example `coolhead why mds_stores`). [Command line](README.md#command-line) in the README shows how to run it, step by step. Read what it prints before posting: it shows command lines and folder names.
+- what Nerdy stuff on that process's card showed. Read it before posting, and remove anything private, such as folder names.
 
 ## Report a problem from the app
 
@@ -16,7 +16,7 @@ If a fix caused trouble, or Cool Head is not working right, use **Report a probl
 
 ## Share a case it couldn't explain
 
-When a card says "Can't tell" or "probably stuck", **Share this case** shows you an anonymised report and opens it as a GitHub issue for you to submit. You see every word first. `coolhead case <name or PID>` prints the same report in Terminal (see [Command line](README.md#command-line) for how to run it).
+When a card says "Can't tell" or "probably stuck", **Send this case** shows you an anonymised report and opens it as a GitHub issue for you to submit. You see every word first.
 
 ## Teach it a pattern
 
@@ -51,7 +51,7 @@ If your change is something a user would notice, add one file for it in [changes
 
 ### Writing the docs
 
-Write for someone who has never opened Terminal. Every step names where it happens and what to press ("Open Terminal: it's in Applications ▸ Utilities"). A placeholder in angle brackets, such as `<name or PID>`, is explained where it's used: what to type in its place, where to find it, and an example with a real value (`coolhead why mds_stores`). A command for `coolhead` links to [Command line](README.md#command-line) in the README the first time a page uses it, since the tool needs its full path until it's set up.
+Write for someone who has never opened Terminal. Every step names where it happens and what to press ("Open Terminal: it's in Applications ▸ Utilities"). A placeholder in angle brackets, such as `<name or PID>`, is explained where it's used: what to type in its place, where to find it, and an example with a real value (`mds_stores`).
 
 ### How the code is meant to work
 
