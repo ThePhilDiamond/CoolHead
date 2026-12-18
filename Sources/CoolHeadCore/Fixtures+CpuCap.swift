@@ -87,7 +87,30 @@ extension Fixture {
                        "stored as the name only \(stored); an old name and an unknown one read \(old); kept without the unit \(kept); cleared without it a change \(clearedIsChange); "
                        + "removing forgets it \(removeForgets); trusting forgets it \(trustForgets)"))
 
-        // what a limiter may have left stopped is continued at the next launch, only the same process: a child of this
+        // a rule switched to This once and back to Every time without the unit keeps the limit it doesn't know, as it was;
+        // one the slider set meanwhile is the rule's level instead
+        if let d = UserDefaults(suiteName: suite) { Trust.defaults = d }
+        func once(_ slider: CPUCap.Level?) -> String? {
+            let r = "script:/Users/x/coolhead-test-once.sh"
+            CoolerRules.add(r, name: "once"); Trust.defaults.set([r: "slow"], forKey: "alwaysCoolerLimit")
+            let w = Watcher.blank()
+            w.lastRuled = [Watcher.Ruled(pid: 99999, start: now, key: r)]
+            let item = Watcher.CooledItem(key: "99999-1", pid: 99999, start: now, name: "once", reportSubject: "a sample", since: now,
+                                          before: nil, after: nil, rule: r, trustKey: r)
+            _ = w.setEveryTime(item, false)
+            let wasOnce = !CoolerRules.contains(r)
+            if let slider { _ = w.setLimit(item, level: slider) }
+            _ = w.setEveryTime(item, true)
+            defer { CoolerRules.remove(r) }
+            return wasOnce && CoolerRules.contains(r) ? CoolerRules.storedName(r) ?? "none" : nil
+        }
+        let back = once(nil), moved = once(.cooler)
+        Trust.defaults = saved
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+        review.append(("cpu-limit-this-once-keeps-name", back == "slow" && moved == "none",
+                       "back to Every time with \(back ?? "not switched"); after the slider set Cooler \(moved ?? "not switched")"))
+
+        // what a limiter may have left stopped is continued at the next launch (Watcher.restoreAtLaunch), only the same process: a child of this
         // selftest stopped and recorded is continued; a record whose start time is another process's is not acted on
         var record = (continued: false, otherLeft: false, cleared: false)
         let s1 = Process(); s1.executableURL = URL(fileURLWithPath: "/bin/sleep"); s1.arguments = ["20"]
@@ -102,7 +125,7 @@ extension Fixture {
             saved.append(.init(pid: b, start: (Proc.bsd(b)?.start.timeIntervalSince1970 ?? 0) - 100))
             PauseStore.save(saved, CPULimitRecord.defaultsKey)
             usleep(100_000)
-            CPULimitRecord.recover()
+            Watcher.blank().restoreAtLaunch(CarriedLimits())   // as a launch does, after a crash
             usleep(100_000)
             record = (Proc.bsd(a)?.stopped == false, Proc.bsd(b)?.stopped == true,
                       (PauseStore.load(CPULimitRecord.defaultsKey) as [CPULimitRecord.Saved]).isEmpty)

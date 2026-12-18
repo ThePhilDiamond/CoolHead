@@ -36,6 +36,15 @@ public enum CoolerRules {
         if was.map({ CPUCap.Level(stored: $0) ?? CPUCap.Level($0) }) != level { RuleDates.limitChanged(key) }
     }
 
+    /// The limit's name as stored, whether or not this build knows it.
+    static func storedName(_ key: String) -> String? { (Trust.defaults.dictionary(forKey: levelsKey) as? [String: String])?[key] }
+    /// Puts a stored name back as it was (Every time after This once), with no change to what was seen of the limit.
+    static func setStoredName(_ key: String, _ name: String) {
+        var d = Trust.defaults.dictionary(forKey: levelsKey) as? [String: String] ?? [:]
+        d[key] = name
+        Trust.defaults.set(d, forKey: levelsKey)
+    }
+
     /// Adds a rule, and stops trusting it. A new rule gets its dates (RuleDates); one added again keeps them.
     public static func add(_ key: String, name: String) {
         var d = all
@@ -48,7 +57,7 @@ public enum CoolerRules {
     /// Removes a rule, and the limit it carried, without touching the trusted list (what Trust.add uses).
     static func forget(_ key: String) {
         // by what is stored, so a limit this build doesn't know (a Pro level after a trial ends) goes with its rule too
-        if (Trust.defaults.dictionary(forKey: levelsKey) as? [String: String])?[key] != nil { setLevel(key, nil) }
+        if storedName(key) != nil { setLevel(key, nil) }
         var d = all
         guard d.removeValue(forKey: key) != nil else { return }
         Trust.defaults.set(d, forKey: defaultsKey)

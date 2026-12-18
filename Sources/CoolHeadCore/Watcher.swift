@@ -307,6 +307,9 @@ public final class Watcher {
     /// quit, so it runs cooler (at its level) until it quits and not the next time. Rule key → name, level, those
     /// processes, and the rule's dates (RuleDates), put back if it's set to Every time again before then.
     private var onceRules: [String: (name: String, level: CPUCap.Level?, running: Set<String>, dates: RuleDates.Entry?)] = [:]
+    /// A rule's stored limit this build doesn't know (a Pro level after a trial ends), kept while it's This once so
+    /// Every time puts it back as it was; cleared with its entry in `onceRules`, or when the slider sets a level.
+    private var onceStoredNames: [String: String] = [:]
     /// Their names, for the sampling queue.
     @ObservationIgnored private let onceLock = NSLock()
     @ObservationIgnored private var onceNames: [String: String] = [:]
@@ -320,6 +323,7 @@ public final class Watcher {
     }
     private func setOnceRules(_ r: [String: (name: String, level: CPUCap.Level?, running: Set<String>, dates: RuleDates.Entry?)]) {
         onceRules = r
+        onceStoredNames = onceStoredNames.filter { r[$0.key] != nil }
         onceLock.lock(); onceNames = r.mapValues(\.name); onceLock.unlock()
         // a rule's lines are This once's now, or a stored rule's again: the record a crash leaves says which
         saveSlowed()
@@ -740,7 +744,6 @@ public final class Watcher {
                                + (r.failed > 0 ? ", and macOS kept \(r.failed) slow for now; Cool Head keeps trying." : "."))
             }
         }
-        CPULimitRecord.recover()
         // which app is in front, for every-time rules: an app with one is back to full speed the moment you switch to it
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
             let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -1085,6 +1088,7 @@ public final class Watcher {
                     return .done("\(item.name) is back to full speed.")
                 }
                 onceRules[r]?.level = kept
+                onceStoredNames[r] = nil
                 limiter.remove("rule:" + r)
                 for (k, i) in cooled where i.rule == r { cooled[k]?.capLevel = kept }
                 onPublish?()
@@ -1647,7 +1651,7 @@ public final class Watcher {
         if on {
             if let r = item.rule, let o = onceRules[r] {
                 CoolerRules.add(r, name: o.name)
-                CoolerRules.setLevel(r, o.level)
+                if o.level == nil, let name = onceStoredNames[r] { CoolerRules.setStoredName(r, name) } else { CoolerRules.setLevel(r, o.level) }
                 // the same rule back, so its dates too: when it was added, last needed, and its limit's record
                 if let d = o.dates { RuleDates.restore(.cooler, r, d) }
                 var all = onceRules; all.removeValue(forKey: r); setOnceRules(all)
@@ -1668,10 +1672,13 @@ public final class Watcher {
         let wasFast = spedUp.removeValue(forKey: r) != nil
         spedUpAt[r] = nil
         let running = Set(lastRuled.filter { $0.key == r }.map(\.id)).union(cooled.values.filter { $0.rule == r }.map(\.key))
-        let dates = RuleDates.stored(.cooler)[r]
+        let dates = RuleDates.stored(.cooler)[r], storedName = level == nil ? CoolerRules.storedName(r) : nil
         CoolerRules.remove(r)
         // at full speed for now, there's nothing to keep until it quits
-        if !wasFast, !running.isEmpty { var all = onceRules; all[r] = (name, level, running, dates); setOnceRules(all) }
+        if !wasFast, !running.isEmpty {
+            var all = onceRules; all[r] = (name, level, running, dates); setOnceRules(all)
+            onceStoredNames[r] = storedName
+        }
         log("Every time: switched to this once")
         refreshTrust(); onPublish?()
         return .done(wasFast ? "\(name) is not slowed any more." : "\(name) runs this way until it quits, not the next time.")
@@ -1896,6 +1903,9 @@ public final class Watcher {
     /// the record written, afresh, from the lines that came back, so nothing in the old one is acted on again, and a crash
     /// before then leaves the old one whole (`slowedHeld`).
     func restoreAtLaunch(_ carried: CarriedLimits) {
+        // anything a limiter left stopped is continued first, with or without the unit that stopped it; a carried limit
+        // is then set again on its process
+        CPULimitRecord.recover()
         recoverSlowed(except: carried)
         restoreCarried(carried)
         slowedHeld = false
