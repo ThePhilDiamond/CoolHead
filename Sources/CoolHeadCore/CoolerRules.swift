@@ -23,24 +23,79 @@ public enum CoolerRules {
     /// How many rules work at once: one, unless an edition unit raises it (Units.everyTimeRules).
     public static var atOnce: Int { Units.everyTimeRules }
 
-    /// The rules that work now: all of them when there are no more than `atOnce`, otherwise the ones last used (chosen
-    /// by the person, or last changed what Cool Head did: RuleDates' `lastUsed`), the newest first. The others are
-    /// switched off but kept: they slow nothing, are listed as switched off, and work again when chosen or when more can
-    /// work at once. Nothing is deleted.
+    /// Rules switched off because only `atOnce` work at once: kept, with their dates and limits, but they slow nothing,
+    /// are listed as switched off, and aren't tidied. Stored, so only choosing one (`add`, `use`) or a launch (`settleAtLaunch`)
+    /// changes which work; removing the rule that works never brings another back by itself.
+    static let offKey = "alwaysCoolerOff"
+    static var off: Set<String> { Set(Trust.defaults.stringArray(forKey: offKey) ?? []) }
+    static func setOff(_ keys: Set<String>) {
+        let kept = keys.filter { all[$0] != nil }
+        if kept.isEmpty { Trust.defaults.removeObject(forKey: offKey) } else { Trust.defaults.set(kept.sorted(), forKey: offKey) }
+    }
+
+    /// The rules that work now: every stored rule not switched off. A plain read, safe from any thread.
     public static var working: [String: String] {
-        let rules = all
-        guard rules.count > atOnce else { return rules }
+        let o = off
+        return o.isEmpty ? all : all.filter { !o.contains($0.key) }
+    }
+    /// The rules switched off.
+    public static var switchedOff: [String: String] {
+        let o = off
+        return all.filter { o.contains($0.key) }
+    }
+
+    /// `key` was just chosen: it works, and where more than `atOnce` would then work, the others used longest ago
+    /// (RuleDates' `lastUsed`) are switched off. Returns those, key → name.
+    private static func keep(_ key: String) -> [String: String] {
+        var o = off
+        o.remove(key)
+        let others = all.keys.filter { $0 != key && !o.contains($0) }
+        let room = max(atOnce - 1, 0)
+        guard others.count > room else { setOff(o); return [:] }
         let dates = RuleDates.all(.cooler)
-        let kept = rules.keys.sorted { a, b in
+        let ranked = others.sorted { a, b in
             let x = dates[a]?.lastUsed ?? .distantPast, y = dates[b]?.lastUsed ?? .distantPast
             return x != y ? x > y : a < b
-        }.prefix(max(atOnce, 0))
-        return rules.filter { kept.contains($0.key) }
+        }
+        let newlyOff = Set(ranked.dropFirst(room))
+        setOff(o.union(newlyOff))
+        return all.filter { newlyOff.contains($0.key) }
     }
-    /// The rules switched off because only `atOnce` work at once.
-    public static var switchedOff: [String: String] {
-        let w = working
-        return all.filter { w[$0.key] == nil }
+
+    /// At launch, as the count may have changed since (a license added, or a trial ended): with room for all, none is
+    /// switched off; with fewer, the ones used most recently work (RuleDates' `lastUsed`, chosen or last needed) and the
+    /// rest are switched off; with more room than work, rules switched off work again, the ones used last first.
+    /// Returns the rules this switched off, key → name.
+    @discardableResult public static func settleAtLaunch() -> [String: String] {
+        let rules = all
+        guard rules.count > atOnce else { setOff([]); return [:] }
+        let dates = RuleDates.all(.cooler)
+        func ranked(_ keys: [String]) -> [String] {
+            keys.sorted { a, b in
+                let x = dates[a]?.lastUsed ?? .distantPast, y = dates[b]?.lastUsed ?? .distantPast
+                return x != y ? x > y : a < b
+            }
+        }
+        let o = off
+        let on = ranked(rules.keys.filter { !o.contains($0) })
+        if on.count > atOnce {
+            let newlyOff = Set(on.dropFirst(atOnce))
+            setOff(o.union(newlyOff))
+            return rules.filter { newlyOff.contains($0.key) }
+        }
+        let back = ranked(Array(o)).prefix(atOnce - on.count)
+        setOff(o.subtracting(back))
+        return [:]
+    }
+
+    /// What Cool Head says at a launch that switched rules off (fewer work at once than before).
+    public static func settledNotice(off names: [String]) -> String {
+        let list = Fmt.list(names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
+        let one = names.count == 1
+        return "\(list) no longer \(one ? "runs" : "run") cooler every time: "
+            + (atOnce == 1 ? "Cool Head runs one Every time rule at a time, the one you used last. "
+                           : "Cool Head runs \(atOnce) Every time rules at a time, the ones you used last. ")
+            + "\(one ? "Its rule is" : "Their rules are") kept in Always cooler, switched off, where you can use \(one ? "it" : "one") again."
     }
 
     /// A CPU limit a rule carries (CPUCap.Level), by rule key; kept on this Mac like the rules. Only the level is kept,
@@ -72,24 +127,20 @@ public enum CoolerRules {
     /// Adds a rule, and stops trusting it. A new rule gets its dates (RuleDates); one added again keeps them, and is
     /// chosen now. Returns the rules this switched off (where only `atOnce` work at once), key → name.
     @discardableResult public static func add(_ key: String, name: String, now: Date = Date()) -> [String: String] {
-        let before = working
         var d = all
         let new = d[key] == nil
         d[key] = name; Trust.defaults.set(d, forKey: defaultsKey)
         if new { RuleDates.added(.cooler, key, now: now) } else { RuleDates.chosen(.cooler, key, now: now) }
         Trust.forget(key)
-        let after = working
-        return before.filter { after[$0.key] == nil }
+        return keep(key)
     }
 
     /// Use this one: a rule switched off works again, in place of the one used longest ago. Returns the rules this
     /// switched off, key → name.
     @discardableResult public static func use(_ key: String, now: Date = Date()) -> [String: String] {
         guard all[key] != nil else { return [:] }
-        let before = working
         RuleDates.chosen(.cooler, key, now: now)
-        let after = working
-        return before.filter { after[$0.key] == nil }
+        return keep(key)
     }
 
     /// What Cool Head says when choosing a rule switched others off: what happened, and how to switch back. (Where more
@@ -110,6 +161,8 @@ public enum CoolerRules {
         guard d.removeValue(forKey: key) != nil else { return }
         Trust.defaults.set(d, forKey: defaultsKey)
         RuleDates.forget(.cooler, key)
+        // and from the rules switched off; none of those starts working because this one went
+        setOff(off)
     }
 
     /// An app's rule follows which app is in front; anything else's applies whenever it runs.

@@ -60,24 +60,54 @@ extension Fixture {
             CoolerRules.add(c, name: "c", now: now.addingTimeInterval(-100))
             let three = keys(CoolerRules.working)
             Units.start([])
+            let unsettled = keys(CoolerRules.working)
+            let offAtLaunch = CoolerRules.settleAtLaunch()
             let neverActed = keys(CoolerRules.working)
+            CoolerRules.setOff([])
             RuleDates.acted(.cooler, [a], now: now)
+            CoolerRules.settleAtLaunch()
             let acted = keys(CoolerRules.working)
             Units.start([RulesUnit(2)])
+            CoolerRules.settleAtLaunch()
             let two = keys(CoolerRules.working)
             Units.start([RulesUnit(nil)])
+            CoolerRules.settleAtLaunch()
             let unitWithout = keys(CoolerRules.working)
             Units.start([RulesUnit(0)])
+            CoolerRules.settleAtLaunch()
             let zero = keys(CoolerRules.working)
             Units.start([])
-            review.append(("every-time-which-works", three == "\(a),\(b),\(c)" && neverActed == c && acted == a && two == "\(a),\(c)"
+            review.append(("every-time-which-works", three == "\(a),\(b),\(c)" && unsettled == three && keys(offAtLaunch) == "\(a),\(b)" && neverActed == c && acted == a && two == "\(a),\(c)"
                             && unitWithout == a && zero == a,
-                           "three at once: \(three); one, none acted: \(neverActed); a acted: \(acted); two: \(two); a unit that leaves it: \(unitWithout); a unit giving 0: \(zero)"))
+                           "three at once: \(three); fewer before a launch settles it: \(unsettled); one, none acted: \(neverActed); a acted: \(acted); two: \(two); a unit that leaves it: \(unitWithout); a unit giving 0: \(zero)"))
 
             // switched off: not offered for tidying, and its dates are kept for when it works again
             let tidy = RuleTidy.rules(now: now).filter { $0.list == .cooler }.map(\.key).sorted().joined(separator: ",")
             review.append(("every-time-switched-off-not-tidied", tidy == a && RuleDates.all(.cooler).count == 3,
                            "offered for tidying: \(tidy); dates kept for \(RuleDates.all(.cooler).count) of 3"))
+        }
+
+        // only choosing changes which work: removing the one that works (the − button, This once, trusting it, the
+        // tidy-up) brings none back by itself; one chosen with the clock set back still works
+        do {
+            clear()
+            CoolerRules.add(a, name: "a", now: now.addingTimeInterval(-60))
+            CoolerRules.add(b, name: "b", now: now)
+            CoolerRules.remove(b)
+            let afterRemove = keys(CoolerRules.working), stillOff = keys(CoolerRules.switchedOff)
+            CoolerRules.add(c, name: "c", now: now)
+            Trust.add(c, name: "c")
+            let afterTrust = keys(CoolerRules.working)
+            let back = CoolerRules.use(a, now: now.addingTimeInterval(-86_400 * 3))
+            let clockBack = keys(CoolerRules.working)
+            CoolerRules.add(b, name: "b", now: now)
+            let earlier = CoolerRules.add(c, name: "c", now: now.addingTimeInterval(-86_400 * 5))
+            let clockBackAdd = keys(CoolerRules.working)
+            Trust.remove(c)
+            review.append(("every-time-removal-brings-none-back", afterRemove.isEmpty && stillOff == a && afterTrust.isEmpty && back.isEmpty
+                            && clockBack == a && keys(earlier) == b && clockBackAdd == c,
+                           "after removing the one that works: working [\(afterRemove)], off \(stillOff); after trusting the next: [\(afterTrust)]; "
+                           + "use a with the clock back: \(clockBack); a rule added with the clock back: \(clockBackAdd), switched off \(keys(earlier))"))
         }
 
         // the notice: what happened, and how to switch back
@@ -167,8 +197,9 @@ extension Fixture {
                 next.restoreAtLaunch(CarriedLimits.take())
                 let after = !slow(pa) && slow(pb) && CoolerRules.all[a] != nil && next.cooled.values.contains { $0.rule == b }
                     && !next.cooled.values.contains { $0.rule == a }
+                    && next.notices.contains { $0.hasPrefix("older-rule no longer runs cooler every time: Cool Head runs one Every time rule at a time, the one you used last.") }
                 review.append(("every-time-fewer-at-launch", both && after,
-                               "both slowed with two at once \(both); at a launch with one: older back to full speed, kept, newer still its line \(after)"))
+                               "both slowed with two at once \(both); at a launch with one: older back to full speed, kept, said so, newer still its line \(after): \(next.notices)"))
                 pa.terminate(); pb.terminate()
             } else {
                 review.append(("every-time-fewer-at-launch", false, "could not start the sleepers"))

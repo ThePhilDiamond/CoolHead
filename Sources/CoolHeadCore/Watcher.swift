@@ -1936,6 +1936,13 @@ public final class Watcher {
         // anything a limiter left stopped is continued first, with or without the unit that stopped it; a carried limit
         // is then set again on its process
         CPULimitRecord.recover()
+        // which Every time rules work, as the count may have changed since (a license added, or a trial ended): any
+        // switched off now go back to full speed with the rest of what the record holds, and a notice says so
+        let off = CoolerRules.settleAtLaunch()
+        if !off.isEmpty {
+            notices.append(CoolerRules.settledNotice(off: Array(off.values)))
+            log("Every time: \(off.count) rule\(off.count == 1 ? "" : "s") switched off at launch, since only \(CoolerRules.atOnce) work at once")
+        }
         recoverSlowed(except: carried)
         restoreCarried(carried)
         slowedHeld = false
