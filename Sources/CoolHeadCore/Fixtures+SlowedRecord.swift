@@ -2,7 +2,7 @@ import Foundation
 
 /// Checks for what a crash or a force quit leaves at background priority (SlowedRecord): a Watcher slows child
 /// processes of the selftest's own and then ends without `beforeQuit`, as a crash does (its limits lifted, as
-/// CPULimiter.recover does at the next launch), and a new Watcher launches as the app does (`restoreAtLaunch`). Stored in
+/// CPULimitRecord.recover does at the next launch), and a new Watcher launches as the app does (`restoreAtLaunch`). Stored in
 /// a throwaway set, never the app's own settings.
 extension Fixture {
     static func slowedRecordSamples(_ now: Date) -> [(String, Card)] { [] }
@@ -35,7 +35,7 @@ extension Fixture {
         func slow(_ p: Process) -> Bool { (Proc.schedulingPriority(p.processIdentifier) ?? 99) <= 4 }
         func full(_ p: Process) -> Bool { (Proc.schedulingPriority(p.processIdentifier) ?? 0) > 4 }
         func background(_ p: Process, _ on: Bool) { _ = setpriority(4, id_t(p.processIdentifier), on ? 0x1000 : 0) }
-        /// A crash or a force quit: no `beforeQuit`; what the limiter stopped is continued, as CPULimiter.recover does at
+        /// A crash or a force quit: no `beforeQuit`; what the limiter stopped is continued, as CPULimitRecord.recover does at
         /// the next launch. Then a new launch's Watcher, as `start` sets it up.
         func crashAndLaunch(_ w: Watcher, front: String? = nil, protects: ((pid_t) -> Protected.Reason?)? = nil) -> Watcher {
             w.limiter.removeAll()

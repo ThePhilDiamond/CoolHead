@@ -28,7 +28,7 @@ extension Fixture {
         func background(_ p: pid_t, _ on: Bool) { _ = setpriority(4, id_t(p), on ? 0x1000 : 0) }
         func background(_ p: Process, _ on: Bool) { background(p.processIdentifier, on) }
         func watcher() -> Watcher { let w = Watcher(); w.toolsStore = ToolsCooler(defaults: nil); return w }
-        /// A crash or a force quit: no `beforeQuit`; what the limiter stopped is continued, as CPULimiter.recover does at
+        /// A crash or a force quit: no `beforeQuit`; what the limiter stopped is continued, as CPULimitRecord.recover does at
         /// the next launch. Then a new launch's Watcher.
         func crashAndLaunch(_ w: Watcher?, front: String? = nil) -> Watcher {
             w?.limiter.removeAll()
