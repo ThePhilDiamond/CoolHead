@@ -87,6 +87,26 @@ extension Fixture {
                            "offered for tidying: \(tidy); dates kept for \(RuleDates.all(.cooler).count) of 3"))
         }
 
+        // a rule chosen again counts as chosen then, not when it was added: with two at once, the next rule added keeps
+        // it working over one added after it but chosen less recently
+        do {
+            clear()
+            Units.start([RulesUnit(2)])
+            let d = "script:/Users/x/d.sh"
+            CoolerRules.add(a, name: "a", now: now.addingTimeInterval(-300))
+            CoolerRules.add(b, name: "b", now: now.addingTimeInterval(-200))
+            CoolerRules.add(c, name: "c", now: now.addingTimeInterval(-100))
+            let first = keys(CoolerRules.working)
+            CoolerRules.use(a, now: now)
+            let used = keys(CoolerRules.working)
+            let off = CoolerRules.add(d, name: "d", now: now.addingTimeInterval(60))
+            let after = keys(CoolerRules.working)
+            Units.start([])
+            review.append(("every-time-chosen-date-counts", first == "\(b),\(c)" && used == "\(a),\(c)" && after == "\(a),\(d)" && keys(off) == c,
+                           "added a, b, c: \(first); a used again: \(used); d added: \(after), switched off \(keys(off))"))
+            CoolerRules.remove(d)
+        }
+
         // only choosing changes which work: removing the one that works (the − button, This once, trusting it, the
         // tidy-up) brings none back by itself; one chosen with the clock set back still works
         do {
@@ -185,9 +205,12 @@ extension Fixture {
                 usleep(10_000)
                 _ = w.setCooler(cb, on: true); w.addRule(cb)
                 _ = line.map { w.setEveryTime($0, true) }
-                let ok = line != nil && keys(CoolerRules.working) == a && keys(CoolerRules.switchedOff) == b && !slow(pb)
+                // and it counts as chosen now, so it outranks the other at the next launch or choice
+                let dates = RuleDates.all(.cooler)
+                let chosenNow = (dates[a]?.lastUsed ?? .distantPast) > (dates[b]?.lastUsed ?? .distantFuture)
+                let ok = line != nil && keys(CoolerRules.working) == a && keys(CoolerRules.switchedOff) == b && !slow(pb) && chosenNow
                 review.append(("every-time-again-after-this-once", ok,
-                               "working \(keys(CoolerRules.working)); switched off \(keys(CoolerRules.switchedOff)); other back to full speed \(!slow(pb))"))
+                               "working \(keys(CoolerRules.working)); switched off \(keys(CoolerRules.switchedOff)); other back to full speed \(!slow(pb)); counts as chosen now \(chosenNow)"))
                 pa.terminate(); pb.terminate()
             } else {
                 review.append(("every-time-again-after-this-once", false, "could not start the sleepers"))
