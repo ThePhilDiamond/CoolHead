@@ -2427,7 +2427,7 @@ struct FrozenLine: View {
             keep
             // from Barely running to Full speed, either way at once
             if let c = item.cooledItem, c.toolsOf == nil {
-                LimitGauge(offer: CPUCap.Offer(current: c.level, suggested: c.level, now: nil, app: true), words: false, onIce: true) { level in
+                LimitGauge(offer: CPUCap.Offer(levels: ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_FREE_STOPS"] != nil ? [.cooler, .full] : CPUCap.levels, current: c.level, suggested: c.level, now: nil, app: true), words: false, onIce: true) { level in
                     // a pick that didn't take says so, which also puts the slider back on its level
                     switch watcher.setLimit(c, level: level) {
                     case .failed(let why): failed = "That did not work: \(why)."
