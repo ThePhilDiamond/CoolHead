@@ -70,6 +70,12 @@ extension Fixture {
         Trust.defaults.set([key: "slow"], forKey: "alwaysCoolerLimit")
         Units.start([])
         let kept = CoolerRules.levels.isEmpty && raw() == [key: "slow"]
+        // cleared from the slider without the unit: still a change, so what was seen of the limit goes with it
+        RuleDates.keepLimit(key, now: now)
+        let keptBefore = RuleDates.stored(.cooler)[key]?.limitKept != nil
+        CoolerRules.setLevel(key, nil)
+        let clearedIsChange = keptBefore && RuleDates.stored(.cooler)[key]?.limitKept == nil && raw().isEmpty
+        Trust.defaults.set([key: "slow"], forKey: "alwaysCoolerLimit")
         CoolerRules.remove(key)
         let removeForgets = raw().isEmpty
         CoolerRules.add(key, name: "Huddle"); Trust.defaults.set([key: "slow"], forKey: "alwaysCoolerLimit")
@@ -77,8 +83,34 @@ extension Fixture {
         let trustForgets = raw().isEmpty
         Trust.defaults = saved
         UserDefaults.standard.removePersistentDomain(forName: suite)
-        review.append(("cpu-limit-rule-level", stored && old && kept && removeForgets && trustForgets,
-                       "stored as the name only \(stored); an old name and an unknown one read \(old); kept without the unit \(kept); removing forgets it \(removeForgets); trusting forgets it \(trustForgets)"))
+        review.append(("cpu-limit-rule-level", stored && old && kept && clearedIsChange && removeForgets && trustForgets,
+                       "stored as the name only \(stored); an old name and an unknown one read \(old); kept without the unit \(kept); cleared without it a change \(clearedIsChange); "
+                       + "removing forgets it \(removeForgets); trusting forgets it \(trustForgets)"))
+
+        // what a limiter may have left stopped is continued at the next launch, only the same process: a child of this
+        // selftest stopped and recorded is continued; a record whose start time is another process's is not acted on
+        var record = (continued: false, otherLeft: false, cleared: false)
+        let s1 = Process(); s1.executableURL = URL(fileURLWithPath: "/bin/sleep"); s1.arguments = ["20"]
+        let s2 = Process(); s2.executableURL = URL(fileURLWithPath: "/bin/sleep"); s2.arguments = ["20"]
+        if Fixture.start(s1), Fixture.start(s2) {
+            usleep(200_000)
+            let a = s1.processIdentifier, b = s2.processIdentifier
+            kill(a, SIGSTOP); kill(b, SIGSTOP)
+            CPULimitRecord.save([a])
+            // b recorded as if a different process had had its number
+            var saved: [CPULimitRecord.Saved] = PauseStore.load(CPULimitRecord.defaultsKey)
+            saved.append(.init(pid: b, start: (Proc.bsd(b)?.start.timeIntervalSince1970 ?? 0) - 100))
+            PauseStore.save(saved, CPULimitRecord.defaultsKey)
+            usleep(100_000)
+            CPULimitRecord.recover()
+            usleep(100_000)
+            record = (Proc.bsd(a)?.stopped == false, Proc.bsd(b)?.stopped == true,
+                      (PauseStore.load(CPULimitRecord.defaultsKey) as [CPULimitRecord.Saved]).isEmpty)
+            kill(b, SIGCONT)
+            Fixture.end(s1); Fixture.end(s2)
+        }
+        review.append(("cpu-limit-record-continues", record.continued && record.otherLeft && record.cleared,
+                       "recorded and stopped: continued \(record.continued); another process by that number left \(record.otherLeft); record cleared \(record.cleared)"))
 
         // the slider reports once, where it's let go (25 November 2026: a drag applied each stop it passed, and passing
         // Cooler cleared a rule's level): macOS's own slider, not continuous, stopping only at the levels; a VoiceOver
