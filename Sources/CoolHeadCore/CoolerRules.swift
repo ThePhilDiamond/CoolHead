@@ -27,6 +27,8 @@ public enum CoolerRules {
     /// are listed as switched off, and aren't tidied. Stored, so only choosing one (`add`, `use`) or a launch (`settleAtLaunch`)
     /// changes which work; removing the rule that works never brings another back by itself.
     static let offKey = "alwaysCoolerOff"
+    /// How many could work at once at the last launch, so a launch can tell whether more can now (`settleAtLaunch`).
+    static let atOnceKey = "alwaysCoolerAtOnce"
     static var off: Set<String> { Set(Trust.defaults.stringArray(forKey: offKey) ?? []) }
     static func setOff(_ keys: Set<String>) {
         let kept = keys.filter { all[$0] != nil }
@@ -62,13 +64,19 @@ public enum CoolerRules {
         return all.filter { newlyOff.contains($0.key) }
     }
 
-    /// At launch, as the count may have changed since (a license added, or a trial ended): with room for all, none is
-    /// switched off; with fewer, the ones used most recently work (RuleDates' `lastUsed`, chosen or last needed) and the
-    /// rest are switched off; with more room than work, rules switched off work again, the ones used last first.
+    /// At launch, as the count may have changed since (a license added, or a trial ended): where more work than can, the
+    /// ones used most recently work (RuleDates' `lastUsed`, chosen or last needed) and the rest are switched off; where
+    /// more can work than at the last launch, rules switched off work again, the ones used last first. Otherwise none
+    /// changes, so one switched off stays off after the one that worked was removed.
     /// Returns the rules this switched off, key → name.
     @discardableResult public static func settleAtLaunch() -> [String: String] {
         let rules = all
-        guard rules.count > atOnce else { setOff([]); return [:] }
+        // rules switched off come back only when more can work than at the last launch (a license added): never because
+        // the one that worked was removed
+        let before = Trust.defaults.object(forKey: atOnceKey) as? Int ?? atOnce
+        Trust.defaults.set(atOnce, forKey: atOnceKey)
+        let grew = atOnce > before
+        guard rules.count > atOnce || !grew else { setOff([]); return [:] }
         let dates = RuleDates.all(.cooler)
         func ranked(_ keys: [String]) -> [String] {
             keys.sorted { a, b in
@@ -83,7 +91,8 @@ public enum CoolerRules {
             setOff(o.union(newlyOff))
             return rules.filter { newlyOff.contains($0.key) }
         }
-        let back = ranked(Array(o)).prefix(atOnce - on.count)
+        guard grew else { return [:] }
+        let back = ranked(Array(o)).prefix(max(atOnce - on.count, 0))
         setOff(o.subtracting(back))
         return [:]
     }

@@ -104,6 +104,19 @@ extension Fixture {
             let earlier = CoolerRules.add(c, name: "c", now: now.addingTimeInterval(-86_400 * 5))
             let clockBackAdd = keys(CoolerRules.working)
             Trust.remove(c)
+            // and none at the next launch either, with as many allowed as before; with more allowed, one comes back
+            CoolerRules.remove(c)
+            let before = keys(CoolerRules.switchedOff)
+            let settled = CoolerRules.settleAtLaunch()
+            let afterLaunch = keys(CoolerRules.working)
+            Units.start([RulesUnit(2)])
+            CoolerRules.settleAtLaunch()
+            let moreRoom = keys(CoolerRules.working)
+            Units.start([])
+            CoolerRules.settleAtLaunch()
+            let launchOk = before == "\(a),\(b)" && settled.isEmpty && afterLaunch.isEmpty && moreRoom == "\(a),\(b)"
+            review.append(("every-time-removal-brings-none-back-at-launch", launchOk,
+                           "off \(before); a launch with one allowed: working [\(afterLaunch)], switched off \(keys(settled)); with two allowed: \(moreRoom)"))
             review.append(("every-time-removal-brings-none-back", afterRemove.isEmpty && stillOff == a && afterTrust.isEmpty && back.isEmpty
                             && clockBack == a && keys(earlier) == b && clockBackAdd == c,
                            "after removing the one that works: working [\(afterRemove)], off \(stillOff); after trusting the next: [\(afterTrust)]; "
