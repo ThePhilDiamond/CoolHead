@@ -132,44 +132,7 @@ extension Fixture {
                        offered.isEmpty ? "none offered; your own tool: \(own.joined(separator: ", ")), on battery: \(ownOnBattery.joined(separator: ", ")); force quit Mail \(forceQuits(mail)), GlobalProtect \(forceQuits(gp)); quits kept \(quits)"
                                        : offered.joined(separator: "; ")))
 
-        // 3. the CPU limiter never holds one: launchd and this selftest are left out of a group, and a member that
-        // becomes protected is let out and continued
-        if let loop = busyLoop() {
-            let a = loop.processIdentifier
-            let limiter = CPULimiter()
-            limiter.set("t", pids: [a, 1, getpid()], trust: nil, root: a, level: .slow)
-            let onSet = limiter.snapshot["t"]?.pids ?? []
-            limiter.update("t", pids: [a, 1, getpid()])
-            let onUpdate = limiter.snapshot["t"]?.pids ?? []
-            limiter.protects = { $0 == a || Protected.reason(pid: $0) != nil }
-            limiter.update("t", pids: [a])
-            usleep(300_000)
-            let letOut = limiter.snapshot["t"]?.pids ?? [a]
-            let running = Proc.bsd(a)?.stopped == false
-            limiter.removeAll()
-            end(loop)
-            // without an update: within the next measure, about a second
-            var leftAlone = false
-            if let loop2 = busyLoop() {
-                let b = loop2.processIdentifier
-                let l2 = CPULimiter()
-                l2.set("v", pids: [b], trust: nil, root: b, level: .barely)
-                usleep(300_000)
-                l2.protects = { $0 == b }
-                usleep(1_600_000)
-                leftAlone = (l2.snapshot["v"]?.pids ?? []).isEmpty && Proc.bsd(b)?.stopped == false
-                l2.removeAll()
-                end(loop2)
-            }
-            let fresh = CPULimiter()
-            fresh.set("u", pids: [1, getpid()], trust: nil, root: getpid(), level: .slow)
-            let noGroup = fresh.snapshot["u"] == nil
-            fresh.removeAll()
-            review.append(("protected-list-limiter-leaves-them-out", onSet == [a] && onUpdate == [a] && letOut.isEmpty && running && noGroup && leftAlone,
-                           "on set \(onSet.sorted()), on update \(onUpdate.sorted()), once protected \(letOut.sorted()), running \(running), no group of only protected ones \(noGroup), left within a second \(leftAlone)"))
-        } else {
-            review.append(("protected-list-limiter-leaves-them-out", false, "could not start a busy loop"))
-        }
+        // 3. the CPU limiter, which never holds one, is another build's, with its check (see EditionUnit.makeLimiter)
 
         /// A child process of this selftest that sleeps for 20 seconds.
         func sleeper(_ path: String = "/bin/sleep") -> Process? {
@@ -177,7 +140,11 @@ extension Fixture {
             return Fixture.start(s) ? s : nil
         }
 
-        // 4. every action refuses it, whatever offered it: launchd (macOS's own) and this selftest (Cool Head)
+        // 4. every action refuses it, whatever offered it: launchd (macOS's own) and this selftest (Cool Head); a limit
+        // with the stand-in unit's stops and limiter, which keeps its groups and stops nothing
+        let units = Units.all
+        Units.start([LimitUnit()])
+        defer { Units.start(units) }
         let w = Watcher()
         func card(_ pid: pid_t) -> LiveCard {
             LiveCard(id: "p\(pid)", pid: pid, start: Proc.bsd(pid)?.start, card: Card(state: .working, headline: "", explanation: "", fixes: []), details: [])

@@ -311,12 +311,7 @@ public enum RuleTidy {
     /// The limit raised: "Always cooler held Dropbox to a fifth of a core on all 18 days it ran since 2 November. If it
     /// seems slow or falls behind, this limit is why."
     public static func limitLine(_ l: DailyLimit, now: Date, calendar: Calendar = .current) -> String {
-        let to: String
-        switch l.level {
-        case .barely: to = "a fifth of a core"
-        case .slow: to = "half of one core"
-        default: to = "one core"
-        }
+        let to = l.level.limit?.amount ?? "its limit"
         return "Always cooler held \(l.rule.name) to \(to) on all \(l.days) days it ran since \(date(l.from, now: now, calendar: calendar)). "
             + "If it seems slow or falls behind, this limit is why."
     }

@@ -31,8 +31,9 @@ public enum CoolerRules {
         let was = d[key]
         d[key] = level?.rawValue
         Trust.defaults.set(d, forKey: levelsKey)
-        // by the level each means: a name stored by 0.21.0 ("half") is the same limit as its level now (.easy)
-        if was.flatMap(CPUCap.Level.init(stored:)) != level { RuleDates.limitChanged(key) }
+        // by the level each means: a name an earlier version stored ("half") is the same limit as its level now, and one
+        // this build doesn't know is still a limit, so clearing it is a change
+        if was.map({ CPUCap.Level(stored: $0) ?? CPUCap.Level($0) }) != level { RuleDates.limitChanged(key) }
     }
 
     /// Adds a rule, and stops trusting it. A new rule gets its dates (RuleDates); one added again keeps them.
@@ -46,7 +47,8 @@ public enum CoolerRules {
     public static func remove(_ key: String) { forget(key) }
     /// Removes a rule, and the limit it carried, without touching the trusted list (what Trust.add uses).
     static func forget(_ key: String) {
-        if levels[key] != nil { setLevel(key, nil) }
+        // by what is stored, so a limit this build doesn't know (a Pro level after a trial ends) goes with its rule too
+        if (Trust.defaults.dictionary(forKey: levelsKey) as? [String: String])?[key] != nil { setLevel(key, nil) }
         var d = all
         guard d.removeValue(forKey: key) != nil else { return }
         Trust.defaults.set(d, forKey: defaultsKey)

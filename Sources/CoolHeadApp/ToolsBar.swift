@@ -407,7 +407,7 @@ struct TrustedView: View {
         let render = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_TRUSTED"] != nil
         _list = State(initialValue: preset ?? (render ? [Item(key: "app:com.example.photobackup", name: "Photo Backup"),
                                                          Item(key: "script:/Users/you/tools/export.py", name: "export.py")] : TrustedView.load()))
-        _cooler = State(initialValue: presetCooler ?? (render ? [Item(key: "app:com.example.huddle", name: "Huddle", capLevel: ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CAP"] != nil ? .barely : nil),
+        _cooler = State(initialValue: presetCooler ?? (render ? [Item(key: "app:com.example.huddle", name: "Huddle", capLevel: ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CAP"] != nil ? CPUCap.limits.first?.level : nil),
                                                                  Item(key: "script:/Users/you/Sites/site/server.js", name: "server.js")] : TrustedView.loadCooler()))
     }
 

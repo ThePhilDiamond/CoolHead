@@ -1,98 +1,86 @@
 import AppKit
 
-/// The CPU limit, the step after Run it cooler for an app or job that's still busy (notes/cpu-cap.md): it's stopped
-/// and continued many times a second so it uses no more than a level's share of CPU time, counted as Activity Monitor
-/// counts it (100% is one core in full use). An app is limited only while you aren't using it, and never while it
-/// plays sound, records from a microphone, or downloads (see BusyWith).
+/// The slider's stops for something running cooler (notes/cpu-cap.md): Cooler, which is Run it cooler, and Full speed,
+/// which is neither. Another build's unit can add CPU limits before them (`EditionUnit.limits`): stops that hold an app
+/// or job to a fixed amount of CPU time while you aren't using it, with a limiter to do it (`EditionUnit.makeLimiter`).
+/// The free build adds none, so its slider has the two stops.
 ///
-/// The levels, their words, and the option on a card are here; CPULimiter does the stopping and continuing.
+/// A level is kept by its stored name alone (on a rule, and on a line carried across a restart), so a name this build
+/// doesn't know stays stored and means only running cooler here, and a build that knows it finds it again.
 public enum CPUCap {
-    /// The stops on the slider, slowest first. Cooler is Run it cooler with no limit; Full speed is neither. Each limit
-    /// is a fixed amount of CPU time, the same every launch, so nothing is measured or stored but the level (25 November
-    /// 2026: a share of what it used needed a measurement that a rule, a relaunch, or a second change got wrong).
-    public enum Level: String, CaseIterable, Equatable {
-        case barely, slow, easy, cooler, full
+    /// A stop on the slider, by its stored name. Cooler and Full speed are here; any other is a unit's (`Limit`).
+    public struct Level: Hashable, Sendable, CustomStringConvertible {
+        public let rawValue: String
+        public init(_ rawValue: String) { self.rawValue = rawValue }
+        public static let cooler = Level("cooler"), full = Level("full")
 
-        /// A level as stored by a rule, including the names 0.21.0 stored: its one-core "steady" and its relative
-        /// "half" (the lightest limit then, half of what it used) are both the one-core level now.
+        /// A level as stored, if this build knows it: Cooler, Full speed, or a unit's limit by its name or one it once
+        /// stored (`Limit.stored`).
         public init?(stored: String) {
-            switch stored {
-            case "steady", "half": self = .easy
-            default: self.init(rawValue: stored)
-            }
+            if stored == Level.cooler.rawValue || stored == Level.full.rawValue { self.init(stored); return }
+            guard let l = CPUCap.limits.first(where: { $0.level.rawValue == stored || $0.stored.contains(stored) }) else { return nil }
+            self = l.level
         }
+
+        /// The unit's limit this stands for; nil for Cooler, Full speed, and a name this build doesn't know.
+        public var limit: Limit? { CPUCap.limits.first { $0.level == self } }
 
         public var name: String {
             switch self {
-            case .barely: return "Barely running"
-            case .slow: return "Slow and steady"
-            case .easy: return "Easy pace"
             case .cooler: return "Cooler"
             case .full: return "Full speed"
+            default: return limit?.name ?? rawValue
             }
         }
 
         /// How many cores' worth of CPU time it may use, as Activity Monitor counts it (1 is 100%); nil for no limit.
-        public var cores: Double? {
-            switch self {
-            case .barely: return 0.2
-            case .slow: return 0.5
-            case .easy: return 1
-            case .cooler, .full: return nil
-            }
-        }
+        public var cores: Double? { limit?.cores }
 
         /// What this level does, under the gauge. `now` is what it uses now, before any limit, when that's known (on a
-        /// card offering the limit), so the words can compare; nil says only what the level allows.
+        /// card offering a limit), so a limit's words can compare; nil says only what the level allows.
         public func line(now: Double?, app: Bool) -> String { name + ": " + effect(now: now, app: app) }
 
-        /// The same without its name: "up to half of one core (50% in Activity Monitor): about a third of its pace now,
-        /// and about a third of the heat."
+        /// The same without its name.
         public func effect(now: Double?, app: Bool) -> String {
             switch self {
-            case .barely: return "stays open with nothing lost, but its work all but stops, and it makes almost no heat."
-            case .slow, .easy:
-                let c = cores ?? 1
-                let amount = (self == .slow ? "up to half of one core" : "up to one core") + " (\(Int((c * 100).rounded()))% in Activity Monitor)"
-                guard let now, now > 0 else { return amount + "." }
-                // at or above what it uses now, it isn't held back at all; anything under is said as a share
-                if c >= now { return amount + ": at least what it uses now, so nothing changes." }
-                let f = CPUCap.share(c / now)
-                return amount + ": about \(f) of its pace now, and about \(f) of the heat."
             case .cooler: return "no limit; it runs on the efficiency cores, a little slower and cooler."
             case .full: return "back to normal, with nothing slowing it."
+            default: return limit?.effect(now, app) ?? "no limit; it runs on the efficiency cores, a little slower and cooler."
             }
+        }
+
+        public var description: String { rawValue }
+    }
+
+    /// A CPU limit a unit adds to the slider: its stop, and its words.
+    public struct Limit {
+        public let level: Level
+        /// Its name under the slider: "Slow and steady".
+        public let name: String
+        /// The CPU time it allows, in cores (1 is 100% in Activity Monitor).
+        public let cores: Double
+        /// The end of a sentence: "is running slow and steady".
+        public let phrase: String
+        /// The amount, for a sentence about what a rule held: "half of one core".
+        public let amount: String
+        /// Names an earlier version stored for the same limit.
+        public let stored: [String]
+        /// What it does, under the gauge, from what it uses now (when known) and whether it is an app.
+        public let effect: (Double?, Bool) -> String
+
+        public init(level: Level, name: String, cores: Double, phrase: String, amount: String, stored: [String] = [],
+                    effect: @escaping (Double?, Bool) -> String) {
+            self.level = level; self.name = name; self.cores = cores; self.phrase = phrase; self.amount = amount
+            self.stored = stored; self.effect = effect
         }
     }
 
-    /// When the limit is offered: still using this many cores this long after Run it cooler.
-    public static let offerCores = 1.0
-    public static let offerAfter: TimeInterval = 180
+    /// The units' limits, slowest first: none in the free build.
+    public static var limits: [Limit] { Units.limits }
 
-    /// Call and meeting apps, by Trust key: a stall drops the call. (Chat apps with calls, such as Slack, play sound
-    /// during one, which holds them at full speed anyway.)
-    static let callApps: Set<String> = ["app:us.zoom.xos", "app:com.microsoft.teams", "app:com.microsoft.teams2",
-                                        "app:com.apple.FaceTime", "app:com.cisco.webexmeetingsapp", "app:com.webex.meetingmanager",
-                                        "app:com.skype.skype"]
-
-    /// Never offered the limit, however busy: a virtual machine, whose clock falls behind and whose whole system stalls
-    /// with it; an extension (.appex) that Finder and other apps wait on, such as a file provider, where a stall can
-    /// hang Finder; and call and meeting apps. Games, security software, and macOS's own programs are never offered Run
-    /// it cooler, so never get this far.
-    public static func neverLimited(path: String?, key: String?, virtualMachine: Bool) -> Bool {
-        virtualMachine || (path?.contains(".appex/") ?? false) || key.map(callApps.contains) == true
-    }
-    public static func neverLimited(_ e: Evidence) -> Bool {
-        neverLimited(path: e.path, key: Trust.key(e), virtualMachine: RunCooler.isVirtualMachine(e))
-    }
-
-    /// The stops on every slider, the same for everything, so each sits in the same place on a card and on a Managed line.
-    public static let levels: [Level] = Level.allCases
-
-    /// The limit recommended for something using `cores`: the lightest that at least halves it, else Barely running.
-    public static func suggested(cores: Double) -> Level {
-        [Level.easy, .slow].first { ($0.cores ?? 0) <= cores / 2 } ?? .barely
-    }
+    /// The stops on every slider, slowest first, the same for everything, so each sits in the same place on a card and on
+    /// a Managed line: the units' limits, then Cooler and Full speed.
+    public static var levels: [Level] { limits.map(\.level) + [.cooler, .full] }
 
     /// The slider over the levels: macOS's own, not continuous, so it reports once, where it's let go, and never the
     /// stops a drag passes (25 November 2026: a drag from Slow and steady to Full speed applied each stop it passed, and
@@ -153,76 +141,41 @@ public enum CPUCap {
         }
     }
 
-    /// The option on a card.
-    public static func fix(_ o: Offer) -> Fix {
-        Fix(id: "cpucap", title: "Limit it",
-            consequence: o.app ? CardTemplate.says("This sets how much it may use while you use other apps. It runs at full speed when you switch to it.", undo: true)
-                               : CardTemplate.says("This sets how much it may use.", undo: true),
-            kind: .cpuCap(o), recommended: true)
-    }
-
-    /// A limited app's level as the end of a sentence: "Huddle is running slow and steady".
+    /// A level as the end of a sentence: "Huddle is running cooler".
     public static func phrase(_ l: Level) -> String {
         switch l {
-        case .barely: return "is barely running"
-        case .slow: return "is running slow and steady"
-        case .easy: return "is at an easy pace"
         case .cooler: return "is running cooler"
         case .full: return "is at full speed"
+        default: return l.limit?.phrase ?? "is running cooler"
         }
-    }
-
-    /// A share in words: "a third", "a quarter", or a percentage.
-    static func share(_ f: Double) -> String {
-        switch f {
-        case 0.45...0.55: return "half"
-        case 0.3..<0.45: return "a third"
-        case 0.22..<0.3: return "a quarter"
-        default: return "\(Int((f * 100).rounded()))%"
-        }
-    }
-
-    /// "about 3 cores", "about 1.5 cores", to the nearest half.
-    static func cores(_ c: Double) -> String {
-        let r = (c * 2).rounded() / 2
-        return r >= 1.5 ? "about \(r == r.rounded() ? String(Int(r)) : String(format: "%.1f", r)) cores" : r >= 1 ? "about 1 core" : "less than 1 core"
     }
 }
 
 extension Card {
-    /// This card for something already running cooler and still busy: the limit is offered first, in place of Run it
-    /// cooler, at Cooler now, with the lightest limit that at least halves its use recommended.
-    public func offeringCap(app: Bool, cores: Double) -> Card {
-        let o = CPUCap.Offer(current: .cooler, suggested: CPUCap.suggested(cores: cores), now: cores, app: app)
-        var rest = fixes.filter { $0.kind != .cooler }.map { f -> Fix in var f = f; f.recommended = false; return f }
-        rest.insert(CPUCap.fix(o), at: 0)
-        // how hard, in cores, is in Nerdy stuff; the card says it in words (docs/CARD-TEMPLATE.md)
-        var c = adding(effect: "It already runs cooler and still works hard.", fixes: rest)
-        c.choice = nil                   // the ranker chose Run it cooler, which this card no longer offers
-        c.optionFacts = optionFacts.filter { $0.key != "cooler" }
-        return c
-    }
+    /// This card for something Run it cooler is already slowing, without a rule: as a unit leaves it (one with CPU
+    /// limits offers one here), else as it is.
+    public func runningCooler(_ about: RunningCooler) -> Card { Units.runningCooler(self, about) ?? self }
+}
 
-    /// This card for something Run it cooler is already slowing, without a rule: once limited, where it is and the next
-    /// level down; otherwise, if it's still using `offerCores` or more `offerAfter` after and isn't `neverLimited`, the
-    /// limit offered; else as it is.
-    public func runningCooler(subject: String, app: Bool, since: Date, level: CPUCap.Level?,
-                              cores: Double, now: Date, neverLimited: Bool = false) -> Card {
-        if let level { return Card.stillHotUnderCap(subject: subject, app: app, level: level, now: cores) }
-        if !neverLimited, cores >= CPUCap.offerCores, now.timeIntervalSince(since) >= CPUCap.offerAfter { return offeringCap(app: app, cores: cores) }
-        return self
-    }
+/// Something Run it cooler is already slowing, without a rule, as its card is made (see `Card.runningCooler`).
+public struct RunningCooler {
+    public let subject: String
+    public let app: Bool
+    /// When it started running cooler.
+    public let since: Date
+    /// The limit on it, if any.
+    public let level: CPUCap.Level?
+    /// What it uses now, in cores.
+    public let cores: Double
+    public let now: Date
+    /// Its program, its Trust key, and whether it is a virtual machine, for a unit that leaves some alone.
+    public let path: String?
+    public let trustKey: String?
+    public let virtualMachine: Bool
 
-    /// The card for something already limited that's still adding to the heat: the gauge shows where it is, and the
-    /// next level down is recommended.
-    public static func stillHotUnderCap(subject: String, app: Bool, level: CPUCap.Level, now: Double) -> Card {
-        let levels = CPUCap.levels
-        let i = levels.firstIndex(of: level) ?? levels.count - 1
-        let o = CPUCap.Offer(current: level, suggested: levels[max(i - 1, 0)], now: nil, app: app)
-        // at the slowest level there's no further to go, so it says what's left rather than recommending where it is
-        let next = i > 0 ? "A lower level makes less heat."
-                         : "It is at the lowest level. If you do not need it now, quit it to stop the heat."
-        return Card(state: .unknown, CardTemplate(subject, .coresUnderLimit(now, level), .stillAddsHeat, effect: [next]),
-                    fixes: [CPUCap.fix(o)])
+    public init(subject: String, app: Bool, since: Date, level: CPUCap.Level?, cores: Double, now: Date,
+                path: String? = nil, trustKey: String? = nil, virtualMachine: Bool = false) {
+        self.subject = subject; self.app = app; self.since = since; self.level = level; self.cores = cores; self.now = now
+        self.path = path; self.trustKey = trustKey; self.virtualMachine = virtualMachine
     }
 }

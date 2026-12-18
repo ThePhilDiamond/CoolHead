@@ -41,6 +41,10 @@ extension Fixture {
     }
 
     static func selfCheckChecks(_ now: Date) -> [(String, Bool, String)] {
+        // the stand-in unit's stops and limiter (Fixture.LimitUnit), which keeps its groups and stops nothing
+        let units = Units.all
+        Units.start([LimitUnit()])
+        defer { Units.start(units) }
         var review: [(String, Bool, String)] = []
         let mb: UInt64 = 1_048_576
 

@@ -89,14 +89,17 @@ extension Fixture {
 
         // held to a limit: not stuck while it holds, however long its line is in coming; 30 minutes from the lift
         if let pid = job("limited", written: 35) {
+            // the stand-in unit's limiter, which keeps its groups and stops nothing: the table read below is made up
+            let units = Units.all
+            Units.start([LimitUnit()])
+            defer { Units.start(units) }
             let w = Watcher.blank()
-            w.limiter.protects = { _ in false }
             defer { w.limiter.removeAll() }
             let limit = { w.limiter.set("coolhead-test-limit", pids: [pid], trust: nil, root: pid, level: .easy) }
             // the limiter's own stop, which the list shows as any other
             let stopped = [pid: Proc.PS(cpu: 0, state: "T")]
             limit()
-            _ = w.psTableNoting(now: Date() - 40 * 60)
+            _ = w.psTableNoting(now: Date() - 40 * 60, read: { stopped })
             let held = read(w, pid)
             w.limiter.removeAll(); _ = w.psTableNoting(now: Date())
             let lifted = read(w, pid)
@@ -112,7 +115,6 @@ extension Fixture {
                 w.aside.value.since(Date() - 3600, Proc.bsd(pid).map { AsideLog.Who(pid, $0.start) }, now: Date() + 600).stopped > 0
             }
             let starting = Watcher.blank(), ending = Watcher.blank()
-            for x in [starting, ending] { x.limiter.protects = { _ in false } }
             defer { starting.limiter.removeAll(); ending.limiter.removeAll() }
             _ = starting.psTableNoting(now: Date(), read: {
                 starting.limiter.set("coolhead-test-limit", pids: [pid], trust: nil, root: pid, level: .easy); return stopped })
@@ -123,7 +125,6 @@ extension Fixture {
 
             // set aside for now, as while its app is in front: it runs freely, so it is judged as any job
             let aside = Watcher.blank()
-            aside.limiter.protects = { _ in false }
             defer { aside.limiter.removeAll() }
             aside.limiter.set("coolhead-test-limit", pids: [pid], trust: nil, root: pid, level: .easy)
             aside.limiter.hold("coolhead-test-limit", true)

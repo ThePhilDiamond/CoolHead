@@ -481,8 +481,9 @@ public final class Watcher {
     /// only while something needs it.
     /// How long programs have queued for the chip; updated and read only in `tick`, on the watcher's queue.
     @ObservationIgnored private var queueHold = QueueHold()
-    /// Apps and jobs held to a CPU limit (CPUCap, CPULimiter), by the same key as `cooled`, or "rule:" and the rule's key.
-    @ObservationIgnored public let limiter = CPULimiter()
+    /// Apps and jobs held to a CPU limit (CPUCap, CPULimiting), by the same key as `cooled`, or "rule:" and the rule's key:
+    /// a unit's limiter, or in the free build one that holds nothing.
+    @ObservationIgnored public let limiter: any CPULimiting = Units.makeLimiter()
     /// What's playing sound and how much each process downloads, read each sample only while something is limited,
     /// so a limited app runs freely while it plays or downloads (on the sampling queue, handed to the main thread).
     @ObservationIgnored private var limitBusy: (playing: Set<pid_t>?, open: Set<pid_t>, samples: [BusyWith.Sample], recording: Set<pid_t>) = (nil, [], [], [])
@@ -739,7 +740,7 @@ public final class Watcher {
                                + (r.failed > 0 ? ", and macOS kept \(r.failed) slow for now; Cool Head keeps trying." : "."))
             }
         }
-        CPULimiter.recover()
+        CPULimitRecord.recover()
         // which app is in front, for every-time rules: an app with one is back to full speed the moment you switch to it
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
             let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -2385,11 +2386,12 @@ public final class Watcher {
             guard c.state != .quiet else { continue }
             // something with an every-time rule: the card says so, and doesn't offer Run it cooler again
             if let k = Trust.key(e), CoolerRules.contains(k) { c = c.underRule(app: CoolerRules.isApp(k)) }
-            // running cooler wasn't enough: still using a core or more a few minutes after, so the limit is offered; once
-            // limited and still adding to the heat, the card says where it is and recommends the next level down
+            // running cooler wasn't enough: a unit with CPU limits offers one here, and once one is set says where it is;
+            // the free build leaves the card as it is
             if let item = cooledSeen["\(pid)-\(e.start?.timeIntervalSince1970 ?? 0)"], item.rule == nil {
-                c = c.runningCooler(subject: Card.subject(e), app: e.appBundle != nil, since: item.since, level: item.capLevel,
-                                    cores: e.coresNow, now: now, neverLimited: CPUCap.neverLimited(e))
+                c = c.runningCooler(RunningCooler(subject: Card.subject(e), app: e.appBundle != nil, since: item.since, level: item.capLevel,
+                                                  cores: e.coresNow, now: now, path: e.path, trustKey: Trust.key(e),
+                                                  virtualMachine: RunCooler.isVirtualMachine(e)))
             }
             // Nerdy stuff, from its slots: the other busiest processes by cores, named, beside this one's readings
             // all of them, so the line for the rest counts every one (the list shows five)
@@ -3229,7 +3231,7 @@ public final class Watcher {
     /// something (`slowing`), less those at full speed for now; and for rules with a limit, those with something running
     /// (`running`, each process's rule) and those whose limit group held it back.
     static func rulesActed(live: [LiveCard], slowing: [String], spedUp: Set<String>, running: [String], levels: [String: CPUCap.Level],
-                           groups: [String: CPULimiter.Group]) -> (trusted: Set<String>, cooler: Set<String>, ran: Set<String>, held: Set<String>) {
+                           groups: [String: CPULimitGroup]) -> (trusted: Set<String>, cooler: Set<String>, ran: Set<String>, held: Set<String>) {
         let trusted = Set(live.filter(\.trusted).compactMap(\.trustKey))
         let cooler = Set(slowing).subtracting(spedUp)
         let ran = Set(running).filter { levels[$0]?.cores != nil }

@@ -43,8 +43,6 @@ enum GoldenRanking {
     memory-chrome-saver-max · - · unknown · → tabs · tabs, saver-max, restart, quit, tabmemory
     memory-chrome-hidden-tabs · - · unknown · → tabs · tabs, restart, quit, saver, tabmemory, extensions, groups
     memory-chrome-grown · - · unknown · → restart · restart, tabs, quit, saver, tabmemory
-    cap-offered · job · unknown · → cpucap · cpucap, lookup, share
-    cap-half · - · unknown · → cpucap · cpucap
     crash-loop · - · unknown · → lookup · lookup, console
     crash-loop-helpers · - · unknown · → lookup · lookup, console
     crash-loop-stopped · - · quiet · → none · console

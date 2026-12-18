@@ -201,7 +201,7 @@ public struct Fixture {
         // lower down (a text check over the sample cards, like memory-figure-once; stage 5 is the gate)
         let busyIDs = ["job-stalled", "job-no-signs", "job-unknown-warm-on-battery-during-a-game", "job-with-progress", "intel-app-27",
                        "browser-tab", "chrome-tab", "chrome-tab-in-front-warm", "chrome-extension", "chrome-graphics", "safari-tab",
-                       "web-page-drawing", "web-page-in-app", "macos-service-for-app", "macos-unknown-normal-priority", "cap-half",
+                       "web-page-drawing", "web-page-in-app", "macos-service-for-app", "macos-unknown-normal-priority",
                        "job-just-started", "hang-not-responding-new", "hang-not-responding-settled"]
         let samples = Dictionary(Wording.samples().map { ($0.0, $0.1) }, uniquingKeysWith: { a, _ in a })
         var busyRepeats: [String] = busyIDs.filter { samples[$0] == nil }.map { "\($0) missing" }
@@ -546,7 +546,6 @@ extension Fixture {
                                                          mac: full, now: now, context: MemoryContext(week: PressureHistory.Week(count: 3, minutes: 0, chromeCount: 3), chrome: chromeParts(now, browserGB: 3.2), offersExtension: true),
                                                          buildData: 14_000_000_000, tabMemoryOn: false)))
         if let rule = samples["app-on-the-graphics-chip"] { varied.append(("rule line", rule.underRule(app: true))) }
-        if let cap = samples["job-no-signs"] { varied.append(("cpu limit offered", cap.offeringCap(app: false, cores: 3))) }
         if let intel = samples["intel-app-26"] { varied.append(("intel extra", intel)) }
         // the cards about the Mac as a whole (Watcher.macCards), as the panel makes them: warm with the busiest program
         // and full memory, warm with neither, and fast charging
