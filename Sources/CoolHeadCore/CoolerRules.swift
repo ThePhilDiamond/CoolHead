@@ -17,7 +17,31 @@ public enum CoolerRules {
     public static var all: [String: String] {
         Trust.defaults.dictionary(forKey: defaultsKey) as? [String: String] ?? [:]
     }
-    public static func contains(_ key: String?) -> Bool { key.map { all[$0] != nil } ?? false }
+    /// Whether it has a rule that works now (`working`); one switched off is still stored, as `all` shows.
+    public static func contains(_ key: String?) -> Bool { key.map { working[$0] != nil } ?? false }
+
+    /// How many rules work at once: one, unless an edition unit raises it (Units.everyTimeRules).
+    public static var atOnce: Int { Units.everyTimeRules }
+
+    /// The rules that work now: all of them when there are no more than `atOnce`, otherwise the ones last used (chosen
+    /// by the person, or last changed what Cool Head did: RuleDates' `lastUsed`), the newest first. The others are
+    /// switched off but kept: they slow nothing, are listed as switched off, and work again when chosen or when more can
+    /// work at once. Nothing is deleted.
+    public static var working: [String: String] {
+        let rules = all
+        guard rules.count > atOnce else { return rules }
+        let dates = RuleDates.all(.cooler)
+        let kept = rules.keys.sorted { a, b in
+            let x = dates[a]?.lastUsed ?? .distantPast, y = dates[b]?.lastUsed ?? .distantPast
+            return x != y ? x > y : a < b
+        }.prefix(max(atOnce, 0))
+        return rules.filter { kept.contains($0.key) }
+    }
+    /// The rules switched off because only `atOnce` work at once.
+    public static var switchedOff: [String: String] {
+        let w = working
+        return all.filter { w[$0.key] == nil }
+    }
 
     /// A CPU limit a rule carries (CPUCap.Level), by rule key; kept on this Mac like the rules. Only the level is kept,
     /// and each level is a fixed amount, so it means the same every launch.
@@ -45,13 +69,37 @@ public enum CoolerRules {
         Trust.defaults.set(d, forKey: levelsKey)
     }
 
-    /// Adds a rule, and stops trusting it. A new rule gets its dates (RuleDates); one added again keeps them.
-    public static func add(_ key: String, name: String) {
+    /// Adds a rule, and stops trusting it. A new rule gets its dates (RuleDates); one added again keeps them, and is
+    /// chosen now. Returns the rules this switched off (where only `atOnce` work at once), key → name.
+    @discardableResult public static func add(_ key: String, name: String, now: Date = Date()) -> [String: String] {
+        let before = working
         var d = all
         let new = d[key] == nil
         d[key] = name; Trust.defaults.set(d, forKey: defaultsKey)
-        if new { RuleDates.added(.cooler, key) }
+        if new { RuleDates.added(.cooler, key, now: now) } else { RuleDates.chosen(.cooler, key, now: now) }
         Trust.forget(key)
+        let after = working
+        return before.filter { after[$0.key] == nil }
+    }
+
+    /// Use this one: a rule switched off works again, in place of the one used longest ago. Returns the rules this
+    /// switched off, key → name.
+    @discardableResult public static func use(_ key: String, now: Date = Date()) -> [String: String] {
+        guard all[key] != nil else { return [:] }
+        let before = working
+        RuleDates.chosen(.cooler, key, now: now)
+        let after = working
+        return before.filter { after[$0.key] == nil }
+    }
+
+    /// What Cool Head says when choosing a rule switched others off: what happened, and how to switch back. (Where more
+    /// can work at once is for the app to say once it can be bought; a unit that raises the count never switches any off.)
+    public static func switchedOffNotice(chose name: String, off: [String]) -> String {
+        let names = Fmt.list(off.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
+        let one = off.count == 1
+        return "\(name) runs cooler every time now, so \(names) \(one ? "no longer does" : "no longer do"): "
+            + (atOnce == 1 ? "Cool Head runs one Every time rule at a time. " : "Cool Head runs \(atOnce) Every time rules at a time. ")
+            + "\(one ? "Its rule is" : "Their rules are") kept in Always cooler, switched off, where you can use \(one ? "it" : "one") again."
     }
     public static func remove(_ key: String) { forget(key) }
     /// Removes a rule, and the limit it carried, without touching the trusted list (what Trust.add uses).

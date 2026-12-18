@@ -316,7 +316,7 @@ public final class Watcher {
     /// The rules that apply now: stored ones, and ones switched to This once.
     private var activeRules: [String: String] {
         onceLock.lock(); defer { onceLock.unlock() }
-        return CoolerRules.all.merging(onceNames) { stored, _ in stored }
+        return CoolerRules.working.merging(onceNames) { stored, _ in stored }
     }
     private var activeLevels: [String: CPUCap.Level] {
         CoolerRules.levels.merging(onceRules.compactMapValues(\.level)) { stored, _ in stored }
@@ -330,7 +330,7 @@ public final class Watcher {
     }
     /// A rule's line that stays while it's at full speed as an exception, so it's one move back.
     public var spedUpItems: [CooledItem] {
-        let rules = CoolerRules.all
+        let rules = CoolerRules.working
         return spedUp.keys.compactMap { r in
             rules[r].map { name in
                 var i = CooledItem(key: "sped-" + r, pid: 0, start: nil, name: name, reportSubject: "something on Always cooler",
@@ -1530,7 +1530,7 @@ public final class Watcher {
     /// already slowed. Trusting it stops, since the two are opposites.
     @discardableResult public func addRule(_ c: LiveCard) -> Bool {
         guard let k = c.trustKey else { return false }
-        CoolerRules.add(k, name: c.trustName)
+        let off = CoolerRules.add(k, name: c.trustName)
         // limited when Every time is pressed: the rule carries the level, a fixed amount
         if let level = cooled[Watcher.key(c)]?.capLevel {
             CoolerRules.setLevel(k, level)
@@ -1545,6 +1545,7 @@ public final class Watcher {
             }
         }
         log("Every time: \(c.reportSubject) runs cooler whenever it runs", about: c.cause)
+        switchedOff(off, chose: c.trustName)
         refreshTrust()
         return true
     }
@@ -1554,10 +1555,34 @@ public final class Watcher {
     public func addRule(appPath: String) -> Bool {
         guard Protected.reason(appPath: appPath) == nil, appPath.hasSuffix(".app") else { return false }
         let name = (FileManager.default.displayName(atPath: appPath) as NSString).deletingPathExtension
-        CoolerRules.add(Trust.key(appPath: appPath), name: name)
+        let off = CoolerRules.add(Trust.key(appPath: appPath), name: name)
         log("Every time: an app added from Always cooler")
+        switchedOff(off, chose: name)
         refreshTrust()
         return true
+    }
+
+    /// Always cooler's Use this one: a rule switched off works again, in place of the one used longest ago.
+    public func useRule(key: String) {
+        guard let name = CoolerRules.all[key] else { return }
+        let off = CoolerRules.use(key)
+        log("Every time: a rule switched off is used again")
+        switchedOff(off, chose: name)
+        refreshTrust(); refreshTidy()
+        onPublish?()
+    }
+
+    /// Choosing a rule switched others off (only so many work at once): what they slowed is back to full speed, with
+    /// any limit they held lifted, and a notice says so. Their rules and limits stay stored.
+    private func switchedOff(_ off: [String: String], chose name: String) {
+        guard !off.isEmpty else { return }
+        for k in off.keys {
+            spedUp[k] = nil; spedUpAt[k] = nil
+            limiter.remove("rule:" + k)
+        }
+        liftRule(nil)
+        notices.append(CoolerRules.switchedOffNotice(chose: name, off: Array(off.values)))
+        log("Every time: \(off.count) rule\(off.count == 1 ? "" : "s") switched off, since only \(CoolerRules.atOnce) work at once")
     }
 
     /// "Stop every time", or Always cooler's − button: the rule goes, and what it slowed is back to full speed.
@@ -1650,12 +1675,17 @@ public final class Watcher {
     public func setEveryTime(_ item: CooledItem, _ on: Bool) -> Outcome {
         if on {
             if let r = item.rule, let o = onceRules[r] {
+                let before = CoolerRules.working
                 CoolerRules.add(r, name: o.name)
                 if o.level == nil, let name = onceStoredNames[r] { CoolerRules.setStoredName(r, name) } else { CoolerRules.setLevel(r, o.level) }
                 // the same rule back, so its dates too: when it was added, last needed, and its limit's record
                 if let d = o.dates { RuleDates.restore(.cooler, r, d) }
+                // and chosen now, so it is the one that works where only so many can
+                RuleDates.chosen(.cooler, r)
                 var all = onceRules; all.removeValue(forKey: r); setOnceRules(all)
                 log("Every time: a rule kept again")
+                let after = CoolerRules.working
+                switchedOff(before.filter { after[$0.key] == nil }, chose: o.name)
                 refreshTrust(); onPublish?()
                 return .done("\(item.name) runs this way every time now.")
             }
@@ -1937,7 +1967,8 @@ public final class Watcher {
         func held(_ e: SlowedRecord.Entry) -> Bool {
             carried.items.contains { $0.pid == e.pid && abs($0.start - e.start) < 1 } || carried.ruled.contains { $0.pid == e.pid && abs($0.start - e.start) < 1 }
         }
-        let rules = CoolerRules.all
+        // a rule switched off since (fewer work at once now) is gone for this: what it slowed goes back to full speed
+        let rules = CoolerRules.working
         var cards = 0, once = 0, ruleGone = 0, ruleFront = 0, ruleProtected = 0, lines = 0, kept = 0, gone = 0, failed = 0
         var liftedGone = 0, orphans = 0, liftedKept = 0, kidsKept = 0
         // lifted for now, and what started under a slowed program: settled once the lines are known

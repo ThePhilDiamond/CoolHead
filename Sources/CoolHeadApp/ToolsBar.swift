@@ -405,10 +405,12 @@ struct TrustedView: View {
         let name: String
         /// The CPU limit an Always cooler rule carries (see CPUCap).
         var capLevel: CPUCap.Level? = nil
+        /// An Always cooler rule kept but switched off, since only so many work at once (CoolerRules.working).
+        var off = false
         var id: String { key }
         /// What it is, from how it was trusted: an app (by its identifier), a script, or a program.
         var kind: String {
-            (key.hasPrefix("app:") ? "App" : key.hasPrefix("script:") ? "Script" : "Program") + (capLevel.map { ", " + $0.name.lowercased() } ?? "")
+            (key.hasPrefix("app:") ? "App" : key.hasPrefix("script:") ? "Script" : "Program") + (capLevel.map { ", " + $0.name.lowercased() } ?? "") + (off ? ", switched off" : "")
         }
     }
 
@@ -424,8 +426,10 @@ struct TrustedView: View {
 
     static func load() -> [Item] { sorted(Trust.all) }
     static func loadCooler() -> [Item] {
-        let levels = CoolerRules.levels
-        return sorted(CoolerRules.all).map { var i = $0; i.capLevel = levels[i.key]; return i }
+        let levels = CoolerRules.levels, off = CoolerRules.switchedOff
+        // the ones that work first, then the ones switched off, each by name
+        let all = sorted(CoolerRules.all).map { var i = $0; i.capLevel = levels[i.key]; i.off = off[i.key] != nil; return i }
+        return all.filter { !$0.off } + all.filter(\.off)
     }
     static func sorted(_ d: [String: String]) -> [Item] {
         d.map { Item(key: $0.key, name: $0.value) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -459,8 +463,20 @@ struct TrustedView: View {
                 watcher.removeRule(key: key)
                 reload(); coolerSelected = nil; coolerNote = nil
             }
-            Text(coolerNote ?? "To add a job or script, press Every time after Run it cooler on its card. Trusting something takes it off this list.")
-                .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+            if let k = coolerSelected, let item = cooler.first(where: { $0.key == k }), item.off {
+                // a rule switched off: what that means, and the one move that makes it work again
+                Text(CoolerRules.atOnce == 1 ? "Switched off: Cool Head runs one Every time rule at a time, the one you chose last."
+                                             : "Switched off: Cool Head runs \(CoolerRules.atOnce) Every time rules at a time, the ones you chose last.")
+                    .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+                Button("Use \(item.name) instead") {
+                    watcher.useRule(key: k)
+                    reload(); coolerSelected = nil; coolerNote = nil
+                }
+                .controlSize(.small)
+            } else {
+                Text(coolerNote ?? "To add a job or script, press Every time after Run it cooler on its card. Trusting something takes it off this list.")
+                    .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -505,7 +521,7 @@ struct TrustedView: View {
         let on = selected.wrappedValue == item.key
         return HStack(spacing: 8) {
             icon(item).frame(width: 18, height: 18)
-            Text(item.name).font(.callout).lineLimit(1)
+            Text(item.name).font(.callout).lineLimit(1).opacity(item.off && !on ? 0.6 : 1)
             Spacer()
             Text(item.kind).font(.caption).foregroundStyle(on ? Color.white.opacity(0.85) : Ink.muted)
         }
