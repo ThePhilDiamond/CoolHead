@@ -14,7 +14,7 @@ import SwiftUI
 enum CleanerPage {
     @MainActor static var unit: (any CleanerUnit)? { Units.all.lazy.compactMap { $0 as? any CleanerUnit }.first }
     /// macOS's Storage settings, which sort what takes space by size.
-    static let storage = URL(string: "x-apple.systempreferences:com.apple.settings.Storage")!
+    static let storage = URL(string: ThisMac.storageSettings)
 }
 
 /// The startup disk's space, for This Mac's Storage line and the Cleaner's meter; in a screenshot, a made-up disk (never
@@ -46,7 +46,7 @@ struct CleanerProNote: View {
             HStack(spacing: 8) {
                 Text("Apple's Storage settings can also clear space.").font(.caption).foregroundStyle(Ink.muted)
                 Spacer(minLength: 0)
-                Button("Open Storage") { NSWorkspace.shared.open(CleanerPage.storage) }.panelButton().controlSize(.small)
+                Button("Open Storage") { CleanerPage.storage.map { _ = NSWorkspace.shared.open($0) } }.panelButton().controlSize(.small)
             }
         }
         .font(.callout)

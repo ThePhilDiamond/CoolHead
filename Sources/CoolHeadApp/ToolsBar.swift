@@ -311,8 +311,9 @@ struct ToolButton: View {
                 }
                 if labels { Text(name).font(.caption2) }
             }
-            // faded while closed; open, it is drawn as any open tool, so its page's heading matches
-            .opacity(dimmed && !on ? 0.55 : 1)
+            // faded while closed, though still 4.5:1 or more, since it opens a page (about 0.57 of the text color: some 5:1
+            // on the light panel and 6:1 on the dark); open, it is drawn as any open tool
+            .opacity(dimmed && !on ? 0.7 : 1)
             .frame(minWidth: labels ? 44 : 30)
             // room each side of the name, so an open tool's highlight doesn't sit tight on it; the names keep their size,
             // rather than shrinking to make the room
@@ -326,7 +327,9 @@ struct ToolButton: View {
         .foregroundStyle(on ? Ink.onFill : hovering ? Ink.text : Ink.muted)
         .onHover { hovering = $0 }
         .help(tip)
-        .accessibilityLabel(tip)
+        // a tool this build doesn't include keeps its name, with that said as its value
+        .accessibilityLabel(dimmed ? name : tip)
+        .accessibilityValue(dimmed ? "Part of Pro" : "")
     }
 }
 
