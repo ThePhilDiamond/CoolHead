@@ -411,7 +411,7 @@ extension Evidence {
 extension Evidence {
     /// A made-up program for another edition's checks, which cannot reach the memberwise init: one of yours, started by
     /// something that has gone (its only ancestor is launchd), with what the stranded-program rule reads and the rest empty.
-    @_spi(CoolHeadEditions) public static func made(pid: pid_t, name: String, path: String?, args: [String], cwd: String?, start: Date?,
+    @_spi(CoolHeadEditions) public static func forChecks(pid: pid_t, name: String, path: String?, args: [String], cwd: String?, start: Date?,
                                                     coresNow: Double = 0, coresAverage: Double = 0, memoryBytes: UInt64 = 1_000_000,
                                                     writing: [String] = [], lastOutput: Date? = nil, network: Bool? = false) -> Evidence {
         var e = Evidence(pid: pid, name: name, path: path, args: args, cwd: cwd, start: start, mine: true, coresNow: coresNow,

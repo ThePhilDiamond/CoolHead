@@ -105,10 +105,10 @@ extension Fixture {
         var lowQuiet = Stranded.Limits(); lowQuiet.quietAge = 0
         add("list-limit-lowers", quiet(base(age: 60, avg: 0, cores: 0, memory: 1_000_000), lowQuiet), "a test can lower the day")
 
-        // the made-up program other editions build (Evidence.made) is read by the rule as this file's own is
-        let made = Evidence.made(pid: 99999, name: "Python", path: "/opt/homebrew/Cellar/python@3.13/3.13.18/bin/python3.13", args: ["python3", "gen32.py"],
+        // the made-up program other editions build (Evidence.forChecks) is read by the rule as this file's own is
+        let made = Evidence.forChecks(pid: 99999, name: "Python", path: "/opt/homebrew/Cellar/python@3.13/3.13.18/bin/python3.13", args: ["python3", "gen32.py"],
                                  cwd: scratch, start: now.addingTimeInterval(-3.8 * 86400), coresNow: 0.85, coresAverage: 0.85, memoryBytes: 200_000_000)
-        let madeQuiet = Evidence.made(pid: 99999, name: "sh", path: "/bin/sh", args: ["sh", "x.sh"], cwd: scratch, start: now.addingTimeInterval(-3 * 86400))
+        let madeQuiet = Evidence.forChecks(pid: 99999, name: "sh", path: "/bin/sh", args: ["sh", "x.sh"], cwd: scratch, start: now.addingTimeInterval(-3 * 86400))
         add("made-reads-as-base", Stranded.listed(made, now: now) == Stranded.listed(base(), now: now) && Stranded.listed(made, now: now) != nil
             && Stranded.listed(madeQuiet, now: now)?.cost == .quiet && made.ancestors.map(\.pid) == [1] && made.mine,
             "\(String(describing: Stranded.listed(made, now: now)))")
