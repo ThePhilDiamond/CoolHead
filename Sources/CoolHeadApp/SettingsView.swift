@@ -81,6 +81,8 @@ struct SettingsView: View {
                             .padding(.vertical, 2)
                             Divider()
                             SlowedScanSection(watcher: watcher)
+                            // what a unit adds here (see SettingsUnit); nothing in the free build
+                            SettingsSections(watcher: watcher)
                         }
                         if let rows = ChromeRows.view(welcome: false) {
                             Text("Chrome").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)

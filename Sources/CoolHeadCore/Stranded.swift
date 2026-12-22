@@ -58,6 +58,9 @@ public enum Stranded {
         public let inScratch: Bool
         /// How long it has run.
         public let age: TimeInterval
+        @_spi(CoolHeadEditions) public init(cost: Cost, inScratch: Bool, age: TimeInterval) {
+            self.cost = cost; self.inScratch = inScratch; self.age = age
+        }
     }
 
     /// Programs a person starts on purpose and leaves running: databases, syncs, tunnels, and notebooks.
