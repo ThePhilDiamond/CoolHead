@@ -301,8 +301,8 @@ enum Look {
 }
 
 extension NSWindow.Level {
-    /// Just above Cool Head's panel (`.popUpMenu`), for a window opened from it: About, or the folder chooser.
-    static let abovePanel = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 1)
+    /// Just above Cool Head's panel (`.popUpMenu`), for a window opened from it: About, the folder chooser, or another edition's window, such as the Cleaner's.
+    @_spi(CoolHeadEditions) public static let abovePanel = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 1)
 }
 
 enum LoginItem {
