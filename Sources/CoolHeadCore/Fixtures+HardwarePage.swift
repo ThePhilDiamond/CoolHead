@@ -28,6 +28,17 @@ extension Fixture {
                                                .init(id: "ports", symbol: "", name: "", value: "", level: 2)])
             review.append(("this-mac-dash-opens", healthy == nil && low == "storage" && mixed == "ports",
                            "healthy \(healthy ?? "none"), low space \(low ?? "none"), look and problem \(mixed ?? "none")"))
+            // presses: the self-opened tile closes and stays closed; another opens and closes; a tile that has gone is not shown
+            let two = [ThisMacDash.Tile(id: "storage", symbol: "", name: "", value: "", level: 1),
+                       ThisMacDash.Tile(id: "ports", symbol: "", name: "", value: "", level: 0)]
+            var c = ThisMacDash.Choice(), seen = [c.shown(two)]
+            for id in ["storage", "ports", "storage", "storage"] { c.press(id, two); seen.append(c.shown(two)) }
+            review.append(("this-mac-dash-press", seen == ["storage", nil, "ports", "storage", nil], seen.map { $0 ?? "none" }.joined(separator: ", ")))
+            var g = ThisMacDash.Choice(); g.press("ports", two)
+            let gone = g.shown([two[0]]), back = g.shown(two)
+            var shut = ThisMacDash.Choice(); shut.press("storage", two); shut.press("ports", two)
+            review.append(("this-mac-dash-gone", gone == "storage" && back == "ports" && shut.shown([two[0]]) == nil,
+                           "gone \(gone ?? "none"), back \(back ?? "none"), after a close \(shut.shown([two[0]]) ?? "none")"))
         }
         func report(_ change: (inout HardwareReport) -> Void) -> HardwareReport {
             var r = HardwarePage.sample(now: now); change(&r); return r

@@ -399,4 +399,24 @@ public enum ThisMacDash {
     public static func openFirst(_ tiles: [Tile]) -> String? {
         (tiles.first { $0.level >= 2 } ?? tiles.first { $0.level == 1 })?.id
     }
+
+    /// What has been pressed while the page is open; a new one each time the page opens.
+    public struct Choice: Equatable {
+        /// The tile pressed open.
+        public private(set) var opened: String?
+        /// A tile was closed, so nothing opens by itself again until the page is opened again.
+        public private(set) var closed = false
+        public init() {}
+        /// The tile whose details show: the one pressed, else, until one has been closed, the one that opens by itself.
+        /// A pressed tile that has gone (the temperatures stop being read) counts as not pressed, so there is never an
+        /// empty box under the tiles.
+        public func shown(_ tiles: [Tile]) -> String? {
+            if let opened, tiles.contains(where: { $0.id == opened }) { return opened }
+            return closed ? nil : openFirst(tiles)
+        }
+        /// A press on a tile: opens it, or closes it if it is the open one.
+        public mutating func press(_ id: String, _ tiles: [Tile]) {
+            if shown(tiles) == id { opened = nil; closed = true } else { opened = id }
+        }
+    }
 }

@@ -31,10 +31,9 @@ struct HardwareView: View {
     private let serial: String? = PanelView.sampleSnapshot ? "SAMPLE12345" : ThisMac.serial()
     private let space: ThisMac.Space? = StorageMeter.read()
     @State private var copiedSerial = false
-    /// The tile pressed open, while the page is open; nil for the one that opens by itself (see `closedFirst`).
-    @State private var opened: String?
-    /// The tile that opened by itself was closed, so nothing opens by itself again until the page is opened again.
-    @State private var closedFirst = false
+    /// Which tile was pressed open or closed, while the page is open (ThisMacDash.Choice). A screenshot can start with one
+    /// open (COOLHEAD_SNAPSHOT_DASH: a tile's id).
+    @State private var choice = ThisMacDash.Choice()
 
     /// The week's spells of tight memory; made-up ones for screenshots (COOLHEAD_SNAPSHOT_PRESSURE).
     var pressureWeek: PressureHistory.Week {
@@ -123,13 +122,11 @@ struct HardwareView: View {
     @ViewBuilder var dashboard: some View {
         let parts = parts, week = pressureWeek
         let tiles = ThisMacDash.tiles(space: space, parts: parts, week: week)
-        let shown = opened ?? (closedFirst ? nil : ThisMacDash.openFirst(tiles))
+        let shown = picked(tiles).shown(tiles)
         VStack(alignment: .leading, spacing: 8) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 ForEach(tiles, id: \.id) { t in
-                    DashTile(t: t, open: shown == t.id) {
-                        if shown == t.id { opened = nil; closedFirst = true } else { opened = t.id }
-                    }
+                    DashTile(t: t, open: shown == t.id) { choice.press(t.id, tiles) }
                 }
             }
             if let id = shown {
@@ -139,6 +136,13 @@ struct HardwareView: View {
                     .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
             }
         }
+    }
+
+    /// `choice`, or in a screenshot that asks for a tile (COOLHEAD_SNAPSHOT_DASH), the choice after a press on it.
+    func picked(_ tiles: [ThisMacDash.Tile]) -> ThisMacDash.Choice {
+        var c = choice
+        if PanelView.sampleSnapshot, let id = Snapshot.env["COOLHEAD_SNAPSHOT_DASH"] { c.press(id, tiles) }
+        return c
     }
 
     /// The open tile's details: its name and value as a heading, then what the page showed for it before the tiles.

@@ -1,7 +1,8 @@
 @_spi(CoolHeadEditions) import CoolHeadCore
 import SwiftUI
 
-/// A unit (see EditionUnit) that also adds a section to the This Mac page, after Memory this week. It is here rather than
+/// A unit (see EditionUnit) that also adds a section to the This Mac page, under its tiles and their open details. A check of
+/// what else may be slowing the Mac goes here, rather than among the tiles, which are one small value each. It is here rather than
 /// in EditionUnit because a section is a view, and CoolHeadCore has none.
 @_spi(CoolHeadEditions) public protocol ThisMacUnit: EditionUnit {
     /// The section, with its own divider under it, so one with nothing to show leaves no gap. `sample`: the page is being
