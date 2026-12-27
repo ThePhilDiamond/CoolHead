@@ -1,0 +1,1 @@
+- This Mac is shorter: storage, the temperatures, the drive, crash restarts, the ports, and memory this week are each a small tile. Press a tile for its details; one with a warning opens by itself.

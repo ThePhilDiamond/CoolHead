@@ -141,7 +141,7 @@ struct HardwareView: View {
     /// `choice`, or in a screenshot that asks for a tile (COOLHEAD_SNAPSHOT_DASH), the choice after a press on it.
     func picked(_ tiles: [ThisMacDash.Tile]) -> ThisMacDash.Choice {
         var c = choice
-        if PanelView.sampleSnapshot, let id = Snapshot.env["COOLHEAD_SNAPSHOT_DASH"] { c.press(id, tiles) }
+        if PanelView.sampleSnapshot, let id = Snapshot.env["COOLHEAD_SNAPSHOT_DASH"], c.shown(tiles) != id { c.press(id, tiles) }
         return c
     }
 
@@ -248,7 +248,8 @@ struct DashTile: View {
         .onHover { hovering = $0 }
         // one element for VoiceOver: what it is, its value and level, and that it's open
         .accessibilityLabel(t.name)
-        .accessibilityValue(t.value + NetworkView.levelWords(t.level))
+        // no word at level 0: "Not read, good" or "Tight 4 times, good" would say more than the page does
+        .accessibilityValue(t.value + ["", ", worth a look", ", needs a look"][min(max(t.level, 0), 2)])
         .accessibilityHint(open ? "Hides the details" : "Shows the details")
         .accessibilityAddTraits(open ? [.isButton, .isSelected] : .isButton)
     }
