@@ -26,6 +26,10 @@ extension Fixture {
     }
 
     static func ruleTidyChecks(_ now: Date) -> [(String, Bool, String)] {
+        // the stand-in unit's stops and limiter (Fixture.LimitUnit), which keeps its groups and stops nothing
+        let units = Units.all
+        Units.start([LimitUnit()])
+        defer { Units.start(units) }
         var review: [(String, Bool, String)] = []
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "America/New_York")!
@@ -94,8 +98,8 @@ extension Fixture {
         var calm = LiveCard(id: "a", pid: 1, card: Card(state: .working, headline: "", explanation: "", fixes: []), details: [])
         calm.trustKey = "app:calm"; calm.trusted = true
         var flagged = calm; flagged.trustKey = "app:flagged"; flagged.trusted = false
-        func group(_ share: Double, held: Bool) -> CPULimiter.Group {
-            var g = CPULimiter.Group(pids: [1], trust: nil, root: 1, level: .barely); g.share = share; g.held = held; return g
+        func group(_ share: Double, held: Bool) -> CPULimitGroup {
+            CPULimitGroup(pids: [1], trust: nil, root: 1, level: .barely, share: share, held: held)
         }
         let a = Watcher.rulesActed(live: [calm, flagged], slowing: ["app:slow", "app:fast"], spedUp: ["app:fast"],
                                    running: ["app:cut", "app:free", "app:light", "app:nolimit", "app:cut"],
@@ -164,7 +168,7 @@ extension Fixture {
                         "Time for a tidy: 3 of your rules have not been needed in 30 days.", "Tidy 1 rule", "Tidy 3 rules",
                         "Always cooler · not needed since \(sinceDay)", "You can add it back from Trusted.",
                         "You can add an app back from Trusted, and a job or script from its card the next time it shows.",
-                        "Always cooler held Dropbox to a fifth of a core on all 18 days it ran since \(fromDay). If it seems slow or falls behind, this limit is why.",
+                        "Always cooler held Dropbox to test barely's amount on all 18 days it ran since \(fromDay). If it seems slow or falls behind, this limit is why.",
                         "Removed Slack, Spotify, and export.py."]
         let wrong = zip(words, expected).filter { $0 != $1 }.map(\.0)
         let sceneOK = scene.unused.map(\.name) == ["export.py", "Spotify", "Slack"] && scene.limits.map(\.rule.name) == ["Dropbox"] && scene.all.count == 5

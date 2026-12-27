@@ -2,7 +2,7 @@ import Foundation
 
 /// What Cool Head holds for now but keeps no rule for, carried across its own restart: an update it installs, which
 /// quits and opens it again. Each lasts only until what it holds quits, and Cool Head lifts every limit when it quits
-/// (CPULimiter.removeAll), so it is saved then and put back at the next launch, only on the same process. A plain Quit
+/// (CPULimiting.removeAll), so it is saved then and put back at the next launch, only on the same process. A plain Quit
 /// carries nothing (Watcher.beforeQuit):
 ///
 /// - Run it cooler, and a CPU limit, set once from a card: the line at the top of the panel, with no rule.

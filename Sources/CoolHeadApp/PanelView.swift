@@ -1938,13 +1938,15 @@ enum FrozenItem: Identifiable {
         func item(_ name: String, _ rule: String?) -> Watcher.CooledItem {
             Watcher.CooledItem(key: "sample-" + name, pid: 0, start: nil, name: name, reportSubject: "a sample", since: at, before: nil, after: nil, rule: rule)
         }
-        // with "cpu-cap" too: the exporter at Easy pace this once, Huddle's rule at Slow and steady, and Site at full speed
+        // with "cpu-cap" too: where a unit adds CPU limits, the exporter at the fastest this once and Huddle's rule at the
+        // next one down (Easy pace and Slow and steady in Pro); and Site at full speed
         let cap = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SAMPLES"]?.split(separator: "|").contains("cpu-cap") ?? false
         var exporter = item("Exporter", nil), huddle = item("Huddle", "app:com.example.huddle")
         var site = item("Site", "script:/Users/you/Sites/site/server.js")
         exporter.trustKey = "script:/Users/you/export.py"
         // with "cpu-cap", the Site rule is at full speed for now, an exception until it quits
-        if cap { exporter.capLevel = .easy; huddle.capLevel = .slow; site.fullSpeed = true }
+        let limits = CPUCap.limits.map(\.level)
+        if cap { exporter.capLevel = limits.last; huddle.capLevel = limits.dropLast().last; site.fullSpeed = true }
         return [.cooled(exporter), .rule(huddle, app: true, every: true), .rule(site, app: false, every: true)]
     }
 
