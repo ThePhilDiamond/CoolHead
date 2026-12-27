@@ -95,7 +95,7 @@ public enum BackgroundAgents {
     // MARK: turning off and on
 
     @discardableResult
-    static func launchctl(_ args: [String]) -> (status: Int32, output: String) {
+    @_spi(CoolHeadEditions) public static func launchctl(_ args: [String]) -> (status: Int32, output: String) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
         p.arguments = args

@@ -668,7 +668,7 @@ public enum Hardware {
     }
 
     /// Runs a macOS tool and returns what it printed, or nil if it fails or takes over 10 seconds.
-    static func run(_ path: String, _ args: [String]) -> Data? {
+    @_spi(CoolHeadEditions) public static func run(_ path: String, _ args: [String]) -> Data? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args

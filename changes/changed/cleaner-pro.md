@@ -1,0 +1,1 @@
+- The Cleaner is now part of Pro. Without Pro, its button along the bottom of the panel is faded with a lock and opens a short page saying what the Cleaner does, with a button to Apple's Storage settings; and when the startup disk is low on space, This Mac's Storage line offers Apple's Storage settings in place of Clean up.

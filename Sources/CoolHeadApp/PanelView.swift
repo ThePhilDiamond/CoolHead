@@ -110,7 +110,8 @@ struct PanelView: View {
                     } else if tools.hardware {
                         HardwareView(close: { tools.hardware = false })
                     } else if tools.cleaner {
-                        CleanerView(close: { tools.cleaner = false })
+                        // the page a unit gives (see CleanerUnit); in the free build, what the Cleaner is
+                        if let unit = CleanerPage.unit { unit.cleanerPage(close: { tools.cleaner = false }) } else { CleanerProNote(close: { tools.cleaner = false }) }
                     } else if watcher.showReport {
                         ProblemView(watcher: watcher)
                     } else if !watcher.firstLook && shownCards.isEmpty && !watcher.syncPauses.contains(where: { $0.until <= Date() }) {
@@ -3317,7 +3318,7 @@ extension View {
 }
 
 /// A small label on an option, top right or under its name, with a symbol, in its color.
-struct OptionTag: View {
+@_spi(CoolHeadEditions) public struct OptionTag: View {
     let words: String
     let symbol: String
     let color: Color
@@ -3326,8 +3327,11 @@ struct OptionTag: View {
     var onAccent = false
     /// A tag that carries its own background (Caution): its words in `color` on it, the same on any tile.
     var solid: Color? = nil
+    @_spi(CoolHeadEditions) public init(words: String, symbol: String, color: Color, help: String? = nil, onAccent: Bool = false, solid: Color? = nil) {
+        self.words = words; self.symbol = symbol; self.color = color; self.help = help; self.onAccent = onAccent; self.solid = solid
+    }
     static let font = NSFont.systemFont(ofSize: 8.5, weight: .bold)
-    var body: some View {
+    @_spi(CoolHeadEditions) public var body: some View {
         HStack(spacing: 3) {
             Image(systemName: symbol)
             Text(words).tracking(0.5)
@@ -3408,7 +3412,7 @@ enum BarFrost {
     /// which read as switched off. Text stays in the text color: blue text on it falls under 4.5:1.
     /// The Caution tag: white words on one red, the same in light and dark, 5.6:1. Red words on a gray or pink tag
     /// measured 2.0:1 to 2.4:1.
-    static let cautionFill = Color(nsColor: rgb(0xC62828))
+    @_spi(CoolHeadEditions) public static let cautionFill = Color(nsColor: rgb(0xC62828))
     /// Red words on the panel, for an error said in text: light #C62828 and dark #FF8A80, 4.5:1 or more on the card
     /// and on a tile in each, where the system red measured 3.4:1 and 3.7:1. Icons can keep the system red (3:1 is
     /// enough for a shape).
@@ -3426,7 +3430,7 @@ enum BarFrost {
     /// Green words and symbols on the panel, for the fine level (NetworkView.ink): light #1A6E2E, 5.3:1 or more even on
     /// a tile's gray, where macOS's green measured 2.2:1 on white; dark, macOS's own #30D158, 5.5:1 or more on the card.
     /// The fair level has no text color: it's shown dark on a yellow badge (LevelInk).
-    static let goodText = dynamic(0x1A6E2E, 0x30D158)
+    @_spi(CoolHeadEditions) public static let goodText = dynamic(0x1A6E2E, 0x30D158)
     static let tint = dynamic(0xD1E1F6, 0x1A3759)
     static let tintHover = dynamic(0xC2D7F3, 0x20416A)
     static let tintPressed = dynamic(0xB0CBEF, 0x274C7A)
@@ -3453,10 +3457,10 @@ enum BarFrost {
     /// Supporting text: still well above 7:1 contrast on the card in light and dark.
     @_spi(CoolHeadEditions) public static let muted = Color.primary.opacity(0.82)
     /// A card: a slightly raised surface with a visible edge.
-    static let card = Color(nsColor: NSColor(name: nil) { a in
+    @_spi(CoolHeadEditions) public static let card = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.19, alpha: 1) : NSColor(white: 0.965, alpha: 1)
     })
-    static let edge = Color(nsColor: NSColor(name: nil) { a in
+    @_spi(CoolHeadEditions) public static let edge = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.14) : NSColor(white: 0, alpha: 0.08)
     })
 }

@@ -28,7 +28,7 @@ struct HardwareView: View {
     /// Made up in a screenshot, never this Mac's own.
     private let model: String? = PanelView.sampleSnapshot ? (MacOutline.laptop ? "MacBook Air (M2, 2022)" : "Mac mini (M2, 2023)") : ThisMac.modelName()
     private let serial: String? = PanelView.sampleSnapshot ? "SAMPLE12345" : ThisMac.serial()
-    private let space: ThisMac.Space? = StorageMeter.read()
+    private let space: ThisMac.Space? = StorageSpace.read()
     @State private var copiedSerial = false
 
     /// The week's spells of tight memory; made-up ones for screenshots (COOLHEAD_SNAPSHOT_PRESSURE).
@@ -124,9 +124,10 @@ struct HardwareView: View {
     /// One part: its icon in its level's color, its name, how it is, then its figures and details, with room between
     /// them so it doesn't look cramped; whether the drive is backed up is its own row, the words at the left and the
     /// button to act at the right, as elsewhere on the page.
-    /// How full the startup disk is, under the verdict: the free and total space in one row (the bar is at the top of the
-    /// Cleaner, which is where space is cleared). When little is free, the line that says so stays, with Clean up, which opens
-    /// the Cleaner: it is the one way from this page to the tool that can do something about it.
+    /// How full the startup disk is, under the verdict: the free and total space in one row (with Pro, the bar is at the top
+    /// of the Cleaner, which is where space is cleared). When little is free, the line that says so stays, with Clean up, which opens
+    /// the Cleaner: it is the one way from this page to the tool that can do something about it. Without the Cleaner (the free
+    /// build, see CleanerUnit) the button opens macOS's Storage settings instead.
     @ViewBuilder var storage: some View {
         if let space {
             VStack(alignment: .leading, spacing: 8) {
@@ -140,9 +141,16 @@ struct HardwareView: View {
                     HStack(spacing: 8) {
                         Text("Under \(MemoryAdvice.diskGB(MemoryAdvice.lowDiskBytes)) free can slow the Mac.").font(.caption).foregroundStyle(Ink.muted)
                         Spacer(minLength: 0)
-                        Button("Clean up") { Tools.shared.hardware = false; Tools.shared.cleaner = true }
-                            .panelButton().controlSize(.small)
-                            .help("Opens the Cleaner, which finds leftovers that are safe to delete.")
+                        if CleanerPage.unit != nil {
+                            Button("Clean up") { Tools.shared.hardware = false; Tools.shared.cleaner = true }
+                                .panelButton().controlSize(.small)
+                                .help("Opens the Cleaner, which finds leftovers that are safe to delete.")
+                        } else {
+                            // the free build: macOS's own Storage settings (the Cleaner is part of Pro, see CleanerUnit)
+                            Button("Open Storage") { CleanerPage.storage.map { _ = NSWorkspace.shared.open($0) } }
+                                .panelButton().controlSize(.small)
+                                .help("Opens Apple's Storage settings, which sort what takes space by size.")
+                        }
                     }
                 }
             }
