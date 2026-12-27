@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Settings, in the panel like the other tools' pages, opened by the gear at the right end of the toolbar, in two tabs:
 /// General, what Cool Head does, and Look, how it looks, since appearance, the icon style, and tool names are matters of
-/// taste and are grouped apart from the other settings; About and Quit on both, so everything is in the panel and the
+/// taste and are grouped apart from the other settings; a third, Pro, holds the settings another edition adds, and shows
+/// only when there are some (SettingsSections). About and Quit on every tab, so everything is in the panel and the
 /// right-click menu is only a shortcut. One page grew taller than the panel on a laptop's screen, so it scrolled.
 struct SettingsView: View {
     @ObservedObject var tools = Tools.shared
@@ -28,7 +29,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             // the tabs on top of the page, the open one joined to it (see FolderTab), and the ✕ at the right
             HStack(alignment: .center, spacing: 2) {
-                ForEach(SettingsTab.allCases, id: \.self) { t in
+                ForEach(SettingsTab.shown(editionSettings: SettingsSections.any), id: \.self) { t in
                     FolderTab(tab: t, open: open == t) { tools.settingsPage.tab = t }
                 }
                 Spacer()
@@ -81,8 +82,6 @@ struct SettingsView: View {
                             .padding(.vertical, 2)
                             Divider()
                             SlowedScanSection(watcher: watcher)
-                            // what a unit adds here (see SettingsUnit); nothing in the free build
-                            SettingsSections(watcher: watcher)
                         }
                         if let rows = ChromeRows.view(welcome: false) {
                             Text("Chrome").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
@@ -126,6 +125,13 @@ struct SettingsView: View {
                         }
                     }
                     .tabPane(shown: open == .look)
+                    // what the units add (see SettingsUnit), in their own tab; none in the free build, which has no Pro tab
+                    if SettingsSections.any {
+                        VStack(alignment: .leading, spacing: 12) {
+                            group { SettingsSections(watcher: watcher) }
+                        }
+                        .tabPane(shown: open == .pro)
+                    }
                 }
                 HStack {
                     Button("About Cool Head") { About.show() }.buttonStyle(.link).font(.callout)
@@ -147,7 +153,7 @@ struct SettingsView: View {
 
     /// Screenshots show General (COOLHEAD_SNAPSHOT_SETTINGS=1 or anything else) or Look (=look), whatever tab is clicked.
     /// The open tab otherwise is Tools.shared.settingsPage.tab, back to General each time Settings opens.
-    static let snapshotTab: SettingsTab? = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SETTINGS"].map { $0 == "look" ? .look : .general }
+    static let snapshotTab: SettingsTab? = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SETTINGS"].map { SettingsTab(rawValue: $0) ?? .general }
 
     /// The page's shape: rounded like every page, but square at the top left under an open first tab.
     static func page(_ open: SettingsTab) -> UnevenRoundedRectangle {
@@ -348,7 +354,9 @@ struct FolderTab: View {
     var body: some View {
         Button(action: choose) {
             HStack(spacing: 6) {
+                // Pro's star is gold whether or not the tab is open, so it stands apart from the settings that come free
                 Image(systemName: tab.symbol).font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(tab == .pro ? AnyShapeStyle(Ink.gold) : AnyShapeStyle(.foreground))
                 // the name's room is the bold one's either way, so the tabs beside it don't move on switching
                 ZStack {
                     Text(tab.name).font(.callout.weight(.semibold)).hidden()

@@ -3416,6 +3416,8 @@ enum BarFrost {
     /// 5.6:1 on a tile's gray, and 4.6:1 on the ice of Managed by Cool Head (the earlier #A15C00 was 4.3:1 on a tile and
     /// 3.5:1 on the ice, review of 1 December 2026).
     @_spi(CoolHeadEditions) public static let warnText = dynamic(0x8A4B00, 0xFFB04D)
+    /// Gold, for the star on Settings' Pro tab: deep enough to read on the light page, bright on the dark one.
+    static let gold = dynamic(0xC9920E, 0xF5C542)
     /// Warning words on the frost of Managed by Cool Head, with Whimsy on: light #7A4200, deeper than `warnText`, which is
     /// 4.6:1 on the ice; this is 5.5:1 on the ice, and the frost's white only raises it. Dark #FFB04D is 4.8:1 on the ice,
     /// and the frost's white lowers it, so where the texture reaches a warning (a due line's icon, a failed action's message)
