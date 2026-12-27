@@ -31,9 +31,11 @@ struct HardwareView: View {
     private let space: ThisMac.Space? = StorageSpace.read()
     @State private var copiedSerial = false
 
-    /// The week's spells of tight memory; made-up ones for screenshots (COOLHEAD_SNAPSHOT_PRESSURE).
+    /// The week's spells of tight memory; in a screenshot made-up ones (COOLHEAD_SNAPSHOT_PRESSURE) or none, never this
+    /// Mac's own.
     var pressureWeek: PressureHistory.Week {
-        let list = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_PRESSURE"] != nil ? PressureHistory.sample() : PressureHistory.load()
+        let list = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_PRESSURE"] != nil ? PressureHistory.sample()
+            : PanelView.sampleSnapshot ? [] : PressureHistory.load()
         return PressureHistory.week(list, now: Date())
     }
 
