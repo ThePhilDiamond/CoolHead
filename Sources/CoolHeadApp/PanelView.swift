@@ -110,7 +110,8 @@ struct PanelView: View {
                     } else if tools.hardware {
                         HardwareView(close: { tools.hardware = false })
                     } else if tools.cleaner {
-                        CleanerView(close: { tools.cleaner = false })
+                        // the page a unit gives (see CleanerUnit); in the free build, what the Cleaner is
+                        if let unit = CleanerPage.unit { unit.cleanerPage(close: { tools.cleaner = false }) } else { CleanerProNote(close: { tools.cleaner = false }) }
                     } else if watcher.showReport {
                         ProblemView(watcher: watcher)
                     } else if !watcher.firstLook && shownCards.isEmpty && !watcher.syncPauses.contains(where: { $0.until <= Date() }) {
@@ -1938,13 +1939,15 @@ enum FrozenItem: Identifiable {
         func item(_ name: String, _ rule: String?) -> Watcher.CooledItem {
             Watcher.CooledItem(key: "sample-" + name, pid: 0, start: nil, name: name, reportSubject: "a sample", since: at, before: nil, after: nil, rule: rule)
         }
-        // with "cpu-cap" too: the exporter at Easy pace this once, Huddle's rule at Slow and steady, and Site at full speed
+        // with "cpu-cap" too: where a unit adds CPU limits, the exporter at the fastest this once and Huddle's rule at the
+        // next one down (Easy pace and Slow and steady in Pro); and Site at full speed
         let cap = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SAMPLES"]?.split(separator: "|").contains("cpu-cap") ?? false
         var exporter = item("Exporter", nil), huddle = item("Huddle", "app:com.example.huddle")
         var site = item("Site", "script:/Users/you/Sites/site/server.js")
         exporter.trustKey = "script:/Users/you/export.py"
         // with "cpu-cap", the Site rule is at full speed for now, an exception until it quits
-        if cap { exporter.capLevel = .easy; huddle.capLevel = .slow; site.fullSpeed = true }
+        let limits = CPUCap.limits.map(\.level)
+        if cap { exporter.capLevel = limits.last; huddle.capLevel = limits.dropLast().last; site.fullSpeed = true }
         return [.cooled(exporter), .rule(huddle, app: true, every: true), .rule(site, app: false, every: true)]
     }
 
@@ -3315,7 +3318,7 @@ extension View {
 }
 
 /// A small label on an option, top right or under its name, with a symbol, in its color.
-struct OptionTag: View {
+@_spi(CoolHeadEditions) public struct OptionTag: View {
     let words: String
     let symbol: String
     let color: Color
@@ -3324,8 +3327,11 @@ struct OptionTag: View {
     var onAccent = false
     /// A tag that carries its own background (Caution): its words in `color` on it, the same on any tile.
     var solid: Color? = nil
+    @_spi(CoolHeadEditions) public init(words: String, symbol: String, color: Color, help: String? = nil, onAccent: Bool = false, solid: Color? = nil) {
+        self.words = words; self.symbol = symbol; self.color = color; self.help = help; self.onAccent = onAccent; self.solid = solid
+    }
     static let font = NSFont.systemFont(ofSize: 8.5, weight: .bold)
-    var body: some View {
+    @_spi(CoolHeadEditions) public var body: some View {
         HStack(spacing: 3) {
             Image(systemName: symbol)
             Text(words).tracking(0.5)
@@ -3406,7 +3412,7 @@ enum BarFrost {
     /// which read as switched off. Text stays in the text color: blue text on it falls under 4.5:1.
     /// The Caution tag: white words on one red, the same in light and dark, 5.6:1. Red words on a gray or pink tag
     /// measured 2.0:1 to 2.4:1.
-    static let cautionFill = Color(nsColor: rgb(0xC62828))
+    @_spi(CoolHeadEditions) public static let cautionFill = Color(nsColor: rgb(0xC62828))
     /// Red words on the panel, for an error said in text: light #C62828 and dark #FF8A80, 4.5:1 or more on the card
     /// and on a tile in each, where the system red measured 3.4:1 and 3.7:1. Icons can keep the system red (3:1 is
     /// enough for a shape).
@@ -3415,7 +3421,7 @@ enum BarFrost {
     /// light #8A4B00 and dark #FFB04D, where the system orange is about 2:1 in light. Light measures 6.3:1 on the card,
     /// 5.6:1 on a tile's gray, and 4.6:1 on the ice of Managed by Cool Head (the earlier #A15C00 was 4.3:1 on a tile and
     /// 3.5:1 on the ice, review of 1 December 2026).
-    static let warnText = dynamic(0x8A4B00, 0xFFB04D)
+    @_spi(CoolHeadEditions) public static let warnText = dynamic(0x8A4B00, 0xFFB04D)
     /// Warning words on the frost of Managed by Cool Head, with Whimsy on: light #7A4200, deeper than `warnText`, which is
     /// 4.6:1 on the ice; this is 5.5:1 on the ice, and the frost's white only raises it. Dark #FFB04D is 4.8:1 on the ice,
     /// and the frost's white lowers it, so where the texture reaches a warning (a due line's icon, a failed action's message)
@@ -3424,7 +3430,7 @@ enum BarFrost {
     /// Green words and symbols on the panel, for the fine level (NetworkView.ink): light #1A6E2E, 5.3:1 or more even on
     /// a tile's gray, where macOS's green measured 2.2:1 on white; dark, macOS's own #30D158, 5.5:1 or more on the card.
     /// The fair level has no text color: it's shown dark on a yellow badge (LevelInk).
-    static let goodText = dynamic(0x1A6E2E, 0x30D158)
+    @_spi(CoolHeadEditions) public static let goodText = dynamic(0x1A6E2E, 0x30D158)
     static let tint = dynamic(0xD1E1F6, 0x1A3759)
     static let tintHover = dynamic(0xC2D7F3, 0x20416A)
     static let tintPressed = dynamic(0xB0CBEF, 0x274C7A)
@@ -3451,10 +3457,10 @@ enum BarFrost {
     /// Supporting text: still well above 7:1 contrast on the card in light and dark.
     @_spi(CoolHeadEditions) public static let muted = Color.primary.opacity(0.82)
     /// A card: a slightly raised surface with a visible edge.
-    static let card = Color(nsColor: NSColor(name: nil) { a in
+    @_spi(CoolHeadEditions) public static let card = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.19, alpha: 1) : NSColor(white: 0.965, alpha: 1)
     })
-    static let edge = Color(nsColor: NSColor(name: nil) { a in
+    @_spi(CoolHeadEditions) public static let edge = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.14) : NSColor(white: 0, alpha: 0.08)
     })
 }

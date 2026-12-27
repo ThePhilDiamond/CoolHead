@@ -7,26 +7,30 @@ import Foundation
 public enum HardwarePage {
     /// The answer in a few words, and what it means in one short sentence. The worst finding leads; its details are
     /// under its part.
-    public struct Verdict: Equatable { public let level: Int; public let title: String; public let meaning: String }
+    public struct Verdict: Equatable {
+        public let level: Int; public let title: String; public let meaning: String
+        /// The part it is about; none when nothing is wrong.
+        public var about: Part.Kind? = nil
+    }
     public static func verdict(_ r: HardwareReport, now: Date = Date()) -> Verdict {
         let crashes = r.crashes.countThisWeek(now: now)
         if let d = r.drive, d.fault {
-            return Verdict(level: 2, title: "Drive needs a look", meaning: "The internal drive reports a problem. Back up now, then run Apple Diagnostics.")
+            return Verdict(level: 2, title: "Drive needs a look", meaning: "The internal drive reports a problem. Back up now, then run Apple Diagnostics.", about: .drive)
         }
         if crashes >= 2 {
-            return Verdict(level: 2, title: "Crash restarts", meaning: "The Mac restarted after a crash \(Hardware.times(crashes)) this week. What to try is below.")
+            return Verdict(level: 2, title: "Crash restarts", meaning: "The Mac restarted after a crash \(Hardware.times(crashes)) this week. What to try is below.", about: .crashes)
         }
         if let d = r.drive, d.mediaErrors > 0 {
-            return Verdict(level: 1, title: "Drive errors", meaning: "The drive could not correct some reads. Keep your backups current.")
+            return Verdict(level: 1, title: "Drive errors", meaning: "The drive could not correct some reads. Keep your backups current.", about: .drive)
         }
         if crashes == 1 {
-            return Verdict(level: 1, title: "One crash restart", meaning: "Nothing to worry about yet. What happened is below.")
+            return Verdict(level: 1, title: "One crash restart", meaning: "Nothing to worry about yet. What happened is below.", about: .crashes)
         }
         if r.ports.contains(where: { $0.overCurrent > 0 }) {
-            return Verdict(level: 1, title: "A port was overloaded", meaning: "A device asked a port for more power than it can give.")
+            return Verdict(level: 1, title: "A port was overloaded", meaning: "A device asked a port for more power than it can give.", about: .ports)
         }
         if let d = r.drive, d.percentUsed >= 80 {
-            return Verdict(level: 1, title: "Drive well worn", meaning: "It still works; keep your backups current.")
+            return Verdict(level: 1, title: "Drive well worn", meaning: "It still works; keep your backups current.", about: .drive)
         }
         // names what was checked, since "Hardware looks healthy" wouldn't say which hardware
         return r.drive != nil
@@ -394,29 +398,38 @@ public enum ThisMacDash {
         return Tile(id: "memory", symbol: "gauge.with.dots.needle.33percent", name: "Memory this week", value: value, level: w.count > 0 ? 1 : 0)
     }
 
-    /// The tile open when the page opens: the first with a problem, else the first worth a look, else none, so anything
-    /// wrong is shown without a press and a healthy Mac shows only the tiles.
-    public static func openFirst(_ tiles: [Tile]) -> String? {
-        (tiles.first { $0.level >= 2 } ?? tiles.first { $0.level == 1 })?.id
+    /// The tile to open when the page opens: of those with the most serious level above fine, the one the page's verdict is
+    /// about (`about`), since its words say what is below, else the first. None on a healthy Mac.
+    public static func openFirst(_ tiles: [Tile], about: String? = nil) -> String? {
+        guard let worst = tiles.map(\.level).max(), worst > 0 else { return nil }
+        let at = tiles.filter { $0.level == worst }
+        return (at.first { $0.id == about } ?? at.first)?.id
     }
 
-    /// What has been pressed while the page is open; a new one each time the page opens.
+    /// What is open while the page is open; a new one each time the page opens. `first` below is `openFirst` for the tiles
+    /// now, or nil while the hardware report is still being read.
     public struct Choice: Equatable {
         /// The tile pressed open.
         public private(set) var opened: String?
         /// A tile was closed, so nothing opens by itself again until the page is opened again.
         public private(set) var closed = false
+        /// What opened by itself, once the report was read (`settle`): it then stays, so the details never change under
+        /// the reader as readings do. Outer nil: not settled yet.
+        private var settled: String??
         public init() {}
-        /// The tile whose details show: the one pressed, else, until one has been closed, the one that opens by itself.
-        /// A pressed tile that has gone (the temperatures stop being read) counts as not pressed, so there is never an
-        /// empty box under the tiles.
-        public func shown(_ tiles: [Tile]) -> String? {
-            if let opened, tiles.contains(where: { $0.id == opened }) { return opened }
-            return closed ? nil : openFirst(tiles)
+        public mutating func settle(_ first: String?) {
+            if settled == nil { settled = .some(first) }
+        }
+        /// The tile whose details show: the one pressed, else, until one has been closed, the one that opened by itself.
+        /// A tile that has gone (the temperatures stop being read) is never shown, so there is no empty box.
+        public func shown(_ tiles: [Tile], first: String?) -> String? {
+            func there(_ id: String?) -> String? { id.flatMap { id in tiles.contains { $0.id == id } ? id : nil } }
+            if let open = there(opened) { return open }
+            return closed ? nil : there(settled ?? first)
         }
         /// A press on a tile: opens it, or closes it if it is the open one.
-        public mutating func press(_ id: String, _ tiles: [Tile]) {
-            if shown(tiles) == id { opened = nil; closed = true } else { opened = id }
+        public mutating func press(_ id: String, _ tiles: [Tile], first: String?) {
+            if shown(tiles, first: first) == id { opened = nil; closed = true } else { opened = id }
         }
     }
 }

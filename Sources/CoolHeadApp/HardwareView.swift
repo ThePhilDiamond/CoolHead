@@ -29,7 +29,7 @@ struct HardwareView: View {
     /// Made up in a screenshot, never this Mac's own.
     private let model: String? = PanelView.sampleSnapshot ? (MacOutline.laptop ? "MacBook Air (M2, 2022)" : "Mac mini (M2, 2023)") : ThisMac.modelName()
     private let serial: String? = PanelView.sampleSnapshot ? "SAMPLE12345" : ThisMac.serial()
-    private let space: ThisMac.Space? = StorageMeter.read()
+    private let space: ThisMac.Space? = StorageSpace.read()
     @State private var copiedSerial = false
     /// Which tile was pressed open or closed, while the page is open (ThisMacDash.Choice). A screenshot can start with one
     /// open (COOLHEAD_SNAPSHOT_DASH: a tile's id).
@@ -122,11 +122,13 @@ struct HardwareView: View {
     @ViewBuilder var dashboard: some View {
         let parts = parts, week = pressureWeek
         let tiles = ThisMacDash.tiles(space: space, parts: parts, week: week)
-        let shown = picked(tiles).shown(tiles)
+        // nothing opens by itself until the report is read; what does then stays (Choice.settle)
+        let first = report.flatMap { ThisMacDash.openFirst(tiles, about: HardwarePage.verdict($0).about?.rawValue) }
+        let shown = picked(tiles, first: first).shown(tiles, first: first)
         VStack(alignment: .leading, spacing: 8) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 ForEach(tiles, id: \.id) { t in
-                    DashTile(t: t, open: shown == t.id) { choice.press(t.id, tiles) }
+                    DashTile(t: t, open: shown == t.id) { choice.press(t.id, tiles, first: first) }
                 }
             }
             if let id = shown {
@@ -136,12 +138,14 @@ struct HardwareView: View {
                     .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
             }
         }
+        .onAppear { if report != nil { choice.settle(first) } }
+        .onChange(of: report != nil) { read in if read { choice.settle(first) } }
     }
 
     /// `choice`, or in a screenshot that asks for a tile (COOLHEAD_SNAPSHOT_DASH), the choice after a press on it.
-    func picked(_ tiles: [ThisMacDash.Tile]) -> ThisMacDash.Choice {
+    func picked(_ tiles: [ThisMacDash.Tile], first: String?) -> ThisMacDash.Choice {
         var c = choice
-        if PanelView.sampleSnapshot, let id = Snapshot.env["COOLHEAD_SNAPSHOT_DASH"], c.shown(tiles) != id { c.press(id, tiles) }
+        if PanelView.sampleSnapshot, let id = Snapshot.env["COOLHEAD_SNAPSHOT_DASH"], c.shown(tiles, first: first) != id { c.press(id, tiles, first: first) }
         return c
     }
 
@@ -150,15 +154,22 @@ struct HardwareView: View {
         if id == "storage", let space {
             VStack(alignment: .leading, spacing: 8) {
                 heading("internaldrive", "Storage", space.text, level: space.low ? 1 : 0)
-                // When little is free, the line that says so, with Clean up, which opens the Cleaner: it is the one way from
-                // this page to the tool that can do something about it.
+                // When little is free, the line that says so, with the way from this page to something that can help: Clean up,
+                // which opens the Cleaner, or in an edition without it (see CleanerUnit) macOS's Storage settings.
                 if space.low {
                     HStack(spacing: 8) {
                         Text("Under \(MemoryAdvice.diskGB(MemoryAdvice.lowDiskBytes)) free can slow the Mac.").font(.caption).foregroundStyle(Ink.muted)
                         Spacer(minLength: 0)
-                        Button("Clean up") { Tools.shared.hardware = false; Tools.shared.cleaner = true }
-                            .panelButton().controlSize(.small)
-                            .help("Opens the Cleaner, which finds leftovers that are safe to delete.")
+                        if CleanerPage.unit != nil {
+                            Button("Clean up") { Tools.shared.hardware = false; Tools.shared.cleaner = true }
+                                .panelButton().controlSize(.small)
+                                .help("Opens the Cleaner, which finds leftovers that are safe to delete.")
+                        } else {
+                            // the free build: macOS's own Storage settings (the Cleaner is part of Pro, see CleanerUnit)
+                            Button("Open Storage") { CleanerPage.storage.map { _ = NSWorkspace.shared.open($0) } }
+                                .panelButton().controlSize(.small)
+                                .help("Opens Apple's Storage settings, which sort what takes space by size.")
+                        }
                     }
                 } else {
                     Text("\(Int((space.used * 100).rounded()))% used.").font(.caption).foregroundStyle(Ink.muted)

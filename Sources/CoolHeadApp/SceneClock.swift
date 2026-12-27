@@ -64,13 +64,13 @@ enum SceneTime {
 /// twin is always laid out, hidden under the scene while Whimsy is on, so the scene takes exactly its room and switching
 /// Whimsy never moves the page. While the scene shows, the plain twin is hidden from VoiceOver too, so the scene must carry
 /// the words VoiceOver reads and hide its own drawing (each scene's view is `accessibilityHidden`).
-struct Whimsical<Plain: View, Scene: View>: View {
+@_spi(CoolHeadEditions) public struct Whimsical<Plain: View, Scene: View>: View {
     @AppStorage(Whimsy.key) private var on = false
     let plain: Plain
     let scene: Scene
-    init(@ViewBuilder plain: () -> Plain, @ViewBuilder scene: () -> Scene) { self.plain = plain(); self.scene = scene() }
+    @_spi(CoolHeadEditions) public init(@ViewBuilder plain: () -> Plain, @ViewBuilder scene: () -> Scene) { self.plain = plain(); self.scene = scene() }
 
-    var body: some View {
+    @_spi(CoolHeadEditions) public var body: some View {
         if on { plain.hidden().accessibilityHidden(true).overlay { scene } } else { plain }
     }
 }

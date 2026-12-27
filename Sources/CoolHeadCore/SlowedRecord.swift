@@ -2,7 +2,7 @@ import Foundation
 
 /// What Cool Head has put at background priority, process by process, so that when it ends by a crash or a force quit
 /// its next launch sets back what nothing else would (Watcher.recoverSlowed). Background priority outlasts Cool Head,
-/// and after a crash no line is left in the panel to undo it. The siblings: CPULimiter keeps what it stopped (`recover`),
+/// and after a crash no line is left in the panel to undo it. The siblings: the CPU limiter keeps what it stopped (CPULimitRecord.recover),
 /// and ToolsCooler an app's tools run cooler, each for the same reason.
 ///
 /// Lifetime:

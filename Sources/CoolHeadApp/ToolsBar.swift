@@ -60,7 +60,10 @@ struct ToolsBar: View {
             // leftovers to clear, last: the one tool that changes things on the Mac. A drawn broom was hard to make out
             // at this size, and macOS's bubbles and sparkles came next; now an open hard disk with sparkles, line drawn:
             // where it clears space, and that it cleans (macOS's own drive symbol is ambiguous)
-            ToolButton(symbol: HardDisk.name, name: "Cleaner", tip: "Clear what deleted apps left behind", labels: labels, on: tools.cleaner) {
+            // in the free build, dimmed with a lock: it opens a short page saying it is part of Pro (see CleanerUnit)
+            ToolButton(symbol: HardDisk.name, name: "Cleaner", tip: CleanerPage.unit == nil ? "The Cleaner is part of Pro." : "Clear what deleted apps left behind",
+                       labels: labels, on: tools.cleaner, dimmed: CleanerPage.unit == nil,
+                       badge: CleanerPage.unit == nil ? ("lock.fill", Ink.muted) : nil) {
                 let open = !tools.cleaner
                 closeAll()
                 tools.cleaner = open
@@ -133,10 +136,11 @@ final class Tools: ObservableObject {
 }
 
 /// A tool's icon at a size: a macOS symbol, or one of Cool Head's own drawings, named like symbols so a tool can use either.
-struct ToolIcon: View {
+@_spi(CoolHeadEditions) public struct ToolIcon: View {
     let symbol: String
     var size: CGFloat = 15
-    var body: some View {
+    @_spi(CoolHeadEditions) public init(symbol: String, size: CGFloat = 15) { self.symbol = symbol; self.size = size }
+    @_spi(CoolHeadEditions) public var body: some View {
         switch symbol {
         case BatteryBolt.name: Image(nsImage: BatteryBolt.image(pointSize: size))
         case MacOutline.name: MacOutline(size: size)
@@ -184,8 +188,8 @@ struct MacOutline: View {
 /// that cut a thin gap in the case, as the Battery icon's bolt does. Universal where macOS's own drive symbol is
 /// ambiguous, and not dated the way a floppy disk is. Drawn as a template image, like the bolt, so the cut is clean in
 /// light and dark and the image takes the tool's color.
-enum HardDisk {
-    static let name = "coolhead.harddisk"
+@_spi(CoolHeadEditions) public enum HardDisk {
+    @_spi(CoolHeadEditions) public static let name = "coolhead.harddisk"
     static func image(size: CGFloat) -> NSImage {
         let k = size / 15
         // the disk sits in the middle, with room to the right and above for the sparkles
@@ -265,6 +269,8 @@ struct ToolButton: View {
     /// closed.
     var ring = false
     /// A small mark at the icon's corner, results ready to look at: their symbol, in their color.
+    /// A tool this build doesn't include (the Cleaner without Pro): its icon and name faded; it still opens, to say so.
+    var dimmed = false
     var badge: (symbol: String, color: Color)? = nil
     let action: () -> Void
     @State private var hovering = false
@@ -305,6 +311,9 @@ struct ToolButton: View {
                 }
                 if labels { Text(name).font(.caption2) }
             }
+            // faded while closed, though still 4.5:1 or more, since it opens a page (about 0.57 of the text color: some 5:1
+            // on the light panel and 6:1 on the dark); open, it is drawn as any open tool
+            .opacity(dimmed && !on ? 0.7 : 1)
             .frame(minWidth: labels ? 44 : 30)
             // room each side of the name, so an open tool's highlight doesn't sit tight on it; the names keep their size,
             // rather than shrinking to make the room
@@ -318,7 +327,9 @@ struct ToolButton: View {
         .foregroundStyle(on ? Ink.onFill : hovering ? Ink.text : Ink.muted)
         .onHover { hovering = $0 }
         .help(tip)
-        .accessibilityLabel(tip)
+        // a tool this build doesn't include keeps its name, with that said as its value
+        .accessibilityLabel(dimmed ? name : tip)
+        .accessibilityValue(dimmed ? "Part of Pro" : "")
     }
 }
 
@@ -407,7 +418,7 @@ struct TrustedView: View {
         let render = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_TRUSTED"] != nil
         _list = State(initialValue: preset ?? (render ? [Item(key: "app:com.example.photobackup", name: "Photo Backup"),
                                                          Item(key: "script:/Users/you/tools/export.py", name: "export.py")] : TrustedView.load()))
-        _cooler = State(initialValue: presetCooler ?? (render ? [Item(key: "app:com.example.huddle", name: "Huddle", capLevel: ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CAP"] != nil ? .barely : nil),
+        _cooler = State(initialValue: presetCooler ?? (render ? [Item(key: "app:com.example.huddle", name: "Huddle", capLevel: ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_CAP"] != nil ? CPUCap.limits.first?.level : nil),
                                                                  Item(key: "script:/Users/you/Sites/site/server.js", name: "server.js")] : TrustedView.loadCooler()))
     }
 

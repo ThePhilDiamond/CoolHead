@@ -31,14 +31,31 @@ extension Fixture {
             // presses: the self-opened tile closes and stays closed; another opens and closes; a tile that has gone is not shown
             let two = [ThisMacDash.Tile(id: "storage", symbol: "", name: "", value: "", level: 1),
                        ThisMacDash.Tile(id: "ports", symbol: "", name: "", value: "", level: 0)]
-            var c = ThisMacDash.Choice(), seen = [c.shown(two)]
-            for id in ["storage", "ports", "storage", "storage"] { c.press(id, two); seen.append(c.shown(two)) }
+            var c = ThisMacDash.Choice(), seen = [c.shown(two, first: "storage")]
+            for id in ["storage", "ports", "storage", "storage"] { c.press(id, two, first: "storage"); seen.append(c.shown(two, first: "storage")) }
             review.append(("this-mac-dash-press", seen == ["storage", nil, "ports", "storage", nil], seen.map { $0 ?? "none" }.joined(separator: ", ")))
-            var g = ThisMacDash.Choice(); g.press("ports", two)
-            let gone = g.shown([two[0]]), back = g.shown(two)
-            var shut = ThisMacDash.Choice(); shut.press("storage", two); shut.press("ports", two)
-            review.append(("this-mac-dash-gone", gone == "storage" && back == "ports" && shut.shown([two[0]]) == nil,
-                           "gone \(gone ?? "none"), back \(back ?? "none"), after a close \(shut.shown([two[0]]) ?? "none")"))
+            var g = ThisMacDash.Choice(); g.settle("storage"); g.press("ports", two, first: "storage")
+            let gone = g.shown([two[0]], first: "storage"), back = g.shown(two, first: "storage")
+            var shut = ThisMacDash.Choice(); shut.press("ports", two, first: nil); shut.press("ports", two, first: nil)
+            var lone = ThisMacDash.Choice(); lone.settle("ports")
+            review.append(("this-mac-dash-gone", gone == "storage" && back == "ports" && shut.shown(two, first: "storage") == nil
+                           && lone.shown([two[0]], first: "storage") == nil,
+                           "gone \(gone ?? "none"), back \(back ?? "none"), after a close \(shut.shown(two, first: "storage") ?? "none")"))
+            // once settled, a change in the readings moves nothing; before, it follows them; a settled "nothing" stays nothing
+            var s1 = ThisMacDash.Choice(); let early = [s1.shown(two, first: nil), s1.shown(two, first: "ports")]
+            s1.settle("storage"); s1.settle("ports")
+            var s2 = ThisMacDash.Choice(); s2.settle(nil)
+            let held = [s1.shown(two, first: "ports"), s1.shown(two, first: nil), s2.shown(two, first: "ports")]
+            review.append(("this-mac-dash-settles", early == [nil, "ports"] && held == ["storage", "storage", nil],
+                           (early + held).map { $0 ?? "none" }.joined(separator: ", ")))
+            // equal levels: the tile the verdict is about; a more serious one still wins
+            let issue = HardwarePage.sample("issue", now: now)
+            let about = HardwarePage.verdict(issue, now: now).about?.rawValue
+            let its = ThisMacDash.openFirst(ThisMacDash.tiles(space: roomy, parts: HardwarePage.parts(issue, now: now), week: calm), about: about)
+            let worse = ThisMacDash.openFirst([.init(id: "temps", symbol: "", name: "", value: "", level: 2),
+                                               .init(id: "crashes", symbol: "", name: "", value: "", level: 1)], about: "crashes")
+            review.append(("this-mac-dash-verdict", about == "crashes" && its == "crashes" && worse == "temps",
+                           "verdict about \(about ?? "none"), opens \(its ?? "none"), with a hot part \(worse ?? "none")"))
         }
         func report(_ change: (inout HardwareReport) -> Void) -> HardwareReport {
             var r = HardwarePage.sample(now: now); change(&r); return r

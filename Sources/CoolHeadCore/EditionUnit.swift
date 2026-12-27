@@ -56,6 +56,14 @@ import Foundation
     /// with `say`, on the main thread, as often as it likes, the first time before it returns, so a second press finds the
     /// first. False, the default, leaves the option to `perform`.
     func follow(_ option: UnitOption, titled title: String, on card: LiveCard, say: @escaping @MainActor (UnitNote) -> Void) -> Bool
+    /// CPU limits to add to the slider for something running cooler, slowest first (see CPUCap); none by default. Read
+    /// wherever a level is named or stored, so it must be fixed for as long as the unit runs.
+    var limits: [CPUCap.Limit] { get }
+    /// A limiter to hold what the slider limits, one for each Watcher; nil by default, and only the first unit's counts.
+    func makeLimiter() -> (any CPULimiting)?
+    /// The card for something Run it cooler is already slowing, as this unit changes it (offering a limit, say); nil,
+    /// the default, leaves it. Called as the watcher makes its cards, on its own queue, so it must be quick.
+    func runningCooler(_ card: Card, _ about: RunningCooler) -> Card?
 }
 
 @_spi(CoolHeadEditions) extension EditionUnit {
@@ -73,6 +81,9 @@ import Foundation
     public func draft(_ card: inout CardDraft) {}
     public func lists(for about: CardDraft.About, chrome: CardDraft.ChromePlace) -> [NerdyStuff.List] { [] }
     public func follow(_ option: UnitOption, titled title: String, on card: LiveCard, say: @escaping @MainActor (UnitNote) -> Void) -> Bool { false }
+    public var limits: [CPUCap.Limit] { [] }
+    public func makeLimiter() -> (any CPULimiting)? { nil }
+    public func runningCooler(_ card: Card, _ about: RunningCooler) -> Card? { nil }
 }
 
 /// The Mac's memory on one of the watcher's looks, as `EditionUnit.memoryRead` is handed it.
@@ -333,6 +344,24 @@ public enum Units {
     static func perform(_ o: UnitOption, on card: LiveCard, until: Date?) -> Watcher.Outcome {
         guard let u = unit(o.unit) else { return .failed("this option is not available in this version of Cool Head") }
         return u.perform(o, on: card, until: until)
+    }
+
+    /// The units' CPU limits, slowest first, one for each stored name: none in the free build.
+    static var limits: [CPUCap.Limit] {
+        var seen: Set<String> = [CPUCap.Level.cooler.rawValue, CPUCap.Level.full.rawValue]
+        return started.flatMap(\.limits).filter { seen.insert($0.level.rawValue).inserted }
+    }
+
+    /// A new Watcher's limiter: the first unit's that makes one, else one that holds nothing.
+    static func makeLimiter() -> any CPULimiting {
+        for u in started { if let l = u.makeLimiter() { return l } }
+        return NoLimiter()
+    }
+
+    /// The card for something running cooler as the first unit that changes it leaves it; nil when none does.
+    static func runningCooler(_ card: Card, _ about: RunningCooler) -> Card? {
+        for u in started { if let c = u.runningCooler(card, about) { return c } }
+        return nil
     }
 
     static func release(_ line: ManagedLine) -> Watcher.Outcome {

@@ -9,13 +9,14 @@ import CoolHeadCore
 /// green; a mug steaming on a coaster at the back and a pencil on the pad, every shadow cast by one light from the upper left. Moved by Core Animation (DriveLayers), so the app does no
 /// work per frame; it runs only while the panel is open, and stands still, drawn once, with Reduce motion on and in a
 /// screenshot.
-struct DriveScene: View {
+@_spi(CoolHeadEditions) public struct DriveScene: View {
     /// What the label says, read once as the scene first shows, each time the Cleaner looks, so the display has the free
     /// space of now. Held in a box so the read runs at the first drawing, not each time the page makes this view again.
     @State private var read = LabelRead()
     @Environment(\.colorScheme) private var scheme
+    @_spi(CoolHeadEditions) public init() {}
 
-    var body: some View {
+    @_spi(CoolHeadEditions) public var body: some View {
         let k = HandDrawn.Palette(dark: scheme == .dark), volume = read.label
         MovingScene(still: DriveRule.still, scene: DriveLayers(volume: volume)) { t in DriveScene.picture(at: t, k: k, volume: volume) }
             .aspectRatio(DriveRule.size.width / DriveRule.size.height, contentMode: .fit)

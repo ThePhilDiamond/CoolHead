@@ -834,7 +834,7 @@ struct LevelInk: ViewModifier {
 }
 
 extension View {
-    func levelInk(_ level: Int, otherwise: Color? = nil, word: Bool = false, filled: Bool = false) -> some View {
+    @_spi(CoolHeadEditions) public func levelInk(_ level: Int, otherwise: Color? = nil, word: Bool = false, filled: Bool = false) -> some View {
         modifier(LevelInk(level: level, otherwise: otherwise, word: word, filled: filled))
     }
 }

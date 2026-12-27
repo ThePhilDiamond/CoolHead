@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// The one list of what Cool Head never stops, freezes, slows, or limits, whatever a card, a rule, or a limit asks:
-/// every option that acts on a process (Watcher), the CPU limiter (CPULimiter), and Always cooler's rules ask it, and
+/// every option that acts on a process (Watcher), the CPU limiter (CPULimiting), and Always cooler's rules ask it, and
 /// anything a rule or limit already touches that turns out to be on it is released on the next sample, so it can't be
 /// held by mistake. Cards ask `offersActions`, which goes one step further (below).
 ///

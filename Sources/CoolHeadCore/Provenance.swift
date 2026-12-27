@@ -123,7 +123,7 @@ public struct Provenance: Equatable {
     }
 
     /// How long, in words that reach days (Fmt.duration stops at hours): "3 hours", "about 4 days".
-    static func span(_ s: TimeInterval) -> String {
+    @_spi(CoolHeadEditions) public static func span(_ s: TimeInterval) -> String {
         s >= 48 * 3600 ? "about \(Int((s / 86_400).rounded())) days" : Fmt.duration(s)
     }
 
