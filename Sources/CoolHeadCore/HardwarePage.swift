@@ -350,3 +350,53 @@ public enum HardwarePage {
         return r
     }
 }
+
+/// The This Mac page's mini-dashboard: one small tile per section (Storage, each part, and Memory this week), each its name
+/// and a short value in its level's color, so the whole page reads at a glance; a press opens that section's details under
+/// the tiles. Drawn by CoolHeadApp's HardwareView.swift; the rules are here so the selftest can check them.
+public enum ThisMacDash {
+    public struct Tile: Equatable {
+        /// "storage", "memory", or a part's kind.
+        public let id: String
+        public let symbol: String
+        public let name: String
+        /// Short, to fit a third of the page: "164 GB free", "Healthy", "Slowed 3 times".
+        public let value: String
+        /// 0 fine, 1 worth a look, 2 a problem (the page's levels).
+        public let level: Int
+        public init(id: String, symbol: String, name: String, value: String, level: Int) {
+            self.id = id; self.symbol = symbol; self.name = name; self.value = value; self.level = level
+        }
+    }
+
+    /// The tiles, in the page's order: Storage first, then each part as HardwarePage.parts gives them, then Memory this week.
+    public static func tiles(space: ThisMac.Space?, parts: [HardwarePage.Part], week: PressureHistory.Week) -> [Tile] {
+        var out: [Tile] = []
+        if let s = space {
+            out.append(Tile(id: "storage", symbol: "internaldrive", name: "Storage", value: "\(MemoryAdvice.diskGB(s.free)) free", level: s.low ? 1 : 0))
+        }
+        out += parts.map { Tile(id: $0.kind.rawValue, symbol: $0.symbol, name: $0.name, value: $0.value, level: $0.level) }
+        out.append(memory(week))
+        return out
+    }
+
+    /// Memory this week, short: slowed is worth a look; tight without slowing, or neither, is fine (the sentence under the
+    /// tiles, PressureHistory.weekLine, has the times).
+    public static func memory(_ w: PressureHistory.Week) -> Tile {
+        let value: String
+        switch (w.count, w.tightCount) {
+        case (0, 0): value = "Not tight"
+        case (0, 1): value = "Tight once"
+        case (0, let n): value = "Tight \(n) times"
+        case (1, _): value = "Slowed once"
+        case (let n, _): value = "Slowed \(n) times"
+        }
+        return Tile(id: "memory", symbol: "gauge.with.dots.needle.33percent", name: "Memory this week", value: value, level: w.count > 0 ? 1 : 0)
+    }
+
+    /// The tile open when the page opens: the first with a problem, else the first worth a look, else none, so anything
+    /// wrong is shown without a press and a healthy Mac shows only the tiles.
+    public static func openFirst(_ tiles: [Tile]) -> String? {
+        (tiles.first { $0.level >= 2 } ?? tiles.first { $0.level == 1 })?.id
+    }
+}

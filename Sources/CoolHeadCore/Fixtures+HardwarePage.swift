@@ -8,6 +8,27 @@ import Foundation
 extension Fixture {
     static func hardwarePageChecks(_ now: Date) -> [(String, Bool, String)] {
         var review: [(String, Bool, String)] = []
+        // This Mac's mini-dashboard (ThisMacDash): Storage, each part, then Memory; short values; problems open by themselves
+        do {
+            let r = HardwarePage.sample(), parts = HardwarePage.parts(r, now: now)
+            let roomy = ThisMac.Space(free: 164_000_000_000, total: 494_000_000_000), tight = ThisMac.Space(free: 5_000_000_000, total: 245_000_000_000)
+            let calm = PressureHistory.Week(count: 0, minutes: 0, chromeCount: 0)
+            let t = ThisMacDash.tiles(space: roomy, parts: parts, week: calm)
+            review.append(("this-mac-dash-order", t.map(\.id) == ["storage"] + parts.map(\.kind.rawValue) + ["memory"] && t.first?.value == "164 GB free",
+                           t.map { "\($0.id): \($0.value)" }.joined(separator: ", ")))
+            review.append(("this-mac-dash-no-storage", ThisMacDash.tiles(space: nil, parts: [], week: calm).map(\.id) == ["memory"], "without a disk reading, Memory alone"))
+            let words = [(0, 0, "Not tight", 0), (0, 1, "Tight once", 0), (0, 4, "Tight 4 times", 0), (1, 3, "Slowed once", 1), (3, 0, "Slowed 3 times", 1)]
+            let got = words.map { ThisMacDash.memory(PressureHistory.Week(count: $0.0, minutes: 5, chromeCount: 0, tightCount: $0.1, tightMinutes: 9)) }
+            review.append(("this-mac-dash-memory", zip(words, got).allSatisfy { $0.0.2 == $0.1.value && $0.0.3 == $0.1.level },
+                           got.map { "\($0.value) (\($0.level))" }.joined(separator: ", ")))
+            // healthy: nothing opens; low space opens Storage; a problem opens before a mere look, wherever it is
+            let healthy = ThisMacDash.openFirst(t)
+            let low = ThisMacDash.openFirst(ThisMacDash.tiles(space: tight, parts: parts, week: calm))
+            let mixed = ThisMacDash.openFirst([.init(id: "storage", symbol: "", name: "", value: "", level: 1),
+                                               .init(id: "ports", symbol: "", name: "", value: "", level: 2)])
+            review.append(("this-mac-dash-opens", healthy == nil && low == "storage" && mixed == "ports",
+                           "healthy \(healthy ?? "none"), low space \(low ?? "none"), look and problem \(mixed ?? "none")"))
+        }
         func report(_ change: (inout HardwareReport) -> Void) -> HardwareReport {
             var r = HardwarePage.sample(now: now); change(&r); return r
         }

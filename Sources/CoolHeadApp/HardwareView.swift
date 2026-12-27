@@ -2,8 +2,9 @@ import AppKit
 import CoolHeadCore
 import SwiftUI
 
-/// The This Mac tool's page (Hardware until 20 November 2026): a verdict, then the drive, crash restarts, the ports and the temperatures, each with everything about it
-/// together, then what Cool Head can't check (the memory among it) and how Apple's own test does. The battery has its
+/// The This Mac tool's page (Hardware until 20 November 2026): a verdict, then a mini-dashboard of small tiles (Storage, the
+/// temperatures, the drive, crash restarts, the ports, and Memory this week) whose details open under them, then what
+/// another edition adds, then what Cool Head can't check (the memory among it) and how Apple's own test does. The battery has its
 /// own page, and how the Mac is running is at the top of the panel. A problem still gets its own card in the list.
 struct HardwareView: View {
     let close: () -> Void
@@ -30,6 +31,10 @@ struct HardwareView: View {
     private let serial: String? = PanelView.sampleSnapshot ? "SAMPLE12345" : ThisMac.serial()
     private let space: ThisMac.Space? = StorageMeter.read()
     @State private var copiedSerial = false
+    /// The tile pressed open, while the page is open; nil for the one that opens by itself (see `closedFirst`).
+    @State private var opened: String?
+    /// The tile that opened by itself was closed, so nothing opens by itself again until the page is opened again.
+    @State private var closedFirst = false
 
     /// The week's spells of tight memory; made-up ones for screenshots (COOLHEAD_SNAPSHOT_PRESSURE).
     var pressureWeek: PressureHistory.Week {
@@ -73,24 +78,10 @@ struct HardwareView: View {
                         Text(v.meaning).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                storage
-                VStack(spacing: 10) { ForEach(HardwarePage.parts(r, thermal: RunningStrip.snapshotThermal ?? Watcher.shared.mac.thermal), id: \.kind) { part($0) } }
             } else {
                 Text("Checking the hardware…").foregroundStyle(Ink.muted)
-                storage
             }
-            Divider()
-            // how often memory slowed this Mac this week, from the history kept for that one purpose (see PressureHistory)
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "gauge.with.dots.needle.33percent")
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Memory this week")
-                    Text(([PressureHistory.weekLine(pressureWeek)] + [PressureHistory.chromeLine(pressureWeek)].compactMap { $0 }).joined(separator: " "))
-                        .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-            }
-            .help("Cool Head keeps when memory was tight on this Mac for 30 days, only to tell whether memory is what slows it. No app names, and nothing leaves your Mac.")
+            dashboard
             Divider()
             // what a unit adds to this page (see ThisMacUnit); nothing in the free build
             ThisMacSections()
@@ -121,21 +112,42 @@ struct HardwareView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.edge, lineWidth: 1))
     }
 
-    /// One part: its icon in its level's color, its name, how it is, then its figures and details, with room between
-    /// them so it doesn't look cramped; whether the drive is backed up is its own row, the words at the left and the
-    /// button to act at the right, as elsewhere on the page.
-    /// How full the startup disk is, under the verdict: the free and total space in one row (the bar is at the top of the
-    /// Cleaner, which is where space is cleared). When little is free, the line that says so stays, with Clean up, which opens
-    /// the Cleaner: it is the one way from this page to the tool that can do something about it.
-    @ViewBuilder var storage: some View {
-        if let space {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "internaldrive").levelInk(1, otherwise: space.low ? nil : Ink.text).frame(width: 18)
-                    Text("Storage").font(.callout.weight(.semibold))
-                    Spacer()
-                    Text(space.text)
+    /// The parts, from this Mac's report (or the made-up one in a screenshot); none until the report is read.
+    var parts: [HardwarePage.Part] {
+        report.map { HardwarePage.parts($0, thermal: RunningStrip.snapshotThermal ?? Watcher.shared.mac.thermal) } ?? []
+    }
+
+    /// The mini-dashboard (ThisMacDash): a small tile for each section, three to a row, then the open one's details under
+    /// them, so the page reads at a glance and is short enough to leave room below. A tile with something wrong opens by
+    /// itself when the page opens; a press opens another, and pressing the open one closes it.
+    @ViewBuilder var dashboard: some View {
+        let parts = parts, week = pressureWeek
+        let tiles = ThisMacDash.tiles(space: space, parts: parts, week: week)
+        let shown = opened ?? (closedFirst ? nil : ThisMacDash.openFirst(tiles))
+        VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(tiles, id: \.id) { t in
+                    DashTile(t: t, open: shown == t.id) {
+                        if shown == t.id { opened = nil; closedFirst = true } else { opened = t.id }
+                    }
                 }
+            }
+            if let id = shown {
+                details(id, parts: parts, week: week)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+
+    /// The open tile's details: its name and value as a heading, then what the page showed for it before the tiles.
+    @ViewBuilder func details(_ id: String, parts: [HardwarePage.Part], week: PressureHistory.Week) -> some View {
+        if id == "storage", let space {
+            VStack(alignment: .leading, spacing: 8) {
+                heading("internaldrive", "Storage", space.text, level: space.low ? 1 : 0)
+                // When little is free, the line that says so, with Clean up, which opens the Cleaner: it is the one way from
+                // this page to the tool that can do something about it.
                 if space.low {
                     HStack(spacing: 8) {
                         Text("Under \(MemoryAdvice.diskGB(MemoryAdvice.lowDiskBytes)) free can slow the Mac.").font(.caption).foregroundStyle(Ink.muted)
@@ -144,22 +156,39 @@ struct HardwareView: View {
                             .panelButton().controlSize(.small)
                             .help("Opens the Cleaner, which finds leftovers that are safe to delete.")
                     }
+                } else {
+                    Text("\(Int((space.used * 100).rounded()))% used.").font(.caption).foregroundStyle(Ink.muted)
                 }
             }
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+        } else if id == "memory" {
+            let m = ThisMacDash.memory(week)
+            // how often memory slowed this Mac this week, from the history kept for that one purpose (see PressureHistory)
+            VStack(alignment: .leading, spacing: 6) {
+                heading(m.symbol, m.name, m.value, level: m.level)
+                Text(([PressureHistory.weekLine(week)] + [PressureHistory.chromeLine(week)].compactMap { $0 }).joined(separator: " "))
+                    .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+                Text("Kept for 30 days, only to tell whether memory is what slows this Mac. No app names, and nothing leaves your Mac.")
+                    .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        } else if let p = parts.first(where: { $0.kind.rawValue == id }) {
+            part(p)
         }
     }
 
+    func heading(_ symbol: String, _ name: String, _ value: String, level: Int) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).levelInk(level, otherwise: level > 0 ? nil : Ink.text).frame(width: 18)
+            Text(name).font(.callout.weight(.semibold))
+            Spacer()
+            Text(value).levelInk(level, otherwise: level > 0 ? nil : Ink.text, word: true)
+        }
+    }
+
+    /// One part's details: its figures as tiles, then its lines, then, for the drive, whether anything backs it up, with
+    /// Set up Time Machine at the right when nothing does.
     func part(_ p: HardwarePage.Part) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: p.symbol).levelInk(p.level).frame(width: 18)
-                Text(p.name).font(.callout.weight(.semibold))
-                Spacer()
-                Text(p.value).levelInk(p.level, otherwise: p.level > 0 ? nil : Ink.text, word: true)
-            }
+            heading(p.symbol, p.name, p.value, level: p.level)
             if !p.tiles.isEmpty { HStack(spacing: 8) { ForEach(p.tiles, id: \.symbol) { FigureTile(t: $0) } } }
             if !p.lines.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -184,9 +213,40 @@ struct HardwareView: View {
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// One tile of This Mac's mini-dashboard: its symbol and name small, its value under them in its level's color. The open
+/// tile has an accent edge, so it's clear which details are shown under the tiles.
+struct DashTile: View {
+    let t: ThisMacDash.Tile
+    let open: Bool
+    let press: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: press) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 4) {
+                    Image(systemName: t.symbol).font(.caption.weight(.semibold)).levelInk(t.level)
+                    Text(t.name).font(.caption).foregroundStyle(Ink.muted).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Text(t.value).font(.callout.weight(.semibold)).levelInk(t.level, otherwise: t.level > 0 ? nil : Ink.text, word: true)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 9).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(hovering || open ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(open ? Ink.accent : .clear, lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        // one element for VoiceOver: what it is, its value and level, and that it's open
+        .accessibilityLabel(t.name)
+        .accessibilityValue(t.value + NetworkView.levelWords(t.level))
+        .accessibilityHint(open ? "Hides the details" : "Shows the details")
+        .accessibilityAddTraits(open ? [.isButton, .isSelected] : .isButton)
     }
 }
 
