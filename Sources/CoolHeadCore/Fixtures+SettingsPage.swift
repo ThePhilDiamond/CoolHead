@@ -6,11 +6,9 @@ extension Fixture {
     static func settingsPageChecks(_ now: Date) -> [(String, Bool, String)] {
         var review: [(String, Bool, String)] = []
 
-        // the tabs, General first (the page's top left corner is square under the first tab): General and Look in the free
-        // build, and Pro after them only when an edition adds settings
-        let free = SettingsTab.shown(editionSettings: false).map(\.name), pro = SettingsTab.shown(editionSettings: true).map(\.name)
-        review.append(("settings-tabs", free == ["General", "Look"] && pro == ["General", "Look", "Pro"] && SettingsTab.allCases.first == .general,
-                       "free: \(free.joined(separator: ", ")); with edition settings: \(pro.joined(separator: ", "))"))
+        // the two tabs, General first (the page's top left corner is square under the first tab)
+        review.append(("settings-tabs", SettingsTab.allCases.map(\.name) == ["General", "Look"] && SettingsTab.allCases.first == .general,
+                       SettingsTab.allCases.map(\.name).joined(separator: ", ")))
 
         // within one opening: Look, once picked, stays open; setting open again while open changes nothing
         var page = SettingsPage()

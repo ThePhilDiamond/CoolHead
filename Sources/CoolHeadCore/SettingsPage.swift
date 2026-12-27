@@ -1,21 +1,10 @@
 import Foundation
 
-/// Settings' tabs: General, what Cool Head does, Look, how it looks, and Pro, the settings another edition adds, with a gold
-/// star (drawn by CoolHeadApp's SettingsView.swift). Pro is shown only when there are such settings (see `shown`), so the
-/// free build has General and Look alone.
+/// Settings' two tabs: General, what Cool Head does, and Look, how it looks (drawn by CoolHeadApp's SettingsView.swift).
 public enum SettingsTab: String, CaseIterable, Sendable {
-    case general, look, pro
-    public var name: String {
-        switch self { case .general: "General"; case .look: "Look"; case .pro: "Pro" }
-    }
-    public var symbol: String {
-        switch self { case .general: "gearshape"; case .look: "circle.lefthalf.filled"; case .pro: "star.fill" }
-    }
-    /// The tabs Settings shows, General first: Pro only when an edition adds settings (`editionSettings`), so the free
-    /// build never shows an empty tab.
-    public static func shown(editionSettings: Bool) -> [SettingsTab] {
-        allCases.filter { $0 != .pro || editionSettings }
-    }
+    case general, look
+    public var name: String { self == .general ? "General" : "Look" }
+    public var symbol: String { self == .general ? "gearshape" : "circle.lefthalf.filled" }
 }
 
 /// Whether Settings is open in the panel, and on which tab, kept here so the selftest can check the rule
