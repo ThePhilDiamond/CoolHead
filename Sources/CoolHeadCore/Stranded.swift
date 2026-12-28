@@ -30,7 +30,7 @@ public enum Stranded {
         public var memory: UInt64 = 500_000_000
         public var memoryAge: TimeInterval = 24 * 3600
         public var recentWrite: TimeInterval = 2 * 3600
-        /// How old a leftover with no cost must be to be listed (the list's form of the rule, `listed`).
+        /// How old a leftover with no cost must be to be listed (the list's form of the rule, `listVerdict`).
         public var quietAge: TimeInterval = 24 * 3600
         public init() {}
     }

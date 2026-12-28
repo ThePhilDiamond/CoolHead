@@ -1,4 +1,4 @@
-// The toolbar icon, drawn like Cool Head's menu bar icon (Sources/CoolHeadApp/CoolHeadApp.swift, MenuIcon.badged):
+// The toolbar icon, drawn like Cool Head's menu bar icon (Sources/CoolHeadApp/CoolHeadApp.swift, MenuIcon.drawBadge):
 // the melting snowflake in the toolbar's icon color, with ice-blue drops and a puddle, and a status badge at its top
 // right whose shape and color both carry the level, for people who can't tell the colors apart: green circle, memory
 // is fine; yellow triangle, memory is tight or slowing the Mac; red octagon, memory is very tight. No badge when

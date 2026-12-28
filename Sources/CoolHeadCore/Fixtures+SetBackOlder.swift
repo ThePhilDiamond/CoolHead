@@ -197,7 +197,7 @@ extension Fixture {
             return (ok, "after the quit: \(line)")
         }
 
-        // Rules. `ruled` has a rule slow `top` (a card set to Every time, as the app does it).
+        // Rules. `applyRule` has a rule slow `top` (a card set to Every time, as the app does it).
         let path = "/Applications/coolhead-test-older.app", key = Trust.key(appPath: path)
         func applyRule(_ w: Watcher, _ top: pid_t) { w.applyRules([Watcher.Ruled(pid: top, start: Date(timeIntervalSince1970: Proc.bsd(top)?.start.timeIntervalSince1970 ?? 0), key: key)], Date().addingTimeInterval(600)) }
 

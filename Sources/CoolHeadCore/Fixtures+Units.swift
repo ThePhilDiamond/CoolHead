@@ -1,7 +1,7 @@
 import Foundation
 
 /// Checks for the units another build adds (see EditionUnit.swift): the free build has none and its cards are as they
-/// were, and a test unit goes through each point a unit joins at, on a real watcher pass (`Watcher.land`): an option on
+/// were, and a test unit goes through each point a unit joins at, on a real watcher pass (`Watcher.applyResults`): an option on
 /// a card, carrying out that option, a step on each pass, and a line in Managed by Cool Head with its end time and undo.
 extension Fixture {
     /// A unit for the checks: it offers a pause on one card, holds what was paused until the time chosen, ends it on the

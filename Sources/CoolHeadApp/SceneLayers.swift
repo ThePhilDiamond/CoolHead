@@ -209,7 +209,7 @@ final class SceneLayerView: NSView {
     }
 
     /// A layer's opacity gathering over the first quarter of `period`, holding, and melting away over the last
-    /// (WindRule.gather), then over again, `phase` seconds into its period at the scene's start. Keys at every eighth
+    /// (WindRule.fadeInOut), then over again, `phase` seconds into its period at the scene's start. Keys at every eighth
     /// give the straight-lined fade exactly.
     static func fades(period: Double, phase: Double) -> CAKeyframeAnimation {
         let a = keyframes("opacity", period: period, values: (0...8).map { WindRule.fadeInOut(Double($0) / 8) })

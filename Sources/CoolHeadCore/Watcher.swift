@@ -530,7 +530,7 @@ public final class Watcher {
     public init() { wireSecondSetting() }
 
     /// For the selftest: a watcher that starts with nothing paused and no sync reminders, whatever this Mac has saved,
-    /// and never retires a Chrome limit, so a pass it runs (`land`) changes nothing saved.
+    /// and never retires a Chrome limit, so a pass it runs (`applyResults`) changes nothing saved.
     static func blank() -> Watcher {
         let w = Watcher()
         w.pausedJobs = []; w.syncPauses = []; w.triedRetiringChromeLimit = true
@@ -678,7 +678,7 @@ public final class Watcher {
     }
 
     /// A job's card while battery cards are on or off. Off, one with another reason to show is made again without the battery's
-    /// words. One that shows for the battery alone keeps its marks, so `land` can tell it and leave it out on every pass.
+    /// words. One that shows for the battery alone keeps its marks, so `applyResults` can tell it and leave it out on every pass.
     static func cardForBatterySetting(off: Bool, _ make: (_ batteryCards: Bool) -> Card) -> Card {
         let c = make(true)
         return off && c.drainsBattery && !c.batteryAlone ? make(false) : c
@@ -1230,7 +1230,7 @@ public final class Watcher {
         toolsVersion += 1
     }
 
-    /// Told of each program about to be slowed, so a release a moment ago doesn't set it back again (ToolsCooler.slowing);
+    /// Told of each program about to be slowed, so a release a moment ago doesn't set it back again (ToolsCooler.willSlow);
     /// replaced in the selftest.
     var toolsStore = ToolsCooler.shared { didSet { wireSecondSetting() } }
 
@@ -1789,7 +1789,7 @@ public final class Watcher {
         }
     }
 
-    /// Saves what `carriedNow` holds, for the next launch. A line it leaves out (one with no start time: a card's, or a
+    /// Saves what `limitsToCarry` holds, for the next launch. A line it leaves out (one with no start time: a card's, or a
     /// rule's that began as a card's and was set to Every time) is set back to full speed now, since nothing would undo
     /// the background priority it would keep.
     func saveCarried() {
@@ -3079,7 +3079,7 @@ public final class Watcher {
     /// The apps whose CPU limit a restart of Cool Head would end, by name, each once, oldest first. A restart carries what
     /// is held for now to the copy that opens (`beforeQuit`, CarriedLimits): a line set from a card, This once, and sped
     /// up for now, and what rules slowed. So what it ends is a line set once from a card and held at a level (no rule)
-    /// that the save leaves out (`carriedItems`, as `carriedNow` saves them): one whose start time wasn't known. Read from
+    /// that the save leaves out (`carriedItems`, as `limitsToCarry` saves them): one whose start time wasn't known. Read from
     /// what the save keeps, so the two can't disagree. An app with no name is "an app".
     var limitsLostOnRestart: [String] { Watcher.limitsLostOnRestart(Array(cooled.values)) }
     static func limitsLostOnRestart(_ items: [CooledItem]) -> [String] {

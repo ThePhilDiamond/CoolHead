@@ -33,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let panel = MenuPanel()
     private var lastLevel: Watcher.Level?
     private var lastLooking = true
-    /// While Cool Head takes its first look: the turning dashed ring in place of the badge (see MenuIcon.badged).
+    /// While Cool Head takes its first look: the turning dashed ring in place of the badge (see MenuIcon.drawBadge).
     private var lookTimer: Timer?
     private var lookPhase: CGFloat = 0
 

@@ -597,7 +597,7 @@ struct CardView: View {
     /// the panel's line after memory clears.
     @State private var noteInterim = false
     // Once an option has done something, its note says what was done, and after `doneWait` the option goes, since it
-    // can't be done again, and the next option is recommended (see `Card.after`). `acted` is set by the press that
+    // can't be done again, and the next option is recommended (see `Card.updatedAfter`). `acted` is set by the press that
     // worked and cleared when its option goes, and while it's set the options can't be pressed, so one press is
     // finished before the next; `done` holds the options gone. Both live as long as this card's view, so they're
     // worked out afresh the next time the panel opens; an id in `done` that the card no longer offers is ignored.
@@ -818,7 +818,7 @@ struct CardView: View {
 
     /// The one action at the top (Triage.Plan.lead): what it's about, then its recommendation on its face, with what it
     /// does under it; Show more info and options opens the whole card in its place. Once the option is done the next recommendation
-    /// takes its place, as inside the card (see `Card.after`).
+    /// takes its place, as inside the card (see `Card.updatedAfter`).
     var leadForm: some View {
         let shape = RoundedRectangle(cornerRadius: 12)
         let card = shown

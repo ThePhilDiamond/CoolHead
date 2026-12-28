@@ -7,7 +7,7 @@ import Foundation
 extension Fmt {
     static let uiOpen: Character = "\u{E000}", uiClose: Character = "\u{E001}"
 
-    /// A menu item, button, heading or address, to be underlined: `Fmt.ui("Window")`.
+    /// A menu item, button, heading or address, to be underlined: `Fmt.underlined("Window")`.
     public static func underlined(_ name: String) -> String { "\(uiOpen)\(name)\(uiClose)" }
 
     /// A path of menu items, each underlined, joined by ▸: `Fmt.path("Apple menu", "Restart")`.

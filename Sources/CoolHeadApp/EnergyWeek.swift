@@ -19,8 +19,8 @@ struct EnergyWeek: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var history: PowerHistory?
     @State private var loaded = false
-    /// What the read found, kept back while the waiting box finishes its minimum (EnergyWeekRule.hold); shown, and
-    /// cleared into `history` and `loaded` together, by `release()`.
+    /// What the read found, kept back while the waiting box finishes its minimum (EnergyWeekRule.holdTime); shown, and
+    /// cleared into `history` and `loaded` together, by `showFetched()`.
     @State private var fetched: Fetched?
     private struct Fetched { let history: PowerHistory? }
     /// When the waiting box came up, and which one (Whimsy's animation or the plain box): what `seen` is judged from.
@@ -83,7 +83,7 @@ struct EnergyWeek: View {
             fetched = Fetched(history: await Task.detached(priority: .utility) { PowerHistory.read() }.value)
             // the waiting box stays up for its minimum, so it has time to show (the animation with Whimsy on, the plain
             // box with it off); a read that showed at once, or took that long already, or a box seen this run, waits
-            // no longer (EnergyWeekRule.hold)
+            // no longer (EnergyWeekRule.holdTime)
             let wait = EnergyWeekRule.holdTime(took: EnergyWeek.seconds(since: start), reduceMotion: EnergyWeek.reduceMotionNow,
                                            seen: EnergyWaitSeen.kinds.contains(Whimsy.isOn()))
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
@@ -265,7 +265,7 @@ struct EnergyWeek: View {
 
 /// Which waiting boxes on the Power page (the animation with Whimsy on, the plain box with it off) have been up their
 /// whole minimum since the app started: kept in memory only, so a reopen is never held for one already seen, and a
-/// relaunch may hold once more (EnergyWeekRule.hold).
+/// relaunch may hold once more (EnergyWeekRule.holdTime).
 @MainActor private enum EnergyWaitSeen {
     static var kinds = Set<Bool>()
 }

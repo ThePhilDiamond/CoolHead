@@ -208,7 +208,7 @@ public enum RuleDates {
 /// limit is raised once it has held something back on every day it ran, on at least `dailyDays` days in the last
 /// `windowDays`, and once answered (Lift the limit, or Keep it) isn't raised again at that limit.
 public enum RuleTidy {
-    /// A rule not needed on this many days Cool Head was running is offered for tidying (RuleDates.watched).
+    /// A rule not needed on this many days Cool Head was running is offered for tidying (RuleDates.recordWatchedDay).
     public static let unusedDays = 30
     /// After Tidy or Keep them, the unused rules aren't offered again for this long.
     public static let answerLasts: TimeInterval = 30 * 86_400

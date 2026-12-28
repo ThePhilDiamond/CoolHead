@@ -60,7 +60,7 @@ extension Fixture {
     /// selftest's own output open, which kept `coolhead selftest | tail -1` waiting, and a build slot held, for hours.
     /// Whether `ps -M` shows the process with threads, every one of them in the background band (priority 4 or lower), and
     /// macOS's own reading of its priority agrees: for a loop on a Mac too busy for it to use the 5% of a core that
-    /// `BackgroundWork.cool` needs. No threads read, or one above background, is false.
+    /// `BackgroundWork.runsCool` needs. No threads read, or one above background, is false.
     static func readsAsBackground(_ pid: pid_t) -> Bool {
         let threads = BackgroundWork.threads(pid)
         return !threads.isEmpty && threads.allSatisfy { $0.priority <= 4 } && (Proc.schedulingPriority(pid) ?? 99) <= 4

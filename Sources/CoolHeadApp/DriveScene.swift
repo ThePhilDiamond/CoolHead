@@ -110,7 +110,7 @@ import CoolHeadCore
     static var top: Path { projected(Path(roundedRect: body, cornerRadius: 12)) }
 
     /// The coloured runs of files on the platter, turned `spin` from where they start: drawn flat on the drive's face and
-    /// laid into perspective, as the layers lay a flat picture of them into it (`runsFlat`).
+    /// laid into perspective, as the layers lay a flat picture of them into it (`drawFlatRuns`).
     static func drawFileRuns(_ c: GraphicsContext, spin: Double, k: HandDrawn.Palette, zoom: Bool) {
         let pl = DriveRule.platter
         for run in runArcs(k: k, zoom: zoom) {
@@ -475,7 +475,7 @@ struct DriveLayers: LayerScene {
         let k = HandDrawn.Palette(dark: dark), W = DriveRule.size.width, H = DriveRule.size.height, fit = size.width / W
         // no hard edges: the scene fades out on every side, as DriveScene.picture's
         let scene = SceneLayers.fades(root, top: DriveScene.fade.top, sides: DriveScene.fade.sides, bottom: DriveScene.fade.bottom)
-        // what moves is laid out in the drawing's own points, each part in a layer scaled to the view's width (`staged`);
+        // what moves is laid out in the drawing's own points, each part in a layer scaled to the view's width (`scaledLayer`);
         // the pictures that span the whole drawing are drawn at the view's own size and set in it unscaled (`still`), so
         // their pixels are the screen's own, exactly as the still picture's are, at any width
         func scaledLayer(_ l: CALayer) -> CALayer {

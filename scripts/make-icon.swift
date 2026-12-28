@@ -452,7 +452,7 @@ func droopingFlake(center c: NSPoint, r: CGFloat, width: CGFloat = 1.4, color: N
     return lowerTips
 }
 
-/// A falling drop: round at the bottom, pointed at the top. Copied from `MenuIcon.drop`.
+/// A falling drop: round at the bottom, pointed at the top. Copied from `MenuIcon.dropPath`.
 func drawDrop(at p: NSPoint, size d: CGFloat) {
     let path = NSBezierPath()
     path.move(to: NSPoint(x: p.x, y: p.y + d * 1.4))

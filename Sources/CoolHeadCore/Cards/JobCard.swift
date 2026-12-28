@@ -120,7 +120,7 @@ enum JobCard: ProcessCard {
         let gpuApp = s.gpuLed ? e.quittableApp : nil
         let gpuQuit = gpuApp.flatMap { app in e.quittableBundle.map {
             Fix(id: "quit", title: "Quit \(app)", consequence: CardTemplate.says("This lets the graphics chip rest.", .asksToSave), kind: .quitApp($0)) } }
-        // what it means for you, in one sentence of plain verbs (see CardTemplate.it)
+        // what it means for you, in one sentence of plain verbs (see CardTemplate.joinEffects)
         let game = forGame || (s.gameRunning != nil && s.gpuLed) ? s.gameRunning : nil
         let effect = [CardTemplate.joinEffects([warm && s.heating ? "adds heat" : nil, game.map { "slows \($0)" },
                                        drains ? "uses a lot of battery power" : nil])].compactMap { $0 }

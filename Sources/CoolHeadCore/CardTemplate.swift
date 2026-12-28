@@ -469,7 +469,7 @@ extension Card {
         }
         c.names = names; c.cardID = cardID; c.choice = choice; c.diagnosis = diagnosis; c.optionFacts = optionFacts
         c.drainsBattery = drainsBattery; c.batteryAlone = batteryAlone; c.provenance = c.provenance ?? provenance
-        // the card's own pick, where one click took its place, is still the next once that's done (see Card.after)
+        // the card's own pick, where one click took its place, is still the next once that's done (see Card.updatedAfter)
         if c.displaced == nil, let d = displaced, c.fixes.contains(where: { $0.id == d }) { c.displaced = d }
         return c
     }

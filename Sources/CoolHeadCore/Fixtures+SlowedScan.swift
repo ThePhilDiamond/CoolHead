@@ -101,7 +101,7 @@ extension Fixture {
             return (written && removed && isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep), "written \(written); set back, record empty \(removed); \(treePriorities(top, s))")
         }
 
-        // 1b. a sample finds them: the watcher's own pass (`land`) looks, with no call from the check
+        // 1b. a sample finds them: the watcher's own pass (`applyResults`) looks, with no call from the check
         check("slowed-child-found-by-sample") { top, _, go in
             let w = watcher()
             _ = w.setCooler(card(top), on: true)

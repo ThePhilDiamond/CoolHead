@@ -75,7 +75,7 @@ public struct Fix: Identifiable {
     public let title: String
     /// What the option does, in its own words, as it was made.
     public let own: String
-    /// Set by the card while a restart of the same app sits beside this quit (see `Card.marked`).
+    /// Set by the card while a restart of the same app sits beside this quit (see `Card.markQuits`).
     public internal(set) var whenDone = false
     /// What the option does: its own words, after "Use this only if you are no longer using it." while a restart of the
     /// same app is beside it on the card, so the two don't read as the same choice. Worked out from the options the card
@@ -261,7 +261,7 @@ public struct Fix: Identifiable {
         if case .unit(let o) = kind { return o.traits.contains(.closes) }
         return false
     }
-    /// What marks an option as done on a card (see `Card.after`): its id and what it acts on, so an id the card reuses
+    /// What marks an option as done on a card (see `Card.updatedAfter`): its id and what it acts on, so an id the card reuses
     /// for another target (Quit Slack, then Quit Xcode, both "quit") isn't taken as done.
     public var doneKey: String {
         // a unit's option: by its unit and action only, since its times and cues are worked out again on every pass
@@ -372,7 +372,7 @@ public struct Card {
     public internal(set) var explanation: String
     public private(set) var fixes: [Fix]
     /// The card's own recommendation where the one-click rule put an option in one click in its place (see `init`): it
-    /// is the next one shown once that option is done (see `after`). Nil where the card's own pick stood.
+    /// is the next one shown once that option is done (see `updatedAfter`). Nil where the card's own pick stood.
     public internal(set) var displaced: String? = nil
     /// The processes this card names, as shown (see `Naming`): checked to be told apart on every example card.
     public var names: [String] = []

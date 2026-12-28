@@ -18,7 +18,7 @@ import Foundation
 /// - What was set back is set back once more a moment later (`again`): macOS drops a change made while a program is
 ///   starting, so one set back just then would stay slow with no record of it. Kept in memory only; set by a release,
 ///   cleared by the next sample `againAfter` or more later, or by Cool Head quitting (which waits a moment and does
-///   it then). A program anything slows again before that (these tools, a rule, Run it cooler: `slowing`) is taken
+///   it then). A program anything slows again before that (these tools, a rule, Run it cooler: `willSlow`) is taken
 ///   off it, with what it starts.
 /// - Read by the watcher's queue (which apps to leave off the card, each sample) and the main thread (the panel, the
 ///   buttons), so every access takes the lock.
@@ -342,7 +342,7 @@ public final class ToolsCooler: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         for (app, a) in again where Date().timeIntervalSince(a.at) >= after {
             // at a quit the list still names the lines just set back (kept until then); what is set back here was ours, and
-            // anything slowed since was taken off by `slowing`
+            // anything slowed since was taken off by `willSlow`
             _ = Self.letGo(a.programs, set: set, heldElsewhere: listIsStale ? heldElsewhere.subtracting(a.programs.keys) : heldElsewhere,
                            leave: listIsStale ? a.leave : a.leave.union(heldElsewhere))
             again.removeValue(forKey: app)
