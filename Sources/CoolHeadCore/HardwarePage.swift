@@ -30,7 +30,7 @@ public enum HardwarePage {
             return Verdict(level: 1, title: "A port was overloaded", meaning: "A device asked a port for more power than it can give.", about: .ports)
         }
         if let d = r.drive, d.percentUsed >= 80 {
-            return Verdict(level: 1, title: "Drive well worn", meaning: "It still works; keep your backups current.", about: .drive)
+            return Verdict(level: 1, title: "Drive worn", meaning: "It still works; keep your backups current.", about: .drive)
         }
         // last, since everything above is something already wrong
         // with the drive's health unread too: a backup matters whether or not it could be read
@@ -71,7 +71,7 @@ public enum HardwarePage {
             if d.fault, d.warnings.isEmpty { lines.append("It is running out of spare space. Back up now.") }
             if d.fault { lines.append("Then run Apple Diagnostics.") }
             if d.mediaErrors > 0 { lines.append("It could not correct \(d.mediaErrors == 1 ? "1 read" : "\(Hardware.count(d.mediaErrors)) reads"). Keep your backups current.") }
-            else if d.percentUsed >= 80, !d.fault { lines.append("It is well through its rated life and still works. Keep your backups current.") }
+            else if d.percentUsed >= 80, !d.fault { lines.append("It has used most of its rated life and still works. Keep your backups current.") }
             // whether anything backs it up, since every drive warning ends in "back up"; only Time Machine counts, since
             // sync apps (iCloud Drive, Google Drive, Dropbox, Box) aren't backups. Not set up is worth a look by itself
             let backup = r.timeMachine == .notSetUp ? "Time Machine is not set up, so nothing backs this drive up." : nil
@@ -84,7 +84,7 @@ public enum HardwarePage {
                          Tile(symbol: "square.and.pencil", value: Hardware.size(d.bytesWritten), unit: "written", level: 0),
                          Tile(symbol: "clock", value: Hardware.count(d.powerOnHours), unit: "hours on", level: 0)]
             out.append(Part(kind: .drive, symbol: "internaldrive", name: "Drive",
-                            value: d.fault ? "Needs a look" : d.mediaErrors > 0 ? "Errors" : d.percentUsed >= 80 ? "Well worn" : backup != nil ? "Not backed up" : "Healthy",
+                            value: d.fault ? "Needs a look" : d.mediaErrors > 0 ? "Errors" : d.percentUsed >= 80 ? "Worn" : backup != nil ? "Not backed up" : "Healthy",
                             level: level, lines: lines, tiles: tiles, backup: backup, extra: extra,
                             test: d.fault || d.mediaErrors > 0))
         } else {

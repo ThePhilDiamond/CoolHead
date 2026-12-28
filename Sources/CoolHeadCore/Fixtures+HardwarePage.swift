@@ -132,7 +132,7 @@ extension Fixture {
         // the verdict, worst first: a drive fault outranks crash restarts; a battery needing service isn't this page's
         let cases: [(String, HardwareReport)] = [
             ("Drive and ports look healthy", report { $0.battery = serviceBattery }),
-            ("Drive well worn", report { $0.drive?.percentUsed = 85 }),
+            ("Drive worn", report { $0.drive?.percentUsed = 85 }),
             ("A port was overloaded", report { $0.ports = [PortErrors(name: "USB-C port 1", overCurrent: 2)] }),
             ("One crash restart", report { $0.crashes = CrashRestarts(lastDate: dayAgo, recent: [dayAgo]) }),
             ("Drive errors", report { $0.drive?.mediaErrors = 3 }),
@@ -165,7 +165,7 @@ extension Fixture {
         var hot = HardwarePage.sample(now: now); hot.battery?.temperatureC = 46; hot.chipC = nil
         let hotTemps = HardwarePage.parts(hot, now: now).first
         p1 = p1 && hotTemps?.value == "Hot" && hotTemps?.tiles.map(\.unit) == ["battery", "drive"]
-        p1 = p1 && issue[0].value == "Well worn" && issue[0].tiles.first?.level == 1
+        p1 = p1 && issue[0].value == "Worn" && issue[0].tiles.first?.level == 1
         p1 = p1 && issue[0].backup == "Time Machine is not set up, so nothing backs this drive up."
         p1 = p1 && calm[1].value == "None this week" && calm[1].lines.isEmpty && calm[2].value == "No errors"
         p1 = p1 && issue[0].level == 1 && issue[1].value == "1 this week" && issue[1].level == 1

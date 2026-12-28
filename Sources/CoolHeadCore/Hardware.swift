@@ -486,7 +486,7 @@ extension HardwareReport {
                      d.lines, subject: "the internal drive")
             } else if d.percentUsed >= 80 {
                 card("drive", .quiet, CardTemplate("the Mac's internal drive", .words(d.percentUsed >= 100 ? "is past its rated life" : "is \(d.percentUsed)% of the way through its rated life"), .normalWear,
-                                                   evidence: ["Drives wear a little with every write, but this one still works with no errors, and many drives run well past their rating."],
+                                                   evidence: ["Drives wear a little with every write, but this one still works with no errors, and many drives keep working past their rating."],
                                                    effect: ["Keep your backups current. When memory is full, macOS moves data to this drive, which adds to the wear."]),
                      [backup], d.lines, subject: "the internal drive")
             }
