@@ -44,6 +44,26 @@ extension Fixture {
             let calmCrash = HardwarePage.parts(once, now: now).first { $0.kind == .crashes }
             once.crashes.thisStartFollowedCrash = true
             let carded = HardwarePage.parts(once, now: now).first { $0.kind == .crashes }
+            // a start that followed a crash opens with advice even after the week; "not a concern" never follows a named
+            // cause; a warm battery is told to take a break, as its card says; one read is "1 read"
+            var old = once; old.crashes = CrashRestarts(lastDate: now.addingTimeInterval(-9 * 86400), thisStartFollowedCrash: true, recent: [])
+            let older = HardwarePage.parts(old, now: now).first { $0.kind == .crashes }
+            let olderTile = ThisMacDash.tiles(space: nil, parts: HardwarePage.parts(old, now: now), week: calm).first { $0.id == "crashes" }
+            var named = HardwarePage.sample(now: now)
+            named.crashes = CrashRestarts(lastText: "userspace watchdog timeout: no successful checkins from WindowServer (2 induced crashes) in 120 seconds",
+                                          lastDate: now.addingTimeInterval(-86400), recent: [now.addingTimeInterval(-86400)])
+            let why = HardwarePage.parts(named, now: now).first { $0.kind == .crashes }?.lines.joined(separator: " ") ?? ""
+            var warm = HardwarePage.sample(now: now); warm.battery?.temperatureC = 42; warm.battery?.charging = false
+            let rest = HardwarePage.parts(warm, now: now).first { $0.kind == .temps }
+            var oneRead = HardwarePage.sample(now: now); oneRead.drive?.mediaErrors = 1
+            let drivePart = HardwarePage.parts(oneRead, now: now).first { $0.kind == .drive }
+            let read = drivePart?.lines.joined(separator: " ") ?? ""
+            review.append(("this-mac-dash-late", olderTile?.more == true && older?.test == true && older?.lines.last?.contains("try Safe Mode") == true
+                           && why.contains("WindowServer") && !why.contains("not a concern")
+                           && calmCrash?.lines.last?.contains("not a concern") == true
+                           && rest?.level == 1 && rest?.lines.first?.contains("a break from heavy work") == true
+                           && read.contains("correct 1 read.") && drivePart?.test == true,
+                           "\(older?.lines.joined(separator: " ") ?? "-") | \(why) | \(rest?.lines.first ?? "-") | \(read)"))
             review.append(("this-mac-dash-gaps", buttons.allSatisfy { $0?.more == true && $0?.level == 1 && $0?.value == "Not backed up" }
                            && HardwarePage.verdict(unread, now: now).title == "Not backed up"
                            && nearly.map(\.value).first == "99% full" && nearly.last?.more == true && noChrome.count == 1

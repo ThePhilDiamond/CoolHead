@@ -13,7 +13,7 @@ struct HardwareView: View {
     @State private var showDiagnostics = false
     /// Verbose mode (see Verbose): the figures with nothing to act on show too.
     @AppStorage(Verbose.key) private var verboseSetting = false
-    var verbose: Bool { Verbose.on(verboseSetting) }
+    var verbose: Bool { Verbose.isOnOrSnapshot(verboseSetting) }
     @ObservedObject private var load = PanelReadings.shared
 
     /// This Mac's hardware report, or in a screenshot made-up hardware (never this Mac's own).
@@ -116,8 +116,9 @@ struct HardwareView: View {
                 VStack(spacing: 0) {
                     HStack(spacing: 8) {
                         ForEach(row, id: \.id) { t in
-                            DashTile(t: t, open: shown == t.id) { choice.press(t.id, tiles, first: first) }
-                                .help(t.id == "memory" ? Self.memoryKept : "")
+                            let tile = DashTile(t: t, open: shown == t.id) { choice.press(t.id, tiles, first: first) }
+                            // only where there is a note: an empty one would take the place of the tile's own hint
+                            if t.id == "memory" { tile.help(Self.memoryKept) } else { tile }
                         }
                         // a short last row keeps its tiles a third wide
                         ForEach(row.count ..< 3, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }

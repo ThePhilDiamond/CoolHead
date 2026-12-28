@@ -70,7 +70,7 @@ public enum HardwarePage {
             // too little spare space sets no warning flag, so it is said here
             if d.fault, d.warnings.isEmpty { lines.append("It is running out of spare space. Back up now.") }
             if d.fault { lines.append("Then run Apple Diagnostics.") }
-            if d.mediaErrors > 0 { lines.append("It could not correct \(Hardware.count(d.mediaErrors)) reads. Keep your backups current.") }
+            if d.mediaErrors > 0 { lines.append("It could not correct \(d.mediaErrors == 1 ? "1 read" : "\(Hardware.count(d.mediaErrors)) reads"). Keep your backups current.") }
             else if d.percentUsed >= 80, !d.fault { lines.append("It is well through its rated life and still works. Keep your backups current.") }
             // whether anything backs it up, since every drive warning ends in "back up"; only Time Machine counts, since
             // sync apps (iCloud Drive, Google Drive, Dropbox, Box) aren't backups. Not set up is worth a look by itself
@@ -98,15 +98,19 @@ public enum HardwarePage {
         // concern.")
         let crashes = r.crashes.countThisWeek(now: now)
         var crashLines: [String] = []
-        if crashes > 0, let last = r.crashes.lastDate {
+        // a start that followed a crash keeps its card however long ago that was, so the tile still opens with advice
+        let followed = r.crashes.thisStartFollowedCrash == true
+        if crashes > 0 || followed, let last = r.crashes.lastDate {
             crashLines.append("Last one \(Fmt.time(last)).")
         }
-        if crashes == 1 {
-            crashLines.append(CrashRestarts.plainCause(r.crashes.lastText.map(CrashRestarts.cause) ?? .unclear).joined(separator: " "))
-            // after a start that followed the crash there is a card with Safe Mode's steps (see HardwareReport.cards)
-            crashLines.append(r.crashes.thisStartFollowedCrash == true
+        if crashes == 1 || (crashes == 0 && followed) {
+            let cause = r.crashes.lastText.map(CrashRestarts.cause) ?? .unclear
+            crashLines.append(CrashRestarts.plainCause(cause).joined(separator: " "))
+            // after a start that followed the crash there is a card with Safe Mode's steps (see HardwareReport.cards);
+            // "not a concern" is said only where no cause gave something to do
+            crashLines.append(followed
                 ? "If it happens again, disconnect docks and hubs, then try Safe Mode; its steps are on the card in the list."
-                : "A one-off crash like this is not a concern. If it happens again, disconnect docks and hubs, then try Safe Mode.")
+                : (cause == .unclear ? "A one-off crash like this is not a concern. " : "") + "If it happens again, disconnect docks and hubs, then try Safe Mode.")
         } else if crashes >= 2 {
             crashLines.append(CrashRestarts.plainCause(r.crashes.lastText.map(CrashRestarts.cause) ?? .unclear)[0])
             crashLines.append("Disconnect docks and hubs, then try Safe Mode; its steps are on the card in the list. If the crashes go on, run Apple Diagnostics.")
@@ -147,8 +151,7 @@ public enum HardwarePage {
             out.insert(Part(kind: .temps, symbol: "thermometer.medium", name: "Temperatures", value: ["Normal", "Warm", "Hot"][worst],
                             level: worst,
                             // nothing to do while normal; the figures are for verbose mode
-                            lines: worst == 0 ? [] : [worst == 1 ? "Use the Mac on a hard surface, out of the sun, to help it cool."
-                                                               : "Use the Mac on a hard surface, out of the sun, and give it a break from heavy work."],
+                            lines: worst == 0 ? [] : ["Use the Mac on a hard surface, out of the sun, and give it a break from heavy work."],
                             tiles: temps), at: 0)            // first: heat is what slows a Mac
         }
         return out
