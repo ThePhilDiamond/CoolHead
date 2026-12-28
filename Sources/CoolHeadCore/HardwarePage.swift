@@ -33,7 +33,8 @@ public enum HardwarePage {
             return Verdict(level: 1, title: "Drive well worn", meaning: "It still works; keep your backups current.", about: .drive)
         }
         // last, since everything above is something already wrong
-        if r.drive != nil, r.timeMachine == .notSetUp {
+        // with the drive's health unread too: a backup matters whether or not it could be read
+        if r.timeMachine == .notSetUp {
             return Verdict(level: 1, title: "Not backed up", meaning: "Time Machine is not set up. If the drive fails, you can lose what is on it.", about: .drive)
         }
         // names what was checked, since "Hardware looks healthy" wouldn't say which hardware
@@ -55,6 +56,8 @@ public enum HardwarePage {
         public var backup: String? = nil
         /// Lines with nothing to act on, only in verbose mode.
         public var extra: [String] = []
+        /// Apple Diagnostics is a next step here: a failing drive, or a crash that has a card.
+        public var test: Bool = false
     }
     public typealias Tile = BatteryPage.Tile
     /// `thermal`: macOS's heat state, so the chip's tile takes the heat dial's step (see `chipHeatLevel`).
@@ -64,6 +67,8 @@ public enum HardwarePage {
             // the drive's wear and what wears it (writing, and time on), its temperature, and any errors, in one place
             var lines: [String] = []
             if !d.warnings.isEmpty { lines.append("It reports: " + d.warnings.joined(separator: ", ") + ". Back up now.") }
+            // too little spare space sets no warning flag, so it is said here
+            if d.fault, d.warnings.isEmpty { lines.append("It is running out of spare space. Back up now.") }
             if d.fault { lines.append("Then run Apple Diagnostics.") }
             if d.mediaErrors > 0 { lines.append("It could not correct \(Hardware.count(d.mediaErrors)) reads. Keep your backups current.") }
             else if d.percentUsed >= 80, !d.fault { lines.append("It is well through its rated life and still works. Keep your backups current.") }
@@ -80,11 +85,13 @@ public enum HardwarePage {
                          Tile(symbol: "clock", value: Hardware.count(d.powerOnHours), unit: "hours on", level: 0)]
             out.append(Part(kind: .drive, symbol: "internaldrive", name: "Drive",
                             value: d.fault ? "Needs a look" : d.mediaErrors > 0 ? "Errors" : d.percentUsed >= 80 ? "Well worn" : backup != nil ? "Not backed up" : "Healthy",
-                            level: level, lines: lines, tiles: tiles, backup: backup, extra: extra))
+                            level: level, lines: lines, tiles: tiles, backup: backup, extra: extra,
+                            test: d.fault || d.mediaErrors > 0))
         } else {
             // never left out without a word: an Intel Mac's drive, or a read that failed
-            out.append(Part(kind: .drive, symbol: "internaldrive", name: "Drive", value: "Not read",
-                            level: 0, lines: [], extra: ["Cool Head could not read its health record. It tries again every 10 minutes."]))
+            let backup = r.timeMachine == .notSetUp ? "Time Machine is not set up, so nothing backs this drive up." : nil
+            out.append(Part(kind: .drive, symbol: "internaldrive", name: "Drive", value: backup == nil ? "Not read" : "Not backed up",
+                            level: backup == nil ? 0 : 1, lines: [], backup: backup, extra: ["Cool Head could not read its health record. It tries again every 10 minutes."]))
         }
         // crash restarts: the count, when the last one was, and what it means with what to do, together, not the time at
         // one end of the part and the meaning at the other; short, in plain words ("A one-off crash like this isn't a
@@ -96,14 +103,18 @@ public enum HardwarePage {
         }
         if crashes == 1 {
             crashLines.append(CrashRestarts.plainCause(r.crashes.lastText.map(CrashRestarts.cause) ?? .unclear).joined(separator: " "))
-            crashLines.append("A one-off crash like this is not a concern. If it happens again in the next week, Cool Head will show you what to try.")
+            // after a start that followed the crash there is a card with Safe Mode's steps (see HardwareReport.cards)
+            crashLines.append(r.crashes.thisStartFollowedCrash == true
+                ? "If it happens again, disconnect docks and hubs, then try Safe Mode; its steps are on the card in the list."
+                : "A one-off crash like this is not a concern. If it happens again, disconnect docks and hubs, then try Safe Mode.")
         } else if crashes >= 2 {
             crashLines.append(CrashRestarts.plainCause(r.crashes.lastText.map(CrashRestarts.cause) ?? .unclear)[0])
             crashLines.append("Disconnect docks and hubs, then try Safe Mode; its steps are on the card in the list. If the crashes go on, run Apple Diagnostics.")
         }
         out.append(Part(kind: .crashes, symbol: "arrow.clockwise", name: "Crash restarts",
                         value: crashes == 0 ? "None this week" : "\(crashes) this week",
-                        level: crashes >= 2 ? 2 : crashes == 1 ? 1 : 0, lines: crashLines))
+                        level: crashes >= 2 ? 2 : crashes == 1 ? 1 : 0, lines: crashLines,
+                        test: crashes >= 2 || r.crashes.thisStartFollowedCrash == true))
         // the ports: errors, and on which port
         let errors = r.ports.reduce(0) { $0 + $1.overCurrent + $1.failedToConnect + $1.linkErrors }
         let portLines = r.ports.map { p -> String in
@@ -136,7 +147,8 @@ public enum HardwarePage {
             out.insert(Part(kind: .temps, symbol: "thermometer.medium", name: "Temperatures", value: ["Normal", "Warm", "Hot"][worst],
                             level: worst,
                             // nothing to do while normal; the figures are for verbose mode
-                            lines: worst == 0 ? [] : ["Use the Mac on a hard surface, out of the sun, and give it a break from heavy work."],
+                            lines: worst == 0 ? [] : [worst == 1 ? "Use the Mac on a hard surface, out of the sun, to help it cool."
+                                                               : "Use the Mac on a hard surface, out of the sun, and give it a break from heavy work."],
                             tiles: temps), at: 0)            // first: heat is what slows a Mac
         }
         return out
@@ -391,7 +403,7 @@ public enum ThisMacDash {
         var out: [Tile] = []
         if let s = space {
             // how full, as a share; the pane under it has the gigabytes, so neither says the other's figure
-            out.append(Tile(id: "storage", symbol: "internaldrive", name: "Storage", value: "\(Int((s.used * 100).rounded()))% full", level: s.low ? 1 : 0))
+            out.append(Tile(id: "storage", symbol: "internaldrive", name: "Storage", value: "\(min(Int((s.used * 100).rounded()), s.free > 0 ? 99 : 100))% full", level: s.low ? 1 : 0))
         }
         out += parts.map { Tile(id: $0.kind.rawValue, symbol: $0.symbol, name: $0.name, value: $0.value, level: $0.level,
                                more: !$0.lines.isEmpty || $0.backup != nil || (verbose && (!$0.tiles.isEmpty || !$0.extra.isEmpty))) }

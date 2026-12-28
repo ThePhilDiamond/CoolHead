@@ -31,6 +31,25 @@ extension Fixture {
                            && quiet.shown(t, first: nil) == nil && quiet.shown(t, first: "ports") == nil
                            && !ThisMacDash.memory(tightOnce).more && ThisMacDash.memory(tightOnce, verbose: true).more,
                            "nothing under: \(dull(t).joined(separator: ", ")); verbose: \(dull(wordy).joined(separator: ", "))"))
+            // a drive nothing backs up opens (for its button) with nothing else under it, its health read or not; Chrome is
+            // named only when it was the biggest; verbose mode reaches memory; a disk with any room never reads 100% full
+            var fine = HardwarePage.sample(now: now); fine.timeMachine = .notSetUp
+            var unread = fine; unread.drive = nil
+            let buttons = [fine, unread].map { ThisMacDash.tiles(space: nil, parts: HardwarePage.parts($0, now: now), week: calm).first { $0.id == "drive" } }
+            let nearly = ThisMacDash.tiles(space: ThisMac.Space(free: 5, total: 1000), parts: [], week: tightOnce, verbose: true)
+            let noChrome = ThisMacDash.memoryAdvice(PressureHistory.Week(count: 1, minutes: 3, chromeCount: 0, tightCount: 1, tightMinutes: 3))
+            var spare = HardwarePage.sample(now: now); spare.drive?.spare = 1; spare.drive?.spareThreshold = 10
+            let spent = HardwarePage.parts(spare, now: now).first { $0.kind == .drive }
+            var once = HardwarePage.sample(now: now); once.crashes = CrashRestarts(lastDate: now.addingTimeInterval(-86400), recent: [now.addingTimeInterval(-86400)])
+            let calmCrash = HardwarePage.parts(once, now: now).first { $0.kind == .crashes }
+            once.crashes.thisStartFollowedCrash = true
+            let carded = HardwarePage.parts(once, now: now).first { $0.kind == .crashes }
+            review.append(("this-mac-dash-gaps", buttons.allSatisfy { $0?.more == true && $0?.level == 1 && $0?.value == "Not backed up" }
+                           && HardwarePage.verdict(unread, now: now).title == "Not backed up"
+                           && nearly.map(\.value).first == "99% full" && nearly.last?.more == true && noChrome.count == 1
+                           && spent?.lines.first == "It is running out of spare space. Back up now." && spent?.test == true
+                           && calmCrash?.test == false && carded?.test == true && carded?.lines.last?.contains("on the card in the list") == true,
+                           "\(buttons.map { $0?.value ?? "-" }), \(nearly.map(\.value)), \(spent?.lines.joined(separator: " ") ?? "-")"))
             // what to do: a drive nothing backs up is worth a look and says so; heat, ports, repeated crashes and slowing
             // memory each come with advice
             var bare = HardwarePage.sample(now: now); bare.timeMachine = .notSetUp
@@ -132,7 +151,7 @@ extension Fixture {
         p1 = p1 && issue[0].level == 1 && issue[1].value == "1 this week" && issue[1].level == 1
         p1 = p1 && issue[1].lines.count == 3 && issue[1].lines[0].hasPrefix("Last one ")
         p1 = p1 && issue[1].lines[1] == "WindowServer, the part of macOS that draws the screen, stopped responding, so macOS restarted. Software usually causes this, not hardware."
-        p1 = p1 && issue[1].lines[2] == "A one-off crash like this is not a concern. If it happens again in the next week, Cool Head will show you what to try."
+        p1 = p1 && issue[1].lines[2].contains("disconnect docks and hubs, then try Safe Mode")
         p1 = p1 && ported[2].value == "2 errors" && ported[2].lines == ["The MagSafe port: a device asked for too much power twice. Try another MagSafe cable or charger, and check the connector for dirt or damage."] && ported[2].level == 1
         p1 = p1 && noDrive == ["Normal", "Not read", "None this week", "No errors"]
         // in the unit this Mac is set to, either way

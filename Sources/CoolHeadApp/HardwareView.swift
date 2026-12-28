@@ -3,10 +3,12 @@ import CoolHeadCore
 import SwiftUI
 
 /// The This Mac tool's page (Hardware until 20 November 2026): a verdict, then a mini-dashboard of small tiles (Storage, the
-/// temperatures, the drive, crash restarts, the ports, and Memory this week) whose details open under them, then what
-/// another edition adds, then what Cool Head can't check (the memory among it) and how Apple's own test does. The battery has its
-/// own page, and how the Mac is running is at the top of the panel. A problem still gets its own card in the list.
+/// temperatures, the drive, crash restarts, the ports, and Memory this week), where a tile with something to act on opens
+/// its details under it, then what another edition adds. The battery has its own page, and how the Mac is running is at
+/// the top of the panel. Most problems also get a card in the list; a drive nothing backs up shows only here.
 struct HardwareView: View {
+    static let memoryKept = "Cool Head keeps when memory was tight on this Mac for 30 days, only to tell whether memory is what slows it. No app names, and nothing leaves your Mac."
+
     let close: () -> Void
     @State private var showDiagnostics = false
     /// Verbose mode (see Verbose): the figures with nothing to act on show too.
@@ -116,6 +118,7 @@ struct HardwareView: View {
                     HStack(spacing: 8) {
                         ForEach(row, id: \.id) { t in
                             DashTile(t: t, open: shown == t.id) { choice.press(t.id, tiles, first: first) }
+                                .help(t.id == "memory" ? Self.memoryKept : "")
                         }
                         // a short last row keeps its tiles a third wide
                         ForEach(row.count ..< 3, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }
@@ -186,7 +189,6 @@ struct HardwareView: View {
                 let times = [PressureHistory.timeLine(week), PressureHistory.chromeLine(week)].compactMap { $0 }
                 lines([times.joined(separator: " ")].filter { !$0.isEmpty } + ThisMacDash.memoryAdvice(week))
             }
-            .help("Cool Head keeps when memory was tight on this Mac for 30 days, only to tell whether memory is what slows it. No app names, and nothing leaves your Mac.")
         } else if let p = parts.first(where: { $0.kind.rawValue == id }) {
             part(p)
         }
@@ -211,7 +213,7 @@ struct HardwareView: View {
                 }
             }
             // Apple's own test, after a crash or for a failing drive
-            if (p.kind == .crashes && p.level > 0) || (p.kind == .drive && p.level > 1) { diagnostics }
+            if p.test { diagnostics }
         }
     }
 
