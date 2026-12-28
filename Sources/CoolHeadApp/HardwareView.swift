@@ -272,7 +272,7 @@ struct DashTile: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Image(systemName: t.symbol).font(.caption.weight(.semibold)).levelInk(t.level)
-                Text(t.name).font(.caption).foregroundStyle(Ink.muted).lineLimit(1).minimumScaleFactor(0.8)
+                Text(t.name).font(.caption).foregroundStyle(Ink.muted).lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if t.more {
                     Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold))
