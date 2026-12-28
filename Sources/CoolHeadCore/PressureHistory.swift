@@ -186,6 +186,12 @@ public enum PressureHistory {
         return w.chromeCount == w.count ? "Chrome was using the most memory each time." : "Chrome was using the most memory in \(w.chromeCount) of them."
     }
 
+    /// The spells a page shows: this Mac's saved ones, but in a screenshot made-up ones (`madeUp`) or none, so a
+    /// screenshot never shows this Mac's own.
+    public static func forPage(madeUp: Bool, screenshot: Bool, saved: () -> [Episode] = { load() }) -> [Episode] {
+        madeUp ? sample() : screenshot ? [] : saved()
+    }
+
     /// Made-up spells for screenshots (COOLHEAD_SNAPSHOT_PRESSURE): three this week, 40 minutes in all, Chrome in two.
     public static func sample(now: Date = Date()) -> [Episode] {
         func e(_ daysAgo: Double, _ minutes: Double, _ top: Episode.Top, _ peak: Episode.Level = .warning) -> Episode {

@@ -129,6 +129,16 @@ extension Fixture {
                                                        "Memory was not tight this week.", "-", "Memory was tight 2 times this week, about 46 minutes in all.", "-",
                                                        "Memory was tight once this week, for about 16 minutes."], lines.joined(separator: " | ")))
 
+        // a screenshot never reads this Mac's saved spells: made-up ones, or none
+        var reads = 0
+        let own = [ep(1, 16, .chrome)], saved: () -> [E] = { reads += 1; return own }
+        let shot = PressureHistory.forPage(madeUp: false, screenshot: true, saved: saved)
+        let made = PressureHistory.forPage(madeUp: true, screenshot: true, saved: saved).count
+        let unread = reads
+        let live = PressureHistory.forPage(madeUp: false, screenshot: false, saved: saved)
+        review.append(("pressure-screenshot-made-up", shot.isEmpty && made == 3 && unread == 0 && live == own && reads == 1,
+                       "screenshot \(shot.count), made up \(made), reads in screenshots \(unread), live \(live.count)"))
+
         // saved in Cool Head's preferences and read back, with no names in it
         let suite = "coolhead-selftest-pressure"
         let d = UserDefaults(suiteName: suite)!

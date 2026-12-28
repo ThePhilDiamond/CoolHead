@@ -34,8 +34,8 @@ struct HardwareView: View {
     /// The week's spells of tight memory; in a screenshot made-up ones (COOLHEAD_SNAPSHOT_PRESSURE) or none, never this
     /// Mac's own.
     var pressureWeek: PressureHistory.Week {
-        let list = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_PRESSURE"] != nil ? PressureHistory.sample()
-            : PanelView.sampleSnapshot ? [] : PressureHistory.load()
+        let list = PressureHistory.forPage(madeUp: ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_PRESSURE"] != nil,
+                                           screenshot: PanelView.sampleSnapshot)
         return PressureHistory.week(list, now: Date())
     }
 
