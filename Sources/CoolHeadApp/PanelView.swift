@@ -1470,7 +1470,13 @@ struct WhatsNewCard: View {
 /// The notes the app shows after updating: only versions worth telling about have an entry. They're the short
 /// versions of CHANGELOG.md.
 enum WhatsNew {
+    // the app Cool Head becomes, in one place
+    private static let successor = "Snow Squirrel", successorSite = "snowsquirrel.app"
+
     static let notes: [String: [String]] = [
+        "0.23.1": [
+            "Cool Head is now \(successor). Download it from \(successorSite), then quit and delete Cool Head. Your settings do not carry over.",
+        ],
         "0.23.0": [
             "The panel puts what to do first: Do this first at the top, then anything else to act on. Whimsy, a switch in Settings under Look, adds an animation for calm moments.",
             "A storage card says when free storage will run low, a monthly tidy-up lists rules you no longer need, and a card says when Cool Head itself uses more than its share.",
