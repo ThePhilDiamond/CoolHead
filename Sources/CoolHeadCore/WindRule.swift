@@ -42,7 +42,7 @@ public enum WindRule {
 
     /// A ridgeline through fixed peaks and saddles, made jagged between them by midpoint displacement; the keys stay where
     /// they are, so a peak is exactly where it was placed.
-    public static func jagged(_ keys: [Point], rough: Double, seed: UInt64) -> [Point] {
+    public static func jaggedRidge(_ keys: [Point], rough: Double, seed: UInt64) -> [Point] {
         guard let first = keys.first else { return [] }
         var rng = Seeded(s: seed), out = [first]
         for k in keys.indices.dropFirst() {
@@ -69,7 +69,7 @@ public enum WindRule {
     /// The far mountains' ridgeline in points, jagged, from the left edge to the right.
     public static func mountains(width w: Double, height h: Double) -> [Point] {
         let keys = [Point(x: 0, y: 0.44)] + zip(peaks, saddles).flatMap { [$0, $1] }
-        return jagged(keys.map { Point(x: $0.x * w, y: $0.y * h) }, rough: 0.28, seed: 7)
+        return jaggedRidge(keys.map { Point(x: $0.x * w, y: $0.y * h) }, rough: 0.28, seed: 7)
     }
 
     static func bump(_ x: Double, _ c: Double, _ w: Double) -> Double { exp(-pow((x - c) / w, 2)) }
@@ -126,10 +126,10 @@ public enum WindRule {
         if t < k.delay + spinUp {
             let x = (t - k.delay) / spinUp
             // the Bezier's time at parameter s: solve x(s) = x by bisection, then read y(s)
-            func bez(_ a: Double, _ b: Double, _ s: Double) -> Double { 3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * b + s * s * s }
+            func bezierValue(_ a: Double, _ b: Double, _ s: Double) -> Double { 3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * b + s * s * s }
             var lo = 0.0, hi = 1.0
-            for _ in 0..<60 { let m = (lo + hi) / 2; if bez(ramp.x1, ramp.x2, m) < x { lo = m } else { hi = m } }
-            return k.start + (k.ramped - k.start) * bez(ramp.y1, ramp.y2, (lo + hi) / 2)
+            for _ in 0..<60 { let m = (lo + hi) / 2; if bezierValue(ramp.x1, ramp.x2, m) < x { lo = m } else { hi = m } }
+            return k.start + (k.ramped - k.start) * bezierValue(ramp.y1, ramp.y2, (lo + hi) / 2)
         }
         return k.ramped + (t - k.delay - spinUp) * 2 * .pi / k.turn
     }
@@ -159,10 +159,10 @@ public enum WindRule {
     }
     /// How much a cloud shows at `t` seconds: it gathers over the first quarter of its period, holds, and melts away
     /// over the last, so it is gone when it starts over.
-    public static func cloudShows(_ c: Cloud, at t: Double) -> Double { gather(cloudPhase(c, at: t)) }
+    public static func cloudVisibility(_ c: Cloud, at t: Double) -> Double { fadeInOut(cloudPhase(c, at: t)) }
     /// Up from 0 over the first quarter, 1 through the middle, down to 0 over the last quarter: straight lines, so
     /// keys at every eighth give it exactly.
-    public static func gather(_ u: Double) -> Double { min(1, max(0, min(u, 1 - u) * 4)) }
+    public static func fadeInOut(_ u: Double) -> Double { min(1, max(0, min(u, 1 - u) * 4)) }
 
     /// The wind's curls: how high (a share of the height), where a curl that stays shows (a share of the width), its
     /// period, where it is in its period at the start, and whether it blows right across (in from the left, out at the
@@ -178,7 +178,7 @@ public enum WindRule {
     /// How far through its period curl `c` is at `t` seconds (0 to 1), and how much it shows: a curl blowing across
     /// always, one that stays gathering and melting away as a cloud does.
     public static func curlPhase(_ c: Curl, at t: Double) -> Double { phase(t, period: c.period, start: c.start) }
-    public static func curlShows(_ c: Curl, at t: Double) -> Double { c.across ? 1 : gather(curlPhase(c, at: t)) }
+    public static func curlVisibility(_ c: Curl, at t: Double) -> Double { c.across ? 1 : fadeInOut(curlPhase(c, at: t)) }
     /// The birds' period to cross, to bob once, and to flap once.
     public static let birdCross = 20.0, birdBob = 4.0, birdFlap = 1.0
 

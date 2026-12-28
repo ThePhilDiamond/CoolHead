@@ -112,7 +112,7 @@ public enum Decision {
         }
     }
 
-    static func cap(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
+    static func capitalizedFirst(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
 
     /// A fact with "{who}" in it, filled with who the card is about.
     static func fill(_ s: String, _ subject: String) -> String { s.replacingOccurrences(of: "{who}", with: subject) }
@@ -137,7 +137,7 @@ public enum Decision {
 
     /// Which factor decides between the advice and a stronger option, in words, and its name; nil when the facts don't
     /// say.
-    static func decisive(_ b: Fix, _ fb: OptionFacts, over r: Fix?) -> (String, String)? {
+    static func decidingFactor(_ b: Fix, _ fb: OptionFacts, over r: Fix?) -> (String, String)? {
         if b.caution, let cost = fb.cost { return (cost + stakes(fb.stakes, after: true), "risk") }
         if let why = fb.whyNot { return (why, "card's reason") }
         if b.interrupts, let cost = fb.cost { return (cost, "ends something") }
@@ -158,7 +158,7 @@ public enum Decision {
             out.append("We recommend \(doing(r.title, subject: subject)) because \(because).")
             out.append("That \(fill(f.helps, subject))" + (f.cost == nil ? stakes(f.stakes, after: false) : "") + ".")
             if let cost = f.cost {
-                out.append(cap(fill(cost, subject)) + stakes(f.stakes, after: true) + ".")
+                out.append(capitalizedFirst(fill(cost, subject)) + stakes(f.stakes, after: true) + ".")
                 pattern.append("recommend + cost")
             } else {
                 var easy: [String] = []
@@ -169,7 +169,7 @@ public enum Decision {
             }
             if case .other(let t) = f.undo { out.append(fill(t, subject)) }
         }
-        if let b = strongest(c), let fb = facts(b, c), let (why, factor) = decisive(b, fb, over: r),
+        if let b = strongest(c), let fb = facts(b, c), let (why, factor) = decidingFactor(b, fb, over: r),
            fb.cost == nil || fb.cost != r.flatMap({ facts($0, c) })?.cost {
             let who = doing(b.title, subject: subject)
             // "Stop Site": the option's own words, with who it's about

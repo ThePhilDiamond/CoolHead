@@ -29,7 +29,7 @@ struct MovingScene<Scene: LayerScene, Held: View>: View {
     @ObservedObject private var focus = PanelFocus.shared
 
     var body: some View {
-        if let t = moment ?? SceneTime.held(still: still, reduceMotion: reduceMotion) {
+        if let t = moment ?? SceneTime.heldMoment(still: still, reduceMotion: reduceMotion) {
             held(t)
         } else {
             LayerSceneView(scene: scene, running: !followsPanel || focus.visible, from: from)
@@ -66,7 +66,7 @@ final class SceneLayerView: NSView {
         layerUsesCoreImageFilters = true
         // nothing drawn past the view's edges, as a Canvas draws nothing past its own (the confetti's pieces fly beyond)
         layer?.masksToBounds = true
-        quietly { clock.speed = 0; clock.timeOffset = from; layer?.addSublayer(clock) }
+        withoutFades { clock.speed = 0; clock.timeOffset = from; layer?.addSublayer(clock) }
     }
     required init?(coder: NSCoder) { nil }
 
@@ -76,7 +76,7 @@ final class SceneLayerView: NSView {
 
     /// Starts or stops the scene's seconds where they are.
     func run(_ on: Bool) {
-        quietly {
+        withoutFades {
             if on, clock.speed == 0 {
                 let seen = clock.timeOffset
                 clock.speed = 1; clock.timeOffset = 0; clock.beginTime = 0
@@ -101,7 +101,7 @@ final class SceneLayerView: NSView {
         guard size.width > 0, size.height > 0 else { return }
         if let b = builtFor, b.size == size, b.scale == scale, b.dark == dark { return }
         builtFor = (size, scale, dark)
-        quietly {
+        withoutFades {
             clock.frame = bounds
             clock.sublayers?.forEach { $0.removeFromSuperlayer() }
             clock.mask = nil
@@ -126,7 +126,7 @@ final class SceneLayerView: NSView {
     }
 
     /// Changes layers without macOS's own implicit fades.
-    private func quietly(_ change: () -> Void) {
+    private func withoutFades(_ change: () -> Void) {
         CATransaction.begin(); CATransaction.setDisableActions(true); change(); CATransaction.commit()
     }
 }
@@ -179,21 +179,21 @@ final class SceneLayerView: NSView {
     }
 
     /// A begin time in the scene's seconds: never exactly 0, which Core Animation takes to mean "now".
-    static func at(_ t: Double) -> CFTimeInterval { max(t, 1e-6) }
+    static func beginTime(_ t: Double) -> CFTimeInterval { max(t, 1e-6) }
 
     /// `keyPath` through `values`, evenly spaced over `period` seconds from the scene's start, straight between them, and
     /// then over again (with `repeats`) or held at the last.
-    static func keys(_ keyPath: String, period: Double, values: [Any], repeats: Bool = true) -> CAKeyframeAnimation {
+    static func keyframes(_ keyPath: String, period: Double, values: [Any], repeats: Bool = true) -> CAKeyframeAnimation {
         let a = CAKeyframeAnimation(keyPath: keyPath)
-        a.values = values; a.duration = period; a.calculationMode = .linear; a.beginTime = at(0)
+        a.values = values; a.duration = period; a.calculationMode = .linear; a.beginTime = beginTime(0)
         if repeats { a.repeatCount = .infinity } else { a.fillMode = .both }
-        return kept(a)
+        return keepWhenDone(a)
     }
 
     /// A flipbook: `pages` shown in turn, evenly over `period` seconds from the scene's start, each held until the next
     /// (never blended), then over again.
     static func pages(_ pages: [CGImage], period: Double) -> CAKeyframeAnimation {
-        let a = keys("contents", period: period, values: pages)
+        let a = keyframes("contents", period: period, values: pages)
         // held, not blended: with no times given, Core Animation holds page k from k/n of the period until (k + 1)/n
         a.calculationMode = .discrete
         return a
@@ -204,15 +204,15 @@ final class SceneLayerView: NSView {
     static func slide(_ keyPath: String, from: Double, to: Double, period: Double, phase: Double) -> CABasicAnimation {
         let a = CABasicAnimation(keyPath: keyPath)
         a.fromValue = from; a.toValue = to; a.duration = period; a.repeatCount = .infinity
-        a.timeOffset = phase; a.beginTime = at(0)
-        return kept(a)
+        a.timeOffset = phase; a.beginTime = beginTime(0)
+        return keepWhenDone(a)
     }
 
     /// A layer's opacity gathering over the first quarter of `period`, holding, and melting away over the last
     /// (WindRule.gather), then over again, `phase` seconds into its period at the scene's start. Keys at every eighth
     /// give the straight-lined fade exactly.
     static func fades(period: Double, phase: Double) -> CAKeyframeAnimation {
-        let a = keys("opacity", period: period, values: (0...8).map { WindRule.gather(Double($0) / 8) })
+        let a = keyframes("opacity", period: period, values: (0...8).map { WindRule.fadeInOut(Double($0) / 8) })
         a.timeOffset = phase
         return a
     }
@@ -220,5 +220,5 @@ final class SceneLayerView: NSView {
     /// An animation Core Animation keeps on its layer. Left to itself it removes an animation it takes to be over, and
     /// a scene built while its clock is stopped (speed 0: the panel closed) looks over to it, endless ones included, so
     /// the scene would never move. Every scene animation goes through here.
-    static func kept<A: CAAnimation>(_ a: A) -> A { a.isRemovedOnCompletion = false; return a }
+    static func keepWhenDone<A: CAAnimation>(_ a: A) -> A { a.isRemovedOnCompletion = false; return a }
 }

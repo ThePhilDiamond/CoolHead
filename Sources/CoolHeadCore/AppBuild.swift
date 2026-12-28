@@ -54,16 +54,16 @@ public enum AppBuild {
     }
 
     public static func architectures(header d: Data) -> Set<String> {
-        func be(_ at: Int) -> UInt32 { at + 4 <= d.count ? d[at..<at + 4].reduce(0) { $0 << 8 | UInt32($1) } : 0 }
-        func le(_ at: Int) -> UInt32 { at + 4 <= d.count ? d[at..<at + 4].reversed().reduce(0) { $0 << 8 | UInt32($1) } : 0 }
+        func readBigEndian(_ at: Int) -> UInt32 { at + 4 <= d.count ? d[at..<at + 4].reduce(0) { $0 << 8 | UInt32($1) } : 0 }
+        func readLittleEndian(_ at: Int) -> UInt32 { at + 4 <= d.count ? d[at..<at + 4].reversed().reduce(0) { $0 << 8 | UInt32($1) } : 0 }
         func name(_ cpu: UInt32) -> String? { cpu == 0x0100_0007 ? "x86_64" : cpu == 0x0100_000C ? "arm64" : nil }
-        let magic = be(0)
+        let magic = readBigEndian(0)
         if magic == 0xCAFE_BABE || magic == 0xCAFE_BABF {          // universal: a list of builds, big-endian
-            let n = Int(be(4)), step = magic == 0xCAFE_BABE ? 20 : 32
+            let n = Int(readBigEndian(4)), step = magic == 0xCAFE_BABE ? 20 : 32
             guard n < 16 else { return [] }                         // Java class files share the magic number
-            return Set((0..<n).compactMap { name(be(8 + $0 * step)) })
+            return Set((0..<n).compactMap { name(readBigEndian(8 + $0 * step)) })
         }
-        if le(0) == 0xFEED_FACF || le(0) == 0xFEED_FACE { return Set([name(le(4))].compactMap { $0 }) }
+        if readLittleEndian(0) == 0xFEED_FACF || readLittleEndian(0) == 0xFEED_FACE { return Set([name(readLittleEndian(4))].compactMap { $0 }) }
         return []
     }
 
@@ -78,7 +78,7 @@ public enum AppBuild {
     public static func facts(_ e: Evidence, isWindowServer: Bool) -> Facts? {
         var f = Facts()
         if !e.runsCode, let p = e.path, !CaseReport.isMacOS(p), e.appBundle != nil {
-            let archs = archCache.with { c in c[p] ?? { let a = architectures(p); c[p] = a; return a }() }
+            let archs = archCache.withLock { c in c[p] ?? { let a = architectures(p); c[p] = a; return a }() }
             f.rosetta = rosetta(translated: translated(e.pid), architectures: archs)
         }
         if isWindowServer {
@@ -109,11 +109,11 @@ public enum AppBuild {
     }
 
     /// The macOS versions the Electron lag affects: 26.0 and 26.1.
-    public static func electronWindow(_ v: (major: Int, minor: Int)) -> Bool { v.major == 26 && v.minor < 2 }
+    public static func hasElectronLag(_ v: (major: Int, minor: Int)) -> Bool { v.major == 26 && v.minor < 2 }
 
     /// Running apps with an Electron that lags this macOS (only read on 26.0 and 26.1), by name.
     public static func oldElectron(running bundles: [String], macOS v: (major: Int, minor: Int) = macOS) -> [String] {
-        guard electronWindow(v) else { return [] }
+        guard hasElectronLag(v) else { return [] }
         return bundles.filter { electronVersion(app: $0).map(electronLags) == true }
             .map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }.sorted()
     }
@@ -140,7 +140,7 @@ public enum AppBuild {
             guard f.macOS.major < 27 else { return nil }            // 27 ignores the setting and runs it natively
             return (" It is set to open using Rosetta. It has an Apple silicon version, so Rosetta adds work it does not need.",
                     Fix.guide("native", "Run it natively", "This turns off Open using Rosetta.",
-                              steps: ["Quit \(app).", "In Finder, select \(app) and choose \(Fmt.path("File", "Get Info")).", "Turn off \(Fmt.ui("Open using Rosetta")), then open it again."]))
+                              steps: ["Quit \(app).", "In Finder, select \(app) and choose \(Fmt.path("File", "Get Info")).", "Turn off \(Fmt.underlined("Open using Rosetta")), then open it again."]))
         case nil:
             return nil
         }
@@ -148,7 +148,7 @@ public enum AppBuild {
 
     /// For a busy WindowServer: the apps whose old Electron makes macOS 26.0 and 26.1 work it hard.
     public static func electronAddition(_ f: Facts) -> (sentence: String, fix: Fix)? {
-        guard electronWindow(f.macOS), !f.oldElectron.isEmpty else { return nil }
+        guard hasElectronLag(f.macOS), !f.oldElectron.isEmpty else { return nil }
         let n = f.oldElectron
         let names = Fmt.list(n)
         return (" \(names) \(f.oldElectron.count == 1 ? "is" : "are") built on an older Electron, which makes macOS \(f.macOS.major).\(f.macOS.minor) draw slowly.",

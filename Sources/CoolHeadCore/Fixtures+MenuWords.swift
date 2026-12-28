@@ -4,8 +4,8 @@ import Foundation
 /// and every example card's options, steps and notes keep them balanced, so the app never draws a stray mark.
 extension Fixture {
     static func menuWordsChecks(_ now: Date) -> [(String, Bool, String)] {
-        let s = "Click \(Fmt.ui("Window")), then \(Fmt.path("Apple menu", "Restart"))."
-        let runs = Fmt.uiRuns(s).map { $0.underlined ? "_\($0.text)_" : $0.text }.joined()
+        let s = "Click \(Fmt.underlined("Window")), then \(Fmt.path("Apple menu", "Restart"))."
+        let runs = Fmt.underlineRuns(s).map { $0.underlined ? "_\($0.text)_" : $0.text }.joined()
         var bad: [String] = []
         for (id, c) in Wording.samples(now: now) {
             for f in c.fixes {

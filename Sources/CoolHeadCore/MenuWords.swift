@@ -8,16 +8,16 @@ extension Fmt {
     static let uiOpen: Character = "\u{E000}", uiClose: Character = "\u{E001}"
 
     /// A menu item, button, heading or address, to be underlined: `Fmt.ui("Window")`.
-    public static func ui(_ name: String) -> String { "\(uiOpen)\(name)\(uiClose)" }
+    public static func underlined(_ name: String) -> String { "\(uiOpen)\(name)\(uiClose)" }
 
     /// A path of menu items, each underlined, joined by ▸: `Fmt.path("Apple menu", "Restart")`.
-    public static func path(_ items: String...) -> String { items.map(ui).joined(separator: " ▸ ") }
+    public static func path(_ items: String...) -> String { items.map(underlined).joined(separator: " ▸ ") }
 
     /// The text without its underline marks.
     public static func plain(_ s: String) -> String { s.filter { $0 != uiOpen && $0 != uiClose } }
 
     /// The text in runs, each saying whether it's underlined, for the app to draw.
-    public static func uiRuns(_ s: String) -> [(text: String, underlined: Bool)] {
+    public static func underlineRuns(_ s: String) -> [(text: String, underlined: Bool)] {
         var runs: [(text: String, underlined: Bool)] = [], current = "", inside = false
         for ch in s {
             if ch == uiOpen || ch == uiClose {
@@ -36,12 +36,12 @@ extension Fmt {
 /// permission, which Cool Head doesn't ask for.
 public enum TaskManager {
     /// How to open it, as a sentence. Safari's Activity window may no longer list what each tab uses (not yet checked).
-    static func open(_ browser: String) -> String {
+    static func howToOpen(_ browser: String) -> String {
         browser == "Safari" ? "Choose \(Fmt.path("Window", "Activity"))."
-            : browser == "Firefox" ? "Type \(Fmt.ui("about:processes")) in the address bar and press Return."
-            : "In the menu bar at the top of your screen, click \(Fmt.ui("Window")), then \(Fmt.ui("Task Manager"))."
+            : browser == "Firefox" ? "Type \(Fmt.underlined("about:processes")) in the address bar and press Return."
+            : "In the menu bar at the top of your screen, click \(Fmt.underlined("Window")), then \(Fmt.underlined("Task Manager"))."
     }
 
     /// How to sort it: "Click the Memory heading so the tab using the most is at the top."
-    static func sort(by heading: String, so first: String) -> String { "Click the \(Fmt.ui(heading)) heading so \(first) is at the top." }
+    static func howToSort(by heading: String, so first: String) -> String { "Click the \(Fmt.underlined(heading)) heading so \(first) is at the top." }
 }

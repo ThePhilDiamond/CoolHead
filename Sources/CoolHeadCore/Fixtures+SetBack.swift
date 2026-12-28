@@ -13,15 +13,15 @@ extension Fixture {
         defer { Trust.defaults = saved; UserDefaults.standard.removePersistentDomain(forName: suite) }
         var out: [(String, Bool, String)] = []
 
-        func pri(_ p: pid_t) -> Int { Proc.schedulingPriority(p) ?? -1 }
-        func slow(_ p: pid_t) -> Bool { (0...4).contains(pri(p)) }
+        func priority(_ p: pid_t) -> Int { Proc.schedulingPriority(p) ?? -1 }
+        func isSlowed(_ p: pid_t) -> Bool { (0...4).contains(priority(p)) }
         // waited for, never read after a fixed pause: on a busy Mac a program shows its inherited priority late, and a
         // slowed shell can take over 3 seconds to start anything (#228)
         func wait(_ seconds: Double = 60, _ done: () -> Bool) {
             let deadline = Date().addingTimeInterval(seconds)
             while !done() && Date() < deadline { usleep(20_000) }
         }
-        func full(_ p: pid_t) -> Bool { wait(1) { pri(p) > 4 }; return pri(p) > 4 }
+        func isFullSpeed(_ p: pid_t) -> Bool { wait(1) { priority(p) > 4 }; return priority(p) > 4 }
         func watcher() -> Watcher { let w = Watcher(); w.toolsStore = ToolsCooler(defaults: nil); return w }
         func card(_ p: pid_t, trust: String? = nil) -> LiveCard {
             var c = LiveCard(id: "setback\(p)", pid: p, start: Proc.bsd(p)?.start,
@@ -51,22 +51,22 @@ extension Fixture {
                 }
                 guard let child, let deep else { return nil }
                 // a slowed top's children inherit it, though they may read normal for a moment
-                if slow(top) { wait { slow(child) && slow(deep) } }
+                if isSlowed(top) { wait { isSlowed(child) && isSlowed(deep) } }
                 return (child, deep)
             }
             out.append((id, ok, note))
         }
         let none = (false, "the test shell started nothing")
-        func told(_ top: pid_t, _ s: (child: pid_t, deep: pid_t)) -> String { "top \(pri(top)), child \(pri(s.child)), its child \(pri(s.deep))" }
+        func treePriorities(_ top: pid_t, _ s: (child: pid_t, deep: pid_t)) -> String { "top \(priority(top)), child \(priority(s.child)), its child \(priority(s.deep))" }
 
         // Back to full speed on a card's line
         check("set-back-card") { top, go in
             let w = watcher()
             _ = w.setCooler(card(top), on: true)
             guard let s = go() else { return none }
-            let before = slow(s.child) && slow(s.deep)
+            let before = isSlowed(s.child) && isSlowed(s.deep)
             _ = w.setCooler(card(top), on: false)
-            return (before && full(top) && full(s.child) && full(s.deep), "inherited \(before); then \(told(top, s))")
+            return (before && isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep), "inherited \(before); then \(treePriorities(top, s))")
         }
 
         // a rule removed
@@ -74,9 +74,9 @@ extension Fixture {
             let w = watcher(), key = "program:/Users/x/bin/set-back"
             _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
             guard let s = go() else { return none }
-            let before = slow(s.child) && slow(s.deep)
+            let before = isSlowed(s.child) && isSlowed(s.deep)
             w.removeRule(key: key)
-            return (before && full(top) && full(s.child) && full(s.deep), "inherited \(before); then \(told(top, s))")
+            return (before && isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep), "inherited \(before); then \(treePriorities(top, s))")
         }
 
         // what has a line of its own stays slow, and so does what it started
@@ -86,14 +86,14 @@ extension Fixture {
             guard let s = go() else { return none }
             _ = w.setCooler(card(s.child), on: true)
             _ = w.setCooler(card(top), on: false)
-            let kept = full(top) && slow(s.child) && slow(s.deep)
+            let kept = isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep)
             // nor does the second setting back reach under it
             w.toolsStore.againAfter = 0
             _ = w.toolsStore.keepUp(busy: [], set: { w.setBackground($0, $1) }, heldElsewhere: w.heldElsewhere)
-            let still = slow(s.child) && slow(s.deep)
-            let line = told(top, s)
+            let still = isSlowed(s.child) && isSlowed(s.deep)
+            let line = treePriorities(top, s)
             _ = w.setCooler(card(s.child), on: false)
-            return (kept && still && full(s.child) && full(s.deep), "\(line); after the second setting back still \(still); its own Back to full speed \(full(s.deep))")
+            return (kept && still && isFullSpeed(s.child) && isFullSpeed(s.deep), "\(line); after the second setting back still \(still); its own Back to full speed \(isFullSpeed(s.deep))")
         }
 
         // what an app's tools hold stays slow, with what it started
@@ -103,8 +103,8 @@ extension Fixture {
             guard let s = go() else { return none }
             let held = w.toolsStore.slow(app: top, name: "SetBack", bundle: "/nonexistent.app", members: [s.child], set: { w.setBackground($0, $1) }).slowed == 1
             _ = w.setCooler(card(top), on: false)
-            let ok = held && full(top) && slow(s.child) && slow(s.deep)
-            let line = told(top, s)
+            let ok = held && isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep)
+            let line = treePriorities(top, s)
             _ = w.toolsStore.release(app: top, set: { w.setBackground($0, $1) })
             return (ok, "held by tools \(held); \(line)")
         }
@@ -115,8 +115,8 @@ extension Fixture {
             guard let s = go() else { return none }
             let held = w.toolsStore.slow(app: getpid(), name: "SetBack", bundle: "/nonexistent.app", members: [top], set: { w.setBackground($0, $1) }).slowed == 1
             _ = w.setCooler(card(top), on: false)
-            let ok = held && full(top) && slow(s.child) && slow(s.deep)
-            let line = told(top, s)
+            let ok = held && isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep)
+            let line = treePriorities(top, s)
             _ = w.toolsStore.release(app: getpid(), set: { w.setBackground($0, $1) })
             return (ok, "held by tools \(held); \(line)")
         }
@@ -127,13 +127,13 @@ extension Fixture {
             _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
             guard let s = go(), let start = Proc.bsd(top)?.start else { return none }
             w.frontChanged(path)
-            let front = full(top) && slow(s.child) && slow(s.deep)
+            let front = isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep)
             w.frontChanged(nil)
             w.applyRules([Watcher.Ruled(pid: top, start: start, key: key)], Date().addingTimeInterval(600))
-            let again = slow(top)
+            let again = isSlowed(top)
             w.removeRule(key: key)
-            return (front && again && full(top) && full(s.child) && full(s.deep),
-                    "in front, only the app \(front); slowed again \(again); removed: \(told(top, s))")
+            return (front && again && isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep),
+                    "in front, only the app \(front); slowed again \(again); removed: \(treePriorities(top, s))")
         }
 
         // the same when the sample, not the app coming to the front, lifts the app alone
@@ -143,9 +143,9 @@ extension Fixture {
             _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
             guard let s = go(), let start = Proc.bsd(top)?.start else { return none }
             w.applyRules([Watcher.Ruled(pid: top, start: start, key: key)], Date().addingTimeInterval(600))
-            let lifted = full(top) && slow(s.child) && slow(s.deep) && w.cooled.isEmpty
+            let lifted = isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep) && w.cooled.isEmpty
             w.removeRule(key: key)
-            return (lifted && full(s.child) && full(s.deep), "lifted by a sample, only the app \(lifted); rule removed: \(told(top, s))")
+            return (lifted && isFullSpeed(s.child) && isFullSpeed(s.deep), "lifted by a sample, only the app \(lifted); rule removed: \(treePriorities(top, s))")
         }
 
         // a plain Quit
@@ -157,7 +157,7 @@ extension Fixture {
             w.toolsBackToFullSpeed(why: "Cool Head quit")
             // no sample follows, so the second setting back is done at the quit, and nothing is said about tools
             let settled = !w.toolsStore.settingBackAgain && !w.activity.contains { $0.text.hasPrefix("Tools running cooler back") }
-            return (settled && full(top) && full(s.child) && full(s.deep), "second setting back done, no tools line \(settled); \(told(top, s))")
+            return (settled && isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep), "second setting back done, no tools line \(settled); \(treePriorities(top, s))")
         }
 
         // a change macOS dropped at the quit, on the line's own process too: its line is still listed (beforeQuit leaves it),
@@ -168,9 +168,9 @@ extension Fixture {
             guard let s = go() else { return none }
             w.beforeQuit()
             for p in [top, s.deep] { _ = setpriority(4, id_t(p), 0x1000) }       // as if the first setting back had not held
-            let dropped = slow(top) && slow(s.deep)
+            let dropped = isSlowed(top) && isSlowed(s.deep)
             w.toolsBackToFullSpeed(why: "Cool Head quit")
-            return (dropped && full(top) && full(s.deep), "put back to slow \(dropped); then \(told(top, s))")
+            return (dropped && isFullSpeed(top) && isFullSpeed(s.deep), "put back to slow \(dropped); then \(treePriorities(top, s))")
         }
 
         // a quit to open again, for a line that can't be carried (no start time)
@@ -181,7 +181,7 @@ extension Fixture {
             guard let s = go() else { return none }
             w.quittingToReopen = true
             w.beforeQuit()
-            return (full(top) && full(s.child) && full(s.deep), told(top, s))
+            return (isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep), treePriorities(top, s))
         }
 
         // after a crash; what the carried copy holds stays slow
@@ -191,7 +191,7 @@ extension Fixture {
             guard let s = go() else { return none }
             let next = watcher()
             next.recoverSlowed(except: CarriedLimits())
-            return (full(top) && full(s.child) && full(s.deep), told(top, s))
+            return (isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep), treePriorities(top, s))
         }
         check("set-back-after-crash-leaves-carried") { top, go in
             let w = watcher()
@@ -202,7 +202,7 @@ extension Fixture {
             carried.items = Watcher.carriedItems(w.cooled.values.filter { $0.pid == s.child })
             let next = watcher()
             next.recoverSlowed(except: carried)
-            return (carried.items.count == 1 && full(top) && slow(s.child) && slow(s.deep), told(top, s))
+            return (carried.items.count == 1 && isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep), treePriorities(top, s))
         }
         // a rule for the app in front, found in the record at launch, is let go for now: the app alone
         check("set-back-after-crash-front-alone") { top, go in
@@ -212,8 +212,8 @@ extension Fixture {
             let next = watcher()
             next.frontChanged(path)
             next.recoverSlowed(except: CarriedLimits())
-            let ok = full(top) && slow(s.child) && slow(s.deep)
-            let line = told(top, s)
+            let ok = isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep)
+            let line = treePriorities(top, s)
             CoolerRules.remove(key)
             return (ok, line)
         }
@@ -233,7 +233,7 @@ extension Fixture {
                     c.ruled = [.init(key: "\(top)-\(start)", pid: top, start: start, rule: "program:/Users/x/bin/set-back-gone", name: "x", since: now)]
                 }
                 next.restoreCarried(c)
-                return (next.cooled.isEmpty && full(top) && full(s.child) && full(s.deep), told(top, s))
+                return (next.cooled.isEmpty && isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep), treePriorities(top, s))
             }
         }
 
@@ -244,7 +244,7 @@ extension Fixture {
             guard let s = go() else { return none }
             w.protects = { $0 == top ? .macOS : nil }
             w.releaseProtected()
-            return (w.cooled.isEmpty && full(top) && full(s.child) && full(s.deep), told(top, s))
+            return (w.cooled.isEmpty && isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep), treePriorities(top, s))
         }
 
         // macOS drops a change made while a program is starting, so what was set back is set back once more
@@ -253,10 +253,10 @@ extension Fixture {
             _ = w.setCooler(card(top), on: true)
             guard let s = go(), let start = Proc.bsd(top)?.start.timeIntervalSince1970 else { return none }
             _ = w.toolsStore.setBack([top: start], set: { p, on in p == s.deep ? true : w.setBackground(p, on) }, leave: [])
-            let dropped = slow(s.deep)
+            let dropped = isSlowed(s.deep)
             w.toolsStore.againAfter = 0
             _ = w.toolsStore.keepUp(busy: [], set: { w.setBackground($0, $1) })
-            return (dropped && full(s.deep), "dropped at first \(dropped), then \(pri(s.deep))")
+            return (dropped && isFullSpeed(s.deep), "dropped at first \(dropped), then \(priority(s.deep))")
         }
 
         // a rule's app in front, then the rule goes: what the app started while slowed is reached from what was left alone
@@ -265,9 +265,9 @@ extension Fixture {
             _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
             guard let s = go() else { return none }
             w.frontChanged(path)
-            let front = full(top) && slow(s.child) && slow(s.deep)
+            let front = isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep)
             w.removeRule(key: key)
-            return (front && full(top) && full(s.child) && full(s.deep), "in front, only the app \(front); rule removed: \(told(top, s))")
+            return (front && isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep), "in front, only the app \(front); rule removed: \(treePriorities(top, s))")
         }
         // and a quit does the same, with the rule stored
         check("set-back-front-then-quit") { top, go in
@@ -275,9 +275,9 @@ extension Fixture {
             _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
             guard let s = go() else { return none }
             w.frontChanged(path)
-            let front = full(top) && slow(s.child) && slow(s.deep)
+            let front = isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep)
             w.beforeQuit()
-            return (front && full(s.child) && full(s.deep), "in front, only the app \(front); after the quit: \(told(top, s))")
+            return (front && isFullSpeed(s.child) && isFullSpeed(s.deep), "in front, only the app \(front); after the quit: \(treePriorities(top, s))")
         }
         // slowed again by its rule, the program's own line takes over: the record is dropped, so a Quit doesn't act twice
         check("set-back-front-then-slowed-again") { top, go in
@@ -286,8 +286,8 @@ extension Fixture {
             guard let s = go(), let start = Proc.bsd(top)?.start else { return none }
             w.frontChanged(path); w.frontChanged(nil)
             w.applyRules([Watcher.Ruled(pid: top, start: start, key: key)], Date().addingTimeInterval(600))
-            let again = slow(top) && w.cooled.values.contains { $0.pid == top }
-            return (again && slow(s.child) && slow(s.deep) && !w.hasSetBackAlone, "slowed again \(again); \(told(top, s))")
+            let again = isSlowed(top) && w.cooled.values.contains { $0.pid == top }
+            return (again && isSlowed(s.child) && isSlowed(s.deep) && !w.hasSetBackAlone, "slowed again \(again); \(treePriorities(top, s))")
         }
 
         // Speed up on an app's tools leaves what a program with a line of its own started
@@ -298,8 +298,8 @@ extension Fixture {
             let held = w.toolsStore.slow(app: top, name: "SetBack", bundle: "/nonexistent.app", members: [s.child], set: { w.setBackground($0, $1) }).slowed == 1
             _ = w.setCooler(card(s.child), on: true)
             _ = w.toolsStore.release(app: top, set: { w.setBackground($0, $1) }, heldElsewhere: w.heldElsewhere)
-            let ok = held && slow(s.child) && slow(s.deep)
-            let line = told(top, s)
+            let ok = held && isSlowed(s.child) && isSlowed(s.deep)
+            let line = treePriorities(top, s)
             _ = w.setCooler(card(s.child), on: false)
             return (ok, "held by tools \(held); a line of its own on the child: \(line)")
         }
@@ -312,8 +312,8 @@ extension Fixture {
             w.frontChanged(path)
             _ = w.setCooler(card(top), on: true)                 // Run it cooler on it, by hand
             w.removeRule(key: key)
-            let kept = slow(top) && slow(s.child) && slow(s.deep)
-            let line = told(top, s)
+            let kept = isSlowed(top) && isSlowed(s.child) && isSlowed(s.deep)
+            let line = treePriorities(top, s)
             _ = w.setCooler(card(top), on: false)
             return (kept, "rule removed over a line of its own: \(line)")
         }
@@ -324,10 +324,10 @@ extension Fixture {
             _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
             guard let s = go() else { return none }
             w.frontChanged(path)
-            let front = full(top) && slow(s.child) && slow(s.deep)
+            let front = isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep)
             CoolerRules.remove(key)
             w.applyRules([], Date())
-            return (front && full(s.child) && full(s.deep), "in front, only the app \(front); rule gone, then a sample: \(told(top, s))")
+            return (front && isFullSpeed(s.child) && isFullSpeed(s.deep), "in front, only the app \(front); rule gone, then a sample: \(treePriorities(top, s))")
         }
 
         // the timer itself: the watcher's own hook sets back again on the main thread, with no sample
@@ -338,10 +338,10 @@ extension Fixture {
             guard let s = go(), let start = Proc.bsd(top)?.start.timeIntervalSince1970 else { return none }
             guard Thread.isMainThread else { return (false, "the selftest is not on the main thread, where the timer runs") }
             _ = w.toolsStore.setBack([top: start], set: { p, on in p == s.deep ? true : w.setBackground(p, on) }, leave: [])
-            let dropped = slow(s.deep)
+            let dropped = isSlowed(s.deep)
             let until = Date().addingTimeInterval(10)
             while w.toolsStore.settingBackAgain && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
-            return (dropped && full(s.deep), "dropped \(dropped), then \(pri(s.deep)) with no sample")
+            return (dropped && isFullSpeed(s.deep), "dropped \(dropped), then \(priority(s.deep)) with no sample")
         }
 
         // the second setting back is done by a timer, not only by a sample: told when something waits, and the watcher
@@ -355,12 +355,12 @@ extension Fixture {
             guard let s = go(), let start = Proc.bsd(top)?.start.timeIntervalSince1970 else { return none }
             _ = w.toolsStore.setBack([top: start], set: { p, on in p == s.deep ? true : w.setBackground(p, on) }, leave: [])
             let called = told.wait(timeout: .now() + 10) == .success
-            let dropped = slow(s.deep)
+            let dropped = isSlowed(s.deep)
             // a second after the release, as the timer waits
             usleep(1_100_000)
             w.finishSettingBack()
-            return (wired && called && dropped && full(s.deep) && !w.toolsStore.settingBackAgain,
-                    "wired \(wired); told \(called); dropped \(dropped), then \(pri(s.deep))")
+            return (wired && called && dropped && isFullSpeed(s.deep) && !w.toolsStore.settingBackAgain,
+                    "wired \(wired); told \(called); dropped \(dropped), then \(priority(s.deep))")
         }
         return out
     }

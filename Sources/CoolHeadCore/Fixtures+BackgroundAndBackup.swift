@@ -49,12 +49,12 @@ extension Fixture {
         let stop = busy.fixes.filter { $0.kind == .stop }
         var steps: [String] = []
         if case .guide(let s)? = opt?.kind { steps = s }
-        func carried(_ c: Card) -> LiveCard { Watcher.busyCard(helper, pid: 1, card: c, helper: owner, buildFolder: nil, busySince: now, now: now, alsoBusy: [], log: []) }
+        func liveCard(_ c: Card) -> LiveCard { Watcher.busyCard(helper, pid: 1, card: c, helper: owner, buildFolder: nil, busySince: now, now: now, alsoBusy: [], log: []) }
         let a2 = opt?.title == "Turn it off in Login Items" && opt?.doer == .you && opt?.recommended == false && steps.count == 2 && steps[1].contains("GoogleUpdater")
             && opt?.impact == "Fixes the cause" && opt?.consequence.contains("Whatever it does for GoogleUpdater") == true && busy.hasAction
             && stop.map(\.title) == ["Stop it now"] && stop[0].caution && !stop[0].recommended
             && !theirs.fixes.contains { $0.id == "agent" || $0.kind == .stop } && quiet.fixes.isEmpty
-            && carried(busy).helper == owner && carried(theirs).helper == nil
+            && liveCard(busy).helper == owner && liveCard(theirs).helper == nil
         // a helper whose card has Stop it already keeps that one, and gets no second
         let job = all(now).map { Card.make($0.evidence, now: now, busySince: now.addingTimeInterval(-$0.busyFor), agent: owner) }
             .filter { c in c.fixes.contains { $0.id == "agent" } && c.fixes.contains { $0.title == "Stop it" } }
@@ -129,10 +129,10 @@ extension Fixture {
         let tm = Card.make(backupd, now: now, busySince: now.addingTimeInterval(-5 * 3600), backupFeed: picked)
         let tmPlain = Card.make(backupd, now: now, busySince: now.addingTimeInterval(-5 * 3600))
         let rec = tm.recommended
-        func usual(_ f: BackupFeed?) -> Card { Card.make(backupd, now: now, busySince: now.addingTimeInterval(-50 * 60), backupFeed: f) }
+        func usualCard(_ f: BackupFeed?) -> Card { Card.make(backupd, now: now, busySince: now.addingTimeInterval(-50 * 60), backupFeed: f) }
         func folder(_ c: Card) -> BackupFeed? { var l = LiveCard(id: "x", pid: nil, card: c, details: []); l.carry(helper: nil, buildFolder: picked); return l.buildFolder }
         let b3 = rec?.title == "Keep DerivedData out of Time Machine" && rec?.caution == false && rec?.doer == .you
-            && rec?.commands == [2: "/Users/x/Library/Developer/Xcode/DerivedData"] && rec?.copiesPaths == true && usual(picked).hasAction && !usual(nil).hasAction
+            && rec?.commands == [2: "/Users/x/Library/Developer/Xcode/DerivedData"] && rec?.copiesPaths == true && usualCard(picked).hasAction && !usualCard(nil).hasAction
             && folder(tm) == picked && folder(tmPlain) == nil
             && tm.explanation.contains("It probably backs up DerivedData in Xcode, which xcodebuild keeps rewriting")
             && !tmPlain.fixes.contains { $0.id == "backup" } && !tmPlain.explanation.contains("may be backing up")

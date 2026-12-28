@@ -22,16 +22,16 @@ extension Fixture {
         var review: [(String, Bool, String)] = []
 
         // Rosetta: an Intel-only program, from its header; a universal one running translated; nothing for a native one
-        func be(_ v: UInt32) -> Data { Data([UInt8(v >> 24), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)]) }
-        func fat(_ cpus: [UInt32]) -> Data {
-            var d = Data([0xCA, 0xFE, 0xBA, 0xBE]) + be(UInt32(cpus.count))
-            for c in cpus { d += be(c) + Data(count: 16) }
+        func bigEndianBytes(_ v: UInt32) -> Data { Data([UInt8(v >> 24), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)]) }
+        func universalHeader(_ cpus: [UInt32]) -> Data {
+            var d = Data([0xCA, 0xFE, 0xBA, 0xBE]) + bigEndianBytes(UInt32(cpus.count))
+            for c in cpus { d += bigEndianBytes(c) + Data(count: 16) }
             return d
         }
         let thin = Data([0xCF, 0xFA, 0xED, 0xFE, 0x07, 0x00, 0x00, 0x01])            // 64-bit, x86_64, little-endian
         let a = AppBuild.architectures(header:)
-        let r1 = a(fat([0x0100_0007])) == ["x86_64"] && a(fat([0x0100_0007, 0x0100_000C])) == ["x86_64", "arm64"]
-            && a(thin) == ["x86_64"] && a(fat(Array(repeating: 0x0100_0007, count: 40))) == [] && a(Data("#!/bin/sh".utf8)) == []
+        let r1 = a(universalHeader([0x0100_0007])) == ["x86_64"] && a(universalHeader([0x0100_0007, 0x0100_000C])) == ["x86_64", "arm64"]
+            && a(thin) == ["x86_64"] && a(universalHeader(Array(repeating: 0x0100_0007, count: 40))) == [] && a(Data("#!/bin/sh".utf8)) == []
             && AppBuild.rosetta(translated: false, architectures: ["x86_64"]) == .intelOnly
             && AppBuild.rosetta(translated: true, architectures: ["x86_64", "arm64"]) == .setToRosetta
             && AppBuild.rosetta(translated: false, architectures: ["x86_64", "arm64"]) == nil && AppBuild.rosetta(translated: nil, architectures: []) == nil
@@ -61,7 +61,7 @@ extension Fixture {
         let wsLater = Card.make(ws, now: now, busySince: now.addingTimeInterval(-40 * 60), apps: .init(oldElectron: ["Figma"], macOS: (26, 2)))
         let r3 = lags("36.6.0") && lags("19.1.8") && lags("37.5.9") && lags("38.1.2") && !lags("36.9.2") && !lags("37.6.0")
             && !lags("38.2.0") && !lags("39.0.0") && !lags("45.2.1") && !lags("36.10.0")
-            && AppBuild.electronWindow((26, 0)) && AppBuild.electronWindow((26, 1)) && !AppBuild.electronWindow((26, 2)) && !AppBuild.electronWindow((27, 0))
+            && AppBuild.hasElectronLag((26, 0)) && AppBuild.hasElectronLag((26, 1)) && !AppBuild.hasElectronLag((26, 2)) && !AppBuild.hasElectronLag((27, 0))
             && wsCard.explanation.hasSuffix("Figma and Loom are built on an older Electron, which makes macOS 26.1 draw slowly.") && wsCard.headline.hasSuffix("This is more than usual.")
             && wsCard.recommended?.id == "electron" && !wsLater.explanation.contains("Electron")
         review.append(("app-build-old-electron", r3, wsCard.explanation + " Options: \(wsCard.fixes.map(\.id))"))

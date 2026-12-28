@@ -105,7 +105,7 @@ case "overhead":
         if a == "--windows" { windows = true; continue }
         guard ["--for", "--app"].contains(a), let v = rest.first else { print(overheadUsage); exit(2) }
         rest.removeFirst()
-        if a == "--app" { chosen = Overhead.real(v) } else if let s = Double(v), s >= Overhead.every, s <= 7 * 86_400 { seconds = s } else {
+        if a == "--app" { chosen = Overhead.resolvedPath(v) } else if let s = Double(v), s >= Overhead.every, s <= 7 * 86_400 { seconds = s } else {
             print("--for needs a number of seconds, from \(Int(Overhead.every)) to a week (604800)."); exit(2)
         }
     }
@@ -132,12 +132,12 @@ case "overhead":
     print("Watching Cool Head at \(app) for \(length), reading it every \(Int(Overhead.every)) seconds.")
     var watch = Overhead.Watch()
     let began = ProcessInfo.processInfo.systemUptime
-    func since() -> Double { ProcessInfo.processInfo.systemUptime - began }
+    func secondsElapsed() -> Double { ProcessInfo.processInfo.systemUptime - began }
     // whether a window was seen open since the reading before, this one included; a stretch counts as open if one was
     var seenOpen = false, pids: [pid_t] = [], said = 0
     while true {
         // the time of day first: a program started after it is in this reading's list or counts whole at the next
-        let t = since(), wall = Date()
+        let t = secondsElapsed(), wall = Date()
         pids = Overhead.running()[app] ?? []
         let openNow = Overhead.windowOpen(Set(pids))
         let chip = GPU.reading()
@@ -150,8 +150,8 @@ case "overhead":
         }
         // done, or Cool Head has quit, which the verdict says
         if t >= seconds || !watch.appAtEnd { break }
-        while since() < t + Overhead.every {
-            usleep(UInt32(min(Overhead.look, max(0.01, t + Overhead.every - since())) * 1_000_000))
+        while secondsElapsed() < t + Overhead.every {
+            usleep(UInt32(min(Overhead.look, max(0.01, t + Overhead.every - secondsElapsed())) * 1_000_000))
             if Overhead.windowOpen(Set(pids)) { seenOpen = true }
         }
     }

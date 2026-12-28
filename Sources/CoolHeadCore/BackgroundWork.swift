@@ -61,7 +61,7 @@ public enum BackgroundWork {
 
     /// Whether busy threads like these run cool: at least 90% of their CPU in the background band (priority 4 or lower),
     /// and not two or more of them on a chip with only two efficiency cores. Nil when too little is busy to tell.
-    public static func cool(_ threads: [Thread], efficiencyCores: Int) -> Bool? {
+    public static func runsCool(_ threads: [Thread], efficiencyCores: Int) -> Bool? {
         let total = threads.reduce(0) { $0 + $1.cpu }
         guard total >= 5 else { return nil }
         let low = threads.filter { $0.priority <= 4 }
@@ -106,7 +106,7 @@ public enum BackgroundWork {
 
     /// Read again at most once an hour.
     public static func lastUpdate(now: Date = Date()) -> Update? {
-        updateCache.with { c in
+        updateCache.withLock { c in
             if let read = c.read, now.timeIntervalSince(read) < 3600 { return c.value }
             let data = FileManager.default.contents(atPath: "/Library/Receipts/InstallHistory.plist")
             let list = data.flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [[String: Any]]
@@ -168,7 +168,7 @@ public enum BackgroundWork {
 
     /// The Mac slept: every record's stretch leaves that out. After a sleep long enough to end every stretch, the records
     /// are dropped instead: a look during one of its brief wakes would otherwise keep a start from before the sleep.
-    static func slept(_ asleep: TimeInterval, ended: Bool, _ defaults: UserDefaults) {
+    static func subtractSleep(_ asleep: TimeInterval, ended: Bool, _ defaults: UserDefaults) {
         if ended { defaults.removeObject(forKey: recordsKey); return }
         guard var records = saved(defaults) else { return }
         records = records.mapValues { var r = $0; r.asleep += asleep; return r }
@@ -293,7 +293,7 @@ public enum BackgroundWork {
     /// apart (the watcher); a one-off look doesn't.
     public static func read(_ e: Evidence, busySince: Date?, asleep: TimeInterval = 0, efficiencyCores: Int, now: Date = Date(), track: Bool) -> Reading {
         var r = Reading()
-        r.cool = cool(threads(e.pid), efficiencyCores: efficiencyCores)
+        r.cool = runsCool(threads(e.pid), efficiencyCores: efficiencyCores)
         if e.name == NetworkExtensions.helperName { r.network = NetworkExtensions.read(now: now) }
         if let u = lastUpdate(now: now), now.timeIntervalSince(u.date) < afterUpdate { r.update = u }
         if track, let s = busySince { r.stuck = note(e.name, busySince: s, asleep: asleep, now: now) }

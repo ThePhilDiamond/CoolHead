@@ -10,8 +10,8 @@ extension Fixture {
 
         // which settings count: hijack kinds yes, Cool Head's own memory limit no
         let set: Set<String> = ["ExtensionInstallForcelist", "DefaultSearchProviderSearchURL", "TotalMemoryLimitMb"]
-        let words = BrowserTampering.foreign { set.contains($0) }
-        let mine = BrowserTampering.foreign { ["TotalMemoryLimitMb", "HighEfficiencyModeEnabled", "MemorySaverModeSavings"].contains($0) }
+        let words = BrowserTampering.foreignPolicies { set.contains($0) }
+        let mine = BrowserTampering.foreignPolicies { ["TotalMemoryLimitMb", "HighEfficiencyModeEnabled", "MemorySaverModeSavings"].contains($0) }
         let e1 = BrowserTampering.parseEnrollment("Enrolled via DEP: No\nMDM enrollment: No\n") == false
             && BrowserTampering.parseEnrollment("Enrolled via DEP: No\nMDM enrollment: Yes (User Approved)\n") == true
         let p1 = words == ["force an extension", "set the search engine"] && mine.isEmpty && e1
@@ -29,10 +29,10 @@ extension Fixture {
 
         // started by a script with an extension, versus opened from the Dock (launchd), versus no extension
         let exe = chrome + "/Contents/MacOS/Google Chrome"
-        let s = BrowserTampering.scripted(pid: 4100, path: exe, args: [exe, "--load-extension=" + NSHomeDirectory() + "/Downloads/helper-ext,/tmp/b"], parentPID: 4000, parentName: "node")
-        let dock = BrowserTampering.scripted(pid: 4101, path: exe, args: [exe, "--load-extension=/tmp/a"], parentPID: 1, parentName: "launchd")
-        let plain = BrowserTampering.scripted(pid: 4102, path: exe, args: [exe, "--restore-last-session"], parentPID: 4000, parentName: "node")
-        let helper = BrowserTampering.scripted(pid: 4103, path: chrome + "/Contents/Frameworks/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper",
+        let s = BrowserTampering.detectScripted(pid: 4100, path: exe, args: [exe, "--load-extension=" + NSHomeDirectory() + "/Downloads/helper-ext,/tmp/b"], parentPID: 4000, parentName: "node")
+        let dock = BrowserTampering.detectScripted(pid: 4101, path: exe, args: [exe, "--load-extension=/tmp/a"], parentPID: 1, parentName: "launchd")
+        let plain = BrowserTampering.detectScripted(pid: 4102, path: exe, args: [exe, "--restore-last-session"], parentPID: 4000, parentName: "node")
+        let helper = BrowserTampering.detectScripted(pid: 4103, path: chrome + "/Contents/Frameworks/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper",
                                                args: ["--load-extension=/tmp/a"], parentPID: 4100, parentName: "Google Chrome")
         let card = s.map { BrowserTampering.cards(policies: [], managed: false, scripted: [$0]) } ?? []
         let s1 = s?.folder == NSHomeDirectory() + "/Downloads/helper-ext" && s?.shown == "~/Downloads/helper-ext" && s?.parent == "node" && dock == nil && plain == nil && helper == nil

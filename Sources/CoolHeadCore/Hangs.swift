@@ -112,7 +112,7 @@ public enum Hang {
         // the programs it started, named so they can be told apart from it (see Naming): a child shares its parent's
         // kind, run from the same terminal or in the background, so "ffmpeg" started by ffmpeg is "another ffmpeg"
         let who = Card.subject(e)
-        let what: Naming.What = e.runsCode ? .script : e.appBundle != nil ? .app : Naming.what(path: e.path, hasTerminal: parentIsShell(e))
+        let what: Naming.What = e.runsCode ? .script : e.appBundle != nil ? .app : Naming.programKind(path: e.path, hasTerminal: parentIsShell(e))
         // several copies of one program are one name, counted (waitingWords says "2 programs … ffmpeg")
         let unique = waiting.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         let told = Naming.distinct([Naming.Named(who, what)] + unique.map { Naming.Named($0, what) })

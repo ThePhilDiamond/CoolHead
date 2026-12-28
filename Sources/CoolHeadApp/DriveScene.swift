@@ -72,33 +72,33 @@ import CoolHeadCore
         draw(&c, piece: .back, k: k, volume: volume)
         for j in 0..<DriveRule.strands { steam(c, j, at: t, k: k) }
         draw(&c, piece: .drive, k: k, volume: volume)
-        runs(c, spin: DriveRule.spin(t), k: k, zoom: false)
-        let pivot = P(DriveRule.armPivot.x, DriveRule.armPivot.y)
+        drawFileRuns(c, spin: DriveRule.spin(t), k: k, zoom: false)
+        let pivot = facePoint(DriveRule.armPivot.x, DriveRule.armPivot.y)
         let sway = DriveRule.armTurn(t)
         var arm = c; arm.translateBy(x: pivot.x, y: pivot.y); arm.rotate(by: .radians(sway.angle)); arm.scaleBy(x: sway.stretch, y: sway.stretch); arm.translateBy(x: -pivot.x, y: -pivot.y)
         draw(&arm, piece: .arm, k: k, volume: volume)
         draw(&c, piece: .pivot, k: k, volume: volume)
-        let g = DriveRule.lensGround(t), ground = P(g.x, g.y), l = DriveRule.lens(t), r = DriveRule.lensRadius
+        let g = DriveRule.lensGround(t), ground = facePoint(g.x, g.y), l = DriveRule.lens(t), r = DriveRule.lensRadius
         let cast = DriveRule.lensShadow(t)
         var shadow = c; shadow.translateBy(x: cast.x, y: cast.y)
         draw(&shadow, piece: .shadow, k: k, volume: volume)
         var inside = c; inside.clip(to: Path(ellipseIn: CGRect(x: l.x - r, y: l.y - r, width: 2 * r, height: 2 * r)))
         inside.translateBy(x: l.x, y: l.y); inside.scaleBy(x: DriveRule.zoom, y: DriveRule.zoom); inside.translateBy(x: -ground.x, y: -ground.y)
         draw(&inside, piece: .zoomed, k: k, volume: volume)
-        runs(inside, spin: DriveRule.spin(t), k: k, zoom: true)
+        drawFileRuns(inside, spin: DriveRule.spin(t), k: k, zoom: true)
         var lens = c; lens.translateBy(x: l.x, y: l.y)
         draw(&lens, piece: .lens, k: k, volume: volume)
         draw(&c, piece: .pencil, k: k, volume: volume)
     }
 
     /// A point on the drive's face as drawn.
-    static func P(_ x: Double, _ y: Double) -> CGPoint { let p = DriveRule.project(x, y); return CGPoint(x: p.x, y: p.y) }
+    static func facePoint(_ x: Double, _ y: Double) -> CGPoint { let p = DriveRule.drivePoint(x, y); return CGPoint(x: p.x, y: p.y) }
     /// A point on the desk's plane (the desk, the pad, the pencil) as drawn.
-    static func D(_ x: Double, _ y: Double) -> CGPoint { let p = DriveRule.onDesk(x, y); return CGPoint(x: p.x, y: p.y) }
+    static func deskPoint(_ x: Double, _ y: Double) -> CGPoint { let p = DriveRule.deskPoint(x, y); return CGPoint(x: p.x, y: p.y) }
     /// A path on the drive's face (or, with `desk`, on the desk's plane) as drawn, through points a point and a half apart.
-    static func proj(_ p: Path, desk: Bool = false) -> Path {
+    static func projected(_ p: Path, desk: Bool = false) -> Path {
         var out = Path()
-        let at: (Double, Double) -> CGPoint = desk ? D : P
+        let at: (Double, Double) -> CGPoint = desk ? deskPoint : facePoint
         for run in HandDrawn.samples(p, 1.5) where run.count > 1 {
             out.move(to: at(run[0].x, run[0].y)); for q in run.dropFirst() { out.addLine(to: at(q.x, q.y)) }
             if let a = run.first, let b = run.last, hypot(a.x - b.x, a.y - b.y) < 0.5 { out.closeSubpath() }
@@ -107,20 +107,20 @@ import CoolHeadCore
     }
     /// The drive's top face as drawn.
     static let body = CGRect(x: -96, y: -66, width: 192, height: 132)
-    static var top: Path { proj(Path(roundedRect: body, cornerRadius: 12)) }
+    static var top: Path { projected(Path(roundedRect: body, cornerRadius: 12)) }
 
     /// The coloured runs of files on the platter, turned `spin` from where they start: drawn flat on the drive's face and
     /// laid into perspective, as the layers lay a flat picture of them into it (`runsFlat`).
-    static func runs(_ c: GraphicsContext, spin: Double, k: HandDrawn.Palette, zoom: Bool) {
+    static func drawFileRuns(_ c: GraphicsContext, spin: Double, k: HandDrawn.Palette, zoom: Bool) {
         let pl = DriveRule.platter
         for run in runArcs(k: k, zoom: zoom) {
             var arc = Path()
             arc.addArc(center: CGPoint(x: pl.x, y: pl.y), radius: run.radius, startAngle: .radians(run.from + spin), endAngle: .radians(run.from + run.length + spin), clockwise: false)
-            c.fill(proj(arc.strokedPath(StrokeStyle(lineWidth: run.width, lineCap: .round))), with: .color(run.color))
+            c.fill(projected(arc.strokedPath(StrokeStyle(lineWidth: run.width, lineCap: .round))), with: .color(run.color))
         }
     }
     /// The same runs flat, about the platter's middle, at 0 seconds, for the layers to turn and lay into perspective.
-    static func runsFlat(_ c: GraphicsContext, k: HandDrawn.Palette, zoom: Bool, middle: CGPoint) {
+    static func drawFlatRuns(_ c: GraphicsContext, k: HandDrawn.Palette, zoom: Bool, middle: CGPoint) {
         for run in runArcs(k: k, zoom: zoom) {
             var arc = Path()
             arc.addArc(center: middle, radius: run.radius, startAngle: .radians(run.from), endAngle: .radians(run.from + run.length), clockwise: false)
@@ -175,7 +175,7 @@ import CoolHeadCore
         case .back:
             h.paper(W, H)
             // the desk: a wood top in the same perspective, its back edge against a pale wall, grain running along it
-            let deskBack = DriveRule.deskBack, desk = proj(Path(CGRect(x: -420, y: deskBack, width: 840, height: 420)), desk: true)
+            let deskBack = DriveRule.deskBack, desk = projected(Path(CGRect(x: -420, y: deskBack, width: 840, height: 420)), desk: true)
             h.glow(Path(CGRect(x: 0, y: 0, width: W, height: H)), k.dark ? Color(red: 0.36, green: 0.38, blue: 0.44) : Color(red: 0.80, green: 0.82, blue: 0.86), 0.28, 8)
             h.solid(desk)
             h.wash(desk, k.wood, k.dark ? 0.42 : 0.34, into: k.warm, id: 30, spread: 0.6)
@@ -183,25 +183,25 @@ import CoolHeadCore
             for i in 0..<16 {
                 let y0 = deskBack + 6 + Double(i) * 13 + 4 * HandDrawn.noise(i, 33)
                 let grain = h.curve(stride(from: -420.0, through: 420, by: 40).map { x in (x, y0 + 2.2 * sin(x / 37 + Double(i)) + 1.4 * sin(x / 13 + Double(i) * 2)) })
-                HandDrawn(c: dc, k: k, seed: 300 + i).ink(proj(grain, desk: true), k.wood, 0.55, 0.28, amp: 0.1, gaps: 0.35, id: i)
+                HandDrawn(c: dc, k: k, seed: 300 + i).ink(projected(grain, desk: true), k.wood, 0.55, 0.28, amp: 0.1, gaps: 0.35, id: i)
             }
             // a knot in the grain, off to the right
-            HandDrawn(c: dc, k: k, seed: 320).ink(proj(Path(ellipseIn: CGRect(x: 128, y: 6, width: 22, height: 7)), desk: true), k.wood, 0.6, 0.3, amp: 0.1, gaps: 0.2, id: 1)
-            var edge = Path(); edge.move(to: D(-420, deskBack)); edge.addLine(to: D(420, deskBack))
+            HandDrawn(c: dc, k: k, seed: 320).ink(projected(Path(ellipseIn: CGRect(x: 128, y: 6, width: 22, height: 7)), desk: true), k.wood, 0.6, 0.3, amp: 0.1, gaps: 0.2, id: 1)
+            var edge = Path(); edge.move(to: deskPoint(-420, deskBack)); edge.addLine(to: deskPoint(420, deskBack))
             h.ink(edge, k.wood, 1.2, 0.8, amp: 0.15, gaps: 0.02, id: 31)
             notepad(h, k: k)
             coaster(h, k: k)
             mug(h, k: k)
         case .drive:
-            slab(h, k: k, depth: depth, W: W, H: H)
+            drawDriveCase(h, k: k, depth: depth, W: W, H: H)
             label(c, k: k, volume: volume)
             platter(c, h, k: k, zoom: false)
         case .arm:
             let pivot = DriveRule.armPivot, tip = DriveRule.armTip(0)
-            var arm = Path(); arm.move(to: P(pivot.x, pivot.y)); arm.addLine(to: P(tip.x, tip.y))
+            var arm = Path(); arm.move(to: facePoint(pivot.x, pivot.y)); arm.addLine(to: facePoint(tip.x, tip.y))
             c.stroke(arm, with: .color(k.steel.opacity(0.75)), style: StrokeStyle(lineWidth: 5, lineCap: .round)); h.ink(arm, k.steel, 1.0, 0.85, id: 220)
         case .pivot:
-            let pivot = DriveRule.armPivot, pv = proj(Path(ellipseIn: CGRect(x: pivot.x - 9, y: pivot.y - 9, width: 18, height: 18)))
+            let pivot = DriveRule.armPivot, pv = projected(Path(ellipseIn: CGRect(x: pivot.x - 9, y: pivot.y - 9, width: 18, height: 18)))
             h.wash(pv, k.brass, 0.7, id: 4, spread: 0.3); h.ink(pv, k.brass, 1.1, id: 221)
         case .shadow:
             let lr = DriveRule.lensRadius
@@ -234,7 +234,7 @@ import CoolHeadCore
     /// A shadow cast by the one light (DriveRule.light): `foot`, where a thing meets what it stands on, swept along the
     /// light for its `height`, so it starts at the foot and falls to the right and toward the front, none on the side the
     /// light comes from; a flat, dark tone with crisp edges, as a cast shadow has, and a little darker near the foot.
-    static func cast(_ c: GraphicsContext, _ foot: Path, height: Double, k: HandDrawn.Palette) {
+    static func drawShadow(_ c: GraphicsContext, _ foot: Path, height: Double, k: HandDrawn.Palette) {
         let s = DriveRule.shadow(height: height)
         func sweep(_ to: Double) -> Path { var p = Path(); for i in 0...12 { let f = to * Double(i) / 12; p.addPath(foot.offsetBy(dx: s.x * f, dy: s.y * f)) }; return p }
         shade(c, sweep(1), k: k)
@@ -250,7 +250,7 @@ import CoolHeadCore
     /// How far, in points, the darker edge where a thing meets its surface reaches into its shadow.
     static let contact = 2.5
     /// The outline round `pts` (their convex hull), for a shadow cast by a rounded thing.
-    static func hull(_ pts: [CGPoint]) -> Path {
+    static func outlineAround(_ pts: [CGPoint]) -> Path {
         let ps = pts.sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
         func cross(_ o: CGPoint, _ a: CGPoint, _ b: CGPoint) -> Double { (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x) }
         var lower: [CGPoint] = [], upper: [CGPoint] = []
@@ -264,18 +264,18 @@ import CoolHeadCore
     /// The notepad the drive sits on, US letter (DriveRule.pad): lined sheets glued at the far end, blue lines and a red
     /// margin, a few sheets' edge showing under it, running on past the front of the picture.
     static func notepad(_ h: HandDrawn, k: HandDrawn.Palette) {
-        let c = h.c, pad = CGRect(x: DriveRule.pad.x, y: DriveRule.pad.y, width: DriveRule.pad.width, height: DriveRule.pad.depth), sheet = proj(Path(roundedRect: pad, cornerRadius: 3), desk: true)
+        let c = h.c, pad = CGRect(x: DriveRule.pad.x, y: DriveRule.pad.y, width: DriveRule.pad.width, height: DriveRule.pad.depth), sheet = projected(Path(roundedRect: pad, cornerRadius: 3), desk: true)
         // its shadow: a thin edge, the sheets being 3 points thick
-        cast(c, sheet.offsetBy(dx: 0, dy: 3), height: 3, k: k)
+        drawShadow(c, sheet.offsetBy(dx: 0, dy: 3), height: 3, k: k)
         for d in stride(from: 3.0, to: 0, by: -1) { c.fill(sheet.offsetBy(dx: 0, dy: d), with: .color(k.dark ? Color(white: 0.50) : Color(white: 0.86))) }
         c.fill(sheet, with: .color(k.dark ? Color(red: 0.62, green: 0.62, blue: 0.58) : Color(red: 0.995, green: 0.99, blue: 0.95)))
         var pc = c; pc.clip(to: sheet)
         for y in stride(from: pad.minY + 22, to: pad.maxY, by: 9.5) {
-            var l = Path(); l.move(to: D(pad.minX, y)); l.addLine(to: D(pad.maxX, y))
+            var l = Path(); l.move(to: deskPoint(pad.minX, y)); l.addLine(to: deskPoint(pad.maxX, y))
             pc.stroke(l, with: .color(k.blue.opacity(k.dark ? 0.45 : 0.32)), lineWidth: 0.6)
         }
-        for x in [pad.minX + 26, pad.minX + 28.5] { var l = Path(); l.move(to: D(x, pad.minY + 12)); l.addLine(to: D(x, pad.maxY)); pc.stroke(l, with: .color(k.rose.opacity(k.dark ? 0.6 : 0.5)), lineWidth: 0.6) }
-        c.fill(proj(Path(CGRect(x: pad.minX, y: pad.minY, width: pad.width, height: 7)), desk: true), with: .color(k.dark ? Color(red: 0.50, green: 0.24, blue: 0.20) : Color(red: 0.66, green: 0.24, blue: 0.20)))
+        for x in [pad.minX + 26, pad.minX + 28.5] { var l = Path(); l.move(to: deskPoint(x, pad.minY + 12)); l.addLine(to: deskPoint(x, pad.maxY)); pc.stroke(l, with: .color(k.rose.opacity(k.dark ? 0.6 : 0.5)), lineWidth: 0.6) }
+        c.fill(projected(Path(CGRect(x: pad.minX, y: pad.minY, width: pad.width, height: 7)), desk: true), with: .color(k.dark ? Color(red: 0.50, green: 0.24, blue: 0.20) : Color(red: 0.66, green: 0.24, blue: 0.20)))
         h.ink(sheet, k.dark ? Color(white: 0.7) : Color(white: 0.55), 0.8, 0.6, amp: 0.08, gaps: 0.05, id: 36)
     }
 
@@ -284,8 +284,8 @@ import CoolHeadCore
     static func coaster(_ h: HandDrawn, k: HandDrawn.Palette) {
         let c = h.c, co = DriveRule.coaster, cork = k.dark ? Color(red: 0.62, green: 0.48, blue: 0.34) : Color(red: 0.82, green: 0.66, blue: 0.46)
         let disc = Path(ellipseIn: CGRect(x: co.x - co.rx, y: co.y - co.ry, width: 2 * co.rx, height: 2 * co.ry))
-        cast(c, disc.offsetBy(dx: 0, dy: co.thick), height: co.thick, k: k)
-        for d in stride(from: co.thick, to: 0, by: -1) { c.fill(disc.offsetBy(dx: 0, dy: d), with: .color(k.deep(cork))) }
+        drawShadow(c, disc.offsetBy(dx: 0, dy: co.thick), height: co.thick, k: k)
+        for d in stride(from: co.thick, to: 0, by: -1) { c.fill(disc.offsetBy(dx: 0, dy: d), with: .color(k.deeperTone(cork))) }
         h.solid(disc); h.wash(disc, cork, 0.85, into: k.warm, id: 37, spread: 0.3)
         h.ink(disc, cork, 0.9, 0.8, amp: 0.08, gaps: 0.03, id: 37)
         h.ink(Path(ellipseIn: CGRect(x: co.x - co.rx * 0.8, y: co.y - co.ry * 0.8, width: 1.6 * co.rx, height: 1.6 * co.ry)), cork, 0.6, 0.45, amp: 0.08, gaps: 0.25, id: 38)
@@ -298,7 +298,7 @@ import CoolHeadCore
         // its shadow: its foot swept along the light for its height, so it falls from where it stands, the longest in the
         // scene
         let foot = CGRect(x: mx - rx + 1.5, y: base - 13, width: 2 * rx - 3, height: 22)
-        cast(c, Path(ellipseIn: foot), height: mh, k: k)
+        drawShadow(c, Path(ellipseIn: foot), height: mh, k: k)
         var handle = Path(); handle.move(to: CGPoint(x: mx + rx - 1, y: top + 14)); handle.addCurve(to: CGPoint(x: mx + rx - 1, y: top + 40), control1: CGPoint(x: mx + rx + 20, y: top + 10), control2: CGPoint(x: mx + rx + 20, y: top + 44))
         c.stroke(handle, with: .color(k.card), style: StrokeStyle(lineWidth: 8.5, lineCap: .round))
         c.stroke(handle, with: .color(k.blue.opacity(0.7)), style: StrokeStyle(lineWidth: 6.5, lineCap: .round))
@@ -307,7 +307,7 @@ import CoolHeadCore
         cup.addQuadCurve(to: CGPoint(x: mx + rx - 1.5, y: base - 2), control: CGPoint(x: mx, y: base + ry * 1.05)); cup.addLine(to: CGPoint(x: mx + rx, y: top))
         cup.addQuadCurve(to: CGPoint(x: mx - rx, y: top), control: CGPoint(x: mx, y: top + ry * 1.0)); cup.closeSubpath()
         h.solid(cup); h.wash(cup, k.blue, 0.62, into: k.sky, id: 33, spread: 0.3)
-        var shade = c; shade.clip(to: cup); shade.addFilter(.blur(radius: 6)); shade.fill(Path(CGRect(x: mx + rx * 0.35, y: top, width: rx, height: mh + ry)), with: .color(k.deep(k.blue).opacity(0.35)))
+        var shade = c; shade.clip(to: cup); shade.addFilter(.blur(radius: 6)); shade.fill(Path(CGRect(x: mx + rx * 0.35, y: top, width: rx, height: mh + ry)), with: .color(k.deeperTone(k.blue).opacity(0.35)))
         h.ink(cup, k.blue, 1.1, 0.9, amp: 0.1, gaps: 0.02, id: 34)
         let rim = Path(ellipseIn: CGRect(x: mx - rx, y: top - ry, width: 2 * rx, height: 2 * ry))
         h.solid(rim); c.fill(rim, with: .color(k.blue.opacity(0.35)))
@@ -319,13 +319,13 @@ import CoolHeadCore
 
     /// The case: its sides first, deep enough to read as a drive, hatched in pencil for their shade with the seam where
     /// its halves meet, then its top over them (a touch lighter in dark mode, so it reads as the lit face) and its screws.
-    static func slab(_ h: HandDrawn, k: HandDrawn.Palette, depth: Double, W: Double, H: Double) {
+    static func drawDriveCase(_ h: HandDrawn, k: HandDrawn.Palette, depth: Double, W: Double, H: Double) {
         let c = h.c, top = top
         // its shadow, from its foot (its top `depth` lower) swept along the light for its depth, so it starts at the foot
         // and reaches right and to the front, as the light casts it
         let foot = top.offsetBy(dx: 0, dy: depth)
-        cast(c, foot, height: depth, k: k)
-        let sideCol = k.deep(k.steel)
+        drawShadow(c, foot, height: depth, k: k)
+        let sideCol = k.deeperTone(k.steel)
         var sides = Path(); for d in stride(from: depth, to: 0, by: -1) { sides.addPath(top.offsetBy(dx: 0, dy: d)) }
         for d in stride(from: depth, to: 0, by: -1) { c.fill(top.offsetBy(dx: 0, dy: d), with: .color(k.card)); c.fill(top.offsetBy(dx: 0, dy: d), with: .color(sideCol.opacity(0.42))) }
         do {
@@ -348,14 +348,14 @@ import CoolHeadCore
         h.solid(top); h.wash(top, k.steel, 0.5, into: k.sky, id: 1, spread: 0.8)
         if k.dark { c.fill(top, with: .color(.white.opacity(0.11))) }
         h.ink(top, k.steel, 1.4, id: 1)
-        for (x, y) in [(-87.0, -57.0), (87, -57), (-87, 57), (87, 57)] { h.ink(proj(Path(ellipseIn: CGRect(x: x - 3, y: y - 3, width: 6, height: 6))), k.steel, 0.9, 0.8, amp: 0.1, gaps: 0, id: Int(x + y)) }
+        for (x, y) in [(-87.0, -57.0), (87, -57), (-87, 57), (87, 57)] { h.ink(projected(Path(ellipseIn: CGRect(x: x - 3, y: y - 3, width: 6, height: 6))), k.steel, 0.9, 0.8, amp: 0.1, gaps: 0, id: Int(x + y)) }
     }
 
     /// The label: masking tape across the corner with the volume's name and the size it was sold as, in pen; below it a
     /// small black display with the free space in green segments; what the label doesn't know is left off the tape, and the display shows dashes without a reading.
     static func label(_ c: GraphicsContext, k: HandDrawn.Palette, volume: DriveLabel) {
         // set where it is stuck on the drive, at the size it reads at (not scaled down with the drive)
-        let o = P(70, -40), ex = P(71, -40), ey = P(70, -39), d = DriveRule.driveScale
+        let o = facePoint(70, -40), ex = facePoint(71, -40), ey = facePoint(70, -39), d = DriveRule.driveScale
         var g = c; g.concatenate(CGAffineTransform(a: (ex.x - o.x) / d, b: (ex.y - o.y) / d, c: (ey.x - o.x) / d, d: (ey.y - o.y) / d, tx: o.x, ty: o.y))
         var tg = g; tg.rotate(by: .degrees(-3))
         let tape = Path { p in
@@ -372,12 +372,12 @@ import CoolHeadCore
         let pen = Color(red: 0.16, green: 0.17, blue: 0.22)
         // smaller to fit the tape, down to 6 points, where it still reads; a name still too long is cut short with an ellipsis
         func fit(_ s: String, _ size: Double, _ maxW: Double) -> GraphicsContext.ResolvedText {
-            func set(_ t: String, _ sz: Double) -> GraphicsContext.ResolvedText { tg.resolve(Text(t).font(.custom("Noteworthy-Bold", size: sz)).foregroundColor(pen)) }
+            func resolvedText(_ t: String, _ sz: Double) -> GraphicsContext.ResolvedText { tg.resolve(Text(t).font(.custom("Noteworthy-Bold", size: sz)).foregroundColor(pen)) }
             func wide(_ r: GraphicsContext.ResolvedText) -> Bool { r.measure(in: CGSize(width: 999, height: 99)).width > maxW }
-            var sz = size, r = set(s, sz)
-            while wide(r) && sz > 6 { sz -= 0.25; r = set(s, sz) }
+            var sz = size, r = resolvedText(s, sz)
+            while wide(r) && sz > 6 { sz -= 0.25; r = resolvedText(s, sz) }
             var cut = s
-            while wide(r) && cut.count > 1 { cut.removeLast(); r = set(cut.trimmingCharacters(in: .whitespaces) + "…", sz) }
+            while wide(r) && cut.count > 1 { cut.removeLast(); r = resolvedText(cut.trimmingCharacters(in: .whitespaces) + "…", sz) }
             return r
         }
         if let name = volume.name { tg.draw(fit(name, 7.6, 40), at: CGPoint(x: 0, y: -3.6), anchor: .center) }
@@ -425,17 +425,17 @@ import CoolHeadCore
     /// fuller and finer as the lens shows it (`zoom`).
     static func platter(_ c: GraphicsContext, _ h: HandDrawn, k: HandDrawn.Palette, zoom: Bool) {
         let pl = DriveRule.platter, centre = CGPoint(x: pl.x, y: pl.y), R = pl.r
-        let disc = proj(Path(ellipseIn: CGRect(x: centre.x - R, y: centre.y - R, width: 2 * R, height: 2 * R)))
+        let disc = projected(Path(ellipseIn: CGRect(x: centre.x - R, y: centre.y - R, width: 2 * R, height: 2 * R)))
         h.wash(disc, k.glass, 0.55, into: k.far, id: 2, spread: zoom ? 0.2 : 0.6)
         var sheen = c; sheen.clip(to: disc); sheen.addFilter(.blur(radius: 6))
         var sp = Path(); sp.move(to: centre); sp.addArc(center: centre, radius: R, startAngle: .degrees(200), endAngle: .degrees(235), clockwise: false); sp.closeSubpath()
-        sheen.fill(proj(sp), with: .color(.white.opacity(0.5)))
+        sheen.fill(projected(sp), with: .color(.white.opacity(0.5)))
         for i in 0..<9 {
             let r = 16 + Double(i) * 5
-            h.ink(proj(Path(ellipseIn: CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r))), k.far, 0.5, zoom ? 0.6 : 0.35, amp: 0.2, gaps: zoom ? 0.05 : 0.3, id: 200 + i)
+            h.ink(projected(Path(ellipseIn: CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r))), k.far, 0.5, zoom ? 0.6 : 0.35, amp: 0.2, gaps: zoom ? 0.05 : 0.3, id: 200 + i)
         }
         h.ink(disc, k.steel, 1.3, id: 210)
-        let hub = proj(Path(ellipseIn: CGRect(x: centre.x - 10, y: centre.y - 10, width: 20, height: 20)))
+        let hub = projected(Path(ellipseIn: CGRect(x: centre.x - 10, y: centre.y - 10, width: 20, height: 20)))
         h.wash(hub, k.steel, 0.75, id: 3, spread: 0.2); h.ink(hub, k.steel, 1.1, id: 211)
     }
 
@@ -443,21 +443,21 @@ import CoolHeadCore
     /// six sides showing as light and shade, the sharpened wood and lead at one end and the eraser at the other.
     static func pencil(_ c: GraphicsContext, _ h: HandDrawn, k: HandDrawn.Palette) {
         let a = (x: 206.0, y: 62.0), b = (x: 44.0, y: 112.0), len = hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, nx = -uy, ny = ux, hw = 4.0
-        func Q(_ u: Double, _ v: Double) -> CGPoint { D(a.x + ux * len * u + nx * hw * v, a.y + uy * len * u + ny * hw * v) }
-        func band(_ u0: Double, _ u1: Double, _ v0: Double, _ v1: Double) -> Path { var p = Path(); p.addLines([Q(u0, v0), Q(u1, v0), Q(u1, v1), Q(u0, v1)]); p.closeSubpath(); return p }
+        func pencilPoint(_ u: Double, _ v: Double) -> CGPoint { deskPoint(a.x + ux * len * u + nx * hw * v, a.y + uy * len * u + ny * hw * v) }
+        func band(_ u0: Double, _ u1: Double, _ v0: Double, _ v1: Double) -> Path { var p = Path(); p.addLines([pencilPoint(u0, v0), pencilPoint(u1, v0), pencilPoint(u1, v1), pencilPoint(u0, v1)]); p.closeSubpath(); return p }
         let tipAt = 0.90
         // its shadow, as the light casts the pencil itself: it lies on the pad, its middle as high as half its width; the
         // body, round, casts a band as wide as each of its rings casts; the sharpened end narrows to the lead's point, held
         // off the pad at the middle's height, so its shadow narrows to a point just past the tip
         let L = DriveRule.light, up = DriveRule.upright
-        func fall(_ g: CGPoint, height: Double) -> CGPoint { CGPoint(x: g.x + L.x * height * up, y: g.y + L.y * height * up) }
-        func ring(_ u: Double) -> [CGPoint] { (0..<24).map { i in let th = Double(i) * .pi / 12; return fall(Q(u, sin(th)), height: hw + hw * cos(th)) } }
-        shade(c, hull(ring(0) + ring(tipAt) + [fall(Q(1, 0), height: hw)]), k: k)
-        var cone = Path(); cone.addLines([Q(tipAt, -1), Q(1, 0), Q(tipAt, 1)]); cone.closeSubpath()
+        func shadowPoint(_ g: CGPoint, height: Double) -> CGPoint { CGPoint(x: g.x + L.x * height * up, y: g.y + L.y * height * up) }
+        func ring(_ u: Double) -> [CGPoint] { (0..<24).map { i in let th = Double(i) * .pi / 12; return shadowPoint(pencilPoint(u, sin(th)), height: hw + hw * cos(th)) } }
+        shade(c, outlineAround(ring(0) + ring(tipAt) + [shadowPoint(pencilPoint(1, 0), height: hw)]), k: k)
+        var cone = Path(); cone.addLines([pencilPoint(tipAt, -1), pencilPoint(1, 0), pencilPoint(tipAt, 1)]); cone.closeSubpath()
         c.fill(cone, with: .color(k.dark ? Color(red: 0.78, green: 0.66, blue: 0.50) : Color(red: 0.93, green: 0.80, blue: 0.62)))
-        var lead = Path(); lead.addLines([Q(0.972, -0.3), Q(1, 0), Q(0.972, 0.3)]); lead.closeSubpath(); c.fill(lead, with: .color(Color(white: 0.22)))
+        var lead = Path(); lead.addLines([pencilPoint(0.972, -0.3), pencilPoint(1, 0), pencilPoint(0.972, 0.3)]); lead.closeSubpath(); c.fill(lead, with: .color(Color(white: 0.22)))
         c.fill(band(0.07, tipAt, -1, 1), with: .color(k.warm.opacity(0.95)))
-        c.fill(band(0.07, tipAt, -0.33, 0.33), with: .color(k.deep(k.warm).opacity(0.35)))
+        c.fill(band(0.07, tipAt, -0.33, 0.33), with: .color(k.deeperTone(k.warm).opacity(0.35)))
         c.fill(band(0.07, tipAt, 0.33, 1), with: .color(.white.opacity(0.22)))
         c.fill(band(0, 0.05, -1, 1), with: .color(k.rose.opacity(0.85)))
         c.fill(band(0.045, 0.075, -1.05, 1.05), with: .color(k.steel.opacity(0.95)))
@@ -478,7 +478,7 @@ struct DriveLayers: LayerScene {
         // what moves is laid out in the drawing's own points, each part in a layer scaled to the view's width (`staged`);
         // the pictures that span the whole drawing are drawn at the view's own size and set in it unscaled (`still`), so
         // their pixels are the screen's own, exactly as the still picture's are, at any width
-        func staged(_ l: CALayer) -> CALayer {
+        func scaledLayer(_ l: CALayer) -> CALayer {
             let s = CALayer()
             s.anchorPoint = .zero; s.bounds = CGRect(x: 0, y: 0, width: W, height: H); s.position = .zero
             s.transform = CATransform3DMakeScale(fit, fit, 1)
@@ -499,7 +499,7 @@ struct DriveLayers: LayerScene {
             return l
         }
         // a piece drawn about its own middle, in a square `side` points across
-        func centred(_ piece: DriveScene.Piece, side: Double) -> CALayer {
+        func centeredLayer(_ piece: DriveScene.Piece, side: Double) -> CALayer {
             let l = SceneLayers.image(size: CGSize(width: side * fit, height: side * fit), scale: scale) { c, _ in
                 c.scaleBy(x: fit, y: fit); c.translateBy(x: side / 2, y: side / 2); DriveScene.draw(&c, piece: piece, k: k, volume: volume)
             }
@@ -507,48 +507,48 @@ struct DriveLayers: LayerScene {
             return l
         }
         let times = stride(from: 0.0, through: DriveRule.loop, by: 0.05).map { $0 }
-        func moving(_ l: CALayer, _ at: (Double) -> CGPoint) {
+        func addDrift(_ l: CALayer, _ at: (Double) -> CGPoint) {
             l.position = at(0)
-            l.add(SceneLayers.keys("position", period: DriveRule.loop, values: times.map { NSValue(point: at($0)) }), forKey: "drift")
+            l.add(SceneLayers.keyframes("position", period: DriveRule.loop, values: times.map { NSValue(point: at($0)) }), forKey: "drift")
         }
 
         scene.addSublayer(still(.back))
-        for j in 0..<DriveRule.strands { scene.addSublayer(staged(steam(j, k: k, pixels: px))) }
+        for j in 0..<DriveRule.strands { scene.addSublayer(scaledLayer(steam(j, k: k, pixels: px))) }
         scene.addSublayer(still(.drive))
-        scene.addSublayer(staged(runs(k: k, zoom: false, pixels: px)))
+        scene.addSublayer(scaledLayer(runs(k: k, zoom: false, pixels: px)))
 
         // the arm, drawn as at 0 seconds and turned and stretched about its pivot as drawn
-        let arm = still(.arm), drawnPivot = DriveScene.P(DriveRule.armPivot.x, DriveRule.armPivot.y)
+        let arm = still(.arm), drawnPivot = DriveScene.facePoint(DriveRule.armPivot.x, DriveRule.armPivot.y)
         let pivot = CGPoint(x: drawnPivot.x * fit, y: drawnPivot.y * fit)
         arm.anchorPoint = CGPoint(x: pivot.x / size.width, y: pivot.y / size.height); arm.position = pivot
         func sway(_ t: Double) -> NSValue { let m = DriveRule.armTurn(t); return NSValue(caTransform3D: CATransform3DScale(CATransform3DMakeRotation(m.angle, 0, 0, 1), m.stretch, m.stretch, 1)) }
         arm.transform = sway(0).caTransform3DValue
-        arm.add(SceneLayers.keys("transform", period: DriveRule.loop, values: times.map(sway)), forKey: "sway")
+        arm.add(SceneLayers.keyframes("transform", period: DriveRule.loop, values: times.map(sway)), forKey: "sway")
         scene.addSublayer(arm)
         scene.addSublayer(still(.pivot))
 
         // the lens's shadow on the platter, cast by the light from the lens above the point it looks at
-        let shadow = centred(.shadow, side: 80)
-        moving(shadow) { t in let p = DriveRule.lensShadow(t); return CGPoint(x: p.x, y: p.y) }
-        scene.addSublayer(staged(shadow))
+        let shadow = centeredLayer(.shadow, side: 80)
+        addDrift(shadow) { t in let p = DriveRule.lensShadow(t); return CGPoint(x: p.x, y: p.y) }
+        scene.addSublayer(scaledLayer(shadow))
 
         // what the lens shows: the platter larger, the point it looks at in its middle
         let r = DriveRule.lensRadius, z = DriveRule.zoom
         let window = CALayer()
         window.bounds = CGRect(x: 0, y: 0, width: 2 * r, height: 2 * r); window.cornerRadius = r; window.masksToBounds = true
-        moving(window) { t in let l = DriveRule.lens(t); return CGPoint(x: l.x, y: l.y) }
+        addDrift(window) { t in let l = DriveRule.lens(t); return CGPoint(x: l.x, y: l.y) }
         let larger = CALayer()
         larger.anchorPoint = .zero; larger.bounds = CGRect(x: 0, y: 0, width: W, height: H); larger.transform = CATransform3DMakeScale(z, z, 1)
-        moving(larger) { t in let g = DriveRule.lensGround(t), p = DriveScene.P(g.x, g.y); return CGPoint(x: r - z * p.x, y: r - z * p.y) }
+        addDrift(larger) { t in let g = DriveRule.lensGround(t), p = DriveScene.facePoint(g.x, g.y); return CGPoint(x: r - z * p.x, y: r - z * p.y) }
         larger.addSublayer(zoomed(z))
         larger.addSublayer(runs(k: k, zoom: true, pixels: px * z))
         window.addSublayer(larger)
-        scene.addSublayer(staged(window))
+        scene.addSublayer(scaledLayer(window))
 
         // the glass's glare, the handle, and the rim, over it
-        let lens = centred(.lens, side: 140)
-        moving(lens) { t in let l = DriveRule.lens(t); return CGPoint(x: l.x, y: l.y) }
-        scene.addSublayer(staged(lens))
+        let lens = centeredLayer(.lens, side: 140)
+        addDrift(lens) { t in let l = DriveRule.lens(t); return CGPoint(x: l.x, y: l.y) }
+        scene.addSublayer(scaledLayer(lens))
 
         scene.addSublayer(still(.pencil))
     }
@@ -566,7 +566,7 @@ struct DriveLayers: LayerScene {
         face.transform = t
         let side = 2 * DriveScene.runsReach
         let flat = SceneLayers.image(size: CGSize(width: side, height: side), scale: pixels) { c, _ in
-            DriveScene.runsFlat(c, k: k, zoom: zoom, middle: CGPoint(x: side / 2, y: side / 2))
+            DriveScene.drawFlatRuns(c, k: k, zoom: zoom, middle: CGPoint(x: side / 2, y: side / 2))
         }
         flat.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         flat.position = CGPoint(x: DriveRule.platter.x, y: DriveRule.platter.y)
@@ -584,7 +584,7 @@ struct DriveLayers: LayerScene {
         holder.filters = [CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: DriveScene.steamBlur * Double(pixels)])].compactMap { $0 }
         let times = stride(from: 0.0, through: DriveRule.steamPeriod, by: 0.05).map { $0 }
         holder.opacity = Float(DriveRule.steam(j, at: 0).shows)
-        holder.add(SceneLayers.keys("opacity", period: DriveRule.steamPeriod, values: times.map { DriveRule.steam(j, at: $0).shows }), forKey: "comes")
+        holder.add(SceneLayers.keyframes("opacity", period: DriveRule.steamPeriod, values: times.map { DriveRule.steam(j, at: $0).shows }), forKey: "comes")
         // room below the foot for the line's round end, the colour full there as in the still picture
         let below = 3.0, rise = DriveRule.steamFoot - DriveRule.steamFadeTop
         let area = CGRect(x: m.x - m.rx, y: DriveRule.steamFadeTop, width: 2 * m.rx, height: rise + below)
@@ -600,7 +600,7 @@ struct DriveLayers: LayerScene {
         let shift = CGAffineTransform(translationX: -area.minX, y: -area.minY)
         func path(_ t: Double) -> CGPath { DriveScene.steamPath(DriveRule.steam(j, at: t).points).applying(shift).cgPath }
         line.path = path(0)
-        line.add(SceneLayers.keys("path", period: DriveRule.steamPeriod, values: times.map { path($0) }), forKey: "rise")
+        line.add(SceneLayers.keyframes("path", period: DriveRule.steamPeriod, values: times.map { path($0) }), forKey: "rise")
         colour.mask = line
         holder.addSublayer(colour)
         return holder

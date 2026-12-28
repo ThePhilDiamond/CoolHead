@@ -337,7 +337,7 @@ enum MenuIcon {
         AppearanceChoice.picture(size: NSSize(width: 20, height: 18), look: appearance) {
             if style == "melting" {
                 if looking { flake(center: NSPoint(x: 10, y: 9), r: 7.5, color: NSColor.labelColor.withAlphaComponent(0.4)) } else { melting(level) }
-            } else { badged(level, looking: looking, phase: phase) }
+            } else { drawBadge(level, looking: looking, phase: phase) }
         }
     }
 
@@ -376,7 +376,7 @@ enum MenuIcon {
     /// puddle, the same at every level, so only the badge changes. It ties the style to the app icon's melting snowflake.
     /// The app icon's paler drops and quieter puddle were not used here: they're harder to see at the menu bar's size, so
     /// the ice-blue ones keep the contrast, in a deeper blue in the light look. See docs/BRAND.md.
-    static func badged(_ level: Watcher.Level, looking: Bool = false, phase: CGFloat = 0) {
+    static func drawBadge(_ level: Watcher.Level, looking: Bool = false, phase: CGFloat = 0) {
         let tips = droopingFlake(center: NSPoint(x: 8.5, y: 10.2), r: 6.4)
         drips(tips.enumerated().map { (NSPoint(x: $1.x, y: $1.y - 2.2 - CGFloat($0 % 2) * 0.7), 1.0) },
               puddle: NSRect(x: 3.5, y: 0.4, width: 10, height: 1.8))
@@ -415,13 +415,13 @@ enum MenuIcon {
             drips(tips.enumerated().map { (NSPoint(x: $1.x, y: $1.y - 2.4 - CGFloat($0 % 2) * 0.8), 1.1) },
                   puddle: NSRect(x: 4.5, y: 0.4, width: 11, height: 2.0))
         case .issue:
-            onFire()
+            drawFlames()
         }
     }
 
     /// Problem: it got so hot the snowflake burst into flames. A flame with a wide base, a curving main tip, and two
     /// smaller licks, and inside it the white snowflake it used to be, chosen over several other ideas.
-    static func onFire() {
+    static func drawFlames() {
         let f = NSBezierPath()
         f.move(to: NSPoint(x: 10, y: 0.6))
         f.curve(to: NSPoint(x: 3.3, y: 6.6), controlPoint1: NSPoint(x: 5.4, y: 0.6), controlPoint2: NSPoint(x: 3.2, y: 3.2))
@@ -490,7 +490,7 @@ enum MenuIcon {
     /// point is more than one pixel, a clear gap is cut around each first, so the blue stands apart from the arms (see
     /// IconInk.dropGap); the gap clears what's already drawn, the arms, as the badge's ring does.
     static func drips(_ drops: [(NSPoint, CGFloat)], puddle: NSRect) {
-        let shapes = drops.map { drop(at: $0.0, size: $0.1) } + [NSBezierPath(ovalIn: puddle)]
+        let shapes = drops.map { dropPath(at: $0.0, size: $0.1) } + [NSBezierPath(ovalIn: puddle)]
         if IconInk.cutsDropGapHere {
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current?.compositingOperation = .clear
@@ -507,7 +507,7 @@ enum MenuIcon {
     }
 
     /// A falling drop: round at the bottom, pointed at the top.
-    static func drop(at p: NSPoint, size d: CGFloat) -> NSBezierPath {
+    static func dropPath(at p: NSPoint, size d: CGFloat) -> NSBezierPath {
         let path = NSBezierPath()
         path.move(to: NSPoint(x: p.x, y: p.y + d * 1.4))
         path.curve(to: NSPoint(x: p.x, y: p.y - d * 0.5), controlPoint1: NSPoint(x: p.x - d * 0.9, y: p.y), controlPoint2: NSPoint(x: p.x - d * 0.6, y: p.y - d * 0.5))
@@ -744,10 +744,10 @@ enum Snapshot {
 final class PanelBackground: NSVisualEffectView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        edge()
+        updateBorderColor()
     }
 
-    func edge() {
+    func updateBorderColor() {
         (window?.effectiveAppearance ?? effectiveAppearance).performAsCurrentDrawingAppearance {
             layer?.borderColor = NSColor.separatorColor.cgColor
         }
@@ -824,7 +824,7 @@ final class MenuPanel: NSPanel {
         effect.layer?.borderWidth = 0.5
         contentView = effect
         applyLook()
-        effect.edge()
+        effect.updateBorderColor()
         // the Mac switching between light and dark can put Appearance against it, or back in step
         macLook = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             DispatchQueue.main.async { self?.applyLook() }

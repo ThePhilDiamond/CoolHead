@@ -97,7 +97,7 @@ extension Fixture {
         let ran = ProgramSeries.Key(name: "burst", pid: 1, start: top), still = ProgramSeries.Key(name: "still", pid: 2, start: top), small = ProgramSeries.Key(name: "small", pid: 3, start: top)
         for (k, v) in [(ran, 0.9), (still, 0.9), (small, 0.2)] { gone.note(k, .cpu, value: v, now: top) }
         gone.note(still, .cpu, value: 0.9, now: top.addingTimeInterval(3000))
-        let e = gone.ended(.cpu, peakAtLeast: 0.5, now: top.addingTimeInterval(3030))
+        let e = gone.endedPrograms(.cpu, peakAtLeast: 0.5, now: top.addingTimeInterval(3030))
         review.append(("series-ended-programs", e.map(\.key.name) == ["burst"] && e.first?.peak == 0.9 && e.first?.last == top,
                        "ended and busy: \(e.map(\.key.name))"))
 

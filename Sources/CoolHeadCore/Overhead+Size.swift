@@ -33,8 +33,8 @@ extension Overhead {
         /// manifest.json at its top.
         public static func zipContents(_ data: Data) -> (entries: Int, bytes: UInt64)? {
             let b = [UInt8](data)
-            func u16(_ i: Int) -> Int? { i >= 0 && i + 2 <= b.count ? Int(b[i]) | Int(b[i + 1]) << 8 : nil }
-            func u32(_ i: Int) -> UInt64? {
+            func readUInt16(_ i: Int) -> Int? { i >= 0 && i + 2 <= b.count ? Int(b[i]) | Int(b[i + 1]) << 8 : nil }
+            func readUInt32(_ i: Int) -> UInt64? {
                 guard i >= 0, i + 4 <= b.count else { return nil }
                 return UInt64(b[i]) | UInt64(b[i + 1]) << 8 | UInt64(b[i + 2]) << 16 | UInt64(b[i + 3]) << 24
             }
@@ -43,17 +43,17 @@ extension Overhead {
             var end: Int?
             var i = b.count - 22
             while i >= max(0, b.count - 65_557) {
-                if u32(i) == 0x0605_4B50, let comment = u16(i + 20), i + 22 + comment == b.count { end = i; break }
+                if readUInt32(i) == 0x0605_4B50, let comment = readUInt16(i + 20), i + 22 + comment == b.count { end = i; break }
                 i -= 1
             }
             // a zip64 marks its end record's figures 0xFFFF and 0xFFFFFFFF, which point outside the file, so its list
             // cannot be read
-            guard let e = end, let entries = u16(e + 10), let listSize = u32(e + 12), let listStart = u32(e + 16) else { return nil }
+            guard let e = end, let entries = readUInt16(e + 10), let listSize = readUInt32(e + 12), let listStart = readUInt32(e + 16) else { return nil }
             var at = Int(listStart), total: UInt64 = 0, manifest = false
             let manifestName = Array("manifest.json".utf8)
             for _ in 0..<entries {
-                guard u32(at) == 0x0201_4B50, let size = u32(at + 24), size != 0xFFFF_FFFF,
-                      let name = u16(at + 28), let extra = u16(at + 30), let comment = u16(at + 32) else { return nil }
+                guard readUInt32(at) == 0x0201_4B50, let size = readUInt32(at + 24), size != 0xFFFF_FFFF,
+                      let name = readUInt16(at + 28), let extra = readUInt16(at + 30), let comment = readUInt16(at + 32) else { return nil }
                 total += size
                 if at + 46 + name <= b.count, b[(at + 46)..<(at + 46 + name)].elementsEqual(manifestName) { manifest = true }
                 at += 46 + name + extra + comment
@@ -78,12 +78,12 @@ extension Overhead {
             public var lines: [String] {
                 ["The app: \(Fmt.fileSize(app)) installed",
                  "Cool Head for Chrome: \(Fmt.fileSize(extensionInstalled)) installed (\(Fmt.fileSize(extensionDownload)) to download)",
-                 "Together: \(Fmt.fileSize(total)) installed, \(grouped(total)) bytes (limit \(grouped(Overhead.sizeBytes)))",
+                 "Together: \(Fmt.fileSize(total)) installed, \(withCommas(total)) bytes (limit \(withCommas(Overhead.sizeBytes)))",
                  within ? "Within the size limit." : "Past the size limit."]
             }
 
             /// Bytes with a comma every three digits, so a figure rounded to "50 MB" can be told from the limit.
-            func grouped(_ n: UInt64) -> String {
+            func withCommas(_ n: UInt64) -> String {
                 var digits = Array(String(n)), out = ""
                 while digits.count > 3 { out = "," + String(digits.suffix(3)) + out; digits.removeLast(3) }
                 return String(digits) + out

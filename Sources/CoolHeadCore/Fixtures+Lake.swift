@@ -113,7 +113,7 @@ extension Fixture {
         for width in [200.0, 408, 600] {
             let w = LakeRule.Water(LakeRule.Sky(width: width, height: 48, night: false)), foot = w.height - 0.5
             for x in stride(from: 0, through: width, by: 1) { for y in stride(from: 0.0, through: 60, by: 0.5) {
-                let at = w.onShore(x, y)
+                let at = w.placedOnShore(x, y)
                 if at < w.near(x, reach: 1) + 2 - 1e-9 && at < foot { sbad.append("\(Int(width)) at \(Int(x)), \(y) stands at \(at), in the water's reach") }
                 if at > foot { sbad.append("\(Int(width)) at \(Int(x)), \(y) stands at \(at), below the foot") }
             } }

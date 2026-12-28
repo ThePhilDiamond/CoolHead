@@ -19,7 +19,7 @@ extension Fixture {
         var review: [(String, Bool, String)] = []
         let t = now.addingTimeInterval(-3600)
         // a card's words for the review line (split out so the compiler type-checks each piece quickly)
-        func said(_ c: LiveCard?) -> String {
+        func cardWords(_ c: LiveCard?) -> String {
             guard let c else { return "none" }
             let identity: String = c.nerdy?.identity.joined() ?? ""
             return [c.card.headline, c.card.explanation, identity].joined(separator: " ")
@@ -88,7 +88,7 @@ extension Fixture {
         let same: (Date) -> String = { _ in "1:30am" }
         let m2 = m1 && !CrashLoops.oneTime(now, now.addingTimeInterval(3600), time: same) && CrashLoops.oneTime(now, now.addingTimeInterval(30), time: same)
             && !CrashLoops.oneTime(now, now.addingTimeInterval(30), time: { $0 == now ? "7:20pm" : "7:21pm" })
-        review.append(("crash-loop-one-minute", m2, [said(stoppedHelpers), said(CrashLoops.cards(burst, now: now).first), said(goingBurst)].joined(separator: " | ")))
+        review.append(("crash-loop-one-minute", m2, [cardWords(stoppedHelpers), cardWords(CrashLoops.cards(burst, now: now).first), cardWords(goingBurst)].joined(separator: " | ")))
 
         // a run that stopped over an hour ago is calm, says when it ran, and offers only the reports; under an hour, it still needs a look
         let stoppedCrashes = crashes("Backblaze", bundle: "com.backblaze.bzbmenu", 5, every: 600, ago: CrashLoops.stoppedAfter + 60, now: now)
@@ -109,11 +109,11 @@ extension Fixture {
         // still crashing just after midnight, both crashes yesterday: the day once, first, in the card and in
         // Nerdy stuff; across midnight each time keeps its own day
         let justAfter = cal.startOfDay(for: now).addingTimeInterval(30 * 60)
-        func going(_ h: Int, _ m: Int) -> LiveCard? {
+        func ongoingCard(_ h: Int, _ m: Int) -> LiveCard? {
             CrashLoops.cards([CrashLoops.Loop(app: "Backblaze", bundle: nil, count: 5, first: cal.date(bySettingHour: 23, minute: 10, second: 0, of: yesterday)!,
                                               last: cal.date(bySettingHour: h, minute: m, second: 0, of: h == 23 ? yesterday : justAfter)!)], now: justAfter).first
         }
-        let goingYesterday = going(23, 50), goingAcross = going(0, 20)
+        let goingYesterday = ongoingCard(23, 50), goingAcross = ongoingCard(0, 20)
         // on a day the clocks go forward at midnight the day starts at 1am, so the time after midnight is read from the date made
         let across = Fmt.clock(cal.date(bySettingHour: 0, minute: 20, second: 0, of: justAfter)!)
         let s1d: Bool = goingYesterday?.card.headline == "Backblaze crashed 5 times yesterday, starting at 11:10pm, the latest at 11:50pm. This is more than usual."
@@ -268,7 +268,7 @@ extension Fixture {
             && oneTool?.card.explanation == "The tool is coolhead-test-pixels, used for testing apps. It is no cause for concern."
             && oneTool?.nerdy?.identity == ["Tool: coolhead-test-pixels"]
         let e2 = e1 && e2a && e2b
-        review.append(("crash-test-tools-edges", e2, [said(three), said(oneTool)].joined(separator: " | ")))
+        review.append(("crash-test-tools-edges", e2, [cardWords(three), cardWords(oneTool)].joined(separator: " | ")))
 
         // this Mac, quickly; counts only
         let start = Date()

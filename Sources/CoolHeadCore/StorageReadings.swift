@@ -180,7 +180,7 @@ extension StorageWatch {
         }
 
         /// Keeps only the scans of the run that is going on; all of them go when storage stops falling.
-        public mutating func follow(_ run: Fall?) {
+        public mutating func keepScansOfRun(_ run: Fall?) {
             guard let run else { scans = []; return }
             scans.removeAll { $0.at < run.since }
         }

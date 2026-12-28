@@ -73,12 +73,12 @@ public struct Provenance: Equatable {
 
     /// A folder Claude Code makes for a session's scratch work: /private/tmp/claude-<user number>/…, or /tmp/claude-….
     /// The number is a user's own, so another user's folder counts too.
-    public static func claudeCodeFolder(_ path: String) -> Bool {
+    public static func isClaudeCodeFolder(_ path: String) -> Bool {
         path.range(of: #"^(/private)?/tmp/claude-[0-9]+(/|$)"#, options: .regularExpression) != nil
     }
 
     /// A folder macOS clears by itself: the shared temporary folders.
-    public static func temporaryFolder(_ path: String) -> Bool {
+    public static func isTemporaryFolder(_ path: String) -> Bool {
         path.range(of: #"^(/private)?/(tmp|var/tmp)(/|$)|^(/private)?/var/folders/[^/]+/[^/]+/T(/|$)"#, options: .regularExpression) != nil
     }
 
@@ -104,11 +104,11 @@ public struct Provenance: Equatable {
 
     /// Whatever started it has ended: its parent is launchd, and macOS read no launch item for it (a launch item's
     /// parent is launchd too, but then it was started on purpose and is started again).
-    static func starterEnded(_ e: Evidence) -> Bool { e.ancestors.first?.pid == 1 && e.job != .unread && !launchItem(e) }
+    static func starterEnded(_ e: Evidence) -> Bool { e.ancestors.first?.pid == 1 && e.job != .unread && !wasStartedByLaunchItem(e) }
 
     /// A launch item that started it on purpose. The label "0" and one that starts with "application." are the Terminal's or
     /// another app's, inherited by every command run from it: no launch item.
-    static func launchItem(_ e: Evidence) -> Bool {
+    static func wasStartedByLaunchItem(_ e: Evidence) -> Bool {
         if case .label(let l) = e.job { return l != "0" && !l.hasPrefix("application.") }
         return false
     }
@@ -118,7 +118,7 @@ public struct Provenance: Equatable {
 
     /// Whether the command it runs loads one of Claude Code's shell snapshots (~/.claude/shell-snapshots/…), which Claude Code
     /// makes for the shells it starts.
-    public static func claudeCodeShell(_ e: Evidence) -> Bool {
+    public static func isClaudeCodeShell(_ e: Evidence) -> Bool {
         e.inlineCommand?.contains("/.claude/shell-snapshots/") == true
     }
 
@@ -132,7 +132,7 @@ public struct Provenance: Equatable {
     static func flag(_ e: Evidence, _ signing: Signing) -> Flag {
         guard !e.runsCode, let path = e.path, !CaseReport.isMacOS(path) else { return .none }
         // an unsigned program Go builds and runs (go run, go test) lives in a temporary folder too
-        let temporary = temporaryFolder(path) && !path.contains("/go-build")
+        let temporary = isTemporaryFolder(path) && !path.contains("/go-build")
         switch signing {
         case .notRead: return .none
         case .unreadable: return .notSure
@@ -145,20 +145,20 @@ public struct Provenance: Equatable {
         }
     }
 
-    private static func capital(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
+    private static func capitalizedFirst(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
 
     // MARK: Making it
 
     public static func make(_ e: Evidence, signing: Signing = .notRead, now: Date = Date()) -> Provenance? {
         guard applies(e) else { return nil }
         let home = NSHomeDirectory()
-        let shown = { (p: String) in NerdyStuff.shown(p) }
+        let shown = { (p: String) in NerdyStuff.redactedText(p) }
         // a script run by macOS's own interpreter is still the person's job, not macOS's (see Protected.offersActions)
         let macOS = e.script == nil && e.inlineCommand == nil && (e.path.map(CaseReport.isMacOS) ?? false)
         let language = language(e)
         let ended = starterEnded(e)
         let app = starterApp(e)
-        let folders = ([e.cwd].compactMap { $0 } + e.writing).filter(claudeCodeFolder)
+        let folders = ([e.cwd].compactMap { $0 } + e.writing).filter(isClaudeCodeFolder)
         let age = e.start.map { now.timeIntervalSince($0) }
         let ago = age.flatMap { $0 >= 3600 ? span($0) : nil }
 
@@ -176,7 +176,7 @@ public struct Provenance: Equatable {
             doesBecause.append("its program is \(e.name), and not inside an app")
         }
         if let first = e.writing.first {
-            let place = temporaryFolder(first) ? "in a temporary folder" : first.hasPrefix(home + "/") ? "in your folders" : "to disk"
+            let place = isTemporaryFolder(first) ? "in a temporary folder" : first.hasPrefix(home + "/") ? "in your folders" : "to disk"
             let files = e.writing.filter { !Evidence.isLog($0) }.count > 1 ? "files" : "a file"
             does += " \(joiner) writes \(files) \(place)"
             doesBecause.append("it has \(e.writing.count) \(e.writing.count == 1 ? "file" : "files") open for writing, such as \(shown(first))")
@@ -205,10 +205,10 @@ public struct Provenance: Equatable {
                 depends.append("it started \(k) \(k == 1 ? "program that is" : "programs that are") still running")
                 stopHead.append("the \(k == 1 ? "program" : "\(k) programs") it started may stop working")
             }
-            let launched = launchItem(e)
+            let launched = wasStartedByLaunchItem(e)
             if launched { depends.append("a launch item starts it, so it comes back after you stop it") }
             if !depends.isEmpty {
-                let all = capital(depends.joined(separator: ", and "))
+                let all = capitalizedFirst(depends.joined(separator: ", and "))
                 needed = launched ? all + "." : all + ", so it may be needed."
                 neededBecause.append("a program still running depends on it, by its parents, children, and launch item")
             } else if e.job == .unread || kids == nil {
@@ -244,7 +244,7 @@ public struct Provenance: Equatable {
         // or a server or tool left on purpose, and wrote nothing lately), it is probably forgotten (Cool Head reads sockets once)
         let forgotten = e.network == false && e.childCount == 0 && e.appBundle == nil && !Stranded.names(e).contains(where: Stranded.onPurpose)
             && !(e.lastOutput.map { now.timeIntervalSince($0) < Stranded.Limits().recentWrite } ?? false)
-        func over() {
+        func addLeftoverSentence() {
             if forgotten {
                 from += " That session is over, and nothing is connected to the program (no network connection), so it is probably forgotten, though Cool Head cannot be sure."
                 fromBecause.append("its parent is launchd (process 1) and no launch item started it; it had no open network connection when Cool Head looked; it started no program, is not inside an app, and wrote nothing in the last 2 hours")
@@ -260,15 +260,15 @@ public struct Provenance: Equatable {
         } else if !folders.isEmpty {
             from = "Its folder is Claude Code's scratch folder, so Claude Code most likely started it\(when)."
             fromBecause.append("its folder, \(shown(folders[0])), is inside /private/tmp/claude-<user number>, which Claude Code makes for its sessions")
-            if ended { over() }
-        } else if claudeCodeShell(e) {
+            if ended { addLeftoverSentence() }
+        } else if isClaudeCodeShell(e) {
             from = "Its command loads one of Claude Code's shell snapshots, so Claude Code most likely started it\(when)."
             fromBecause.append("its command line sources a file in .claude/shell-snapshots, which Claude Code makes for its shells")
-            if ended { over() }
+            if ended { addLeftoverSentence() }
         } else if e.launchCommand != nil {
             from = "A command from a window or script started it\(when), and it is still running."
             fromBecause.append("a shell with -c is among its parents, and still running")
-        } else if launchItem(e), case .label(let l) = e.job {
+        } else if wasStartedByLaunchItem(e), case .label(let l) = e.job {
             from = "A background item started it\(when)."
             fromBecause.append("macOS's launch system names the item \(l)")
         } else {

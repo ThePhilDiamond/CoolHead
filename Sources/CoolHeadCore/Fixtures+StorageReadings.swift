@@ -9,19 +9,19 @@ extension Fixture {
     static func storageReadingsChecks(_ now: Date) -> [(String, Bool, String)] {
         var review: [(String, Bool, String)] = []
         typealias S = StorageWatch
-        func pt(_ hoursAgo: Double, _ freeGB: Double) -> S.Point { .init(at: now.addingTimeInterval(-hoursAgo * 3600), free: UInt64(freeGB * gb)) }
+        func storagePoint(_ hoursAgo: Double, _ freeGB: Double) -> S.Point { .init(at: now.addingTimeInterval(-hoursAgo * 3600), free: UInt64(freeGB * gb)) }
 
         // the history: kept in order, a reading later than a new one (the clock set back) dropped, 48 hours kept
         var h = S.History()
-        h.add(pt(50, 100)); h.add(pt(47, 99)); h.add(pt(1, 98)); h.add(pt(2, 97))
+        h.add(storagePoint(50, 100)); h.add(storagePoint(47, 99)); h.add(storagePoint(1, 98)); h.add(storagePoint(2, 97))
         let inOrder = h.points.map(\.free) == [UInt64(99 * gb), UInt64(97 * gb)]
-        h.add(pt(0, 96))
+        h.add(storagePoint(0, 96))
         let trimmed = h.points.count == 3 && h.points.first?.free == UInt64(99 * gb)
         var big = S.History()
         for i in 0..<(S.History.maxPoints + 10) { big.add(.init(at: now.addingTimeInterval(Double(i - S.History.maxPoints - 10) * 60), free: 1)) }
         // saved and read back; a reading from the future (the clock set back since), one over 48 hours old, a row of the
         // wrong shape, and a saved value that is not readings are left out
-        var saved = S.History([pt(3, 50), pt(2, 49)]); saved.add(.init(at: now, free: 48_000_000_000, important: 60_000_000_000))
+        var saved = S.History([storagePoint(3, 50), storagePoint(2, 49)]); saved.add(.init(at: now, free: 48_000_000_000, important: 60_000_000_000))
         let back = S.History.decoded(saved.encoded(), now: now)
         let roundTrip = back == saved && back.points.last?.important == 60_000_000_000 && back.points.first?.important == nil
         let t = now.timeIntervalSinceReferenceDate
@@ -42,7 +42,7 @@ extension Fixture {
         let fallStart = now.addingTimeInterval(-7.5 * 3600)
         let rR = second.points.count == before.count + 49 && across?.hours == 7 && abs((across?.awake ?? 0) - 7 * 3600) < 1 && abs((across?.perHour ?? 0) / gb - 1) < 0.05
             && abs((across?.since.timeIntervalSince(fallStart) ?? 999)) < 1 && S.cards(second.points, now: now).count == 1
-        review.append(("storage-history-restart", rR, "fall across a 30-minute restart: \(across.map { "\($0.hours) h, \(S.gbText(UInt64($0.perHour)))/h, from \(Int(now.timeIntervalSince($0.since) / 60)) minutes ago" } ?? "none")"))
+        review.append(("storage-history-restart", rR, "fall across a 30-minute restart: \(across.map { "\($0.hours) h, \(S.gigabytesText(UInt64($0.perHour)))/h, from \(Int(now.timeIntervalSince($0.since) / 60)) minutes ago" } ?? "none")"))
 
         // a run starts at its first counted reading; it is any length (the folders' first scan waits for 1 hour of it),
         // and none while free storage is not falling
@@ -60,34 +60,34 @@ extension Fixture {
         // the fall
         let since = now.addingTimeInterval(-3 * 3600)
         let early = now.addingTimeInterval(-86400), late = now.addingTimeInterval(-3600)
-        func pw(_ pid: Int32, _ start: Date, _ name: String, _ gbs: Double) -> S.ProcessWrites {
+        func processWrites(_ pid: Int32, _ start: Date, _ name: String, _ gbs: Double) -> S.ProcessWrites {
             .init(pid: pid, start: start, name: name, path: "/Applications/\(name).app/Contents/MacOS/\(name)", app: "/Applications/\(name).app", written: UInt64(gbs * gb))
         }
         var log = S.WriteLog()
-        log.note([pw(10, early, "Steady", 2), pw(11, early, "Tiny", 0.05), pw(12, early, "Ends", 3)], at: now.addingTimeInterval(-4 * 3600))
-        log.note([pw(10, early, "Steady", 3), pw(11, early, "Tiny", 0.06), pw(12, early, "Ends", 4)], at: since)
-        log.note([pw(10, early, "Steady", 6), pw(11, early, "Tiny", 0.07), pw(12, early, "Ends", 4.5), pw(13, late, "Starts", 1.5)], at: late)
-        log.note([pw(10, early, "Steady", 9), pw(11, early, "Tiny", 0.08), pw(13, late, "Starts", 2.5), pw(12, late, "Reused", 0.2)], at: now)
+        log.note([processWrites(10, early, "Steady", 2), processWrites(11, early, "Tiny", 0.05), processWrites(12, early, "Ends", 3)], at: now.addingTimeInterval(-4 * 3600))
+        log.note([processWrites(10, early, "Steady", 3), processWrites(11, early, "Tiny", 0.06), processWrites(12, early, "Ends", 4)], at: since)
+        log.note([processWrites(10, early, "Steady", 6), processWrites(11, early, "Tiny", 0.07), processWrites(12, early, "Ends", 4.5), processWrites(13, late, "Starts", 1.5)], at: late)
+        log.note([processWrites(10, early, "Steady", 9), processWrites(11, early, "Tiny", 0.08), processWrites(13, late, "Starts", 2.5), processWrites(12, late, "Reused", 0.2)], at: now)
         let w = Dictionary(uniqueKeysWithValues: log.writers(since: since).map { ($0.name, $0.bytes) })
         var lateLog = S.WriteLog()
-        lateLog.note([pw(10, early, "Steady", 6)], at: late)
-        lateLog.note([pw(10, early, "Steady", 9)], at: now)
+        lateLog.note([processWrites(10, early, "Steady", 6)], at: late)
+        lateLog.note([processWrites(10, early, "Steady", 9)], at: now)
         // samples over 48 hours old go, but the newest of them stays as a starting point; a clock set back drops the
         // samples later than the new one
         var old = S.WriteLog()
-        for hAgo in [60.0, 55, 50, 1, 0] { old.note([pw(20, now.addingTimeInterval(-70 * 3600), "Old", 10 - hAgo / 10)], at: now.addingTimeInterval(-hAgo * 3600)) }
+        for hAgo in [60.0, 55, 50, 1, 0] { old.note([processWrites(20, now.addingTimeInterval(-70 * 3600), "Old", 10 - hAgo / 10)], at: now.addingTimeInterval(-hAgo * 3600)) }
         let oldSamples = old.entries.values.first?.samples.count ?? 0
         let fromOld = old.writers(since: now.addingTimeInterval(-49 * 3600)).first?.bytes
         var setBack = S.WriteLog()
-        setBack.note([pw(30, early, "Back", 1)], at: now.addingTimeInterval(-3600))
-        setBack.note([pw(30, early, "Back", 2)], at: now)
-        setBack.note([pw(30, early, "Back", 3)], at: now.addingTimeInterval(-1800))
+        setBack.note([processWrites(30, early, "Back", 1)], at: now.addingTimeInterval(-3600))
+        setBack.note([processWrites(30, early, "Back", 2)], at: now)
+        setBack.note([processWrites(30, early, "Back", 3)], at: now.addingTimeInterval(-1800))
         let backSamples = setBack.entries.values.first?.samples.map(\.at)
         let rW = w["Steady"] == UInt64(6 * gb) && w["Starts"] == UInt64(2.5 * gb) && w["Tiny"] == nil && w["Ends"] == nil && w["Reused"] == UInt64(0.2 * gb)
             && log.count == 3 && lateLog.writers(since: since).first?.bytes == UInt64(3 * gb)
             && oldSamples == 3 && fromOld == UInt64(5 * gb)
             && backSamples == [now.addingTimeInterval(-3600), now.addingTimeInterval(-1800)]
-        review.append(("storage-write-log", rW, "\(w.sorted { $0.key < $1.key }.map { "\($0.key) \(S.gbText($0.value))" }.joined(separator: ", ")); kept \(log.count); first seen late \(lateLog.writers(since: since).first.map { S.gbText($0.bytes) } ?? "none"); 48 hours: \(oldSamples) samples, \(fromOld.map { S.gbText($0) } ?? "none"); clock set back: \(backSamples?.count ?? 0) samples"))
+        review.append(("storage-write-log", rW, "\(w.sorted { $0.key < $1.key }.map { "\($0.key) \(S.gigabytesText($0.value))" }.joined(separator: ", ")); kept \(log.count); first seen late \(lateLog.writers(since: since).first.map { S.gigabytesText($0.bytes) } ?? "none"); 48 hours: \(oldSamples) samples, \(fromOld.map { S.gigabytesText($0) } ?? "none"); clock set back: \(backSamples?.count ?? 0) samples"))
 
         // the folder log: no scan before a fall has run 1 hour, then one every 30 minutes; growth from a folder's first
         // measurement to its last; a folder seen once, or one that shrank, has none; all go when the fall ends
@@ -104,17 +104,17 @@ extension Fixture {
         let dueSlow = fl.due(slow, free: UInt64(200 * gb), now: now), dueNear = fl.due(slow, free: UInt64(60 * gb), now: now)
         let dueSmall = fl.due(S.Fall(hours: 2, fallen: 600_000_000, perHour: 300_000_000, since: now.addingTimeInterval(-2 * 3600)), free: low, now: now)
         fl.note(.init(at: now.addingTimeInterval(-3 * 3600), folders: [(vscode, UInt64(1))]))         // from an earlier fall
-        fl.follow(run)
+        fl.keepScansOfRun(run)
         let droppedOld = fl.scans.isEmpty
         fl.note(.init(at: now.addingTimeInterval(-3600), folders: [(vscode, UInt64(2 * gb)), (logs, UInt64(5 * gb))]))
         let dueSoon = fl.due(run, free: low, now: now.addingTimeInterval(-3600 + 20 * 60)), dueLater = fl.due(run, free: low, now: now.addingTimeInterval(-1800))
         fl.note(.init(at: now, folders: [(vscode, UInt64(6 * gb)), (logs, UInt64(4 * gb)), (fresh, UInt64(9 * gb))]))
         let grown = fl.growth()
-        var ended = fl; ended.follow(nil)
+        var ended = fl; ended.keepScansOfRun(nil)
         let rF = !dueNone && !dueYoung && dueFirst && droppedOld && !dueSoon && dueLater && !dueSlow && dueNear && !dueSmall
             && grown == [S.Growth(owner: "Visual Studio Code", app: "/Applications/Visual Studio Code.app", holds: "cache files", path: vscode.path, grew: UInt64(4 * gb), during: 3600)]
             && ended.scans.isEmpty
-        review.append(("storage-folder-log", rF, "due: none \(dueNone), 30 minutes \(dueYoung), 2 hours \(dueFirst), 1 GB an hour at 200 GB \(dueSlow) and at 60 GB \(dueNear), 0.6 GB fallen \(dueSmall), 20 minutes after a scan \(dueSoon), 30 minutes after \(dueLater); earlier fall's scan dropped \(droppedOld); growth \(grown.map { "\($0.owner) \(S.gbText($0.grew))" }); after the fall \(ended.scans.count) scans"))
+        review.append(("storage-folder-log", rF, "due: none \(dueNone), 30 minutes \(dueYoung), 2 hours \(dueFirst), 1 GB an hour at 200 GB \(dueSlow) and at 60 GB \(dueNear), 0.6 GB fallen \(dueSmall), 20 minutes after a scan \(dueSoon), 30 minutes after \(dueLater); earlier fall's scan dropped \(droppedOld); growth \(grown.map { "\($0.owner) \(S.gigabytesText($0.grew))" }); after the fall \(ended.scans.count) scans"))
 
         // the card names the folder from the log, as the app passes it
         let falling = storagePoints(hours: 5, perHour: 2.8, endFree: 33, now: now)
@@ -231,7 +231,7 @@ extension Fixture {
             && missedBytes?.bytes == UInt64(36 * 0.15 * gb) && missedBytes?.app != nil && endedWriter?.bytes == missedBytes?.bytes && endedWriter?.app == nil
             && under?.card.headline.contains("29 GB free") == true && nerdyFree?.hasPrefix("29 GB") == true
             && fallRow.contains("1 hour awake") && !fallRow.contains("hours")
-        review.append(("storage-review-cases", rRev, "2 h 5 min: \(twoFive == nil ? "none" : "a fall"); 2 h 40 min: \(twoForty == nil ? "none" : "a fall"); 20 minutes at 60 GB an hour: \(twenty == nil ? "none" : "a fall"); three 10-minute spells: \(S.fall(spells) == nil ? "none" : "a fall"); 50 minutes steady: \(stopped50.count) cards, 20 minutes: \(stopped20.count); freed by a restart: \(S.run(restarted) == nil ? "none" : "a run"); one missed reading: \(missedBytes.map { S.gbText($0.bytes) } ?? "none"), ended: \(endedWriter.map { S.gbText($0.bytes) + ($0.app == nil ? ", no Quit" : ", Quit") } ?? "none"); free under the line: \(nerdyFree ?? "none"); fall row: \(fallRow)"))
+        review.append(("storage-review-cases", rRev, "2 h 5 min: \(twoFive == nil ? "none" : "a fall"); 2 h 40 min: \(twoForty == nil ? "none" : "a fall"); 20 minutes at 60 GB an hour: \(twenty == nil ? "none" : "a fall"); three 10-minute spells: \(S.fall(spells) == nil ? "none" : "a fall"); 50 minutes steady: \(stopped50.count) cards, 20 minutes: \(stopped20.count); freed by a restart: \(S.run(restarted) == nil ? "none" : "a run"); one missed reading: \(missedBytes.map { S.gigabytesText($0.bytes) } ?? "none"), ended: \(endedWriter.map { S.gigabytesText($0.bytes) + ($0.app == nil ? ", no Quit" : ", Quit") } ?? "none"); free under the line: \(nerdyFree ?? "none"); fall row: \(fallRow)"))
 
         review.append(("storage-recent-update", rU, "2 hours ago: \(S.recentUpdate(u, now: now)?.name ?? "none")"))
         return review

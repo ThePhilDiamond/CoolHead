@@ -10,7 +10,7 @@ enum SyncAppCard: ProcessCard {
     static let samples = ["sync-app", "sync-app-warm-fed-by-a-build", "sync-app-fed-in-its-folder"]
 
     static func card(_ s: Situation) -> Card? {
-        guard var c = made(s) else { return nil }
+        guard var c = baseCard(s) else { return nil }
         if let sync = SyncApps.app(bundle: s.e.appBundle) {
             var signs = [s.syncFeed.map { "is uploading the files \($0.who) keeps writing into a folder it syncs" } ?? "is catching up on your changes"]
             if s.warm && s.e.coresNow >= 0.5 { signs.append("is adding to the heat") }
@@ -27,7 +27,7 @@ enum SyncAppCard: ProcessCard {
         return c
     }
 
-    static func made(_ s: Situation) -> Card? {
+    static func baseCard(_ s: Situation) -> Card? {
         let e = s.e
         guard let sync = SyncApps.app(bundle: e.appBundle), let bundle = e.appBundle else { return nil }
         if e.coresNow < 0.25 { return Card(state: .quiet, CardTemplate(sync, .quiet, nil), fixes: []) }
@@ -35,7 +35,7 @@ enum SyncAppCard: ProcessCard {
         return Card(state: .working,
                     CardTemplate(sync, .words("is syncing your files"), .normal,
                                  evidence: ["It uploads and checks every change, and stops when it is done."] + (s.syncFeed.map { [$0.sentence(sync)] } ?? []),
-                                 effect: [CardTemplate.it([s.warm && e.coresNow >= 0.5 ? "adds heat" : nil])].compactMap { $0 }),
+                                 effect: [CardTemplate.joinEffects([s.warm && e.coresNow >= 0.5 ? "adds heat" : nil])].compactMap { $0 }),
                     fixes: [s.syncFeed?.fix(sync, recommended: true),
                             Fix(id: "pause", title: "Pause syncing", consequence: "This opens \(sync) so you can pause it, and Cool Head reminds you to start it again. Changes wait until then.",
                                 kind: .pauseSync(bundle, sync), recommended: s.warm || s.gameRunning != nil

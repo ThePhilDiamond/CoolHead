@@ -401,9 +401,9 @@ struct NetworkView: View {
         let waitLevel = r.map { $0.rpm <= NetworkCheck.poorRPM ? 2 : $0.rpm < NetworkCheck.goodRPM ? 1 : 0 } ?? 0
         // plain labels under each figure, with its unit small beside it, so the figures aren't jargon to a lay person;
         // "Delay" rather than "latency", as it's what people notice
-        tile("arrow.down", r.map { short($0.download) }, "Mbps", "Download", downLevel)
-        tile("arrow.up", r.map { short($0.upload) }, "Mbps", "Upload", upLevel)
-        tile("timer", r.map { NetworkCheck.grouped(NetworkCheck.delay($0)) }, "ms", "Delay", waitLevel)
+        tile("arrow.down", r.map { megabitsText($0.download) }, "Mbps", "Download", downLevel)
+        tile("arrow.up", r.map { megabitsText($0.upload) }, "Mbps", "Upload", upLevel)
+        tile("timer", r.map { NetworkCheck.withCommas(NetworkCheck.delay($0)) }, "ms", "Delay", waitLevel)
     }
 
     func tile(_ symbol: String, _ value: String?, _ unit: String, _ label: String, _ level: Int) -> some View {
@@ -513,8 +513,8 @@ struct NetworkView: View {
     /// test, so the scale is there from the start).
     func meter(_ r: NetworkCheck.Result?, failed: Bool = false) -> some View {
         // a log scale from 30 to 10,000 RPM, so the three bands each get room
-        func x(_ rpm: Double) -> Double { min(1, max(0, (log10(rpm) - log10(30)) / (log10(10_000) - log10(30)))) }
-        let poorEnd = x(Double(NetworkCheck.poorRPM)), fairEnd = x(Double(NetworkCheck.goodRPM))
+        func logPosition(_ rpm: Double) -> Double { min(1, max(0, (log10(rpm) - log10(30)) / (log10(10_000) - log10(30)))) }
+        let poorEnd = logPosition(Double(NetworkCheck.poorRPM)), fairEnd = logPosition(Double(NetworkCheck.goodRPM))
         return VStack(alignment: .leading, spacing: 3) {
             GeometryReader { g in
                 let w = g.size.width
@@ -528,7 +528,7 @@ struct NetworkView: View {
                     if let r {
                         Circle().fill(Ink.text).frame(width: 11, height: 11)
                             .overlay(Circle().strokeBorder(Ink.card, lineWidth: 2))
-                            .offset(x: w * x(Double(r.rpm)) - 5.5)
+                            .offset(x: w * logPosition(Double(r.rpm)) - 5.5)
                     }
                 }
             }
@@ -543,7 +543,7 @@ struct NetworkView: View {
             }
             .font(.caption2).foregroundStyle(Ink.muted)
             .accessibilityHidden(true)      // the meter says its band
-            Text("Responsiveness: " + (r.map { "\(NetworkCheck.grouped($0.rpm)) round trips a minute while busy" }
+            Text("Responsiveness: " + (r.map { "\(NetworkCheck.withCommas($0.rpm)) round trips a minute while busy" }
                                       ?? (failed ? "not measured, since the test could not finish" : "after the test")))
                 .font(.caption2).foregroundStyle(Ink.muted)
         }
@@ -555,8 +555,8 @@ struct NetworkView: View {
     /// means; same size in every state.
     var privacy: some View {
         let s = tester.setup
-        let vpn = s.map { NetworkCheck.vpnSaid($0.vpn) }
-        let dns = s.map(NetworkCheck.dnsSaid)
+        let vpn = s.map { NetworkCheck.vpnSummary($0.vpn) }
+        let dns = s.map(NetworkCheck.dnsSummary)
         let seen = tester.seen.map { NetworkCheck.whereSaid($0, s?.vpn) }
         let noServer = s?.dns == NetworkCheck.DNS.none
         return VStack(alignment: .leading, spacing: 5) {
@@ -774,9 +774,9 @@ struct NetworkView: View {
     }
 
     /// The detail, one plain line each, folded away as on a card.
-    func short(_ bits: Double) -> String {
+    func megabitsText(_ bits: Double) -> String {
         let m = bits / 1_000_000
-        return m < 10 ? String(format: "%.1f", m) : NetworkCheck.grouped(Int(m.rounded()))
+        return m < 10 ? String(format: "%.1f", m) : NetworkCheck.withCommas(Int(m.rounded()))
     }
 }
 

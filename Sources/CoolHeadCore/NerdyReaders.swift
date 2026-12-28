@@ -21,7 +21,7 @@ public enum Origins {
         var o: NerdyStuff.Origin
         if let k = known.value[key] { o = k } else {
             o = NerdyStuff.Origin(version: version(app: app), signature: signature(path))
-            known.with { if $0.count >= 500 { $0.removeAll() }; $0[key] = o }
+            known.withLock { if $0.count >= 500 { $0.removeAll() }; $0[key] = o }
         }
         if e.runsCode { o.version = nil; o.signature = nil }
         if let changed = changeTime(path), let start = e.start, changed > start.addingTimeInterval(1), o.version != nil || o.signature != nil {
@@ -284,7 +284,7 @@ public enum Installs {
 
     /// From the file, read again at most once an hour.
     public static func recent(now: Date = Date()) -> [Item] {
-        let list: [[String: Any]] = cache.with { c in
+        let list: [[String: Any]] = cache.withLock { c in
             if let read = c.read, now.timeIntervalSince(read) >= 0, now.timeIntervalSince(read) < 3600 { return c.list }
             let data = FileManager.default.contents(atPath: NerdyStuff.Source.installHistory.rawValue)
             c = (now, (data.flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [[String: Any]]) ?? [], c.reads + 1)
@@ -300,7 +300,7 @@ public enum Installs {
         let head = "Installed or updated, last 7 days (\(NerdyStuff.Source.installHistory.rawValue)): "
         guard !items.isEmpty else { return head + "nothing" }
         let each = items.prefix(5).map { i in
-            NerdyStuff.shown(i.version.isEmpty || i.name.hasSuffix(i.version) ? i.name : "\(i.name) \(i.version)")
+            NerdyStuff.redactedText(i.version.isEmpty || i.name.hasSuffix(i.version) ? i.name : "\(i.name) \(i.version)")
                 + (i.times > 1 ? ", \(i.times) times, the last at \(Fmt.time(i.date))" : " at \(Fmt.time(i.date))")
         }
         return head + each.joined(separator: "; ") + (items.count > 5 ? "; and \(items.count - 5) more" : "")

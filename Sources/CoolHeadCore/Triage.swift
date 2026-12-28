@@ -79,15 +79,15 @@ public enum Triage {
     /// card never moves while its note says what a press did, and nothing moves under the pointer; the panel is laid
     /// out afresh each time it opens. A card still moves up when it comes to need acting on.
     public static func plan(_ cards: [LiveCard], cooled: (LiveCard) -> Bool, held: Set<String> = [], heldLead: String? = nil) -> Plan {
-        func up(_ c: LiveCard) -> Bool { toActOn(c, cooled: cooled(c)) || held.contains(c.id) }
-        let act = cards.enumerated().filter { up($0.element) }
+        func belongsOnTop(_ c: LiveCard) -> Bool { toActOn(c, cooled: cooled(c)) || held.contains(c.id) }
+        let act = cards.enumerated().filter { belongsOnTop($0.element) }
             .sorted { ($1.element.severity, $0.offset) < ($0.element.severity, $1.offset) }.map(\.element)
         // once the card held at the top has gone, a held row stays a row (moving it would lose its note), and the top
         // goes to a card not yet placed, if any
         let lead = act.first { $0.id == heldLead } ?? act.first { oneClick($0, cooled: cooled($0)) != nil && !held.contains($0.id) }
         var groups: [[LiveCard]] = []
         var at: [String: Int] = [:]
-        for c in cards where !up(c) {
+        for c in cards where !belongsOnTop(c) {
             if let key = program(c), let i = at[key] { groups[i].append(c); continue }
             if let key = program(c) { at[key] = groups.count }
             groups.append([c])

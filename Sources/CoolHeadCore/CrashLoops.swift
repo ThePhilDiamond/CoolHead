@@ -184,7 +184,7 @@ public enum CrashLoops {
             // does not read as one crash ("yesterday at 11:50pm, all within a minute")
             let when = once ? "\(Fmt.at(l.first)), all within a minute" : span
             // while it crashes, "starting" and "the latest" say it is still going; a shared day is said once, first
-            let lead = Fmt.dayFirst(l.first), shared = Fmt.daySaid(l.first) == Fmt.daySaid(l.last)
+            let lead = Fmt.dayFirst(l.first), shared = Fmt.daySuffix(l.first) == Fmt.daySuffix(l.last)
             let going = shared ? (lead.isEmpty ? "" : " \(lead),") + " starting at \(Fmt.clock(l.first)), the latest at \(Fmt.clock(l.last))"
                 : ", starting \(Fmt.at(l.first, sayToday: true)), the latest \(Fmt.at(l.last, sayToday: true))"
             let stopped = now.timeIntervalSince(l.last) > stoppedAfter

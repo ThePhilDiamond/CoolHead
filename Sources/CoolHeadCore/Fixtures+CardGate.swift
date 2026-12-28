@@ -183,30 +183,30 @@ extension Fixture {
             && figureKey("3 days") == figureKey("3 day") && figureKey("80%") != figureKey("80 cycles")
         // times say their day first (Fmt.range, Fmt.at), once when two share it; across days each its own, beside it
         let cal = Calendar.current, midnight = cal.startOfDay(for: now)
-        func at(_ day: Int, _ h: Int, _ m: Int) -> Date { cal.date(bySettingHour: h, minute: m, second: 0, of: cal.date(byAdding: .day, value: day, to: midnight)!)! }
-        let rangeOK = Fmt.range(at(0, 4, 40), at(0, 12, 15)) == "from 4:40am to 12:15pm" && Fmt.range(at(-1, 13, 10), at(-1, 17, 30)) == "yesterday from 1:10pm to 5:30pm"
-            && Fmt.range(at(-1, 23, 40), at(0, 7, 15)) == "from 11:40pm yesterday to 7:15am today"
-            && Fmt.range(at(-5, 4, 40), at(-5, 12, 15)) == "on \(Fmt.day(at(-5, 0, 0))) from 4:40am to 12:15pm"
-            && Fmt.range(at(-5, 23, 40), at(-4, 7, 15)) == "from 11:40pm on \(Fmt.day(at(-5, 0, 0))) to 7:15am on \(Fmt.day(at(-4, 0, 0)))"
-            && Fmt.range(at(0, 23, 40), at(1, 7, 15)) == "from 11:40pm today to 7:15am tomorrow"
-            && Fmt.at(at(0, 14, 10)) == "at 2:10pm" && Fmt.at(at(0, 14, 10), sayToday: true) == "today at 2:10pm" && Fmt.at(at(-1, 23, 50)) == "yesterday at 11:50pm"
-            && Fmt.at(at(1, 9, 0)) == "tomorrow at 9am" && Fmt.range(at(1, 9, 0), at(1, 9, 30)) == "tomorrow from 9am to 9:30am"
+        func dateAt(_ day: Int, _ h: Int, _ m: Int) -> Date { cal.date(bySettingHour: h, minute: m, second: 0, of: cal.date(byAdding: .day, value: day, to: midnight)!)! }
+        let rangeOK = Fmt.range(dateAt(0, 4, 40), dateAt(0, 12, 15)) == "from 4:40am to 12:15pm" && Fmt.range(dateAt(-1, 13, 10), dateAt(-1, 17, 30)) == "yesterday from 1:10pm to 5:30pm"
+            && Fmt.range(dateAt(-1, 23, 40), dateAt(0, 7, 15)) == "from 11:40pm yesterday to 7:15am today"
+            && Fmt.range(dateAt(-5, 4, 40), dateAt(-5, 12, 15)) == "on \(Fmt.day(dateAt(-5, 0, 0))) from 4:40am to 12:15pm"
+            && Fmt.range(dateAt(-5, 23, 40), dateAt(-4, 7, 15)) == "from 11:40pm on \(Fmt.day(dateAt(-5, 0, 0))) to 7:15am on \(Fmt.day(dateAt(-4, 0, 0)))"
+            && Fmt.range(dateAt(0, 23, 40), dateAt(1, 7, 15)) == "from 11:40pm today to 7:15am tomorrow"
+            && Fmt.at(dateAt(0, 14, 10)) == "at 2:10pm" && Fmt.at(dateAt(0, 14, 10), sayToday: true) == "today at 2:10pm" && Fmt.at(dateAt(-1, 23, 50)) == "yesterday at 11:50pm"
+            && Fmt.at(dateAt(1, 9, 0)) == "tomorrow at 9am" && Fmt.range(dateAt(1, 9, 0), dateAt(1, 9, 30)) == "tomorrow from 9am to 9:30am"
         // every place a card shows words: a repeat between the headline and a step, a title and a step shown in Finder,
         // and a consequence and the explanation, each found; a figure in quotes in a step (what the person types or says)
         // left out; a number in a name left out
-        func made(_ head: String, _ explanation: String, _ fixes: [Fix], names: [String] = []) -> Card {
+        func makeCard(_ head: String, _ explanation: String, _ fixes: [Fix], names: [String] = []) -> Card {
             var c = Card(state: .working, headline: head, explanation: explanation, fixes: fixes); c.names = names; return c
         }
         let places: [(Card, [String])] = [
-            (made("Site is still busy after 3 hours.", "", [Fix.guide("g", "Wait", "This shows how.", steps: ["Wait 3 hours."])]), ["3 hour: headline, g step"]),
-            (made("Xcode build data uses 14 GB.", "", [Fix(id: "r", title: "Delete 14 GB of build data", consequence: "This shows it in Finder.", kind: .reveal("/tmp", "Move 14 GB to the Trash."))]),
+            (makeCard("Site is still busy after 3 hours.", "", [Fix.guide("g", "Wait", "This shows how.", steps: ["Wait 3 hours."])]), ["3 hour: headline, g step"]),
+            (makeCard("Xcode build data uses 14 GB.", "", [Fix(id: "r", title: "Delete 14 GB of build data", consequence: "This shows it in Finder.", kind: .reveal("/tmp", "Move 14 GB to the Trash."))]),
              ["14 gb: headline, r title, r step"]),
-            (made("Site is busy.", "It uses 2 cores.", [Fix(id: "s", title: "Stop it", consequence: "This stops 2 cores.", kind: .stop)]), ["2 core: explanation, s consequence"]),
-            (made("dasd is still busy after 3 days.", "", [Fix.guide("tell", "Tell Apple", "This shows how.", steps: ["In Feedback Assistant, write \u{201C}dasd is busy for 3 days\u{201D}."])]), []),
-            (made("Logic Pro 11 Beta uses 5 GB.", "", [Fix(id: "q", title: "Quit Logic Pro 11 Beta", consequence: "This closes it.", kind: .quitApp("/Applications/Logic Pro.app"))], names: ["Logic Pro 11 Beta"]), []),
+            (makeCard("Site is busy.", "It uses 2 cores.", [Fix(id: "s", title: "Stop it", consequence: "This stops 2 cores.", kind: .stop)]), ["2 core: explanation, s consequence"]),
+            (makeCard("dasd is still busy after 3 days.", "", [Fix.guide("tell", "Tell Apple", "This shows how.", steps: ["In Feedback Assistant, write \u{201C}dasd is busy for 3 days\u{201D}."])]), []),
+            (makeCard("Logic Pro 11 Beta uses 5 GB.", "", [Fix(id: "q", title: "Quit Logic Pro 11 Beta", consequence: "This closes it.", kind: .quitApp("/Applications/Logic Pro.app"))], names: ["Logic Pro 11 Beta"]), []),
         ]
         var placeMiss = places.filter { repeatedFigures($0.0) != $0.1 }.map { "\($0.0.headline) gave \(repeatedFigures($0.0)), not \($0.1)" }
-        let under = repeatedFigures(made("Site is still busy after 8 hours.", "", []), also: [("trust", "You trust Site, but it is busy for 8 hours.")])
+        let under = repeatedFigures(makeCard("Site is still busy after 8 hours.", "", []), also: [("trust", "You trust Site, but it is busy for 8 hours.")])
         if under != ["8 hour: headline, trust"] { placeMiss.append("a line under the headline gave \(under)") }
         // verbose mode: the reading's figure is in the headline there, so a figure the explanation says too is a repeat
         let busy = Card(state: .working, CardTemplate("Site", .coresFor(1.5, 3600), .moreThanUsual, evidence: ["It uses about 1.5 cores."]), fixes: [])
@@ -222,7 +222,7 @@ extension Fixture {
                       "rule line", "warm, busiest program and full memory", "warm, nothing named", "fast charging",
                       "crash loop across midnight, two-word name"].filter { !names.contains($0) }
         let catalogue = cards.filter { $0.0.hasPrefix("catalogue ") && ($0.0.hasSuffix(" calm") || $0.0.hasSuffix(" long")) }.count
-        if !rangeOK { placeMiss.append("a time range on one day gave \(Fmt.range(at(-1, 13, 10), at(-1, 17, 30))), across days \(Fmt.range(at(-1, 23, 40), at(0, 7, 15)))") }
+        if !rangeOK { placeMiss.append("a time range on one day gave \(Fmt.range(dateAt(-1, 13, 10), dateAt(-1, 17, 30))), across days \(Fmt.range(dateAt(-1, 23, 40), dateAt(0, 7, 15)))") }
         let readerOK = readOK && placeMiss.isEmpty && inputs.isEmpty && catalogue == 2 * Pattern.catalogue.count
         let reader = ("figure-reader", readerOK,
                       readerOK ? "every kind of figure read, every place on a card, quotes in steps and names left out, a time's day said first and once; \(cards.count) cards read, \(catalogue) of them catalogue entries"
@@ -232,17 +232,17 @@ extension Fixture {
         // a made-up card with a repeat, and a made-up trust line that repeats its headline's figure, go through the same
         // sweeps and must be found, so a sweep that reads nothing fails, as it would not if only a pass were expected
         var repeats: [String] = []
-        for (id, c) in cards + [("made-up", made("Site is still busy after 3 hours.", "It waits 3 hours.", []))] {
+        for (id, c) in cards + [("made-up", makeCard("Site is still busy after 3 hours.", "It waits 3 hours.", []))] {
             repeats += repeatedFigures(c).map { "\(id) \($0)" }
             repeats += repeatedFigures(verboseCard(c)).filter { !repeatedFigures(c).contains($0) }.map { "\(id) verbose \($0)" }
         }
         let trusted = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "export.py"], cwd: "/Users/x/Photos",
                                       start: now.addingTimeInterval(-40 * 3600), cores: 1.5)
-        var underCards: [(String, Card, String)] = [("made-up", made("Site is still busy after 8 hours.", "", []), "You trust Site, but it is busy for 8 hours.")]
+        var underCards: [(String, Card, String)] = [("made-up", makeCard("Site is still busy after 8 hours.", "", []), "You trust Site, but it is busy for 8 hours.")]
         for (hours, thermal) in [(3.0, "nominal"), (3.0, "serious"), (28771.0 / 3600, "nominal"), (8.1, "nominal"), (9.5, "nominal"), (30, "nominal")] {
             let busy = hours * 3600
             let c = Card.make(trusted, now: now, busySince: now.addingTimeInterval(-busy))
-            let line = Trust.overLimit(state: c.state, thermal: thermal, busyFor: busy).map { Trust.flaggedNote(name: "export.py", why: $0) } ?? Trust.promise
+            let line = Trust.overLimitReason(state: c.state, thermal: thermal, busyFor: busy).map { Trust.flaggedNote(name: "export.py", why: $0) } ?? Trust.promise
             underCards.append(("trusted job after \(hours) hours", c, line))
         }
         for (label, c, line) in underCards {
@@ -256,15 +256,15 @@ extension Fixture {
                           : (repeatsFound ? "" : "a made-up repeat not found; ") + "\(repeats.count) repeats: " + repeats.joined(separator: "; "))
         // headline-reader: the count on made-up headlines, a reading of 14 words and one of 15, a verdict of 4 words and
         // one of 11, the same 11 leading the headline (held to 14), and a leading verdict of 15
-        func head(_ reading: String, _ v: CardTemplate.Verdict?, first: Bool = false) -> [String] {
+        func problemsForHeadline(_ reading: String, _ v: CardTemplate.Verdict?, first: Bool = false) -> [String] {
             headlineProblems(Card(state: .working, CardTemplate("Photo Export", .words(reading), v, verdictFirst: first), fixes: []))
         }
         let thirteen = "is one two three four five six seven eight nine ten eleven"
-        let measureOK = head(thirteen, .moreThanUsual).isEmpty
-            && head(thirteen + " twelve", .moreThanUsual) == ["first sentence of 15 words (Photo Export \(thirteen) twelve.)"]
-            && head("is done", .lowOnMemory) == ["verdict of 11 words (\(CardTemplate.Verdict.lowOnMemory.sentence))"]
-            && head("uses the most, 5.1 GB", .lowOnMemory, first: true).isEmpty
-            && head("is done", nil).isEmpty && wordCount("It finishes at about 3:45pm.") == 5
+        let measureOK = problemsForHeadline(thirteen, .moreThanUsual).isEmpty
+            && problemsForHeadline(thirteen + " twelve", .moreThanUsual) == ["first sentence of 15 words (Photo Export \(thirteen) twelve.)"]
+            && problemsForHeadline("is done", .lowOnMemory) == ["verdict of 11 words (\(CardTemplate.Verdict.lowOnMemory.sentence))"]
+            && problemsForHeadline("uses the most, 5.1 GB", .lowOnMemory, first: true).isEmpty
+            && problemsForHeadline("is done", nil).isEmpty && wordCount("It finishes at about 3:45pm.") == 5
             && verdictProblems(["It is stuck.", "Stuck.", "One two three four five six seven eight nine.", "One two three four five six seven eight nine ten."]) == ["verdict Stuck. (1 words)", "verdict One two three four five six seven eight nine ten. (10 words)"]
             && verdictProblems(["Seven words lead the headline on this card.", "\(thirteen) twelve thirteen fourteen."], leading: true) == ["verdict \(thirteen) twelve thirteen fourteen. (15 words)"]
             && everyVerdict(now).filter(leads).count == 2
@@ -274,7 +274,7 @@ extension Fixture {
         // headline-length: every card's headline, and every verdict, used by a sample or not
         // each sweep with a made-up headline of 15 words, a verdict of 1, and a leading verdict of 15, which must be found
         var long: [String] = []
-        for (id, c) in cards + [("made-up", made("Photo Export \(thirteen) twelve.", "", []))] { long += headlineProblems(c).map { "\(id): \($0)" } }
+        for (id, c) in cards + [("made-up", makeCard("Photo Export \(thirteen) twelve.", "", []))] { long += headlineProblems(c).map { "\(id): \($0)" } }
         var verdicts = verdictProblems(everyVerdict(now).filter { !leads($0) }.map(\.sentence) + ["Stuck."])
             + verdictProblems(everyVerdict(now).filter(leads).map(\.sentence) + ["\(thirteen) twelve thirteen fourteen."], leading: true)
         let madeLong = ["made-up: first sentence of 15 words (Photo Export \(thirteen) twelve.)"], madeVerdicts = ["verdict Stuck. (1 words)", "verdict \(thirteen) twelve thirteen fourteen. (15 words)"]
@@ -299,8 +299,8 @@ extension Fixture {
         // trust-words: every line under a trusted card, with card-template's word check (the lines are not written from
         // the template, so card-template does not read them): each reason a trusted card is shown anyway, the memory
         // card's line at both levels, and the promise
-        let reasons = [Trust.overLimit(state: .stalled, thermal: "nominal", busyFor: 60), Trust.overLimit(state: .working, thermal: "serious", busyFor: 60),
-                       Trust.overLimit(state: .working, thermal: "nominal", busyFor: Trust.limitHours * 3600)].compactMap { $0 }
+        let reasons = [Trust.overLimitReason(state: .stalled, thermal: "nominal", busyFor: 60), Trust.overLimitReason(state: .working, thermal: "serious", busyFor: 60),
+                       Trust.overLimitReason(state: .working, thermal: "nominal", busyFor: Trust.limitHours * 3600)].compactMap { $0 }
         let lines = reasons.map { Trust.flaggedNote(name: "export.py", why: $0) } + [false, true].map { Trust.memoryNote(name: "Chat", critical: $0) } + [Trust.promise]
         var wordProblems: [String] = []
         for l in lines + ["You trust Site, but it looks stuck."] {

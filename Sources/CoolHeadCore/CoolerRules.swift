@@ -121,7 +121,7 @@ public enum CoolerRules {
         Trust.defaults.set(d, forKey: levelsKey)
         // by the level each means: a name an earlier version stored ("half") is the same limit as its level now, and one
         // this build doesn't know is still a limit, so clearing it is a change
-        if was.map({ CPUCap.Level(stored: $0) ?? CPUCap.Level($0) }) != level { RuleDates.limitChanged(key) }
+        if was.map({ CPUCap.Level(stored: $0) ?? CPUCap.Level($0) }) != level { RuleDates.forgetLimitHistory(key) }
     }
 
     /// The limit's name as stored, whether or not this build knows it.
@@ -139,7 +139,7 @@ public enum CoolerRules {
         var d = all
         let new = d[key] == nil
         d[key] = name; Trust.defaults.set(d, forKey: defaultsKey)
-        if new { RuleDates.added(.cooler, key, now: now) } else { RuleDates.chosen(.cooler, key, now: now) }
+        if new { RuleDates.recordAdded(.cooler, key, now: now) } else { RuleDates.chosen(.cooler, key, now: now) }
         Trust.forget(key)
         return keep(key)
     }

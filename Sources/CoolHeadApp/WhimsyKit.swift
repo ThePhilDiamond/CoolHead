@@ -233,9 +233,9 @@ struct ConfettiLayers: LayerScene {
             // before it sets off and once it's gone it shows nothing, held where it starts or ends
             guard let first = seen.compactMap({ $0 }).first, let last = seen.compactMap({ $0 }).last else { continue }
             let at = seen.enumerated().map { n, p in p ?? (n == 0 || seen[..<n].allSatisfy { $0 == nil } ? first : last) }
-            let move = SceneLayers.keys("position", period: C.length, values: at.map { NSValue(point: CGPoint(x: $0.x, y: $0.y)) }, repeats: false)
-            let turn = SceneLayers.keys("transform.rotation.z", period: C.length, values: at.map { $0.angle }, repeats: false)
-            let strength = SceneLayers.keys("opacity", period: C.length, values: seen.map { $0?.opacity ?? 0 }, repeats: false)
+            let move = SceneLayers.keyframes("position", period: C.length, values: at.map { NSValue(point: CGPoint(x: $0.x, y: $0.y)) }, repeats: false)
+            let turn = SceneLayers.keyframes("transform.rotation.z", period: C.length, values: at.map { $0.angle }, repeats: false)
+            let strength = SceneLayers.keyframes("opacity", period: C.length, values: seen.map { $0?.opacity ?? 0 }, repeats: false)
             let blob = ConfettiView.blob(width: f.width, height: f.height, i), color = ConfettiView.colors[i % 6]
             for isRim in [false, true] {
                 let place = CALayer(); place.bounds = .zero; place.opacity = 0
@@ -245,10 +245,10 @@ struct ConfettiLayers: LayerScene {
                     // the rim's line keeps its width as the dab narrows, so the narrowing is in the path
                     paint = SceneLayers.shape(blob, stroke: color.opacity(ConfettiView.rim), width: 0.6, roundJoin: false)
                     paint.lineCap = .butt
-                    paint.add(SceneLayers.keys("path", period: C.length, values: at.map { blob.applying(CGAffineTransform(scaleX: ConfettiView.narrow($0.flip), y: 1)).cgPath }, repeats: false), forKey: "narrow")
+                    paint.add(SceneLayers.keyframes("path", period: C.length, values: at.map { blob.applying(CGAffineTransform(scaleX: ConfettiView.narrow($0.flip), y: 1)).cgPath }, repeats: false), forKey: "narrow")
                 } else {
                     paint = SceneLayers.shape(blob, fill: color.opacity(ConfettiView.wash))
-                    paint.add(SceneLayers.keys("transform.scale.x", period: C.length, values: at.map { ConfettiView.narrow($0.flip) }, repeats: false), forKey: "narrow")
+                    paint.add(SceneLayers.keyframes("transform.scale.x", period: C.length, values: at.map { ConfettiView.narrow($0.flip) }, repeats: false), forKey: "narrow")
                 }
                 place.addSublayer(paint)
                 (isRim ? rims : soft).addSublayer(place)

@@ -272,7 +272,7 @@ public struct CardTemplate: Equatable {
 
     /// Effects joined into one sentence: "It adds heat, slows Hades, and uses a lot of battery power." Each is a verb
     /// phrase in the simple present; nil when there are none.
-    public static func it(_ verbs: [String?]) -> String? {
+    public static func joinEffects(_ verbs: [String?]) -> String? {
         let v = verbs.compactMap { $0 }
         return v.isEmpty ? nil : "It \(Fmt.list(v))."
     }
@@ -293,7 +293,7 @@ public struct CardTemplate: Equatable {
     }
 
     /// Sentences in a text: ends at . ? or !, with any closing quote or bracket.
-    static func sentences(_ s: String) -> Int {
+    static func sentenceCount(_ s: String) -> Int {
         s.components(separatedBy: CharacterSet.newlines).joined(separator: " ")
             .matches(of: #/[.?!]["”')]?(\s|$)/#).count
     }
@@ -305,7 +305,7 @@ public struct CardTemplate: Equatable {
         // the growth sentence sits between how Cool Head knows and what it means for you
         let growth = grew.map { [$0.face] } ?? []
         let all = evidence + growth + effect
-        guard all.map(CardTemplate.sentences).reduce(0, +) > 3 else { return (all, []) }
+        guard all.map(CardTemplate.sentenceCount).reduce(0, +) > 3 else { return (all, []) }
         let firstEffect = effect.isEmpty ? nil : evidence.count + growth.count
         let growthAt = growth.isEmpty ? nil : evidence.count
         // the growth sentence stays first, so the open card says what the closed card's line says; then the first evidence
@@ -314,7 +314,7 @@ public struct CardTemplate: Equatable {
         for i in (growthAt.map { [$0] } ?? []) + [0] + (firstEffect.map { [$0] } ?? []) + Array(all.indices) where all.indices.contains(i) && !order.contains(i) { order.append(i) }
         var kept = Set<Int>(), count = 0
         for i in order {
-            let n = CardTemplate.sentences(all[i])
+            let n = CardTemplate.sentenceCount(all[i])
             if count + n <= 3 || kept.isEmpty { kept.insert(i); count += n }
         }
         return (all.indices.filter(kept.contains).map { all[$0] }, all.indices.filter { !kept.contains($0) }.map { all[$0] })

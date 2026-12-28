@@ -132,13 +132,13 @@ extension Fixture {
     static func powerStateSamples(_ now: Date) -> [(String, Card)] {
         let morning = PowerState.logDate.date(from: "2026-11-16 08:00:00 -0500")!
         let holds = PowerState.parseAssertions(assertionsText)
-        func one(_ c: [LiveCard]) -> Card? { c.first?.card }
+        func firstCard(_ c: [LiveCard]) -> Card? { c.first?.card }
         return [
-            ("power-low-adapter", one(PowerState.cards(lowPower: PowerState.parseCustom(customText), lowPowerNow: true, onPower: true, busy: true, holds: [], who: who, night: nil, now: morning))),
-            ("power-held-awake", one(PowerState.cards(lowPower: nil, lowPowerNow: false, onPower: true, busy: false, holds: [holds[0]], who: who, idleFor: { _ in 2.75 * 3600 }, night: nil, now: morning))),
-            ("power-held-awake-sound", one(PowerState.cards(lowPower: nil, lowPowerNow: false, onPower: false, busy: false, holds: [holds[1]], who: who, idleFor: { _ in 2.75 * 3600 }, night: nil, now: morning))),
-            ("power-night-wakes", one(PowerState.cards(lowPower: nil, lowPowerNow: false, onPower: false, busy: false, holds: [], who: who, night: PowerState.parseLog(logText()), now: morning))),
-            ("power-night-upkeep", one(PowerState.cards(lowPower: nil, lowPowerNow: false, onPower: false, busy: false, holds: [], who: who, night: PowerState.parseLog(logText(upkeepMost: true)), now: morning))),
+            ("power-low-adapter", firstCard(PowerState.cards(lowPower: PowerState.parseCustom(customText), lowPowerNow: true, onPower: true, busy: true, holds: [], who: who, night: nil, now: morning))),
+            ("power-held-awake", firstCard(PowerState.cards(lowPower: nil, lowPowerNow: false, onPower: true, busy: false, holds: [holds[0]], who: who, idleFor: { _ in 2.75 * 3600 }, night: nil, now: morning))),
+            ("power-held-awake-sound", firstCard(PowerState.cards(lowPower: nil, lowPowerNow: false, onPower: false, busy: false, holds: [holds[1]], who: who, idleFor: { _ in 2.75 * 3600 }, night: nil, now: morning))),
+            ("power-night-wakes", firstCard(PowerState.cards(lowPower: nil, lowPowerNow: false, onPower: false, busy: false, holds: [], who: who, night: PowerState.parseLog(logText()), now: morning))),
+            ("power-night-upkeep", firstCard(PowerState.cards(lowPower: nil, lowPowerNow: false, onPower: false, busy: false, holds: [], who: who, night: PowerState.parseLog(logText(upkeepMost: true)), now: morning))),
         ].compactMap { k, c in c.map { (k, $0) } }
     }
 }

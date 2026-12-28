@@ -20,7 +20,7 @@ extension Fixture {
             }
         }
         // each edge a darker shade of its own badge: the same hue within 15 degrees, as the badge is drawn in the light look
-        func hsb(_ c: NSColor) -> (CGFloat, CGFloat) {
+        func hueAndBrightness(_ c: NSColor) -> (CGFloat, CGFloat) {
             var h: CGFloat = 0, sat: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             (c.usingColorSpace(.sRGB) ?? c).getHue(&h, saturation: &sat, brightness: &b, alpha: &a); return (h * 360, b)
         }
@@ -31,15 +31,15 @@ extension Fixture {
         // and the 1x edge a deeper shade of the same hue than the edge at 2x
         let shades = levels.filter { l in
             guard let f = fills[l.0] else { return false }
-            let (eh, eb) = hsb(IconInk.color(IconInk.edgeOnLight(l.0))), (fh, fb) = hsb(f)
-            let (sh, sb) = hsb(IconInk.color(IconInk.edgeOnLightAt1x(l.0)))
-            func apart(_ a: CGFloat, _ b: CGFloat) -> CGFloat { let d = abs(a - b); return min(d, 360 - d) }
-            return apart(eh, fh) <= 15 && eb < fb && apart(sh, fh) <= 15 && sb < eb
+            let (eh, eb) = hueAndBrightness(IconInk.color(IconInk.edgeOnLight(l.0))), (fh, fb) = hueAndBrightness(f)
+            let (sh, sb) = hueAndBrightness(IconInk.color(IconInk.edgeOnLightAt1x(l.0)))
+            func hueDistance(_ a: CGFloat, _ b: CGFloat) -> CGFloat { let d = abs(a - b); return min(d, 360 - d) }
+            return hueDistance(eh, fh) <= 15 && eb < fb && hueDistance(sh, fh) <= 15 && sb < eb
         }.count
         // the edge as drawn: a badge-sized circle in each level's color with its edge inside, at 1x and 2x on the light
         // menu bar's gray, off the pixel grid by half a point as the menu bar's badge is; along 72 rays from its middle,
         // the darkest pixel must reach 3:1 against the gray, so the edge holds all the way round
-        func drawn(_ level: Watcher.Level, scale: Int) -> (least: Double, sawOnePixel: Bool, cutGap: Bool) {
+        func measureDrawnEdge(_ level: Watcher.Level, scale: Int) -> (least: Double, sawOnePixel: Bool, cutGap: Bool) {
             let px = 10 * scale, gray: UInt32 = 0xEDEDED
             guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,
                                              hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
@@ -77,7 +77,7 @@ extension Fixture {
         var drawnLeast = Double.infinity, sizeRight = true
         for (level, name) in levels {
             for scale in [1, 2] {
-                let (r, onePixel, gap) = drawn(level, scale: scale)
+                let (r, onePixel, gap) = measureDrawnEdge(level, scale: scale)
                 drawnLeast = min(drawnLeast, r)
                 if r < 3 { low.append("drawn \(name) edge \(String(format: "%.2f", r)):1 at \(scale)x") }
                 if onePixel != (scale == 1) || gap != (scale == 2) { sizeRight = false }     // the gap only above 1x

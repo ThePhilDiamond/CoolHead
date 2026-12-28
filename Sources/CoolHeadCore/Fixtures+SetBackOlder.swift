@@ -14,8 +14,8 @@ extension Fixture {
         defer { Trust.defaults = saved; UserDefaults.standard.removePersistentDomain(forName: suite) }
         var out: [(String, Bool, String)] = []
 
-        func pri(_ p: pid_t) -> Int { Proc.schedulingPriority(p) ?? -1 }
-        func slow(_ p: pid_t) -> Bool { (0...4).contains(pri(p)) }
+        func priority(_ p: pid_t) -> Int { Proc.schedulingPriority(p) ?? -1 }
+        func isSlowed(_ p: pid_t) -> Bool { (0...4).contains(priority(p)) }
         /// Waits for `done`, and says whether it came true. The default is long because a slowed shell on a busy Mac can take
         /// minutes to start anything (it costs nothing when the check passes); a priority a program inherits at once is
         /// waited for 30 seconds.
@@ -25,7 +25,7 @@ extension Fixture {
             while !ok && Date() < deadline { usleep(20_000); ok = done() }
             return ok
         }
-        func full(_ p: pid_t) -> Bool { wait(10) { pri(p) > 4 }; return pri(p) > 4 }
+        func isFullSpeed(_ p: pid_t) -> Bool { wait(10) { priority(p) > 4 }; return priority(p) > 4 }
         func watcher() -> Watcher { let w = Watcher(); w.toolsStore = ToolsCooler(defaults: nil); return w }
         func card(_ p: pid_t) -> LiveCard {
             var c = LiveCard(id: "older\(p)", pid: p, start: Proc.bsd(p)?.start,
@@ -52,7 +52,7 @@ extension Fixture {
             // The program each flag starts, picked by what it is: a program that has only forked, or is about to run `sleep`, shows
             // the shell's own path or arguments for a moment, and on a busy Mac a stray one was taken for it. The first flag
             // starts the inner shell (named by its arguments: its path is bash's on some Macs; its script is the last one); the second starts a `tail`.
-            func next(_ flag: String, inner: Bool) -> pid_t? {
+            func startChild(_ flag: String, inner: Bool) -> pid_t? {
                 FileManager.default.createFile(atPath: flag, contents: nil)
                 var found: pid_t?
                 wait {
@@ -70,7 +70,7 @@ extension Fixture {
                 }
                 return found
             }
-            let (ok, note) = body(top, { next(base + "-1", inner: true) }, { next(base + "-2", inner: false) }, {
+            let (ok, note) = body(top, { startChild(base + "-1", inner: true) }, { startChild(base + "-2", inner: false) }, {
                 // what the first one starts, once told to
                 FileManager.default.createFile(atPath: base + "-3", contents: nil)
                 var found: pid_t?
@@ -79,7 +79,7 @@ extension Fixture {
             })
             out.append((id, ok, ok || why.isEmpty ? note : note + " (" + why + ")"))
         }
-        func bg(_ p: pid_t, _ on: Bool) { _ = setpriority(4, id_t(p), on ? 0x1000 : 0) }
+        func setBackground(_ p: pid_t, _ on: Bool) { _ = setpriority(4, id_t(p), on ? 0x1000 : 0) }
         /// Someone else slows `p` (`taskpolicy -b -p`), and it stays slow for a second and a bit before anything goes on. macOS
         /// loses a priority set on a program that is still starting (on a busy Mac that can be seconds), so it is set again
         /// whenever it reads normal, and the second and a bit starts over; false if it never held, or ended. The 1.3 seconds is
@@ -88,16 +88,16 @@ extension Fixture {
         func holdSlow(_ p: pid_t) -> Bool {
             let deadline = Date().addingTimeInterval(240)
             guard Proc.bsd(p) != nil else { return false }
-            bg(p, true)
+            setBackground(p, true)
             var since = Date()
             while Date().timeIntervalSince(since) < 1.3 && Date() < deadline {
                 usleep(20_000)
                 if Proc.bsd(p) == nil { return false }              // it ended
-                if !slow(p) { bg(p, true); since = Date() }
+                if !isSlowed(p) { setBackground(p, true); since = Date() }
             }
-            return slow(p)
+            return isSlowed(p)
         }
-        func told(_ top: pid_t, _ a: pid_t, _ b: pid_t) -> String { "top \(pri(top)), before \(pri(a)), after \(pri(b))" }
+        func treePriorities(_ top: pid_t, _ a: pid_t, _ b: pid_t) -> String { "top \(priority(top)), before \(priority(a)), after \(priority(b))" }
         let none = (false, "the test shell started nothing")
 
         // 1. Back to full speed: what started before the slowing, and was slowed by something else, stays slow; what started
@@ -108,15 +108,15 @@ extension Fixture {
             guard holdSlow(a) else { return (false, "the first program would not stay slow") }   // someone else's: `taskpolicy -b -p`
             _ = w.setCooler(card(top), on: true)
             guard let b = second() else { return (false, "no second program started") }
-            guard wait(30, { slow(b) }) else { return (false, "what started under the slowed program never read slow") }
-            let inherited = slow(b)
+            guard wait(30, { isSlowed(b) }) else { return (false, "what started under the slowed program never read slow") }
+            let inherited = isSlowed(b)
             _ = w.setCooler(card(top), on: false)
             w.secondSettingDelay = 0.2
             usleep(400_000)
             w.finishSettingBack()                                       // the second setting back must leave it too
-            let ok = inherited && full(top) && full(b) && slow(a)
-            let line = told(top, a, b)
-            bg(a, false)
+            let ok = inherited && isFullSpeed(top) && isFullSpeed(b) && isSlowed(a)
+            let line = treePriorities(top, a, b)
+            setBackground(a, false)
             return (ok, "inherited \(inherited); after: \(line)")
         }
 
@@ -126,11 +126,11 @@ extension Fixture {
             guard let a = first() else { return (false, "no first program started") }
             _ = w.setCooler(card(top), on: true)
             guard let b = second() else { return (false, "no second program started") }
-            guard wait(30, { slow(b) }) else { return (false, "what started under the slowed program never read slow") }
+            guard wait(30, { isSlowed(b) }) else { return (false, "what started under the slowed program never read slow") }
             usleep(1_300_000)
             _ = w.setCooler(card(top), on: true)
             _ = w.setCooler(card(top), on: false)
-            return (full(top) && full(b), "after: \(told(top, a, b))")
+            return (isFullSpeed(top) && isFullSpeed(b), "after: \(treePriorities(top, a, b))")
         }
 
         // 3. the same after a crash: the record's time decides at the next launch
@@ -140,13 +140,13 @@ extension Fixture {
             guard holdSlow(a) else { return (false, "the first program would not stay slow") }
             _ = w.setCooler(card(top), on: true)
             guard let b = second() else { return (false, "no second program started") }
-            guard wait(30, { slow(b) }) else { return (false, "what started under the slowed program never read slow") }
+            guard wait(30, { isSlowed(b) }) else { return (false, "what started under the slowed program never read slow") }
             w.limiter.removeAll()
             let next = watcher()
             next.restoreAtLaunch(CarriedLimits.take())
-            let ok = full(top) && full(b) && slow(a)
-            let line = told(top, a, b)
-            bg(a, false)
+            let ok = isFullSpeed(top) && isFullSpeed(b) && isSlowed(a)
+            let line = treePriorities(top, a, b)
+            setBackground(a, false)
             return (ok, "after the launch: \(line)")
         }
 
@@ -158,12 +158,12 @@ extension Fixture {
             guard holdSlow(a) else { return (false, "the first program would not stay slow") }
             _ = w.setCooler(card(top), on: true)
             guard let b = second(), let c = third() else { return none }
-            guard wait(30, { slow(b) && slow(c) }) else { return (false, "what started under the slowed program never read slow") }
-            let inherited = slow(b) && slow(c)
+            guard wait(30, { isSlowed(b) && isSlowed(c) }) else { return (false, "what started under the slowed program never read slow") }
+            let inherited = isSlowed(b) && isSlowed(c)
             _ = w.setCooler(card(top), on: false)
-            let ok = inherited && full(top) && full(b) && slow(a) && slow(c)
-            let line = told(top, a, b) + ", under the older one \(pri(c))"
-            bg(a, false)
+            let ok = inherited && isFullSpeed(top) && isFullSpeed(b) && isSlowed(a) && isSlowed(c)
+            let line = treePriorities(top, a, b) + ", under the older one \(priority(c))"
+            setBackground(a, false)
             return (ok, "inherited \(inherited); after: \(line)")
         }
 
@@ -174,12 +174,12 @@ extension Fixture {
             _ = w.setCooler(card(top), on: true)
             guard let a = first() else { return (false, "no first program started") }
             guard let c = third() else { return (false, "no program under the first") }
-            guard wait(30, { slow(a) && slow(c) }) else { return (false, "what started under the slowed program never read slow") }
+            guard wait(30, { isSlowed(a) && isSlowed(c) }) else { return (false, "what started under the slowed program never read slow") }
             usleep(1_300_000)
             _ = w.setCooler(card(a), on: true)                             // a is slow already
             _ = w.setCooler(card(a), on: false)
-            let ok = full(a) && full(c)
-            return (ok, "after: program \(pri(a)), under it \(pri(c)); top \(pri(top))")
+            let ok = isFullSpeed(a) && isFullSpeed(c)
+            return (ok, "after: program \(priority(a)), under it \(priority(c)); top \(priority(top))")
         }
 
         // 5. at a plain Quit, the same: what started before the slowing is left
@@ -189,17 +189,17 @@ extension Fixture {
             guard holdSlow(a) else { return (false, "the first program would not stay slow") }
             _ = w.setCooler(card(top), on: true)
             guard let b = second() else { return (false, "no second program started") }
-            guard wait(30, { slow(b) }) else { return (false, "what started under the slowed program never read slow") }
+            guard wait(30, { isSlowed(b) }) else { return (false, "what started under the slowed program never read slow") }
             w.beforeQuit()
-            let ok = full(top) && full(b) && slow(a)
-            let line = told(top, a, b)
-            bg(a, false)
+            let ok = isFullSpeed(top) && isFullSpeed(b) && isSlowed(a)
+            let line = treePriorities(top, a, b)
+            setBackground(a, false)
             return (ok, "after the quit: \(line)")
         }
 
         // Rules. `ruled` has a rule slow `top` (a card set to Every time, as the app does it).
         let path = "/Applications/coolhead-test-older.app", key = Trust.key(appPath: path)
-        func ruled(_ w: Watcher, _ top: pid_t) { w.applyRules([Watcher.Ruled(pid: top, start: Date(timeIntervalSince1970: Proc.bsd(top)?.start.timeIntervalSince1970 ?? 0), key: key)], Date().addingTimeInterval(600)) }
+        func applyRule(_ w: Watcher, _ top: pid_t) { w.applyRules([Watcher.Ruled(pid: top, start: Date(timeIntervalSince1970: Proc.bsd(top)?.start.timeIntervalSince1970 ?? 0), key: key)], Date().addingTimeInterval(600)) }
 
         // 6. a rule ends: what started before it slowed the program is left, what started after is set back
         check("set-back-older-rule") { top, first, second, _ in
@@ -209,11 +209,11 @@ extension Fixture {
             let line = card(top); var c = line; c.trustKey = key
             _ = w.setCooler(c, on: true); w.addRule(c)
             guard let b = second() else { return (false, "no second program started") }
-            guard wait(30, { slow(b) }) else { return (false, "what started under the slowed program never read slow") }
+            guard wait(30, { isSlowed(b) }) else { return (false, "what started under the slowed program never read slow") }
             w.removeRule(key: key)
-            let ok = full(top) && full(b) && slow(a)
-            let said = told(top, a, b)
-            bg(a, false)
+            let ok = isFullSpeed(top) && isFullSpeed(b) && isSlowed(a)
+            let said = treePriorities(top, a, b)
+            setBackground(a, false)
             return (ok, "after the rule ended: \(said)")
         }
 
@@ -224,15 +224,15 @@ extension Fixture {
             var c = card(top); c.trustKey = key
             _ = w.setCooler(c, on: true); w.addRule(c)
             guard let a = first() else { return (false, "no first program started") }
-            guard wait(30, { slow(a) }) else { return (false, "what started under the slowed program never read slow") }
+            guard wait(30, { isSlowed(a) }) else { return (false, "what started under the slowed program never read slow") }
             usleep(1_300_000)
             w.frontChanged(path)
-            let lifted = full(top) && slow(a)
+            let lifted = isFullSpeed(top) && isSlowed(a)
             w.frontChanged(nil)
-            ruled(w, top)
-            let again = slow(top)
+            applyRule(w, top)
+            let again = isSlowed(top)
             w.removeRule(key: key)
-            return (lifted && again && full(top) && full(a), "lifted left it slow \(lifted); slowed again \(again); after the rule ended: top \(pri(top)), started while slowed \(pri(a))")
+            return (lifted && again && isFullSpeed(top) && isFullSpeed(a), "lifted left it slow \(lifted); slowed again \(again); after the rule ended: top \(priority(top)), started while slowed \(priority(a))")
         }
 
         // 8. the rule ends while its app is in front: what started before the slowing is still left
@@ -243,12 +243,12 @@ extension Fixture {
             var c = card(top); c.trustKey = key
             _ = w.setCooler(c, on: true); w.addRule(c)
             guard let b = second() else { return (false, "no second program started") }
-            guard wait(30, { slow(b) }) else { return (false, "what started under the slowed program never read slow") }
+            guard wait(30, { isSlowed(b) }) else { return (false, "what started under the slowed program never read slow") }
             w.frontChanged(path)
             w.removeRule(key: key)
-            let ok = full(top) && full(b) && slow(a)
-            let said = told(top, a, b)
-            bg(a, false)
+            let ok = isFullSpeed(top) && isFullSpeed(b) && isSlowed(a)
+            let said = treePriorities(top, a, b)
+            setBackground(a, false)
             return (ok, "after the rule ended while its app was in front: \(said)")
         }
 
@@ -257,13 +257,13 @@ extension Fixture {
             let w = watcher()
             guard holdSlow(top) else { return (false, "the program would not stay slow") }
             guard let a = first() else { return (false, "no first program started") }
-            guard wait(30, { slow(a) }) else { return (false, "what started under the slowed program never read slow") }
+            guard wait(30, { isSlowed(a) }) else { return (false, "what started under the slowed program never read slow") }
             guard holdSlow(top) else { return (false, "the program would not stay slow") }
             var c = card(top); c.trustKey = key
             CoolerRules.add(key, name: "older-check")
-            ruled(w, top)
+            applyRule(w, top)
             w.removeRule(key: key)
-            return (full(top) && full(a), "after the rule ended: top \(pri(top)), under it \(pri(a))")
+            return (isFullSpeed(top) && isFullSpeed(a), "after the rule ended: top \(priority(top)), under it \(priority(a))")
         }
 
         // 10. set back for good, then slowed by the rule again: the second slowing has its own time
@@ -272,15 +272,15 @@ extension Fixture {
             var c = card(top); c.trustKey = key
             _ = w.setCooler(c, on: true); w.addRule(c)
             w.removeRule(key: key)
-            let back = full(top)
+            let back = isFullSpeed(top)
             guard let a = first() else { return (false, "no first program started") }
             guard holdSlow(a) else { return (false, "the first program would not stay slow") }
             CoolerRules.add(key, name: "older-check")
-            ruled(w, top)
+            applyRule(w, top)
             w.removeRule(key: key)
-            let ok = back && full(top) && slow(a)
-            let said = "top \(pri(top)), the older one \(pri(a))"
-            bg(a, false)
+            let ok = back && isFullSpeed(top) && isSlowed(a)
+            let said = "top \(priority(top)), the older one \(priority(a))"
+            setBackground(a, false)
             return (ok, "set back first \(back); after the second slowing ended: \(said)")
         }
 
@@ -291,14 +291,14 @@ extension Fixture {
             var c = card(top); c.trustKey = key
             _ = w.setCooler(c, on: true); w.addRule(c)
             guard let a = first() else { return (false, "no first program started") }
-            guard wait(30, { slow(a) }) else { return (false, "what started under the slowed program never read slow") }
+            guard wait(30, { isSlowed(a) }) else { return (false, "what started under the slowed program never read slow") }
             usleep(1_300_000)
             w.frontChanged(path)
             w.ruleFirstSlowed = [:]
             w.frontChanged(nil)
-            ruled(w, top)
+            applyRule(w, top)
             w.removeRule(key: key)
-            return (full(top) && full(a), "after the rule ended: top \(pri(top)), started while slowed \(pri(a))")
+            return (isFullSpeed(top) && isFullSpeed(a), "after the rule ended: top \(priority(top)), started while slowed \(priority(a))")
         }
 
         // 12. Run it cooler on a program a rule had lifted is not a newer slowing for what it started before
@@ -307,12 +307,12 @@ extension Fixture {
             var c = card(top); c.trustKey = key
             _ = w.setCooler(c, on: true); w.addRule(c)
             guard let a = first() else { return (false, "no first program started") }
-            guard wait(30, { slow(a) }) else { return (false, "what started under the slowed program never read slow") }
+            guard wait(30, { isSlowed(a) }) else { return (false, "what started under the slowed program never read slow") }
             usleep(1_300_000)
             w.frontChanged(path)
             _ = w.setCooler(card(top), on: true)
             _ = w.setCooler(card(top), on: false)
-            return (full(top) && full(a), "after: top \(pri(top)), started while slowed \(pri(a))")
+            return (isFullSpeed(top) && isFullSpeed(a), "after: top \(priority(top)), started while slowed \(priority(a))")
         }
 
         // 13. a rule's line restored at a launch has no known first slowing (an earlier build wrote the time of each
@@ -322,7 +322,7 @@ extension Fixture {
             var c = card(top); c.trustKey = key
             _ = w.setCooler(c, on: true); w.addRule(c)
             guard let a = first() else { return (false, "no first program started") }
-            guard wait(30, { slow(a) }) else { return (false, "what started under the slowed program never read slow") }
+            guard wait(30, { isSlowed(a) }) else { return (false, "what started under the slowed program never read slow") }
             usleep(1_300_000)
             var entries = SlowedRecord.load().entries
             for i in entries.indices { entries[i].since = Date().addingTimeInterval(600) }   // a record written with a late time
@@ -332,7 +332,7 @@ extension Fixture {
             next.restoreAtLaunch(CarriedLimits.take())
             let back = next.cooledList.contains { $0.pid == top }
             next.removeRule(key: key)
-            return (back && full(top) && full(a), "line restored \(back); after the rule ended: top \(pri(top)), started while slowed \(pri(a))")
+            return (back && isFullSpeed(top) && isFullSpeed(a), "line restored \(back); after the rule ended: top \(priority(top)), started while slowed \(priority(a))")
         }
         return out
     }
