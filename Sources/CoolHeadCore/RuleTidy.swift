@@ -26,10 +26,17 @@ public enum RuleDates {
         public var held: [String] = []
         /// When Keep it was pressed for the limit, so it isn't raised again until the limit changes.
         public var limitKept: Date?
+        /// For an Always cooler rule: when the person last chose it (Every time, or Use this one in the list), when it
+        /// was chosen again after it was added. With `acted`, it says which rules work where only some can
+        /// (CoolerRules.working).
+        public var chosen: Date?
 
-        public init(added: Date, acted: Date? = nil, ran: [String] = [], held: [String] = [], limitKept: Date? = nil) {
-            self.added = added; self.acted = acted; self.ran = ran; self.held = held; self.limitKept = limitKept
+        public init(added: Date, acted: Date? = nil, ran: [String] = [], held: [String] = [], limitKept: Date? = nil, chosen: Date? = nil) {
+            self.added = added; self.acted = acted; self.ran = ran; self.held = held; self.limitKept = limitKept; self.chosen = chosen
         }
+
+        /// The last time the person chose it or it changed what Cool Head did.
+        public var lastUsed: Date { max(chosen ?? added, acted ?? added) }
 
         /// Read leniently: anything but `added` may be missing, so an entry written by another version (a field added
         /// or dropped since) keeps its dates rather than failing the whole list.
@@ -40,6 +47,7 @@ public enum RuleDates {
             ran = try c.decodeIfPresent([String].self, forKey: .ran) ?? []
             held = try c.decodeIfPresent([String].self, forKey: .held) ?? []
             limitKept = try c.decodeIfPresent(Date.self, forKey: .limitKept)
+            chosen = try c.decodeIfPresent(Date.self, forKey: .chosen)
         }
     }
 
@@ -84,6 +92,13 @@ public enum RuleDates {
     /// A rule was just added to a list (from Trust.add or CoolerRules.add, only when it wasn't on it).
     static func added(_ l: List, _ key: String, now: Date = Date()) {
         var d = stored(l); d[key] = Entry(added: now); save(l, d)
+    }
+
+    /// The person chose a rule that was already on its list (Every time again, or Use this one).
+    static func chosen(_ l: List, _ key: String, now: Date = Date()) {
+        var d = all(l, now: now)
+        guard d[key] != nil else { return }
+        d[key]?.chosen = now; save(l, d)
     }
 
     /// A rule back on its list with the dates it had (Every time again after This once).
@@ -243,7 +258,8 @@ public enum RuleTidy {
     /// Every rule with its dates, Trusted first, each list by name.
     public static func rules(now: Date = Date()) -> [Rule] {
         [RuleDates.List.trusted, .cooler].flatMap { l -> [Rule] in
-            let names = RuleDates.names(l)
+            // a rule switched off (CoolerRules.working) acts on nothing, so it isn't offered for tidying: it is kept
+            let names = l == .cooler ? CoolerRules.working : RuleDates.names(l)
             return RuleDates.all(l, now: now).compactMap { k, e in names[k].map { Rule(key: k, name: $0, list: l, dates: e) } }
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }

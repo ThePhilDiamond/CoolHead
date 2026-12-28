@@ -64,6 +64,9 @@ import Foundation
     /// The card for something Run it cooler is already slowing, as this unit changes it (offering a limit, say); nil,
     /// the default, leaves it. Called as the watcher makes its cards, on its own queue, so it must be quick.
     func runningCooler(_ card: Card, _ about: RunningCooler) -> Card?
+    /// How many Every time rules work at once with this unit (CoolerRules.atOnce); nil to leave it. The most any unit
+    /// gives counts, and one without any.
+    var everyTimeRules: Int? { get }
 }
 
 @_spi(CoolHeadEditions) extension EditionUnit {
@@ -84,6 +87,7 @@ import Foundation
     public var limits: [CPUCap.Limit] { [] }
     public func makeLimiter() -> (any CPULimiting)? { nil }
     public func runningCooler(_ card: Card, _ about: RunningCooler) -> Card? { nil }
+    public var everyTimeRules: Int? { nil }
 }
 
 /// The Mac's memory on one of the watcher's looks, as `EditionUnit.memoryRead` is handed it.
@@ -359,6 +363,9 @@ public enum Units {
     }
 
     /// The card for something running cooler as the first unit that changes it leaves it; nil when none does.
+    /// How many Every time rules work at once: one, or the most a started unit gives (at least one).
+    static var everyTimeRules: Int { max(1, started.compactMap(\.everyTimeRules).max() ?? 1) }
+
     static func runningCooler(_ card: Card, _ about: RunningCooler) -> Card? {
         for u in started { if let c = u.runningCooler(card, about) { return c } }
         return nil

@@ -10,7 +10,8 @@ public enum Trust {
     static let defaultsKey = "trusted"
     /// Where the trusted list and Always cooler (CoolerRules) are kept: the app's own settings; the selftest swaps in a
     /// throwaway set so it never touches them.
-    nonisolated(unsafe) static var defaults = UserDefaults.standard
+    /// Open to another build's checks (an edition unit's), so they can keep their rules apart from the real ones.
+    @_spi(CoolHeadEditions) nonisolated(unsafe) public static var defaults = UserDefaults.standard
     /// How long a trusted item may stay busy without a break before it is flagged anyway.
     public static let limitHours: Double = 8
 

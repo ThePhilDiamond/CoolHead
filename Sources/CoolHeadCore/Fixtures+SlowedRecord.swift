@@ -10,7 +10,8 @@ extension Fixture {
     static func slowedRecordChecks(_ now: Date) -> [(String, Bool, String)] {
         // the stand-in unit's stops and limiter (Fixture.LimitUnit), which keeps its groups and stops nothing
         let units = Units.all
-        Units.start([LimitUnit()])
+        // and several Every time rules at once (Fixture.RulesUnit), for the checks with more than one
+        Units.start([LimitUnit(), RulesUnit(10)])
         defer { Units.start(units) }
         var review: [(String, Bool, String)] = []
         let suite = "coolhead.selftest.\(UUID().uuidString)"
