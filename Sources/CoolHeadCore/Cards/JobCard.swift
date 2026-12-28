@@ -21,7 +21,7 @@ enum JobCard: ProcessCard {
     static let samples = ["job-with-progress", "job-stalled", "job-waiting", "job-no-signs", "job-just-started", "virtual-machine", "background-helper", "intel-app-26"]
 
     static func card(_ s: Situation) -> Card? {
-        guard var c = made(s) else { return nil }
+        guard var c = baseCard(s) else { return nil }
         if c.state != .quiet { c.provenance = Provenance.make(s.e, signing: s.signing, now: s.now) }
         if c.provenance?.flag == .suspicious, c.fixes.contains(where: { $0.id == "stop" }) { c = c.recommending("stop") }
         c.diagnosis = diagnosis(s)
@@ -46,7 +46,7 @@ enum JobCard: ProcessCard {
             // after a short sleep or pause the time is not the time on the clock, so it says which it is
             let aside = e.progress?.aside ?? TimeAside()
             let which = aside.after < 60 ? "" : aside.paused ? " while it was running" : " while your Mac was awake"
-            signs = ["made no progress in \(CardTemplate.last(e.progress?.quiet(now: s.now) ?? 0))" + which]
+            signs = ["made no progress in \(CardTemplate.last(e.progress?.quietTime(now: s.now) ?? 0))" + which]
             means = "it's stuck, using power without getting anywhere"
         case .unknown: signs = ["is still busy after \(Fmt.duration(s.busyFor)) without saying what it is doing"]
         case .starting: signs = ["only just started"]
@@ -90,7 +90,7 @@ enum JobCard: ProcessCard {
             && (hungry || (s.battery ?? 100) < 50)
     }
 
-    static func made(_ s: Situation) -> Card? {
+    static func baseCard(_ s: Situation) -> Card? {
         let e = s.e, now = s.now, who = s.who, warm = s.warm
         // a script or command-line tool: what depends on it, from the same signals as its story (see Provenance), in place of
         // the kind's general words on its options
@@ -120,9 +120,9 @@ enum JobCard: ProcessCard {
         let gpuApp = s.gpuLed ? e.quittableApp : nil
         let gpuQuit = gpuApp.flatMap { app in e.quittableBundle.map {
             Fix(id: "quit", title: "Quit \(app)", consequence: CardTemplate.says("This lets the graphics chip rest.", .asksToSave), kind: .quitApp($0)) } }
-        // what it means for you, in one sentence of plain verbs (see CardTemplate.it)
+        // what it means for you, in one sentence of plain verbs (see CardTemplate.joinEffects)
         let game = forGame || (s.gameRunning != nil && s.gpuLed) ? s.gameRunning : nil
-        let effect = [CardTemplate.it([warm && s.heating ? "adds heat" : nil, game.map { "slows \($0)" },
+        let effect = [CardTemplate.joinEffects([warm && s.heating ? "adds heat" : nil, game.map { "slows \($0)" },
                                        drains ? "uses a lot of battery power" : nil])].compactMap { $0 }
             + (gpuApp != nil ? ["If you pause or close a video, animation, or 3D view in it, the graphics chip can rest."] : [])
         // how we know, with the graphics chip's share (the job card's reading is never the graphics chip)

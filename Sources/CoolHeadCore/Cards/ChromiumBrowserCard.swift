@@ -12,7 +12,7 @@ enum ChromiumBrowserCard: ProcessCard {
     static let samples = ["chrome-tab", "chrome-tab-in-front-warm", "chrome-extension", "chrome-graphics"]
 
     static func card(_ s: Situation) -> Card? {
-        guard var c = made(s) else { return nil }
+        guard var c = baseCard(s) else { return nil }
         if let part = s.e.browserPart, let app = s.e.app {
             let what = part == .tab ? "one \(app) tab" : part == .extensionPart ? "one \(app) extension" : "\(app)'s graphics process"
             var signs = [s.gpuLed ? "has kept \(Fmt.share(s.gpu)) of the graphics chip busy for \(Fmt.duration(s.busyFor))"
@@ -33,7 +33,7 @@ enum ChromiumBrowserCard: ProcessCard {
         return c
     }
 
-    static func made(_ s: Situation) -> Card? {
+    static func baseCard(_ s: Situation) -> Card? {
         let e = s.e
         guard let part = e.browserPart, let app = e.app, let bundle = e.appBundle else { return nil }
         let inFront = s.frontApp == bundle                 // you're using the browser: the busy tab may be the one you're on
@@ -41,11 +41,11 @@ enum ChromiumBrowserCard: ProcessCard {
         // headline, what it's doing or who knows which in the explanation
         let evidence = [part == .graphics ? "It draws video or animation in a tab." : part == .tab ? "Only \(app) knows which tab." : "Only \(app) knows which extension.",
                         s.gpuLed ? nil : s.graphics].compactMap { $0 }
-        let effect = [CardTemplate.it([s.warm && s.heating ? "adds heat" : nil])].compactMap { $0 }
+        let effect = [CardTemplate.joinEffects([s.warm && s.heating ? "adds heat" : nil])].compactMap { $0 }
         let canCool = RunCooler.offered(e) && part != .graphics     // slowing graphics would slow all of it
         let page = { (url: String, title: String, why: String, rec: Bool) in
             Fix(id: "page", title: title, consequence: why, kind: .openPage(bundle, url), recommended: rec) }
-        let find = Fix.openApp("find", part == .extensionPart ? "Find the busy extension" : "Find the busy tab", bundle: bundle, steps: [TaskManager.open(app), TaskManager.sort(by: "CPU", so: "the busiest"),
+        let find = Fix.openApp("find", part == .extensionPart ? "Find the busy extension" : "Find the busy tab", bundle: bundle, steps: [TaskManager.howToOpen(app), TaskManager.howToSort(by: "CPU", so: "the busiest"),
                                        part == .extensionPart ? "Its name shows which extension it is." : "Close that tab, or reload it if you need it."].joined(separator: " ")).fixingTheCause()
         let quit = Fix(id: "quit", title: "Quit \(app)", consequence: "This closes all its tabs.", kind: .quitApp(bundle)).losingWork()
         var fixes: [Fix?]

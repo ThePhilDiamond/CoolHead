@@ -9,9 +9,9 @@ extension Fixture {
         // off until someone turns it on, and on once they do, in a defaults of its own so this Mac's setting is untouched
         let suite = "coolhead-selftest-whimsy-\(UUID().uuidString)"
         if let d = UserDefaults(suiteName: suite) {
-            let fresh = Whimsy.on(d)
+            let fresh = Whimsy.isOn(d)
             d.set(true, forKey: Whimsy.key)
-            let turned = Whimsy.on(d)
+            let turned = Whimsy.isOn(d)
             d.removePersistentDomain(forName: suite)
             review.append(("whimsy-off-to-start", !fresh && turned, "fresh: \(fresh ? "on" : "off"); turned on: \(turned ? "on" : "off")"))
         } else {
@@ -25,14 +25,14 @@ extension Fixture {
             let suite = "coolhead-selftest-whimsy-ask-\(UUID().uuidString)"
             guard let d = UserDefaults(suiteName: suite) else { return }
             steps(d)
-            asked.append("\(name): \(Whimsy.asks(d) ? "asks" : "no card"), \(Whimsy.on(d) ? "on" : "off")")
+            asked.append("\(name): \(Whimsy.asks(d) ? "asks" : "no card"), \(Whimsy.isOn(d) ? "on" : "off")")
             d.removePersistentDomain(forName: suite)
         }
         trial("new, before the welcome") { _ in }
-        trial("new, welcome done") { d in Whimsy.decide(d); d.set(true, forKey: Whimsy.welcomedKey) }
+        trial("new, welcome done") { d in Whimsy.markDecided(d); d.set(true, forKey: Whimsy.welcomedKey) }
         trial("updating") { d in d.set(true, forKey: Whimsy.welcomedKey) }
-        trial("updating, card done") { d in d.set(true, forKey: Whimsy.welcomedKey); Whimsy.decide(d) }
-        trial("updating, turned on, card done") { d in d.set(true, forKey: Whimsy.welcomedKey); d.set(true, forKey: Whimsy.key); Whimsy.decide(d) }
+        trial("updating, card done") { d in d.set(true, forKey: Whimsy.welcomedKey); Whimsy.markDecided(d) }
+        trial("updating, turned on, card done") { d in d.set(true, forKey: Whimsy.welcomedKey); d.set(true, forKey: Whimsy.key); Whimsy.markDecided(d) }
         trial("updating, turned on, quit before Got it") { d in d.set(true, forKey: Whimsy.welcomedKey); d.set(true, forKey: Whimsy.key) }
         review.append(("whimsy-asks-once", asked == ["new, before the welcome: no card, off", "new, welcome done: no card, off", "updating: asks, off",
                                                      "updating, card done: no card, off", "updating, turned on, card done: no card, on",

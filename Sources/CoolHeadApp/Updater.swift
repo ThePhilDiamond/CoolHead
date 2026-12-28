@@ -109,9 +109,9 @@ final class Updater {
             // 2a. it must run on this Mac: an update built for a newer macOS would replace a working copy with one
             // macOS refuses to open, so it isn't installed, and isn't offered again
             let minimum = info["LSMinimumSystemVersion"] as? String
-            guard UpdateCheck.runs(minimum: minimum) else {
+            guard UpdateCheck.canRun(minimum: minimum) else {
                 UserDefaults.standard.set(version, forKey: Updater.needsNewerMacOSKey)
-                throw Problem(UpdateCheck.tooOld(version: version, minimum: minimum ?? "?"))
+                throw Problem(UpdateCheck.tooOldMessage(version: version, minimum: minimum ?? "?"))
             }
             try Updater.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
             // 3. replace this copy (the old one goes to the Trash, so it can be put back) and reopen

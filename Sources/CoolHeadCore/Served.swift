@@ -15,7 +15,7 @@ public enum Served {
         .map { unsafeBitCast($0, to: Lookup.self) }
 
     /// The process responsible for this one, when it's another.
-    public static func responsible(_ pid: pid_t) -> pid_t? {
+    public static func responsiblePID(_ pid: pid_t) -> pid_t? {
         guard let f = lookup else { return nil }
         let r = f(pid)
         return r > 1 && r != pid ? r : nil
@@ -27,15 +27,15 @@ public enum Served {
     /// Terminal's. nil for anything else (an app's own helpers are credited by their path), for work done for macOS
     /// itself, and when it can't be read.
     public static func app(pid: pid_t, path: String?) -> String? {
-        guard let path, isService(path), let r = responsible(pid), r != getpid(),
+        guard let path, isService(path), let r = responsiblePID(pid), r != getpid(),
               let b = NSRunningApplication(processIdentifier: r)?.bundleURL?.path ?? Proc.path(r).flatMap(Evidence.bundle),
-              opened(b) else { return nil }
+              isUserOpened(b) else { return nil }
         return b
     }
 
     /// An app the person opens: one in an Applications folder (Safari and Mail included), not part of macOS's own
     /// workings (the Dock, a wallpaper extension), which Cool Head never offers to quit.
-    public static func opened(_ bundle: String) -> Bool {
+    public static func isUserOpened(_ bundle: String) -> Bool {
         guard bundle.hasSuffix(".app") else { return false }
         return ["/Applications/", NSHomeDirectory() + "/Applications/", "/System/Applications/",
                 "/System/Volumes/Preboot/Cryptexes/App/System/Applications/"].contains { bundle.hasPrefix($0) }
@@ -59,7 +59,7 @@ public enum Served {
 
     /// Quitting the app: what it costs, said the same way as on the memory card (see MemoryAdvice.quitRisks); sync apps
     /// stop syncing. Recommended unless quitting loses work, which also marks it Caution.
-    static func quit(_ bundle: String) -> Fix {
+    static func quitFix(_ bundle: String) -> Fix {
         let app = name(bundle)
         let cost = MemoryAdvice.quitRisks[app]
         let sync = SyncApps.app(bundle: bundle) != nil

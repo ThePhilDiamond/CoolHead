@@ -280,7 +280,7 @@ extension Overhead {
             if countedSeconds < SelfCheck.judgeAfter {
                 out.append("CPU is judged once \(Fmt.duration(SelfCheck.judgeAfter)) of the half hour are counted")
             }
-            out.append("CPU on average, counted time: " + (average.map { pct($0) + " of one core" } ?? "not measured") + " (limit \(limit(Overhead.averageCPU)))")
+            out.append("CPU on average, counted time: " + (average.map { percentText($0) + " of one core" } ?? "not measured") + " (limit \(limit(Overhead.averageCPU)))")
             out.append("Counted minutes at or over \(limit(Overhead.minuteCPU)) of one core: \(busyMinuteCount) (the card shows at \(SelfCheck.busyMinutes))")
             out.append("Memory: \(Fmt.bytes(footprint)) now" + (showing == .memory ? ", \(Fmt.bytes(overFootprint ?? footprint)) at the last counted reading over" : "")
                        + " (limit \(Fmt.bytes(Overhead.memoryBytes)))")
@@ -313,7 +313,7 @@ extension Overhead {
             return (end, !(panelMarked && !end) && !shown.isEmpty)
         }
 
-        func pct(_ share: Double) -> String { String(format: "%.2f%%", share * 100) }
+        func percentText(_ share: Double) -> String { String(format: "%.2f%%", share * 100) }
         func limit(_ share: Double) -> String { String(format: "%g%%", share * 100) }
 
         /// What the card is set for: its id and the limits its Restart names, so a limit set or lifted sets it again.

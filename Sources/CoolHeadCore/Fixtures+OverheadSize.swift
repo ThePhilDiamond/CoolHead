@@ -58,7 +58,7 @@ extension Fixture {
         if let at = data.range(of: Data([0x50, 0x4B, 0x01, 0x02]))?.lowerBound { bent[at + 24] ^= 0x01 }    // an entry's unpacked size
         // a zip64 end record; an entry marked zip64; a list of contents a byte longer than its entries; an entry's
         // marker damaged; and bytes after the end record, which a zip never has
-        func changed(_ marker: [UInt8], _ offset: Int, _ bytes: [UInt8]) -> Data {
+        func patchBytes(_ marker: [UInt8], _ offset: Int, _ bytes: [UInt8]) -> Data {
             var d = data
             if let at = d.range(of: Data(marker))?.lowerBound { for (k, v) in bytes.enumerated() { d[at + offset + k] = v } }
             return d
@@ -70,10 +70,10 @@ extension Fixture {
         let listSize = data.range(of: Data(endRecord)).map { Int(data[$0.lowerBound + 12]) } ?? 0
         let others = [Overhead.Size.zipContents(data.dropLast(5)), Overhead.Size.zipContents(Data("not a zip at all, just text".utf8)),
                       Overhead.Size.zipContents(Data()),
-                      Overhead.Size.zipContents(changed(endRecord, 10, [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])),
-                      Overhead.Size.zipContents(changed(entry, 24, [0xFF, 0xFF, 0xFF, 0xFF])),
-                      Overhead.Size.zipContents(changed(endRecord, 12, [UInt8(truncatingIfNeeded: listSize + 1)])),
-                      Overhead.Size.zipContents(changed(entry, 0, [0x50, 0x4B, 0x09])),
+                      Overhead.Size.zipContents(patchBytes(endRecord, 10, [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])),
+                      Overhead.Size.zipContents(patchBytes(entry, 24, [0xFF, 0xFF, 0xFF, 0xFF])),
+                      Overhead.Size.zipContents(patchBytes(endRecord, 12, [UInt8(truncatingIfNeeded: listSize + 1)])),
+                      Overhead.Size.zipContents(patchBytes(entry, 0, [0x50, 0x4B, 0x09])),
                       Overhead.Size.zipContents(data + Data([1, 2, 3])),
                       // an empty zip, just its end record; and one whose manifest.json is renamed, so it holds no extension
                       Overhead.Size.zipContents(Data([0x50, 0x4B, 0x05, 0x06] + [UInt8](repeating: 0, count: 18))),

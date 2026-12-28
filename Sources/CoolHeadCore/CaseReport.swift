@@ -30,7 +30,7 @@ public enum CaseReport {
         var lines: [String] = []
         lines.append("**Process:** \(identity(e))")
         lines.append("**What Cool Head said:** \(stateWords(card.state))" + (Pattern.match(name: e.name, path: e.path, pid: e.pid).map { " (catalogue entry `\($0.id)`)" } ?? " (no catalogue entry)"))
-        lines.append("**Busy for:** \(rough(now.timeIntervalSince(busySince ?? e.start ?? now)))")
+        lines.append("**Busy for:** \(roughTime(now.timeIntervalSince(busySince ?? e.start ?? now)))")
         lines.append("**CPU:** about \(Fmt.cores(e.coresNow)) now, \(Fmt.cores(e.coresAverage)) on average since it started")
         if let p = e.performanceShare { lines.append("**On performance cores:** \(Int((p * 100).rounded()))% of its time") }
         lines.append("**Memory:** about \(roughGB(e.memoryBytes))")
@@ -109,7 +109,7 @@ public enum CaseReport {
     }
 
     /// Rounded so a report can't be matched to a moment: under an hour to 10 minutes, then to the hour.
-    static func rough(_ s: TimeInterval) -> String {
+    static func roughTime(_ s: TimeInterval) -> String {
         let m = s / 60
         if m < 60 { return "about \(max(10, Int((m / 10).rounded()) * 10)) minutes" }
         let h = Int((m / 60).rounded())

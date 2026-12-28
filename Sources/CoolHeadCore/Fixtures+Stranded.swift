@@ -80,7 +80,7 @@ extension Fixture {
         if sock >= 0 { close(sock) }
 
         // the list's form: the same signals with no cost, and only in scratch, and a day old
-        func quiet(_ e: Evidence, _ l: Stranded.Limits = Stranded.Limits()) -> Bool { Stranded.listed(e, limits: l, now: now)?.cost == .quiet }
+        func quiet(_ e: Evidence, _ l: Stranded.Limits = Stranded.Limits()) -> Bool { Stranded.listVerdict(e, limits: l, now: now)?.cost == .quiet }
         let loop = base(name: "sh", path: "/bin/sh", args: ["sh", "-c", "while [ ! -f /private/tmp/claude-501/x/coolhead-test-set-back-1 ]; do sleep 0.05; done"], cwd: "/", age: 1.7 * 86400, avg: 0, cores: 0, memory: 1_000_000, job: .unread)
         add("list-the-shell-loop", quiet(loop) && Stranded.verdict(loop, now: now) == nil, "0% CPU, 1.7 days: listed, no card")
         let q = { (_ a: [String]) in Stranded.commandMentionsScratch(a) }
@@ -91,7 +91,7 @@ extension Fixture {
         add("list-skips-a-log-in-scratch", !quiet(build) && !quiet(base(name: "sh", path: "/bin/sh", args: ["sh", "-c", "make >/tmp/log"], cwd: "/Users/x/proj", age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000, job: .unread)), "make > /tmp/log")
         let busyLoop = base(name: "sh", path: "/bin/sh", args: loop.args, cwd: "/", age: 1.7 * 86400, avg: 0.9, cores: 0.9, memory: 1_000_000, job: .unread)
         add("card-never-reads-commands", Stranded.verdict(busyLoop, now: now) == nil, "an unread job with scratch only in its command gets no card")
-        add("list-has-the-card-cases", Stranded.listed(base(), now: now)?.cost == .cpu(cores: 0.85), "what earns a card is listed as it is")
+        add("list-has-the-card-cases", Stranded.listVerdict(base(), now: now)?.cost == .cpu(cores: 0.85), "what earns a card is listed as it is")
         add("list-needs-a-day", !quiet(base(age: 3600, avg: 0, cores: 0, memory: 1_000_000)), "an hour old")
         add("list-needs-scratch", !quiet(base(args: ["python3", "job.py"], cwd: "/Users/x/work", age: 3 * 86400, avg: 0, cores: 0, memory: 1_000_000)), "a project folder's idle job is not listed")
         let idle = { (_ n: Evidence) in quiet(n) }
@@ -109,9 +109,9 @@ extension Fixture {
         let made = Evidence.forChecks(pid: 99999, name: "Python", path: "/opt/homebrew/Cellar/python@3.13/3.13.18/bin/python3.13", args: ["python3", "gen32.py"],
                                  cwd: scratch, start: now.addingTimeInterval(-3.8 * 86400), coresNow: 0.85, coresAverage: 0.85, memoryBytes: 200_000_000)
         let madeQuiet = Evidence.forChecks(pid: 99999, name: "sh", path: "/bin/sh", args: ["sh", "x.sh"], cwd: scratch, start: now.addingTimeInterval(-3 * 86400))
-        add("made-reads-as-base", Stranded.listed(made, now: now) == Stranded.listed(base(), now: now) && Stranded.listed(made, now: now) != nil
-            && Stranded.listed(madeQuiet, now: now)?.cost == .quiet && made.ancestors.map(\.pid) == [1] && made.mine,
-            "\(String(describing: Stranded.listed(made, now: now)))")
+        add("made-reads-as-base", Stranded.listVerdict(made, now: now) == Stranded.listVerdict(base(), now: now) && Stranded.listVerdict(made, now: now) != nil
+            && Stranded.listVerdict(madeQuiet, now: now)?.cost == .quiet && made.ancestors.map(\.pid) == [1] && made.mine,
+            "\(String(describing: Stranded.listVerdict(made, now: now)))")
 
         // the free and Pro line is one set, and each screen asks it
         add("tier-free-card-line", Stranded.available(.cardLine, pro: false) && Stranded.available(.cardLine, pro: true), "the card line is free")
@@ -181,8 +181,8 @@ extension Fixture {
             while pid > 0, (Proc.bsd(pid)?.ppid ?? 1) != 1, Date() < deadline { usleep(50_000) }
             if pid > 0, let e = Evidence.gather(pid: pid, interval: 1.0) {
                 var l = Stranded.Limits(); l.cpuAge = 0; l.quietAge = 0
-                idleOK = Stranded.listed(e, limits: l)?.cost == .quiet && Stranded.verdict(e, limits: l) == nil
-                idleWhy = "parent \(e.ancestors.first?.pid ?? -1), cores \(e.coresNow), listed \(String(describing: Stranded.listed(e, limits: l)?.cost))"
+                idleOK = Stranded.listVerdict(e, limits: l)?.cost == .quiet && Stranded.verdict(e, limits: l) == nil
+                idleWhy = "parent \(e.ancestors.first?.pid ?? -1), cores \(e.coresNow), listed \(String(describing: Stranded.listVerdict(e, limits: l)?.cost))"
                 kill(pid, SIGKILL)
             }
         }

@@ -95,9 +95,9 @@ extension Fixture {
             && judge(xp, protection: sipOnly) == .notAppleSigned(name: "XProtect", path: dataPath) && judge(xp) == nil
             && offCard.recommended?.id == "protect" && offCard.fixes.contains { $0.id == "reinstall" && !$0.recommended }
             && !offCard.fixes.contains { $0.interrupts }
-            && Disguise.disabledSaid("System Integrity Protection status: disabled.") && !Disguise.disabledSaid("System Integrity Protection status: enabled.")
-            && Disguise.disabledSaid("System Integrity Protection status: enabled (Custom Configuration).\n\n\tFilesystem Protections: disabled")
-            && Disguise.disabledSaid("Authenticated Root status: disabled") && !Disguise.disabledSaid("Authenticated Root status: enabled")
+            && Disguise.saysDisabled("System Integrity Protection status: disabled.") && !Disguise.saysDisabled("System Integrity Protection status: enabled.")
+            && Disguise.saysDisabled("System Integrity Protection status: enabled (Custom Configuration).\n\n\tFilesystem Protections: disabled")
+            && Disguise.saysDisabled("Authenticated Root status: disabled") && !Disguise.saysDisabled("Authenticated Root status: enabled")
             && Disguise.signer(status: errSecCSUnsigned) == .other && Disguise.signer(status: errSecCSReqFailed) == .other
             && Disguise.signer(status: errSecCSSignatureFailed) == .other && Disguise.signer(status: errSecCSStaticCodeNotFound) == .unknown
         review.append(("disguise-protection-off", r5, text(offCard) + " Options: \(offCard.fixes.map { "\($0.id)\($0.recommended ? " (recommended)" : "")" })"))
@@ -137,12 +137,12 @@ extension Fixture {
         defer { try? fm.removeItem(atPath: dir) }
         let fake = dir + "/fake-tool"
         fm.createFile(atPath: fake, contents: Data("#!/bin/sh\nexit 0\n".utf8), attributes: [.posixPermissions: 0o755])
-        func plist(_ file: String, _ d: [String: Any]) {
+        func writePlist(_ file: String, _ d: [String: Any]) {
             fm.createFile(atPath: dir + "/" + file, contents: try! PropertyListSerialization.data(fromPropertyList: d, format: .xml, options: 0))
         }
-        plist("com.apple.fake.plist", ["Label": "com.apple.fake", "ProgramArguments": [fake, "--run"]])
-        plist("com.apple.real.plist", ["Label": "com.apple.real", "Program": "/usr/bin/true"])
-        plist("com.example.other.plist", ["Label": "com.example.other", "Program": fake])
+        writePlist("com.apple.fake.plist", ["Label": "com.apple.fake", "ProgramArguments": [fake, "--run"]])
+        writePlist("com.apple.real.plist", ["Label": "com.apple.real", "Program": "/usr/bin/true"])
+        writePlist("com.example.other.plist", ["Label": "com.example.other", "Program": fake])
         let items = Disguise.launchItems(in: [dir])
         let signedTrue = Disguise.signer("/usr/bin/true"), signedFake = Disguise.signer(fake), missing = Disguise.signer(dir + "/nothing-here")
         let refuses = !BackgroundAgents.turnOff(BackgroundAgents.Agent(label: "com.apple.never", plist: "/dev/null", program: "/usr/bin/true", owner: "x"), marker: "selftestDisguise-\(getpid())")

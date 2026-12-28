@@ -167,7 +167,7 @@ public struct NerdyStuff {
 
     /// Text from a process (a path, a command, a line of its log) as Nerdy stuff shows and copies it: secrets hidden
     /// (see Redact), the home folder as ~.
-    public static func shown(_ s: String) -> String { Redact.text(s).replacingOccurrences(of: NSHomeDirectory(), with: "~") }
+    public static func redactedText(_ s: String) -> String { Redact.text(s).replacingOccurrences(of: NSHomeDirectory(), with: "~") }
 
     // MARK: - Shared slots
 
@@ -190,7 +190,7 @@ public struct NerdyStuff {
 
     /// What Cool Head did: this card's lines from Cool Head's log (anonymised as it was written), newest first: those
     /// written about this card's cause (see Watcher.log), not any that mention a name like it.
-    public static func did(_ log: [Watcher.LogEntry], about key: String) -> [String] {
+    public static func actionsTaken(_ log: [Watcher.LogEntry], about key: String) -> [String] {
         guard !key.isEmpty else { return [] }
         return log.filter { $0.about == key }.suffix(cap).reversed().map { "\(Fmt.time($0.t)) \($0.text)" }
     }
@@ -239,7 +239,7 @@ public struct NerdyStuff {
         n.verdict = verdict
         n.option = options(c)
         n.identity = identity
-        n.did = did(log, about: key)
+        n.did = actionsTaken(log, about: key)
         return n
     }
 
@@ -381,7 +381,7 @@ public struct NerdyStuff {
             if let r = changedAt {
                 out.append("Program file: changed at \(Fmt.time(r)), after the process started (an update, or a change to its details), so the version and developer may be the new file's (\(Source.fileChanged.rawValue))")
             }
-            if let l = launchItem { out.append("Launch item: \(shown(l.plist)), label \(shown(l.label)) (\(Source.launchd.rawValue))") }
+            if let l = launchItem { out.append("Launch item: \(redactedText(l.plist)), label \(redactedText(l.label)) (\(Source.launchd.rawValue))") }
             return out
         }
     }
@@ -425,12 +425,12 @@ public struct NerdyStuff {
             n.saw.append(Reading("Busy since", "\(Fmt.time(s)), \(Fmt.duration(now.timeIntervalSince(s) - asleep))\(slept)", .coolHead))
         }
         if let p = e.progress {
-            n.saw.append(Reading("Progress", shown(p.line), .ownFile, at: p.lineTime,
+            n.saw.append(Reading("Progress", redactedText(p.line), .ownFile, at: p.lineTime,
                                  check: "tail -n 20 \(shellPath(p.file))"))
             // the forecast's clock time, which the verdict leaves out when it is a day or more away (CardTemplate.Verdict)
             if let f = p.finish, f > now { n.saw.append(Reading("Finishes", "about \(Fmt.time(f))", .ownFile, at: p.lineTime)) }
         }
-        for w in e.writing.prefix(3) { n.saw.append(Reading("Writing", shown(w), .openFiles)) }
+        for w in e.writing.prefix(3) { n.saw.append(Reading("Writing", redactedText(w), .openFiles)) }
         if !alsoBusy.isEmpty {
             n.lists.append(List("Also busy, by cores (\(Source.coolHead.rawValue))", alsoBusy.map { String(format: "%.2f  %@", $0.1, $0.0) }))
         }
@@ -458,16 +458,16 @@ public struct NerdyStuff {
             if let b = ch.because { n.verdict.append("Won on: \(b.kind).") }
         }
         n.option = options(c)
-        n.identity.append("Process: \(shown(e.name)), PID \(e.pid)" + (e.mine ? "" : ", another user's"))
-        if let p = e.path { n.identity.append("Path: \(shown(p))") }
+        n.identity.append("Process: \(redactedText(e.name)), PID \(e.pid)" + (e.mine ? "" : ", another user's"))
+        if let p = e.path { n.identity.append("Path: \(redactedText(p))") }
         n.identity += origin?.lines ?? []
-        if !e.args.isEmpty { n.identity.append("Command: \(shown(Redact.command(e.args))) (\(Source.procArgs.rawValue))") }
+        if !e.args.isEmpty { n.identity.append("Command: \(redactedText(Redact.command(e.args))) (\(Source.procArgs.rawValue))") }
         n.identity.append("Started by: \(e.startedBy)")
-        if let l = e.launchCommand { n.identity.append("Launched as: \(shown(l))") }
+        if let l = e.launchCommand { n.identity.append("Launched as: \(redactedText(l))") }
         if let s = e.start { n.identity.append("Started: \(Fmt.time(s)), \(Fmt.duration(now.timeIntervalSince(s))) ago (\(Source.taskInfo.rawValue))") }
-        if let d = e.cwd, d != "/" { n.identity.append("Folder: \(shown(d))") }
-        for l in e.locks.prefix(2) { n.identity.append("Lock: \(shown((l.path as NSString).lastPathComponent))" + (l.note.map { ", \(shown($0))" } ?? "")) }
-        n.did = did(log, about: key)
+        if let d = e.cwd, d != "/" { n.identity.append("Folder: \(redactedText(d))") }
+        for l in e.locks.prefix(2) { n.identity.append("Lock: \(redactedText((l.path as NSString).lastPathComponent))" + (l.note.map { ", \(redactedText($0))" } ?? "")) }
+        n.did = actionsTaken(log, about: key)
         n.plain = c.provenance?.reportLines ?? []
         return n
     }

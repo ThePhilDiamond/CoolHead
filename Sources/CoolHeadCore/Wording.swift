@@ -89,7 +89,7 @@ public enum Wording {
         out.append(("hang-not-responding-settled", Hang.card(.notResponding, app, stuckFor: 600, now: now)))
         // busy apps and processes the catalogue doesn't cover
         let hour: TimeInterval = 3600
-        func ev(_ name: String, _ path: String, _ args: [String] = [], cores: Double, gpu: Double? = nil, start: TimeInterval = 2 * hour) -> Evidence {
+        func makeEvidence(_ name: String, _ path: String, _ args: [String] = [], cores: Double, gpu: Double? = nil, start: TimeInterval = 2 * hour) -> Evidence {
             var e = Evidence.sample(name: name, path: path, args: args, start: now.addingTimeInterval(-start), cores: cores)
             e.gpuShare = gpu
             return e
@@ -98,23 +98,23 @@ public enum Wording {
             out.append((id, Card.make(e, now: now, busySince: now.addingTimeInterval(-busy), warm: warm, gameRunning: game, frontApp: front, battery: battery, syncFeed: feed)))
         }
         let helper = "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)"
-        card("chrome-tab", ev("Google Chrome Helper (Renderer)", helper, ["--type=renderer"], cores: 1.2))
-        card("chrome-tab-in-front-warm", ev("Google Chrome Helper (Renderer)", helper, ["--type=renderer"], cores: 1.2), warm: true, front: "/Applications/Google Chrome.app")
-        card("chrome-extension", ev("Google Chrome Helper (Renderer)", helper, ["--type=renderer", "--extension-process"], cores: 0.8))
-        card("chrome-graphics", ev("Google Chrome Helper (GPU)", helper.replacingOccurrences(of: "(Renderer)", with: "(GPU)"), ["--type=gpu-process"], cores: 0.2, gpu: 0.6))
-        card("safari-tab", ev("com.apple.WebKit.WebContent", "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent", cores: 1.1))
-        card("web-page-drawing", ev("com.apple.WebKit.GPU", "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU", cores: 0.2, gpu: 0.55))
-        let drive = ev("Google Drive", "/Applications/Google Drive.app/Contents/MacOS/Google Drive", cores: 1.5)
+        card("chrome-tab", makeEvidence("Google Chrome Helper (Renderer)", helper, ["--type=renderer"], cores: 1.2))
+        card("chrome-tab-in-front-warm", makeEvidence("Google Chrome Helper (Renderer)", helper, ["--type=renderer"], cores: 1.2), warm: true, front: "/Applications/Google Chrome.app")
+        card("chrome-extension", makeEvidence("Google Chrome Helper (Renderer)", helper, ["--type=renderer", "--extension-process"], cores: 0.8))
+        card("chrome-graphics", makeEvidence("Google Chrome Helper (GPU)", helper.replacingOccurrences(of: "(Renderer)", with: "(GPU)"), ["--type=gpu-process"], cores: 0.2, gpu: 0.6))
+        card("safari-tab", makeEvidence("com.apple.WebKit.WebContent", "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent", cores: 1.1))
+        card("web-page-drawing", makeEvidence("com.apple.WebKit.GPU", "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU", cores: 0.2, gpu: 0.55))
+        let drive = makeEvidence("Google Drive", "/Applications/Google Drive.app/Contents/MacOS/Google Drive", cores: 1.5)
         card("sync-app", drive)
         card("sync-app-warm-fed-by-a-build", drive, warm: true, feed: SyncFeed(who: "MyApp", folder: "MyApp", area: "Documents", path: "/Users/x/Documents/MyApp"))
         card("sync-app-fed-in-its-folder", drive, feed: SyncFeed(who: "gradle", folder: "app", area: nil, path: "/Users/x/Library/CloudStorage/GoogleDrive-x/My Drive/app"))
-        card("security-software", ev("falcond", "/Library/CS/falcond", cores: 1.0))
-        card("vpn", ev("Tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale", cores: 0.6))
-        card("game", ev("Hades", "/Users/x/Library/Application Support/Steam/steamapps/common/Hades/Hades.app/Contents/MacOS/Hades", cores: 2.5, gpu: 0.8), warm: true)
-        card("app-on-the-graphics-chip", ev("Blender", "/Applications/Blender.app/Contents/MacOS/Blender", cores: 0.2, gpu: 0.7), busy: 20 * 60, warm: true)
-        let training = ev("python3", "/usr/bin/python3", ["python3", "train.py"], cores: 2.2, start: 3 * hour)
+        card("security-software", makeEvidence("falcond", "/Library/CS/falcond", cores: 1.0))
+        card("vpn", makeEvidence("Tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale", cores: 0.6))
+        card("game", makeEvidence("Hades", "/Users/x/Library/Application Support/Steam/steamapps/common/Hades/Hades.app/Contents/MacOS/Hades", cores: 2.5, gpu: 0.8), warm: true)
+        card("app-on-the-graphics-chip", makeEvidence("Blender", "/Applications/Blender.app/Contents/MacOS/Blender", cores: 0.2, gpu: 0.7), busy: 20 * 60, warm: true)
+        let training = makeEvidence("python3", "/usr/bin/python3", ["python3", "train.py"], cores: 2.2, start: 3 * hour)
         card("job-unknown-warm-on-battery-during-a-game", training, busy: 3 * hour, warm: true, game: "Hades", battery: 40)
-        card("job-just-started", ev("python3", "/usr/bin/python3", ["python3", "train.py"], cores: 1.5, start: 60), busy: 60)
+        card("job-just-started", makeEvidence("python3", "/usr/bin/python3", ["python3", "train.py"], cores: 1.5, start: 60), busy: 60)
         out += Fixture.hardwareReports(now).flatMap { s in s.1.cards(now: now).map { ("hardware-\(s.0)", $0.card) } }   // see Hardware.swift
         return out
     }

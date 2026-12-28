@@ -108,7 +108,7 @@ extension Fixture {
         let app = dir + "/Example.app", exe = app + "/Contents/MacOS/Example", infoPath = app + "/Contents/Info.plist"
         try? fm.createDirectory(atPath: app + "/Contents/MacOS", withIntermediateDirectories: true)
         let d1 = Date(timeIntervalSince1970: 1_700_000_000), d2 = Date(timeIntervalSince1970: 1_700_000_100)
-        func info(_ v: String, at date: Date) {
+        func writeInfo(_ v: String, at date: Date) {
             (["CFBundleShortVersionString": v, "CFBundleIdentifier": "io.example.selftest"] as NSDictionary).write(toFile: infoPath, atomically: true)
             try? fm.setAttributes([.modificationDate: date], ofItemAtPath: infoPath)
         }
@@ -117,7 +117,7 @@ extension Fixture {
             else if let h = FileHandle(forWritingAtPath: exe) { h.truncateFile(atOffset: 0); h.write(Data(body.utf8)); h.closeFile() }
             try? fm.setAttributes([.modificationDate: date], ofItemAtPath: exe)
         }
-        info("1.0", at: d1)
+        writeInfo("1.0", at: d1)
         program("#!/bin/sh\nexit 0\n", at: d1, replace: true)
         // started after its files were made, as a program is
         let e = catalogueProcess("Example", exe, start: Date().addingTimeInterval(3600), cores: 1)
@@ -125,12 +125,12 @@ extension Fixture {
         if first?.version != "1.0" || first?.signature != .unsigned || first?.changedAt != nil {
             bad.append("an unsigned app of its own: \(String(describing: first?.signature)), version \(first?.version ?? "none")")
         }
-        info("2.0", at: d2)
+        writeInfo("2.0", at: d2)
         if Origins.read(e)?.version != "2.0" { bad.append("not read again after its Info.plist changed") }
-        info("3.0", at: d2)
+        writeInfo("3.0", at: d2)
         program("#!/bin/sh\nexit 1\n", at: d1, replace: true)
         if Origins.read(e)?.version != "3.0" { bad.append("not read again after its program was replaced by a file of the same date") }
-        info("4.0", at: d2)
+        writeInfo("4.0", at: d2)
         program("#!/bin/sh\nexit 2\n", at: d2, replace: false)
         if Origins.read(e)?.version != "4.0" { bad.append("not read again after its program changed in place") }
         // changed after the process started, even with its old dates kept, as an updater may: said
@@ -298,7 +298,7 @@ extension Fixture {
             bad.append("items read: \(items.map(\.label))")
         }
         var t = now
-        func found(_ path: String, _ args: [String]) -> String? { Origins.launchItem(for: path, args: args, in: dirs, now: t)?.label }
+        func itemLabel(_ path: String, _ args: [String]) -> String? { Origins.launchItem(for: path, args: args, in: dirs, now: t)?.label }
         // each as the process shows it: through a link, with its arguments; the same program given none; a shell's item
         // runs as bash with "/bin/sh" first; a script runs as its interpreter; Python's shim starts another Python
         let python = "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python"
@@ -325,18 +325,18 @@ extension Fixture {
             ("env given -S", bin + "/mytool", ["mytool", envsJob], "com.example.envs"),
             ("another tool given the long script", bin + "/othertool", ["othertool", longJob], nil),
         ]
-        for (what, path, args, want) in seen where found(path, args) != want { bad.append("\(what): \(found(path, args) ?? "none")") }
+        for (what, path, args, want) in seen where itemLabel(path, args) != want { bad.append("\(what): \(itemLabel(path, args) ?? "none")") }
         // when launchd's label can be read, it decides: the item with that label, whatever the arguments; none for a
         // label no item has (a shell's "0") or no label, even with an item's exact program and arguments, so a linter
         // or a hand-run command is not taken for the item
-        func labeled(_ path: String, _ args: [String], _ j: Evidence.Job) -> String? { Origins.launchItem(for: path, args: args, job: j, in: dirs, now: t)?.label }
-        if labeled(bin + "/other", ["other", "--anything"], .label("com.example.two")) != "com.example.two" { bad.append("launchd's label is not taken") }
-        if labeled(helper, [link, "--quiet"], .label("0")) != nil { bad.append("a label no item has is matched by arguments") }
-        if labeled(python, [python, py], .none) != nil { bad.append("a process with no label is matched by arguments") }
-        if labeled(helper, [link, "--quiet"], .unread) != "com.example.one" { bad.append("an unread label does not fall back to matching") }
+        func jobItemLabel(_ path: String, _ args: [String], _ j: Evidence.Job) -> String? { Origins.launchItem(for: path, args: args, job: j, in: dirs, now: t)?.label }
+        if jobItemLabel(bin + "/other", ["other", "--anything"], .label("com.example.two")) != "com.example.two" { bad.append("launchd's label is not taken") }
+        if jobItemLabel(helper, [link, "--quiet"], .label("0")) != nil { bad.append("a label no item has is matched by arguments") }
+        if jobItemLabel(python, [python, py], .none) != nil { bad.append("a process with no label is matched by arguments") }
+        if jobItemLabel(helper, [link, "--quiet"], .unread) != "com.example.one" { bad.append("an unread label does not fall back to matching") }
         // an item whose program launchd finds on PATH: found by its label, never by a program's name
-        if labeled(bin + "/x", ["x"], .label("com.example.onpath")) != "com.example.onpath" { bad.append("an item given by name is not found by its label") }
-        if labeled("/usr/local/bin/helper-on-path", ["helper-on-path", "x"], .unread) != nil || labeled(helper, ["helper"], .unread) == "com.example.relative" {
+        if jobItemLabel(bin + "/x", ["x"], .label("com.example.onpath")) != "com.example.onpath" { bad.append("an item given by name is not found by its label") }
+        if jobItemLabel("/usr/local/bin/helper-on-path", ["helper-on-path", "x"], .unread) != nil || jobItemLabel(helper, ["helper"], .unread) == "com.example.relative" {
             bad.append("an item given by name is matched by a program's name")
         }
         // and through Origins.read, as the watcher asks: the label of a process that matches no item by its arguments
@@ -400,28 +400,28 @@ extension Fixture {
         for d in [a, b] { try? fm.setAttributes([.modificationDate: fixed], ofItemAtPath: d) }
         try? fm.setAttributes([.modificationDate: fixed], ofItemAtPath: b + "/com.example.two.plist")
         t = now.addingTimeInterval(31)
-        _ = found(helper, [helper])
+        _ = itemLabel(helper, [helper])
         let reads = Origins.launchCache.reads, checks = Origins.launchCache.checks
         t = now.addingTimeInterval(41)
-        _ = found(helper, [helper])
+        _ = itemLabel(helper, [helper])
         if Origins.launchCache.checks != checks { bad.append("the plists' dates are looked at again within 30 seconds") }
         t = now.addingTimeInterval(31)
-        _ = found(helper, [helper])
+        _ = itemLabel(helper, [helper])
         t = now.addingTimeInterval(62)
-        _ = found(helper, [helper])
+        _ = itemLabel(helper, [helper])
         if Origins.launchCache.reads != reads { bad.append("the plists are read again with nothing changed") }
         put(b + "/com.example.two.plist", ["Label": "com.example.renamed", "Program": helper], atomically: false)
         try? fm.setAttributes([.modificationDate: fixed.addingTimeInterval(60)], ofItemAtPath: b + "/com.example.two.plist")
         for d in [a, b] { try? fm.setAttributes([.modificationDate: fixed], ofItemAtPath: d) }
         t = now.addingTimeInterval(93)
-        if found(helper, [helper]) != "com.example.renamed" { bad.append("a plist saved in place is not read again") }
+        if itemLabel(helper, [helper]) != "com.example.renamed" { bad.append("a plist saved in place is not read again") }
         // a link moved to another program, with no plist or folder changed: followed again within 30 seconds
         let helper2 = bin + "/helper2"
         fm.createFile(atPath: helper2, contents: Data([0xCF, 0xFA, 0xED, 0xFE]))
         try? fm.removeItem(atPath: link)
         try? fm.createSymbolicLink(atPath: link, withDestinationPath: helper2)
         t = now.addingTimeInterval(124)
-        if found(helper2, ["renamed-helper", "--quiet"]) != "com.example.one" { bad.append("a link moved to another program is not followed again") }
+        if itemLabel(helper2, ["renamed-helper", "--quiet"]) != "com.example.one" { bad.append("a link moved to another program is not followed again") }
         // a script on another volume is never opened
         if Origins.interpreter(job) != "sh" || Origins.interpreter(job, otherVolume: { _ in true }) != nil { bad.append("a script on another volume is opened") }
         if !Origins.onOtherVolume("/Volumes/Backup/job.sh") || !Origins.onOtherVolume("/Network/Servers/a/job.sh")
@@ -430,7 +430,7 @@ extension Fixture {
         // a plist removed
         try? fm.removeItem(atPath: a + "/com.example.one.plist")
         t = now.addingTimeInterval(155)
-        if found(helper, [link, "--quiet"]) != nil { bad.append("a removed plist is still read") }
+        if itemLabel(helper, [link, "--quiet"]) != nil { bad.append("a removed plist is still read") }
         // and through Origins.read, as the watcher asks
         let o = Origins.read(catalogueProcess("helper", helper, start: now, cores: 1), launchFolders: dirs, now: t)
         if o?.launchItem?.label != "com.example.renamed" { bad.append("Origins.read finds \(String(describing: o?.launchItem))") }
@@ -539,7 +539,7 @@ extension Fixture {
         if clockBack.saves != b1 + 1 { bad.append("a card still showing with the clock set back is not saved") }
         cadence = CardRecord(d)
         // only the cards the panel shows are counted: not one dismissed or waited on
-        let shownOnes = Watcher.shownWithHistory(
+        let shownOnes = Watcher.cardsWithHistory(
             [{ var c = LiveCard(id: "seen", pid: nil, card: Card(state: .working, headline: "", explanation: "", fixes: []), details: []); c.recordID = "shown-card"; c.nerdy = NerdyStuff(); return c }(),
              { var c = LiveCard(id: "hidden", pid: nil, card: Card(state: .working, headline: "", explanation: "", fixes: []), details: []); c.recordID = "hidden-card"; c.nerdy = NerdyStuff(); return c }()],
             hidden: { $0.id == "hidden" }, record: cadence, now: lat + 4000)

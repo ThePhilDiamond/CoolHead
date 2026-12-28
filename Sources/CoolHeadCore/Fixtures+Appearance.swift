@@ -28,7 +28,7 @@ extension Fixture {
         }
         let darkInk = ink(.darkAqua, around: .aqua), lightInk = ink(.aqua, around: .darkAqua)
         // a picture drawn in text color, shown inside the other look: its pixels are the picture's own look's text color
-        func shown(_ name: NSAppearance.Name, around: NSAppearance.Name) -> CGFloat {
+        func pictureWhiteness(_ name: NSAppearance.Name, around: NSAppearance.Name) -> CGFloat {
             let pic = AppearanceChoice.picture(size: NSSize(width: 4, height: 4), look: NSAppearance(named: name)) {
                 NSColor.labelColor.setFill(); NSRect(x: 0, y: 0, width: 4, height: 4).fill()
             }
@@ -40,7 +40,7 @@ extension Fixture {
             NSGraphicsContext.restoreGraphicsState()
             return rep.colorAt(x: 2, y: 2)?.usingColorSpace(.deviceGray)?.whiteComponent ?? -1
         }
-        let darkShown = shown(.darkAqua, around: .aqua), lightShown = shown(.aqua, around: .darkAqua)
+        let darkShown = pictureWhiteness(.darkAqua, around: .aqua), lightShown = pictureWhiteness(.aqua, around: .darkAqua)
         let inkOK = darkInk > 0.8 && lightInk >= 0 && lightInk < 0.2 && darkShown > 0.8 && lightShown >= 0 && lightShown < 0.2
         return [("appearance-choice", readOK && namesOK && AppearanceChoice.key == "appearance",
                  "read \(read.joined(separator: " ")); looks \(names.joined(separator: ", "))"),

@@ -10,7 +10,7 @@ enum BackgroundStuckCard: ProcessCard {
     static let samples = ["stuck-macos-service", "stuck-after-restart"]
 
     static func card(_ s: Situation) -> Card? {
-        guard var c = made(s) else { return nil }
+        guard var c = baseCard(s) else { return nil }
         if s.background?.stuck?.afterRestart == true {
             c.diagnosis = Diagnosis(saw: "it is still busy, even after a restart", means: "it's likely a macOS fault that only an update can fix")
             c.optionFacts["update"] = OptionFacts(helps: "gets Apple's fix, if there is one yet")
@@ -21,5 +21,5 @@ enum BackgroundStuckCard: ProcessCard {
         return c
     }
 
-    static func made(_ s: Situation) -> Card? { BackgroundWork.stuckCard(s.e, s.background, now: s.now) }
+    static func baseCard(_ s: Situation) -> Card? { BackgroundWork.stuckCard(s.e, s.background, now: s.now) }
 }

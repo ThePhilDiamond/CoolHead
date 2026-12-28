@@ -30,7 +30,7 @@ public enum Stranded {
         public var memory: UInt64 = 500_000_000
         public var memoryAge: TimeInterval = 24 * 3600
         public var recentWrite: TimeInterval = 2 * 3600
-        /// How old a leftover with no cost must be to be listed (the list's form of the rule, `listed`).
+        /// How old a leftover with no cost must be to be listed (the list's form of the rule, `listVerdict`).
         public var quietAge: TimeInterval = 24 * 3600
         public init() {}
     }
@@ -147,7 +147,7 @@ public enum Stranded {
     /// almost no processor and so never earn a warning card. With no cost to go by, the rule asks for more of the rest:
     /// the program lives in or works on something in a temp or scratch folder (where tools leave their work; a project
     /// folder's `nohup` job is not listed), and it is a day old.
-    public static func listed(_ e: Evidence, limits: Limits = Limits(), now: Date = Date()) -> Verdict? {
+    public static func listVerdict(_ e: Evidence, limits: Limits = Limits(), now: Date = Date()) -> Verdict? {
         if let v = verdict(e, limits: limits, now: now) { return v }
         guard let (scratch, age) = signals(e, limits: limits, now: now, readCommands: true), scratch, age >= limits.quietAge else { return nil }
         // with no cost to go by, any recent write is a sign of work, even in scratch

@@ -27,9 +27,9 @@ public struct BackupFeed: Equatable {
     /// How to keep it out by hand. The folder may be hidden (".build", or inside Library), so its path is there to paste.
     public func steps(recommended: Bool) -> Fix {
         Fix.guide("backup", "Keep \(name) out of Time Machine", "This shows how. A build makes this folder again, so you do not need a backup of it.", steps: [
-            "Open \(Fmt.path("System Settings", "General", "Time Machine")), and click \(Fmt.ui("Options")).",
+            "Open \(Fmt.path("System Settings", "General", "Time Machine")), and click \(Fmt.underlined("Options")).",
             "Click the add button (+), then press Command-Shift-G.",
-            "Paste this path, press Return, choose the folder, and click \(Fmt.ui("Done"))."],
+            "Paste this path, press Return, choose the folder, and click \(Fmt.underlined("Done"))."],
                   commands: [2: (path as NSString).abbreviatingWithTildeInPath], copiesPaths: true, recommended: recommended).fixingTheCause()
     }
 }

@@ -19,8 +19,8 @@ struct EnergyWeek: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var history: PowerHistory?
     @State private var loaded = false
-    /// What the read found, kept back while the waiting box finishes its minimum (EnergyWeekRule.hold); shown, and
-    /// cleared into `history` and `loaded` together, by `release()`.
+    /// What the read found, kept back while the waiting box finishes its minimum (EnergyWeekRule.holdTime); shown, and
+    /// cleared into `history` and `loaded` together, by `showFetched()`.
     @State private var fetched: Fetched?
     private struct Fetched { let history: PowerHistory? }
     /// When the waiting box came up, and which one (Whimsy's animation or the plain box): what `seen` is judged from.
@@ -79,29 +79,29 @@ struct EnergyWeek: View {
         .task {
             guard sample == nil, !screenshot, !loaded else { return }
             let start = ContinuousClock.now
-            appeared = Appeared(at: start, whimsy: Whimsy.on())
+            appeared = Appeared(at: start, whimsy: Whimsy.isOn())
             fetched = Fetched(history: await Task.detached(priority: .utility) { PowerHistory.read() }.value)
             // the waiting box stays up for its minimum, so it has time to show (the animation with Whimsy on, the plain
             // box with it off); a read that showed at once, or took that long already, or a box seen this run, waits
-            // no longer (EnergyWeekRule.hold)
-            let wait = EnergyWeekRule.hold(took: EnergyWeek.seconds(since: start), reduceMotion: EnergyWeek.reduceMotionNow,
-                                           seen: EnergyWaitSeen.kinds.contains(Whimsy.on()))
+            // no longer (EnergyWeekRule.holdTime)
+            let wait = EnergyWeekRule.holdTime(took: EnergyWeek.seconds(since: start), reduceMotion: EnergyWeek.reduceMotionNow,
+                                           seen: EnergyWaitSeen.kinds.contains(Whimsy.isOn()))
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-            if !Task.isCancelled { release() }
+            if !Task.isCancelled { showFetched() }
         }
         // switching Reduce motion on while the week is held back shows it at once; switching Whimsy changes which box
         // is up, which has not been seen yet, so the hold carries on
-        .onChange(of: reduceMotion) { _, on in if on { release() } }
+        .onChange(of: reduceMotion) { _, on in if on { showFetched() } }
     }
 
     /// Shows what the read found, once, if it is in hand.
-    private func release() {
+    private func showFetched() {
         guard !loaded, let f = fetched else { return }
         history = f.history
         loaded = true
         // a waiting box that was up its whole minimum, with motion on, is not held for again this run: only if the
         // same box was up throughout (Whimsy not switched meanwhile)
-        if let a = appeared, a.whimsy == Whimsy.on(), EnergyWeekRule.seen(took: EnergyWeek.seconds(since: a.at), reduceMotion: EnergyWeek.reduceMotionNow) {
+        if let a = appeared, a.whimsy == Whimsy.isOn(), EnergyWeekRule.seen(took: EnergyWeek.seconds(since: a.at), reduceMotion: EnergyWeek.reduceMotionNow) {
             EnergyWaitSeen.kinds.insert(a.whimsy)
         }
     }
@@ -265,7 +265,7 @@ struct EnergyWeek: View {
 
 /// Which waiting boxes on the Power page (the animation with Whimsy on, the plain box with it off) have been up their
 /// whole minimum since the app started: kept in memory only, so a reopen is never held for one already seen, and a
-/// relaunch may hold once more (EnergyWeekRule.hold).
+/// relaunch may hold once more (EnergyWeekRule.holdTime).
 @MainActor private enum EnergyWaitSeen {
     static var kinds = Set<Bool>()
 }

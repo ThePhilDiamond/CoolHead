@@ -26,10 +26,10 @@ public enum Health {
             // and not writing anything now, with time asleep, paused or limited left out of both (see AsideLog). A job that reports itself done, or is still writing (saving a large
             // result, say), is working, however long ago its last progress line was.
             let limit = max(stallMinutes, 3 * (p.typicalGapMinutes ?? 0))
-            let writingNow = e.bytesWrittenDuringSample > 0 || (e.lastOutput.map { e.outputAside.counted(since: $0, now: now) < limit * 60 } ?? false)
+            let writingNow = e.bytesWrittenDuringSample > 0 || (e.lastOutput.map { e.outputAside.runnableTime(since: $0, now: now) < limit * 60 } ?? false)
                 && e.lastOutput != p.lineTime
             if p.fraction == 1 || writingNow { return .working }
-            return p.quiet(now: now) > limit * 60 ? .stalled : .working
+            return p.quietTime(now: now) > limit * 60 ? .stalled : .working
         }
         if e.bytesWrittenDuringSample > 0 || (e.lastOutput.map { now.timeIntervalSince($0) < 600 } ?? false) {
             return busy || ran < 600 ? .working : .quiet
@@ -75,7 +75,7 @@ public struct Fix: Identifiable {
     public let title: String
     /// What the option does, in its own words, as it was made.
     public let own: String
-    /// Set by the card while a restart of the same app sits beside this quit (see `Card.marked`).
+    /// Set by the card while a restart of the same app sits beside this quit (see `Card.markQuits`).
     public internal(set) var whenDone = false
     /// What the option does: its own words, after "Use this only if you are no longer using it." while a restart of the
     /// same app is beside it on the card, so the two don't read as the same choice. Worked out from the options the card
@@ -261,7 +261,7 @@ public struct Fix: Identifiable {
         if case .unit(let o) = kind { return o.traits.contains(.closes) }
         return false
     }
-    /// What marks an option as done on a card (see `Card.after`): its id and what it acts on, so an id the card reuses
+    /// What marks an option as done on a card (see `Card.updatedAfter`): its id and what it acts on, so an id the card reuses
     /// for another target (Quit Slack, then Quit Xcode, both "quit") isn't taken as done.
     public var doneKey: String {
         // a unit's option: by its unit and action only, since its times and cues are worked out again on every pass
@@ -372,7 +372,7 @@ public struct Card {
     public internal(set) var explanation: String
     public private(set) var fixes: [Fix]
     /// The card's own recommendation where the one-click rule put an option in one click in its place (see `init`): it
-    /// is the next one shown once that option is done (see `after`). Nil where the card's own pick stood.
+    /// is the next one shown once that option is done (see `updatedAfter`). Nil where the card's own pick stood.
     public internal(set) var displaced: String? = nil
     /// The processes this card names, as shown (see `Naming`): checked to be told apart on every example card.
     public var names: [String] = []
@@ -457,14 +457,14 @@ public struct Card {
         // an hour, never "until it's done"). The rest in one fixed order.
         var seen = false
         // Nor is quitting or restarting what Cool Head never quits: security software, or itself (Protected).
-        var kept = fixes.filter { if case .wait = $0.kind { return false }; return Protected.refusesQuit($0.kind) == nil }.map { f -> Fix in
+        var kept = fixes.filter { if case .wait = $0.kind { return false }; return Protected.quitRefusal($0.kind) == nil }.map { f -> Fix in
             var f = f
             if f.recommended { if seen { f.recommended = false }; seen = true }    // one recommendation at most
             return f
         }
         // Quit beside a restart of the same app: both close it, so the quit says when it's the one to use ("Use this
         // only if you are no longer using it. This closes all its tabs."), or the two read as the same choice.
-        kept = Card.marked(kept)
+        kept = Card.markQuits(kept)
         // One click first, since it's the least effort: where a card recommends something, and that is a task for you
         // or only tells you more, an option Cool Head does in one click that helps is recommended instead, if there is
         // one that isn't Caution: one that closes nothing first, then the one that does most about the problem. A task
@@ -486,7 +486,7 @@ public struct Card {
     /// only if" form (as JobCard.onlyIfKnown).
     public static let whenDoneWords = "Use this only if you are no longer using it."
     /// The options with each quit marked while a restart of the same app is among them, and unmarked otherwise.
-    static func marked(_ fs: [Fix]) -> [Fix] {
+    static func markQuits(_ fs: [Fix]) -> [Fix] {
         let restarted = Set(fs.compactMap(\.restarts))
         return fs.map { f in
             var f = f
@@ -509,7 +509,7 @@ public struct Card {
     /// option left, in the card's order, that acts, isn't Caution, isn't held back, and, where the card can't tell what
     /// it's doing, doesn't close it (as in `init`; a risky option is never put forward by this, only offered). Nothing is recommended where none is left, nor on a card that recommended nothing (a job working
     /// normally), since nothing there needs doing. The card unchanged when nothing is done.
-    public func after(_ done: Set<String>) -> Card {
+    public func updatedAfter(_ done: Set<String>) -> Card {
         guard !done.isEmpty else { return self }
         let left = fixes.filter { !done.contains($0.doneKey) }
         let own = displaced.flatMap { d in left.first { $0.id == d && !$0.caution } }
@@ -517,7 +517,7 @@ public struct Card {
         // an option a unit added beside the card's own is never the recommendation, here as in `adding`
         let next = recommended == nil ? nil : still ?? own ?? left.first { $0.kind.isAction && !$0.addedByUnit && !$0.caution && !$0.holdBack && !(state == .unknown && $0.interrupts) }
         var c = self
-        c.fixes = Card.ordered(Card.marked(left).map { var f = $0; f.recommended = f.id == next?.id; return f })
+        c.fixes = Card.ordered(Card.markQuits(left).map { var f = $0; f.recommended = f.id == next?.id; return f })
         return c
     }
 
@@ -629,10 +629,10 @@ public struct Card {
     public static func subject(_ e: Evidence) -> String {
         // a script names the job better than its runtime (Homebrew's Python is itself an app bundle)
         // a scratch folder's name says nothing (Claude Code's are random), so the script names it
-        if let s = e.script, let d = e.cwd, Provenance.temporaryFolder(d), !Provenance.inProject(d) { return "The \(Provenance.language(e).map { "\($0) " } ?? "")script \(s)" }
+        if let s = e.script, let d = e.cwd, Provenance.isTemporaryFolder(d), !Provenance.inProject(d) { return "The \(Provenance.language(e).map { "\($0) " } ?? "")script \(s)" }
         // a command given on the command line is no script, and a folder's name is no program's: it is a shell command
         if e.inlineCommand != nil {
-            return "A \(Provenance.language(e) ?? "shell") command" + (Provenance.claudeCodeShell(e) ? " started by Claude Code" : "")
+            return "A \(Provenance.language(e) ?? "shell") command" + (Provenance.isClaudeCodeShell(e) ? " started by Claude Code" : "")
         }
         if e.script != nil { return e.project ?? e.task }
         if let part = e.browserPart, let app = e.app {
@@ -683,7 +683,7 @@ public struct Card {
         // is the card this was designed and checked on; the provenance is carried over, as `adding` does not
         if let g = s.memoryGrowth, c.cardID == JobCard.id, c.state != .quiet, c.template != nil {
             let story = c.provenance
-            c = c.adding(grew: MemoryGrowth.said(g, now: s.now))
+            c = c.adding(grew: MemoryGrowth.describeGrowth(g, now: s.now))
             c.batteryAlone = false                  // the memory is another reason to show it
             c.provenance = story
         }
@@ -723,10 +723,10 @@ public enum Fmt {
         if #available(macOS 13, *) { return Locale.current.measurementSystem == .us }
         return !Locale.current.usesMetricSystem
     }
-    public static func time(_ d: Date) -> String { clock(d) + daySaid(d) }
+    public static func time(_ d: Date) -> String { clock(d) + daySuffix(d) }
 
     /// What a time says of its day, after the clock time: nothing today, " tomorrow", " yesterday", or " on 3 December".
-    static func daySaid(_ d: Date) -> String {
+    static func daySuffix(_ d: Date) -> String {
         let cal = Calendar.current
         if cal.isDateInToday(d) { return "" }
         if cal.isDateInTomorrow(d) { return " tomorrow" }
@@ -755,12 +755,12 @@ public enum Fmt {
     /// days each time keeps its own day beside it, today included, which is two words shorter than the day first:
     /// "from 11:40pm yesterday to 7:15am today", "from 11:40pm on 15 November to 7:15am on 16 November".
     public static func range(_ a: Date, _ b: Date) -> String {
-        if daySaid(a) == daySaid(b) {
+        if daySuffix(a) == daySuffix(b) {
             let lead = dayFirst(a)
             return (lead.isEmpty ? "" : lead + " ") + "from \(clock(a)) to \(clock(b))"
         }
-        func named(_ d: Date) -> String { clock(d) + (daySaid(d).isEmpty ? " today" : daySaid(d)) }
-        return "from \(named(a)) to \(named(b))"
+        func timeAndDay(_ d: Date) -> String { clock(d) + (daySuffix(d).isEmpty ? " today" : daySuffix(d)) }
+        return "from \(timeAndDay(a)) to \(timeAndDay(b))"
     }
 
     /// A day alone: 3 December.
@@ -789,7 +789,7 @@ public enum Fmt {
     /// What else a busy process is doing, as one sentence: " It's adding to the heat, competing with Hades, and draining
     /// your battery." Empty when there's nothing to say. Hand-written wording joins its facts into one sentence rather
     /// than a string of short "It's" sentences.
-    public static func its(_ clauses: [String?]) -> String {
+    public static func joinClauses(_ clauses: [String?]) -> String {
         let c = clauses.compactMap { $0 }
         guard !c.isEmpty else { return "" }
         return " It's \(Fmt.list(c))."

@@ -30,15 +30,15 @@ extension Fixture {
         let found = CaseReport.issueURL(title: "t", report: "r")
         Edition.start(as: free)
         let back = ProblemReport.issueURL(title: "Problem: x", words: "w", report: "r")
-        func at(_ u: URL?) -> String { u.map { ($0.host ?? "") + $0.path } ?? "none" }
+        func hostAndPath(_ u: URL?) -> String { u.map { ($0.host ?? "") + $0.path } ?? "none" }
         func has(_ u: URL?, _ part: String) -> Bool { u?.absoluteString.contains(part) == true }
-        let follow = at(problem) == "example.invalid/reports/new" && has(problem, "template=problem.yml") && has(problem, "words=w")
-            && at(found) == "example.invalid/reports/new" && has(found, "template=case.yml")
-            && at(back) == "github.com/ThePhilDiamond/CoolHead/issues/new" && Edition.current == free
+        let follow = hostAndPath(problem) == "example.invalid/reports/new" && has(problem, "template=problem.yml") && has(problem, "words=w")
+            && hostAndPath(found) == "example.invalid/reports/new" && has(found, "template=case.yml")
+            && hostAndPath(back) == "github.com/ThePhilDiamond/CoolHead/issues/new" && Edition.current == free
 
         return [
             ("edition-free-unchanged", unchanged, "changed: \(changed.isEmpty ? "none" : changed.joined(separator: ", ")); about shows \(free.repositoryName); updates from \(free.updates.latest.host ?? "none")"),
-            ("edition-reports-follow", follow, "problem \(at(problem)), case \(at(found)), then free \(at(back))"),
+            ("edition-reports-follow", follow, "problem \(hostAndPath(problem)), case \(hostAndPath(found)), then free \(hostAndPath(back))"),
         ]
     }
 

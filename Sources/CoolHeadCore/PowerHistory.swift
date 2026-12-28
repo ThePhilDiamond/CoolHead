@@ -203,9 +203,9 @@ public struct PowerHistory: Equatable {
                 func read(_ sql: String, into out: inout [Key: Use], span: Bool) {
                     db.rows(sql) { r in
                         let key = Key(bundle: r.text(0) ?? "", launchd: r.text(1) ?? "")
-                        out[key, default: Use()].energy += max(0, r.double(2))
+                        out[key, default: Use()].energy += max(0, r.doubleColumn(2))
                         guard span else { return }
-                        let a = r.double(3), b = r.double(4)
+                        let a = r.doubleColumn(3), b = r.doubleColumn(4)
                         if a > 0 { first = min(first ?? a, a) }
                         if b > 0 { last = max(last ?? b, b) }
                     }
@@ -214,7 +214,7 @@ public struct PowerHistory: Equatable {
                 read(firstMomentQuery, into: &firstMoment, span: false)
             }
             if db.has(powerState) && db.has(wakeReason) {
-                db.rows(wakeQuery) { r in if let reason = r.text(1), !reason.isEmpty { wakes.append((r.double(0), reason)) } }
+                db.rows(wakeQuery) { r in if let reason = r.text(1), !reason.isEmpty { wakes.append((r.doubleColumn(0), reason)) } }
             }
         }
     }
@@ -247,7 +247,7 @@ public struct PowerHistory: Equatable {
         let start = first ?? wakes.first.map { $0.at.timeIntervalSince1970 }
         let end = last ?? wakes.last.map { $0.at.timeIntervalSince1970 }
         guard let start, let end, end > start else { return nil }
-        let users = uses.values.map { u in User(id: u.id, name: named(u.id, isBundle: u.bundle, appName: appName), energy: u.energy) }
+        let users = uses.values.map { u in User(id: u.id, name: displayName(u.id, isBundle: u.bundle, appName: appName), energy: u.energy) }
         guard !users.isEmpty || !wakes.isEmpty else { return nil }
         return PowerHistory(from: Date(timeIntervalSince1970: start), to: Date(timeIntervalSince1970: end), users: users, wakes: wakes)
     }
@@ -258,15 +258,15 @@ public struct PowerHistory: Equatable {
         if !key.bundle.isEmpty { return key.bundle }
         var parts = key.launchd.split(separator: ".").map(String.init)
         if parts.count > 1, parts.first == "application" { parts.removeFirst() }
-        func noise(_ s: String) -> Bool {
+        func isRandomSuffix(_ s: String) -> Bool {
             s.allSatisfy(\.isNumber) || (s.count >= 8 && s.contains(where: \.isNumber) && s.allSatisfy { $0.isHexDigit || $0 == "-" })
         }
-        while parts.count > 1, let tail = parts.last, noise(tail) { parts.removeLast() }
+        while parts.count > 1, let tail = parts.last, isRandomSuffix(tail) { parts.removeLast() }
         return parts.isEmpty ? key.launchd : parts.joined(separator: ".")
     }
 
     /// How a person would name it: an app's own name, or the last part of the identifier for programs.
-    static func named(_ id: String, isBundle: Bool, appName: (String) -> String?) -> Naming.Named {
+    static func displayName(_ id: String, isBundle: Bool, appName: (String) -> String?) -> Naming.Named {
         let macOS = id.lowercased().hasPrefix("com.apple.")
         if isBundle, let n = appName(id) { return .init(n, macOS ? .macOS : .app) }
         let last = id.split(separator: ".").last.map(String.init) ?? id
@@ -384,7 +384,7 @@ final class Database {
     struct Row {
         let s: OpaquePointer
         func text(_ i: Int32) -> String? { sqlite3_column_text(s, i).map { String(cString: $0) } }
-        func double(_ i: Int32) -> Double { sqlite3_column_double(s, i) }
+        func doubleColumn(_ i: Int32) -> Double { sqlite3_column_double(s, i) }
     }
 
     /// Runs one statement; false if it couldn't (including when the authorizer refused it).

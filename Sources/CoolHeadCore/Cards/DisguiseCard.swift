@@ -10,7 +10,7 @@ enum DisguiseCard: ProcessCard {
     static let samples = ["disguise-macos-name", "disguise-apple-label", "disguise-protection-off"]
 
     static func card(_ s: Situation) -> Card? {
-        guard var c = made(s) else { return nil }
+        guard var c = baseCard(s) else { return nil }
         switch s.disguise {
         case .macOSName?: c.diagnosis = Diagnosis(saw: "it uses a macOS name without Apple's signature, a common malware trick")
         case .appleLabel?: c.diagnosis = Diagnosis(saw: "it's labelled as Apple's without Apple's signature, a common malware trick")
@@ -24,5 +24,5 @@ enum DisguiseCard: ProcessCard {
         return c
     }
 
-    static func made(_ s: Situation) -> Card? { s.disguise.map { Disguise.card($0, s.e) } }
+    static func baseCard(_ s: Situation) -> Card? { s.disguise.map { Disguise.card($0, s.e) } }
 }

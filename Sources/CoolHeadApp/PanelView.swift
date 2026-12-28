@@ -84,11 +84,11 @@ struct PanelView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     // screenshots can show the welcome beside made-up cards (COOLHEAD_SNAPSHOT_WELCOME)
                     if showsWelcome {
-                        WelcomeCard { Whimsy.decide(); welcomed = true; WhatsNew.markSeen() }
+                        WelcomeCard { Whimsy.markDecided(); welcomed = true; WhatsNew.markSeen() }
                     }
                     else if let notes = whatsNew { WhatsNewCard(notes: notes) { WhatsNew.markSeen(); whatsNew = nil } }
                     // someone updating from before Whimsy chooses it once (Whimsy.asks)
-                    if askWhimsy && !showsWelcome { WhimsyCard { Whimsy.decide(); askWhimsy = false } }
+                    if askWhimsy && !showsWelcome { WhimsyCard { Whimsy.markDecided(); askWhimsy = false } }
                     UpdateBanner()
                     ForEach(watcher.notices, id: \.self) { n in
                         Label(n, systemImage: "hare").font(.callout).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
@@ -223,7 +223,7 @@ struct PanelView: View {
             guard made == "tidied" else { return (p, notes, true) }
             let names = p.unused.map(\.name)
             p.unused = []
-            return (p, ["unused": .init(text: RuleTidy.tidied(names))], true)
+            return (p, ["unused": .init(text: RuleTidy.removedMessage(names))], true)
         }
         guard !PanelView.limitedSnapshot else { return nil }
         let p = watcher.tidy
@@ -584,7 +584,7 @@ struct CardView: View {
     @State private var shownGroup: Fix.Doer? = PanelFocus.snapshotGroup.map { $0 == "you" ? .you : .coolHead }
     @State private var facts = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_FACTS"] != nil  // screenshots show it open
     @AppStorage(Verbose.key) private var verboseSetting = false
-    var verbose: Bool { Verbose.on(verboseSetting) }
+    var verbose: Bool { Verbose.isOnOrSnapshot(verboseSetting) }
     @State private var confirmStop: Fix?
     @State private var note: String?          // what happened after a button, when it didn't simply work
     @State private var noteFor: String?       // the option it's about, so it shows right under that button
@@ -597,7 +597,7 @@ struct CardView: View {
     /// the panel's line after memory clears.
     @State private var noteInterim = false
     // Once an option has done something, its note says what was done, and after `doneWait` the option goes, since it
-    // can't be done again, and the next option is recommended (see `Card.after`). `acted` is set by the press that
+    // can't be done again, and the next option is recommended (see `Card.updatedAfter`). `acted` is set by the press that
     // worked and cleared when its option goes, and while it's set the options can't be pressed, so one press is
     // finished before the next; `done` holds the options gone. Both live as long as this card's view, so they're
     // worked out afresh the next time the panel opens; an id in `done` that the card no longer offers is ignored.
@@ -627,7 +627,7 @@ struct CardView: View {
         }
     }
     /// The card as shown: without the options done, the next one recommended.
-    var shown: Card { live.card.after(done) }
+    var shown: Card { live.card.updatedAfter(done) }
     @State private var sharing = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_SHARE"] != nil  // screenshots
 
     /// The options in two groups: what Cool Head does in one click, then what you do, with Cool Head taking you there
@@ -818,7 +818,7 @@ struct CardView: View {
 
     /// The one action at the top (Triage.Plan.lead): what it's about, then its recommendation on its face, with what it
     /// does under it; Show more info and options opens the whole card in its place. Once the option is done the next recommendation
-    /// takes its place, as inside the card (see `Card.after`).
+    /// takes its place, as inside the card (see `Card.updatedAfter`).
     var leadForm: some View {
         let shape = RoundedRectangle(cornerRadius: 12)
         let card = shown
@@ -1037,7 +1037,7 @@ struct CardView: View {
         let id = fix.id
         // never quit or restart security software or Cool Head itself (Protected): cards leave such options out, so
         // this only guards against one that doesn't
-        if let r = Protected.refusesQuit(fix.kind) {
+        if let r = Protected.quitRefusal(fix.kind) {
             // the option's title would name the app, which the log keeps out (see Protected.Reason.why)
             watcher.log("Quit pressed for \(live.reportSubject): not done, \(r.why)", about: live.cause)
             show(.failed(r.why)); return
@@ -1117,7 +1117,7 @@ struct CardView: View {
             let saver = fix.id == "saver-max"
             let wrote = SaverResult()
             var whileClosed: (@Sendable () -> Void)? = nil
-            if saver { whileClosed = { SaverResult.write(into: wrote) } }
+            if saver { whileClosed = { SaverResult.setMaximumSaving(into: wrote) } }
             Task {
                 let w = watcher
                 let o = await BrowserRestart.restart(bundle: bundle, whileClosed: whileClosed, log: { step in w.log("Restart \(name) pressed: \(step)") })
@@ -1736,7 +1736,7 @@ struct TermsFooter: View {
     var body: some View {
         let terms = CardTemplate.terms(for: cards)
         // not in verbose mode, whose reader knows the words
-        if !terms.isEmpty, !Verbose.on(verbose) {
+        if !terms.isEmpty, !Verbose.isOnOrSnapshot(verbose) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "info.circle").accessibilityHidden(true)
                 Text(terms.map(\.definition).joined(separator: " ")).fixedSize(horizontal: false, vertical: true)
@@ -1779,7 +1779,7 @@ struct KeyReadings: View {
 enum Verbose {
     static let key = "verboseMode"
     static let snapshot = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT_VERBOSE"] != nil
-    static func on(_ setting: Bool) -> Bool { setting || snapshot }
+    static func isOnOrSnapshot(_ setting: Bool) -> Bool { setting || snapshot }
 }
 
 /// What opens a card or a line, in words with an arrow pointing the way it opens (down to open, up to close), not an
@@ -2019,7 +2019,7 @@ enum FrozenItem: Identifiable {
         // beside ice and a restore button looked like a job that had stopped
         case .cooled(let c): return c.capLevel.map { "\(c.name) \(FrozenItem.phrase($0))" } ?? "Slowing \(c.name) to keep your Mac cool"
         case .sync(let s): return due ? "Time to resume \(s.name) syncing" : "\(s.name) syncing is paused"
-        case .chrome(let mb): return "Cool Head's \(ChromeLimit.gb(mb)) limit for Chrome is still set"
+        case .chrome(let mb): return "Cool Head's \(ChromeLimit.gigabytesText(mb)) limit for Chrome is still set"
         case .agent(let a): return a.owner == a.label ? "A background helper is turned off" : "\(a.owner)'s background helper is turned off"
         case .backup(let p): return "Time Machine skips \(FrozenItem.name(p)) in \(FrozenItem.project(p))"
         case .unit(let l): return l.shown
@@ -2633,8 +2633,8 @@ struct FrostSwitch: View {
     })
     var body: some View {
         HStack(spacing: 0) {
-            side(false, "Just this once", "clock")
-            side(true, "Every time", "repeat")
+            choiceButton(false, "Just this once", "clock")
+            choiceButton(true, "Every time", "repeat")
         }
         .padding(2)
         .background(Capsule().fill(whimsy ? FrostSwitch.track : Ink.tint))
@@ -2643,7 +2643,7 @@ struct FrostSwitch: View {
         .accessibilityElement(children: .contain).accessibilityLabel("Keep it")
         .help("Just this once: back to normal the next time it starts. Every time: the same each time it runs.")
     }
-    func side(_ value: Bool, _ title: String, _ icon: String) -> some View {
+    func choiceButton(_ value: Bool, _ title: String, _ icon: String) -> some View {
         let chosen = every == value
         return Button { if !chosen { withAnimation(.easeInOut(duration: 0.2)) { set(value) } } } label: {
             HStack(spacing: 4) {
@@ -2718,11 +2718,11 @@ struct Frost: View {
         Canvas { ctx, size in
             let w = size.width, h = size.height
             var seed: UInt64 = style.seed
-            func rnd() -> CGFloat {
+            func nextRandom() -> CGFloat {
                 seed = seed &* 6364136223846793005 &+ 1442695040888963407
                 return CGFloat((seed >> 33) % 10_000) / 10_000
             }
-            let phases = (0..<4).map { _ in rnd() * 6.28 }
+            let phases = (0..<4).map { _ in nextRandom() * 6.28 }
             // smooth, uneven variation along the edge, 0 to 1
             func wobble(_ s: CGFloat) -> CGFloat {
                 // long drifts plus smaller bumps, so the frost line rises and dips along each side
@@ -2730,7 +2730,7 @@ struct Frost: View {
                 return (v + 1) / 2
             }
             // closeness to the nearest corner, 1 at the corner, 0 beyond `reach`
-            func cornerness(_ x: CGFloat, _ y: CGFloat, reach: CGFloat) -> CGFloat {
+            func cornerCloseness(_ x: CGFloat, _ y: CGFloat, reach: CGFloat) -> CGFloat {
                 let d = min(hypot(x, y), hypot(w - x, y), hypot(x, h - y), hypot(w - x, h - y))
                 return max(0, 1 - d / reach)
             }
@@ -2740,7 +2740,7 @@ struct Frost: View {
                 let step: CGFloat = 3
                 var s: CGFloat = 0
                 func add(_ x: CGFloat, _ y: CGFloat, _ nx: CGFloat, _ ny: CGFloat) {
-                    let c = cornerness(x, y, reach: 34)
+                    let c = cornerCloseness(x, y, reach: 34)
                     let extra = ny < 0 ? bottomExtra : 0                    // frost settles thicker at the bottom
                     let d = base + vary * wobble(s) + corner * c * c + extra
                     pts.append(CGPoint(x: x + nx * d, y: y + ny * d))
@@ -2806,8 +2806,8 @@ struct Frost: View {
                     stem.addLine(to: next)
                     if i % 2 == 1 && t < 0.94 {
                         for side in [-1.0, 1.0] as [CGFloat] {
-                            let len = ((1 - t) * length * 0.4 + 2) * (0.7 + rnd() * 0.3)
-                            feather(next, a + side * (0.7 + rnd() * 0.25), len, into: &branches)
+                            let len = ((1 - t) * length * 0.4 + 2) * (0.7 + nextRandom() * 0.3)
+                            feather(next, a + side * (0.7 + nextRandom() * 0.25), len, into: &branches)
                         }
                     }
                     p = next
@@ -2825,7 +2825,7 @@ struct Frost: View {
             // fern at full length reached the last line's first words.
             let st = style
             let scale = min(1, h / 90)
-            func range(_ r: ClosedRange<CGFloat>) -> CGFloat { r.lowerBound + rnd() * (r.upperBound - r.lowerBound) }
+            func range(_ r: ClosedRange<CGFloat>) -> CGFloat { r.lowerBound + nextRandom() * (r.upperBound - r.lowerBound) }
             // along each edge: (start, end, inward angle, whether it's the bottom)
             let edges: [(CGPoint, CGPoint, CGFloat, Bool)] = [
                 (CGPoint(x: 0, y: 2), CGPoint(x: w, y: 2), .pi / 2, false),          // top, growing down
@@ -2835,18 +2835,18 @@ struct Frost: View {
             ]
             for (a, b, inward, bottom) in edges {
                 let len = hypot(b.x - a.x, b.y - a.y)
-                var d = st.edgeSpacing * rnd()
+                var d = st.edgeSpacing * nextRandom()
                 while d < len {
                     let t = d / len
                     let corner = min(t, 1 - t) * len < 26
                     if !corner {
                         let pt = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
                         // hug the edge: lean well over to one side or the other
-                        let lean = (rnd() < 0.5 ? -1 : 1) * (0.5 + rnd() * 0.6)
+                        let lean = (nextRandom() < 0.5 ? -1 : 1) * (0.5 + nextRandom() * 0.6)
                         let l = range(st.edgeLength) * (bottom ? 0.6 : 1) * max(scale, 0.6)
-                        fern(from: pt, angle: inward + lean, length: l, curl: (rnd() - 0.5) * st.curl)
+                        fern(from: pt, angle: inward + lean, length: l, curl: (nextRandom() - 0.5) * st.curl)
                     }
-                    d += st.edgeSpacing * (0.5 + rnd())
+                    d += st.edgeSpacing * (0.5 + nextRandom())
                 }
             }
             // the corners, where frost gathers: several ferns fanning out from each
@@ -2855,19 +2855,19 @@ struct Frost: View {
             for (cx, cy, diag, bottom) in corners {
                 for k in 0..<st.cornerFerns {
                     let fan: CGFloat = CGFloat(k) / CGFloat(max(st.cornerFerns - 1, 1)) - 0.5
-                    let spread: CGFloat = fan * 1.3 + (rnd() - 0.5) * 0.3
-                    fern(from: CGPoint(x: cx + (rnd() - 0.5) * 6, y: cy + (rnd() - 0.5) * 6), angle: diag + spread,
-                         length: range(st.cornerLength) * scale * (bottom ? 0.55 : 1), curl: (rnd() - 0.5) * st.curl)
+                    let spread: CGFloat = fan * 1.3 + (nextRandom() - 0.5) * 0.3
+                    fern(from: CGPoint(x: cx + (nextRandom() - 0.5) * 6, y: cy + (nextRandom() - 0.5) * 6), angle: diag + spread,
+                         length: range(st.cornerLength) * scale * (bottom ? 0.55 : 1), curl: (nextRandom() - 0.5) * st.curl)
                 }
             }
             // one or two that reach further in, from the sides or the top (never the bottom, where text sits)
             for _ in 0..<st.reachers {
-                let side = rnd()
-                let (pt, inward): (CGPoint, CGFloat) = side < 0.35 ? (CGPoint(x: 2, y: h * (0.2 + rnd() * 0.5)), 0)
-                    : side < 0.7 ? (CGPoint(x: w - 2, y: h * (0.2 + rnd() * 0.5)), .pi)
-                    : (CGPoint(x: w * (0.15 + rnd() * 0.7), y: 2), .pi / 2)
-                let along = (rnd() < 0.5 ? -1 : 1) * (0.35 + rnd() * 0.4)
-                fern(from: pt, angle: inward + along, length: st.reachLength * (0.8 + rnd() * 0.4) * max(scale, 0.7), curl: (rnd() - 0.5) * st.curl * 1.5)
+                let side = nextRandom()
+                let (pt, inward): (CGPoint, CGFloat) = side < 0.35 ? (CGPoint(x: 2, y: h * (0.2 + nextRandom() * 0.5)), 0)
+                    : side < 0.7 ? (CGPoint(x: w - 2, y: h * (0.2 + nextRandom() * 0.5)), .pi)
+                    : (CGPoint(x: w * (0.15 + nextRandom() * 0.7), y: 2), .pi / 2)
+                let along = (nextRandom() < 0.5 ? -1 : 1) * (0.35 + nextRandom() * 0.4)
+                fern(from: pt, angle: inward + along, length: st.reachLength * (0.8 + nextRandom() * 0.4) * max(scale, 0.7), curl: (nextRandom() - 0.5) * st.curl * 1.5)
             }
             // one or two wild ferns, placed by hand along an edge away from the corners, fading a little so text over
             // them stays readable
@@ -2881,33 +2881,33 @@ struct Frost: View {
             }
             // texture: fine needles and specks of frost scattered through the frosted rim, densest in the corners
             for _ in 0..<st.grain {
-                let e = rnd()
+                let e = nextRandom()
                 var pt: CGPoint
-                let depth = pow(rnd(), 1.6) * 18
-                if e < 0.3 { pt = CGPoint(x: rnd() * w, y: 2 + depth) }
-                else if e < 0.55 { pt = CGPoint(x: rnd() * w, y: h - 2 - depth * 1.2) }
-                else if e < 0.78 { pt = CGPoint(x: 2 + depth, y: rnd() * h) }
-                else { pt = CGPoint(x: w - 2 - depth, y: rnd() * h) }
-                if rnd() < 0.55 {
-                    let a = rnd() * .pi, l = 1.5 + rnd() * 3.5
+                let depth = pow(nextRandom(), 1.6) * 18
+                if e < 0.3 { pt = CGPoint(x: nextRandom() * w, y: 2 + depth) }
+                else if e < 0.55 { pt = CGPoint(x: nextRandom() * w, y: h - 2 - depth * 1.2) }
+                else if e < 0.78 { pt = CGPoint(x: 2 + depth, y: nextRandom() * h) }
+                else { pt = CGPoint(x: w - 2 - depth, y: nextRandom() * h) }
+                if nextRandom() < 0.55 {
+                    let a = nextRandom() * .pi, l = 1.5 + nextRandom() * 3.5
                     var needle = Path()
                     needle.move(to: CGPoint(x: pt.x - cos(a) * l / 2, y: pt.y - sin(a) * l / 2))
                     needle.addLine(to: CGPoint(x: pt.x + cos(a) * l / 2, y: pt.y + sin(a) * l / 2))
-                    ctx.stroke(needle, with: .color(.white.opacity(0.45 + rnd() * 0.35)), style: StrokeStyle(lineWidth: 0.6, lineCap: .round))
+                    ctx.stroke(needle, with: .color(.white.opacity(0.45 + nextRandom() * 0.35)), style: StrokeStyle(lineWidth: 0.6, lineCap: .round))
                 } else {
-                    let r = 0.35 + rnd() * 0.5
-                    ctx.fill(Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(0.5 + rnd() * 0.4)))
+                    let r = 0.35 + nextRandom() * 0.5
+                    ctx.fill(Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(0.5 + nextRandom() * 0.4)))
                 }
             }
 
             // sparkles near the frost: dots, and a few four-pointed glints
             for i in 0..<14 {
-                let side = rnd()
-                let pt = side < 0.45 ? CGPoint(x: rnd() * w, y: h - 6 - rnd() * 12)
-                    : side < 0.6 ? CGPoint(x: rnd() * w, y: 4 + rnd() * 8)
-                    : CGPoint(x: side < 0.8 ? 4 + rnd() * 12 : w - 4 - rnd() * 12, y: rnd() * h)
+                let side = nextRandom()
+                let pt = side < 0.45 ? CGPoint(x: nextRandom() * w, y: h - 6 - nextRandom() * 12)
+                    : side < 0.6 ? CGPoint(x: nextRandom() * w, y: 4 + nextRandom() * 8)
+                    : CGPoint(x: side < 0.8 ? 4 + nextRandom() * 12 : w - 4 - nextRandom() * 12, y: nextRandom() * h)
                 if i % 7 == 6 {
-                    let r = 1.6 + rnd() * 0.8
+                    let r = 1.6 + nextRandom() * 0.8
                     var star = Path()
                     star.move(to: CGPoint(x: pt.x, y: pt.y - r))
                     star.addQuadCurve(to: CGPoint(x: pt.x + r, y: pt.y), control: pt)
@@ -2916,7 +2916,7 @@ struct Frost: View {
                     star.addQuadCurve(to: CGPoint(x: pt.x, y: pt.y - r), control: pt)
                     ctx.fill(star, with: .color(.white.opacity(0.95)))
                 } else {
-                    let r = 0.6 + rnd() * 0.9
+                    let r = 0.6 + nextRandom() * 0.9
                     ctx.fill(Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(0.9)))
                 }
             }
@@ -3173,7 +3173,7 @@ struct FixRow: View {
     }
 
     /// The first click on a Caution option: it says why it's risky, and a second click within 5 seconds goes ahead.
-    func arm() {
+    func askToConfirm() {
         withAnimation(.easeOut(duration: 0.15)) { armed = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { withAnimation(.easeOut(duration: 0.15)) { armed = false } }
     }
@@ -3182,10 +3182,10 @@ struct FixRow: View {
         VStack(alignment: .leading, spacing: 6) {
                 Button {
                     // a Caution option with times to choose warns first too: its times show at the second click
-                    if hasChoices && guarded && !armed { arm() }
+                    if hasChoices && guarded && !armed { askToConfirm() }
                     else if hasChoices { withAnimation(.easeOut(duration: 0.15)) { choosing.toggle() } }
                     else if guideSteps != nil { withAnimation(.easeOut(duration: 0.15)) { showingSteps.toggle() } }
-                    else if guarded && !armed { arm() }
+                    else if guarded && !armed { askToConfirm() }
                     else { armed = false; run(fix) }
                 } label: { tileLabel }
                 .buttonStyle(OptionStyle(recommended: recommended, yours: fix.doer == .you))
@@ -3412,7 +3412,7 @@ enum BarFrost {
     /// which read as switched off. Text stays in the text color: blue text on it falls under 4.5:1.
     /// The Caution tag: white words on one red, the same in light and dark, 5.6:1. Red words on a gray or pink tag
     /// measured 2.0:1 to 2.4:1.
-    @_spi(CoolHeadEditions) public static let cautionFill = Color(nsColor: rgb(0xC62828))
+    @_spi(CoolHeadEditions) public static let cautionFill = Color(nsColor: colorFromHex(0xC62828))
     /// Red words on the panel, for an error said in text: light #C62828 and dark #FF8A80, 4.5:1 or more on the card
     /// and on a tile in each, where the system red measured 3.4:1 and 3.7:1. Icons can keep the system red (3:1 is
     /// enough for a shape).
@@ -3438,18 +3438,18 @@ enum BarFrost {
     /// dark (the Cleaner's, This Mac's) it measures 2.8:1; there the words (9:1 or more) set it apart, and the fill only
     /// by its blue tint (1.06:1).
     static let tintEdge = dynamic(0x5585CC, 0x4F7FC0)
-    static let fill = Color(nsColor: rgb(0x0F52AD))
+    static let fill = Color(nsColor: colorFromHex(0x0F52AD))
     static let onFill = Color.white
     /// On a dark card the deep blue stands apart only 1.9:1, so it gets an edge in the accent there (5.1:1).
-    static let fillEdge = Color(nsColor: NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? rgb(0x4A9EFF) : .clear })
+    static let fillEdge = Color(nsColor: NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? colorFromHex(0x4A9EFF) : .clear })
     /// Text on a filled accent: white in light mode, near-black in dark, where the lighter blue needs it.
-    static let onAccent = Color(nsColor: NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? rgb(0x1A1A1A) : .white })
+    static let onAccent = Color(nsColor: NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? colorFromHex(0x1A1A1A) : .white })
     /// Text in the accent color on the panel.
     static let accentText = accent
-    static func rgb(_ h: Int) -> NSColor { NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1) }
+    static func colorFromHex(_ h: Int) -> NSColor { NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1) }
     static func dynamic(_ light: Int, _ dark: Int) -> Color { Color(nsColor: dynamicNS(light, dark)) }
     static func dynamicNS(_ light: Int, _ dark: Int) -> NSColor {
-        NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? rgb(dark) : rgb(light) }
+        NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? colorFromHex(dark) : colorFromHex(light) }
     }
     /// Cool Head blue for AppKit controls, which don't take SwiftUI's tint (the CPU limit's slider would otherwise fill
     /// in the Mac's own accent color: orange on one Mac, 25 November 2026).
@@ -3475,7 +3475,7 @@ struct MiddleHeight: PreferenceKey {
 final class SaverResult: @unchecked Sendable {
     var value: ChromeMemorySaver.Write?
     /// Sets Maximum, and notes when, so a person who lowers it again isn't asked for 30 days.
-    static func write(into r: SaverResult) {
+    static func setMaximumSaving(into r: SaverResult) {
         r.value = ChromeMemorySaver.setMaximum()
         if r.value == .set { UserDefaults.standard.set(Date(), forKey: ChromeMemorySaver.setKey) }
     }

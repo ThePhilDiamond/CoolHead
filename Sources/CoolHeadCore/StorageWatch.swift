@@ -186,11 +186,11 @@ public enum StorageWatch {
     ]
 
     /// Storage as Finder counts it, without a ".0": "14 GB", "1.9 GB", "6 GB".
-    static func gbText(_ b: UInt64) -> String { MemoryAdvice.diskGB(b).replacingOccurrences(of: ".0 GB", with: " GB") }
-    static func rate(_ f: Fall) -> String { gbText(UInt64(f.perHour)) }
+    static func gigabytesText(_ b: UInt64) -> String { MemoryAdvice.diskGB(b).replacingOccurrences(of: ".0 GB", with: " GB") }
+    static func rate(_ f: Fall) -> String { gigabytesText(UInt64(f.perHour)) }
     /// Free storage on an almost-full card, rounded down in whole GB from 10 GB, so a figure under the line never
     /// reads as the line itself ("29 GB", never "30 GB", at 29.6 GB).
-    static func freeText(_ b: UInt64) -> String { Double(b) >= 10_000_000_000 ? "\(b / 1_000_000_000) GB" : gbText(b) }
+    static func freeText(_ b: UInt64) -> String { Double(b) >= 10_000_000_000 ? "\(b / 1_000_000_000) GB" : gigabytesText(b) }
     /// "Visual Studio Code's", "Photos'".
     static func possessive(_ name: String) -> String { name.hasSuffix("s") ? name + "'" : name + "'s" }
 
@@ -236,7 +236,7 @@ public enum StorageWatch {
         let f = fall(points)
         let cause: Cause = f.map { StorageWatch.cause($0, folders: folders, writers: writers) } ?? .unknown
         let clearable = last.important.map { $0 > last.free ? $0 - last.free : 0 } ?? 0
-        let clearSentence = clearable >= namedAtLeast ? "macOS can clear about \(gbText(clearable)) more by itself when it needs the room." : nil
+        let clearSentence = clearable >= namedAtLeast ? "macOS can clear about \(gigabytesText(clearable)) more by itself when it needs the room." : nil
         let updateSentence = update.map { "\($0.name) installed \(Fmt.at($0.at)), and macOS usually clears its update files in about a day." }
 
         var card: Card
@@ -274,14 +274,14 @@ public enum StorageWatch {
         }
         card.names = names(cause)
         var c = LiveCard(id: "storage", pid: nil, card: card, details: [])
-        c.nerdy = nerdy(c.card, last: last, fall: f, cause: cause, update: update, now: now)
+        c.nerdy = nerdyStuff(c.card, last: last, fall: f, cause: cause, update: update, now: now)
         c.causeKey = "storage"
         c.displaySubject = "Your Mac's storage"
         c.reportSubject = falling ? "storage that keeps filling" : "storage that is low"
         return [c]
     }
 
-    static func iconCause(_ cause: Cause) -> Bool { if case .writer(let w) = cause { return w.name == "iconservicesagent" }; return false }
+    static func isIconCause(_ cause: Cause) -> Bool { if case .writer(let w) = cause { return w.name == "iconservicesagent" }; return false }
 
     /// The names a card shows, so the word checks leave them out.
     /// An app's name from its bundle path: "/Applications/Docker.app" is "Docker".
@@ -313,12 +313,12 @@ public enum StorageWatch {
             }
             fixes.append(Fix(id: "folder", title: "Show its \(g.holds) in Finder", consequence: "This shows the folder in Finder, so you can move it to the Trash.",
                              kind: .reveal(g.path, steps), recommended: g.app == nil))
-            return (["\(possessive(g.owner)) \(g.holds) grew \(gbText(g.grew)) in the last \(Fmt.duration(g.during))."], [full], fixes)
+            return (["\(possessive(g.owner)) \(g.holds) grew \(gigabytesText(g.grew)) in the last \(Fmt.duration(g.during))."], [full], fixes)
         case .writer(let w):
             let part = parts[w.name]
             let who = part?.plain ?? w.name
             if w.name == "iconservicesagent" {
-                return (["\(who) is probably causing it: it wrote \(gbText(w.bytes)) \(timeSaid ? "in that time" : "in the same \(hours)")."], [full] + [part?.note].compactMap { $0 },
+                return (["\(who) is probably causing it: it wrote \(gigabytesText(w.bytes)) \(timeSaid ? "in that time" : "in the same \(hours)")."], [full] + [part?.note].compactMap { $0 },
                         [clearIcons, restartForIcons, disk])
             }
             var fixes: [Fix] = []
@@ -328,7 +328,7 @@ public enum StorageWatch {
             }
             fixes.append(Card.lookUp("\(w.name) fills storage on Mac", recommended: fixes.isEmpty))
             fixes.append(disk)
-            return (["\(who) is probably causing it: it wrote \(gbText(w.bytes)) \(timeSaid ? "in that time" : "in the same \(hours)")."], [full] + [part?.note].compactMap { $0 }, fixes)
+            return (["\(who) is probably causing it: it wrote \(gigabytesText(w.bytes)) \(timeSaid ? "in that time" : "in the same \(hours)")."], [full] + [part?.note].compactMap { $0 }, fixes)
         case .unknown:
             disk.recommended = true
             return (["Cool Head cannot see what fills it: no folder it can read grew this much, and no app or program wrote this much.",
@@ -337,33 +337,33 @@ public enum StorageWatch {
         }
     }
 
-    static func nerdy(_ card: Card, last: Point, fall f: Fall?, cause: Cause, update: (name: String, at: Date)?, now: Date) -> NerdyStuff {
+    static func nerdyStuff(_ card: Card, last: Point, fall f: Fall?, cause: Cause, update: (name: String, at: Date)?, now: Date) -> NerdyStuff {
         var saw: [NerdyStuff.Reading] = [.init("Free storage", freeText(last.free), .diskSpace, at: last.at, check: "df -H /")]
-        if let i = last.important { saw.append(.init("Free for important use, with what macOS can clear", gbText(i), .importantSpace, at: last.at)) }
+        if let i = last.important { saw.append(.init("Free for important use, with what macOS can clear", gigabytesText(i), .importantSpace, at: last.at)) }
         if let f {
-            saw.append(.init("Fall", "\(gbText(f.fallen)) in \(Fmt.duration(f.awake)) awake, about \(rate(f)) an hour", .storageReadings))
+            saw.append(.init("Fall", "\(gigabytesText(f.fallen)) in \(Fmt.duration(f.awake)) awake, about \(rate(f)) an hour", .storageReadings))
             if let at = almostFullAt(free: last.free, fall: f, now: now) {
-                saw.append(.init("Reaches \(gbText(almostFull)) free", (Fmt.dayFirst(at).isEmpty ? "" : Fmt.dayFirst(at) + " ") + "at about \(Fmt.clock(at)), at this rate", .storageReadings))
+                saw.append(.init("Reaches \(gigabytesText(almostFull)) free", (Fmt.dayFirst(at).isEmpty ? "" : Fmt.dayFirst(at) + " ") + "at about \(Fmt.clock(at)), at this rate", .storageReadings))
             }
         }
         var identity: [String] = []
         switch cause {
         case .folder(let g):
-            saw.append(.init("Folder growth", "\(g.path), \(gbText(g.grew)) in \(Fmt.duration(g.during))", .folderSize, check: "du -sh \"\(g.path)\""))
+            saw.append(.init("Folder growth", "\(g.path), \(gigabytesText(g.grew)) in \(Fmt.duration(g.during))", .folderSize, check: "du -sh \"\(g.path)\""))
             identity = ["Folder: \(g.path)", "Owner: \(g.owner)" + (g.app.map { ", \($0)" } ?? "")]
         case .writer(let w):
-            saw.append(.init("Bytes written by \(w.name)", "\(gbText(w.bytes)) in the same \(Fmt.duration(Double(f?.hours ?? 0) * 3600))", .rusage))
+            saw.append(.init("Bytes written by \(w.name)", "\(gigabytesText(w.bytes)) in the same \(Fmt.duration(Double(f?.hours ?? 0) * 3600))", .rusage))
             identity = ["Program: \(w.name), PID \(w.pid)", "Path: \(w.path)"]
         case .unknown:
             break
         }
         if let u = update { saw.append(.init("Installed", "\(u.name), \(Fmt.at(u.at))", .installHistory)) }
         return NerdyStuff.facts([], source: .storageReadings, verdict: [
-            "Shown when free storage falls by \(gbText(minimumFall)) or more in at least \(minimumHours) hours awake, or by \(gbText(fastFall)) or more in \(fastHours) hour awake, falling in every hour and in the last \(Int(stillFalling / 60)) minutes, and the rate reaches \(gbText(almostFull)) free within \(Int(horizon / 86400)) days; or when less than \(gbText(almostFull)) is free.",
-            "Time asleep, or with Cool Head not running, is left out; a rise of \(gbText(step)) or more across it ends the fall.",
-            "A change of \(gbText(step)) or more between two readings is left out of the rate, as macOS clearing space, a snapshot, an update, or a large copy, unless the change before or after it is also a fall that large.",
-            "A folder is named when it grew by at least half the fall in the same time and \(gbText(namedAtLeast)); a program, when it wrote that much in the same hours. Writing is not growth, so a program is the probable cause.",
-        ] + (iconCause(cause) ? ["The steps to clear the icon store are Howard Oakley's (Eclectic Light, 2019); the same paths are reported on macOS 26."] : []),
+            "Shown when free storage falls by \(gigabytesText(minimumFall)) or more in at least \(minimumHours) hours awake, or by \(gigabytesText(fastFall)) or more in \(fastHours) hour awake, falling in every hour and in the last \(Int(stillFalling / 60)) minutes, and the rate reaches \(gigabytesText(almostFull)) free within \(Int(horizon / 86400)) days; or when less than \(gigabytesText(almostFull)) is free.",
+            "Time asleep, or with Cool Head not running, is left out; a rise of \(gigabytesText(step)) or more across it ends the fall.",
+            "A change of \(gigabytesText(step)) or more between two readings is left out of the rate, as macOS clearing space, a snapshot, an update, or a large copy, unless the change before or after it is also a fall that large.",
+            "A folder is named when it grew by at least half the fall in the same time and \(gigabytesText(namedAtLeast)); a program, when it wrote that much in the same hours. Writing is not growth, so a program is the probable cause.",
+        ] + (isIconCause(cause) ? ["The steps to clear the icon store are Howard Oakley's (Eclectic Light, 2019); the same paths are reported on macOS 26."] : []),
         card: card, now: now, before: saw, identity: identity)
     }
 }

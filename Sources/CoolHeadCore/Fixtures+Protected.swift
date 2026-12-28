@@ -27,33 +27,33 @@ extension Fixture {
     static func protectedChecks(_ now: Date) -> [(String, Bool, String)] {
         var review: [(String, Bool, String)] = []
         let start = now.addingTimeInterval(-3 * 3600)
-        func p(_ name: String, _ path: String?, mine: Bool, parent: pid_t, args: [String]? = nil, cwd: String? = nil) -> Evidence {
+        func makeProcess(_ name: String, _ path: String?, mine: Bool, parent: pid_t, args: [String]? = nil, cwd: String? = nil) -> Evidence {
             protectedProcess(name, path, mine: mine, parent: parent, args: args, cwd: cwd, start: start)
         }
-        let nehelper = p("nehelper", "/usr/libexec/nehelper", mine: false, parent: 1)
-        let finder = p("Finder", "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder", mine: true, parent: 1)
-        let falcon = p("falcond", "/Library/CS/falcond", mine: true, parent: 1)
-        let otherUser = p("backupagent", "/Library/PrivilegedHelperTools/com.example.backupagent", mine: false, parent: 1)
-        let unreadable = p("mystery", nil, mine: true, parent: 1)
-        let shellLoop = p("sh", "/bin/sh", mine: true, parent: 4242, args: ["sh", "-c", "while :; do :; done"])
-        let zip = p("zip", "/usr/bin/zip", mine: true, parent: 4242)
-        let orphanZsh = p("zsh", "/bin/zsh", mine: true, parent: 1)
-        let script = p("python3", "/usr/bin/python3", mine: true, parent: 1, args: ["python3", "export.py"], cwd: "/Users/x/Photos")
-        let render = p("render", "/Users/x/bin/render", mine: true, parent: 4242)
-        let unreadableScript = p("python3", nil, mine: true, parent: 4242, args: ["python3", "export.py"], cwd: "/Users/x/Photos")
-        let app = p("Huddle", "/Applications/Huddle.app/Contents/MacOS/Huddle", mine: true, parent: 1)
+        let nehelper = makeProcess("nehelper", "/usr/libexec/nehelper", mine: false, parent: 1)
+        let finder = makeProcess("Finder", "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder", mine: true, parent: 1)
+        let falcon = makeProcess("falcond", "/Library/CS/falcond", mine: true, parent: 1)
+        let otherUser = makeProcess("backupagent", "/Library/PrivilegedHelperTools/com.example.backupagent", mine: false, parent: 1)
+        let unreadable = makeProcess("mystery", nil, mine: true, parent: 1)
+        let shellLoop = makeProcess("sh", "/bin/sh", mine: true, parent: 4242, args: ["sh", "-c", "while :; do :; done"])
+        let zip = makeProcess("zip", "/usr/bin/zip", mine: true, parent: 4242)
+        let orphanZsh = makeProcess("zsh", "/bin/zsh", mine: true, parent: 1)
+        let script = makeProcess("python3", "/usr/bin/python3", mine: true, parent: 1, args: ["python3", "export.py"], cwd: "/Users/x/Photos")
+        let render = makeProcess("render", "/Users/x/bin/render", mine: true, parent: 4242)
+        let unreadableScript = makeProcess("python3", nil, mine: true, parent: 4242, args: ["python3", "export.py"], cwd: "/Users/x/Photos")
+        let app = makeProcess("Huddle", "/Applications/Huddle.app/Contents/MacOS/Huddle", mine: true, parent: 1)
         // macOS services whose names start like a shell's: a runtime only by its whole name (review, 1 December 2026)
-        let sharingd = p("sharingd", "/usr/libexec/sharingd", mine: true, parent: 1)
-        let sharedfilelistd = p("sharedfilelistd", "/System/Library/CoreServices/sharedfilelistd", mine: true, parent: 1)
-        let python312 = p("python3.12", "/usr/bin/python3.12", mine: true, parent: 1)
+        let sharingd = makeProcess("sharingd", "/usr/libexec/sharingd", mine: true, parent: 1)
+        let sharedfilelistd = makeProcess("sharedfilelistd", "/System/Library/CoreServices/sharedfilelistd", mine: true, parent: 1)
+        let python312 = makeProcess("python3.12", "/usr/bin/python3.12", mine: true, parent: 1)
         // a security product's name in your own folders is your work; in your own Applications folder it's the product
-        let sophosDemo = p("server", "/Users/x/src/sophos-demo/server", mine: true, parent: 4242)
-        let edpaModel = p("train", "/Users/x/dev/edpa-model/target/release/train", mine: true, parent: 4242)
-        let gpInHome = p("GlobalProtect", "/Users/x/Applications/GlobalProtect.app/Contents/MacOS/GlobalProtect", mine: true, parent: 1)
-        let sophosInstalled = p("SophosScanD", "/Library/Sophos Anti-Virus/SophosScanD", mine: false, parent: 1)
+        let sophosDemo = makeProcess("server", "/Users/x/src/sophos-demo/server", mine: true, parent: 4242)
+        let edpaModel = makeProcess("train", "/Users/x/dev/edpa-model/target/release/train", mine: true, parent: 4242)
+        let gpInHome = makeProcess("GlobalProtect", "/Users/x/Applications/GlobalProtect.app/Contents/MacOS/GlobalProtect", mine: true, parent: 1)
+        let sophosInstalled = makeProcess("SophosScanD", "/Library/Sophos Anti-Virus/SophosScanD", mine: false, parent: 1)
         // folders count only where software is installed: a temporary folder's name doesn't make a program security software
-        let kandjiResearch = p("node", "/private/tmp/kandji-research/node_modules/.bin/node", mine: true, parent: 4242)
-        let jamfInstalled = p("jamf", "/usr/local/jamf/bin/jamf", mine: false, parent: 1)
+        let kandjiResearch = makeProcess("node", "/private/tmp/kandji-research/node_modules/.bin/node", mine: true, parent: 4242)
+        let jamfInstalled = makeProcess("jamf", "/usr/local/jamf/bin/jamf", mine: false, parent: 1)
 
         // 1. what's on the list, and why
         let reasons: [(String, Evidence, Protected.Reason?)] = [
@@ -114,12 +114,12 @@ extension Fixture {
         let own = Card.make(render, now: now, busySince: start, warm: true).fixes.filter(acts).map(\.id)
         let ownOnBattery = Card.make(render, now: now, busySince: start, battery: 30).fixes.filter(acts).map(\.id)
         // force quit: an app of macOS's you opened, as from the Apple menu, but never security software
-        let mail = p("Mail", "/System/Applications/Mail.app/Contents/MacOS/Mail", mine: true, parent: 1)
-        let gp = p("GlobalProtect", "/Applications/GlobalProtect.app/Contents/MacOS/GlobalProtect", mine: true, parent: 1)
-        func forceQuits(_ e: Evidence) -> Bool {
+        let mail = makeProcess("Mail", "/System/Applications/Mail.app/Contents/MacOS/Mail", mine: true, parent: 1)
+        let gp = makeProcess("GlobalProtect", "/Applications/GlobalProtect.app/Contents/MacOS/GlobalProtect", mine: true, parent: 1)
+        func offersForceQuit(_ e: Evidence) -> Bool {
             Hang.body(.notResponding, e, stuckFor: 60, who: e.name, waiting: [], volumes: [], terminal: nil, now: now).fixes.contains { $0.kind == .forceQuit }
         }
-        let quitOK = forceQuits(mail) && !forceQuits(gp)
+        let quitOK = offersForceQuit(mail) && !offersForceQuit(gp)
         // quitting: never security software; macOS's own apps and others, yes
         let quits = Card(state: .working, headline: "", explanation: "", fixes: [
             Fix(id: "q1", title: "Quit GlobalProtect", consequence: "", kind: .quitApp("/Applications/GlobalProtect.app")),
@@ -129,7 +129,7 @@ extension Fixture {
         let quitsOK = quits == ["q2", "q4"]
         review.append(("protected-list-cards-offer-nothing", offered.isEmpty && own.contains("stop") && own.contains("cooler")
                        && ownOnBattery.contains("cooler") && quitOK && quitsOK,
-                       offered.isEmpty ? "none offered; your own tool: \(own.joined(separator: ", ")), on battery: \(ownOnBattery.joined(separator: ", ")); force quit Mail \(forceQuits(mail)), GlobalProtect \(forceQuits(gp)); quits kept \(quits)"
+                       offered.isEmpty ? "none offered; your own tool: \(own.joined(separator: ", ")), on battery: \(ownOnBattery.joined(separator: ", ")); force quit Mail \(offersForceQuit(mail)), GlobalProtect \(offersForceQuit(gp)); quits kept \(quits)"
                                        : offered.joined(separator: "; ")))
 
         // 3. the CPU limiter, which never holds one, is another build's, with its check (see EditionUnit.makeLimiter)
@@ -232,7 +232,7 @@ extension Fixture {
             let saved = Trust.defaults
             if let d = UserDefaults(suiteName: suite) { Trust.defaults = d }
             // its key as the rules read it (Watcher.ruledProcesses)
-            let key = Trust.key(path: Proc.path(p3), name: Proc.bsd(p3)?.name ?? "sh", args: Proc.args(p3), cwd: Proc.cwd(p3))
+            let key = Trust.key(path: Proc.path(p3), name: Proc.bsd(p3)?.name ?? "sh", args: Proc.args(p3), cwd: Proc.workingDirectory(p3))
             if let key { CoolerRules.add(key, name: "coolhead-test-sleep.sh") }
             w.applyRulesNow()
             usleep(400_000)                   // macOS may take a moment to move it (see Watcher.setCooler)

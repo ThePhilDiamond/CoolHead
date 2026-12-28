@@ -18,7 +18,7 @@ extension Fixture {
                 clock += UInt64(seconds); now += seconds
                 w.noteSleep(continuous: clock * 1_000_000_000, awake: awake, now: now, defaults: defaults)
             }
-            func up(_ minutes: Double) { pass(minutes * 60, awake: minutes * 60) }
+            func stayAwake(_ minutes: Double) { pass(minutes * 60, awake: minutes * 60) }
             func sleep(_ minutes: Double) { pass(minutes * 60 + 5, awake: 5) }
             func card(line: Date, minutesLeft: Double? = nil, output: Date? = nil) -> Card {
                 let p = Progress(file: "/tmp/train.log", line: "120/500 epochs", done: 120, total: 500, unit: "epochs",
@@ -35,50 +35,50 @@ extension Fixture {
         // a night: not stuck on waking, nor 25 minutes after (the 10 minutes before it do not count); stuck after 31
         let night = Day(now, jobDefaults)
         let nightLine = night.now
-        night.up(10); night.sleep(8 * 60)
+        night.stayAwake(10); night.sleep(8 * 60)
         let onWake = night.card(line: nightLine)
-        night.up(25); let soon = night.card(line: nightLine)
-        night.up(6); let late = night.card(line: nightLine)
+        night.stayAwake(25); let soon = night.card(line: nightLine)
+        night.stayAwake(6); let late = night.card(line: nightLine)
         review.append(("job-sleep-night", onWake.state == .working && soon.state == .working && late.state == .stalled
                        && saw(late) == "it made no progress in the last 31 minutes", [onWake, soon, late].map(shown).joined(separator: " || ")))
 
         // a line written after the night owes it nothing
         let nextLine = night.now
-        night.up(31)
+        night.stayAwake(31)
         let next = night.card(line: nextLine)
         review.append(("job-sleep-next-line", next.state == .stalled && saw(next) == "it made no progress in the last 31 minutes", shown(next)))
 
         // a nap under an hour is only left out: 20 minutes awake before it and 15 after are 35, and the card says so
         let nap = Day(now, jobDefaults)
         let napLine = nap.now
-        nap.up(20); nap.sleep(40); nap.up(5)
+        nap.stayAwake(20); nap.sleep(40); nap.stayAwake(5)
         let napping = nap.card(line: napLine)
-        nap.up(10); let napped = nap.card(line: napLine)
+        nap.stayAwake(10); let napped = nap.card(line: napLine)
         review.append(("job-sleep-nap", napping.state == .working && napped.state == .stalled
                        && saw(napped) == "it made no progress in the last 35 minutes while your Mac was awake", [napping, napped].map(shown).joined(separator: " || ")))
 
         // two sleeps with a brief wake between add up to a long one; a nap after real use is left out of the count from it
         let two = Day(now, jobDefaults)
         let twoLine = two.now
-        two.up(20); two.sleep(40); two.up(2); two.sleep(40); two.up(20)
+        two.stayAwake(20); two.sleep(40); two.stayAwake(2); two.sleep(40); two.stayAwake(20)
         let brief = two.card(line: twoLine)
-        two.sleep(30); two.up(5); let after = two.card(line: twoLine)
-        two.up(6); let both = two.card(line: twoLine)
+        two.sleep(30); two.stayAwake(5); let after = two.card(line: twoLine)
+        two.stayAwake(6); let both = two.card(line: twoLine)
         review.append(("job-sleep-wakes", brief.state == .working && after.state == .working && both.state == .stalled
                        && saw(both) == "it made no progress in the last 31 minutes while your Mac was awake", [brief, after, both].map(shown).joined(separator: " || ")))
 
         // a line written just after a wake, before the watcher noticed it, loses nothing to that sleep
         let woke = Day(now, jobDefaults)
-        woke.up(5); woke.sleep(40)
+        woke.stayAwake(5); woke.sleep(40)
         let wokeLine = woke.now - 2
-        woke.up(31)
+        woke.stayAwake(31)
         let justAfter = woke.card(line: wokeLine)
         review.append(("job-sleep-just-after", justAfter.state == .stalled && saw(justAfter) == "it made no progress in the last 31 minutes", shown(justAfter)))
 
         // the job's own finish time moves later by all the time asleep, a long sleep or not
         let eta = Day(now, jobDefaults)
         let etaLine = eta.now
-        eta.up(10); eta.sleep(8 * 60); eta.up(1); eta.sleep(10)
+        eta.stayAwake(10); eta.sleep(8 * 60); eta.stayAwake(1); eta.sleep(10)
         let finishing = eta.card(line: etaLine, minutesLeft: 40)
         let finish = etaLine + (40 + 8 * 60 + 10) * 60
         review.append(("job-sleep-finish", finishing.headline.contains(Fmt.time(finish)) && !finishing.headline.contains("almost done"),
@@ -87,7 +87,7 @@ extension Fixture {
         // an estimate that ran out hours before the night is not "almost done" on waking
         let out = Day(now, jobDefaults)
         let outLine = out.now
-        out.up(6 * 60); out.sleep(8 * 60); out.up(1)
+        out.stayAwake(6 * 60); out.sleep(8 * 60); out.stayAwake(1)
         let ranOut = out.card(line: outLine, minutesLeft: 40)
         review.append(("job-sleep-estimate-over", ranOut.state == .working && ranOut.headline == "Model is 24% done. This is normal.", shown(ranOut)))
 
@@ -114,8 +114,8 @@ extension Fixture {
         // another file written 15 minutes ago, awake, is still recent after a nap, though 55 minutes ago on the clock
         let saving = Day(now, jobDefaults)
         let savingLine = saving.now
-        saving.up(20); let output = saving.now
-        saving.up(10); saving.sleep(40); saving.up(5)
+        saving.stayAwake(20); let output = saving.now
+        saving.stayAwake(10); saving.sleep(40); saving.stayAwake(5)
         let stillSaving = saving.card(line: savingLine, output: output)
         let silent = saving.card(line: savingLine)
         review.append(("job-sleep-output", stillSaving.state == .working && silent.state == .stalled, [stillSaving, silent].map(shown).joined(separator: " || ")))
@@ -123,10 +123,10 @@ extension Fixture {
 
         // sleeps are kept a week
         var kept = AsideLog()
-        kept.slept(600, long: false, woke: now - 8 * 24 * 3600)
-        let before = kept.since(now - 9 * 24 * 3600, now: now).stopped
-        kept.slept(300, long: false, woke: now)
-        let week = kept.since(now - 9 * 24 * 3600, now: now).stopped
+        kept.recordSleep(600, long: false, woke: now - 8 * 24 * 3600)
+        let before = kept.timeAside(now - 9 * 24 * 3600, now: now).stopped
+        kept.recordSleep(300, long: false, woke: now)
+        let week = kept.timeAside(now - 9 * 24 * 3600, now: now).stopped
         review.append(("job-sleep-week", before == 600 && week == 300, "\(before) then \(week)"))
         return review
     }

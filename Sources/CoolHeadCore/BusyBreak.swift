@@ -11,12 +11,12 @@ struct BusyBreak {
     private var up: TimeInterval = 0
 
     /// How much of `elapsed` the Mac was asleep; a few seconds' difference is only the two clocks' reading.
-    static func asleep(elapsed: TimeInterval, awake: TimeInterval) -> TimeInterval { elapsed - awake >= 5 ? elapsed - awake : 0 }
+    static func timeAsleep(elapsed: TimeInterval, awake: TimeInterval) -> TimeInterval { elapsed - awake >= 5 ? elapsed - awake : 0 }
 
     /// Adds the time since the last look, `elapsed` counting sleep and `awake` not. True when it included sleep that
     /// brings the total over an hour: said again at each further sleep, so a stretch starts at the real wake.
     mutating func add(elapsed: TimeInterval, awake: TimeInterval) -> Bool {
-        let asleep = BusyBreak.asleep(elapsed: elapsed, awake: awake)
+        let asleep = BusyBreak.timeAsleep(elapsed: elapsed, awake: awake)
         if asleep > 0 {
             slept += asleep
             up = 0
@@ -42,7 +42,7 @@ public struct TimeAside: Equatable {
 
     /// How long it has been since `t` in which it could have run. After a restart it is counted from there, so a job has
     /// its whole time to get going again before it is called stuck.
-    func counted(since t: Date, now: Date) -> TimeInterval { now.timeIntervalSince(restart ?? t) - after }
+    func runnableTime(since t: Date, now: Date) -> TimeInterval { now.timeIntervalSince(restart ?? t) - after }
 }
 
 /// The time the watcher has seen that a job is not to blame for: every sleep, and for each process its pauses (by Cool
@@ -74,7 +74,7 @@ struct AsideLog {
         spans.append(s)
     }
 
-    mutating func slept(_ asleep: TimeInterval, long: Bool, woke: Date) {
+    mutating func recordSleep(_ asleep: TimeInterval, long: Bool, woke: Date) {
         add(Span(who: nil, from: woke - asleep, to: woke, kind: .sleep, restarts: long))
     }
 
@@ -86,16 +86,16 @@ struct AsideLog {
     /// (another limiter) would otherwise fill the log.
     static let shortestPause: TimeInterval = 60
 
-    mutating func wasPaused(_ who: Who, from: Date, to: Date) {
+    mutating func recordPause(_ who: Who, from: Date, to: Date) {
         guard to.timeIntervalSince(from) >= AsideLog.shortestPause else { return }
         add(AsideLog.pause(who, from: from, to: to))
     }
 
     /// What a look at the Mac's processes found: those paused, and those held to a CPU limit. One no longer in a set
     /// was paused or limited until now.
-    mutating func saw(paused: Set<Who>, limited: Set<Who>, now: Date) {
+    mutating func recordPausedAndLimited(paused: Set<Who>, limited: Set<Who>, now: Date) {
         for (who, from) in pausedSince where !paused.contains(who) {
-            wasPaused(who, from: from, to: now)
+            recordPause(who, from: from, to: now)
             pausedSince[who] = nil
         }
         for who in paused where pausedSince[who] == nil { pausedSince[who] = now }
@@ -106,7 +106,7 @@ struct AsideLog {
         for who in limited where limitedSince[who] == nil { limitedSince[who] = now }
     }
 
-    func since(_ t: Date, _ who: Who? = nil, now: Date) -> TimeAside {
+    func timeAside(_ t: Date, _ who: Who? = nil, now: Date) -> TimeAside {
         var mine = spans.filter { ($0.who == nil || $0.who == who) && $0.to > t }
         // still paused or limited: up to now
         if let who, let from = pausedSince[who] { mine.append(AsideLog.pause(who, from: from, to: now)) }

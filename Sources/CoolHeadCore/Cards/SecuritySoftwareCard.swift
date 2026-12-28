@@ -11,7 +11,7 @@ enum SecuritySoftwareCard: ProcessCard {
     static let samples = ["security-software", "vpn"]
 
     static func card(_ s: Situation) -> Card? {
-        guard var c = made(s) else { return nil }
+        guard var c = baseCard(s) else { return nil }
         if let product = SecuritySoftware.product(path: s.e.path, name: s.e.name) {
             let vpn = product.kind == .vpn
             c.diagnosis = Diagnosis(saw: vpn ? "\(product.name) is your VPN, handling your network traffic" : "\(product.name) is security software, checking files as they're used")
@@ -20,7 +20,7 @@ enum SecuritySoftwareCard: ProcessCard {
         return c
     }
 
-    static func made(_ s: Situation) -> Card? {
+    static func baseCard(_ s: Situation) -> Card? {
         let e = s.e
         guard let product = SecuritySoftware.product(path: e.path, name: e.name) else { return nil }
         if e.coresNow < 0.25 { return Card(state: .quiet, CardTemplate(product.name, .quiet, nil), fixes: []) }

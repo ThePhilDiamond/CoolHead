@@ -106,7 +106,7 @@ public enum Disguise {
 
     /// Read once (changing either needs a restart into Recovery), with no password: `csrutil status` and
     /// `csrutil authenticated-root status`.
-    public static let protection = Protection(sipOff: disabledSaid(csrutil(["status"])), sealBroken: disabledSaid(csrutil(["authenticated-root", "status"])))
+    public static let protection = Protection(sipOff: saysDisabled(csrutil(["status"])), sealBroken: saysDisabled(csrutil(["authenticated-root", "status"])))
 
     static func csrutil(_ args: [String]) -> String {
         let p = Process()
@@ -123,7 +123,7 @@ public enum Disguise {
 
     /// "System Integrity Protection status: disabled.", a custom configuration with any protection disabled, or
     /// "Authenticated Root status: disabled".
-    static func disabledSaid(_ status: String) -> Bool { status.lowercased().contains("disabled") }
+    static func saysDisabled(_ status: String) -> Bool { status.lowercased().contains("disabled") }
 
     /// Who signed the program at this path, checked on the file against `anchor apple`; cached per path while the file is
     /// unchanged. Only a missing, broken or foreign signature counts as `.other`.
@@ -139,7 +139,7 @@ public enum Disguise {
            SecRequirementCreateWithString("anchor apple" as CFString, [], &requirement) == errSecSuccess, let requirement {
             result = signer(status: SecStaticCodeCheckValidity(code, [], requirement))
         }
-        signatures.with { $0[key] = result }
+        signatures.withLock { $0[key] = result }
         return result
     }
     static let signatures = Locked<[String: Signer]>([:])
@@ -187,7 +187,7 @@ public enum Disguise {
     // MARK: the card
 
     /// Where a program is, in words: "a temporary folder", "your Downloads folder", or its folder.
-    static func place(_ path: String) -> String {
+    static func placeInWords(_ path: String) -> String {
         let dir = (path as NSString).deletingLastPathComponent
         if ["/private/tmp", "/tmp", "/private/var/folders", "/var/folders"].contains(where: { dir == $0 || dir.hasPrefix($0 + "/") }) { return "a temporary folder" }
         let home = NSHomeDirectory()
@@ -216,7 +216,7 @@ public enum Disguise {
                       kind: .stopAndTrash([path], nil), recommended: true)
                 : reveal(path, "Drag it to the Trash, then empty the Trash.", true)
             return Card(state: .unknown, CardTemplate(name, .words("pretends to be a part of macOS"), .probablyHarmful,
-                                                      evidence: ["It uses a name from macOS, but it runs from \(place(path)) without Apple's signature. \(trick)"]),
+                                                      evidence: ["It uses a name from macOS, but it runs from \(placeInWords(path)) without Apple's signature. \(trick)"]),
                         fixes: [fix, Card.share])
         case .unchecked(let name):
             return Card(state: .working, CardTemplate(name, .words("is probably a part of macOS"), nil,
@@ -225,8 +225,8 @@ public enum Disguise {
                         fixes: [Card.share])
         case .notAppleSigned(let name, _):
             let steps = ["Shut down your Mac.", "Press and hold the power button until the startup options appear, then choose Options to start in Recovery.",
-                         "Choose \(Fmt.path("Utilities", "Terminal")), type \(Fmt.ui("csrutil enable")), and press Return."]
-                + (protection.sealBroken || !path(isOnDataVolume: f) ? ["Type \(Fmt.ui("csrutil authenticated-root enable")), and press Return."] : [])
+                         "Choose \(Fmt.path("Utilities", "Terminal")), type \(Fmt.underlined("csrutil enable")), and press Return."]
+                + (protection.sealBroken || !path(isOnDataVolume: f) ? ["Type \(Fmt.underlined("csrutil authenticated-root enable")), and press Return."] : [])
                 + ["Restart."]
             return Card(state: .unknown, CardTemplate("This copy of \(name)", .words("is not Apple's"), .probablyHarmful,
                                                       evidence: ["macOS protection is off on this Mac, and this program in the macOS folders was changed."]),
@@ -251,7 +251,7 @@ public enum Disguise {
                 // the system's own launch items need an administrator (see the padlock line in the research)
                 fix = Fix.guide("loginitems", "Turn it off in Login Items", "This shows how. It needs an administrator password.",
                                 steps: ["Open \(Fmt.path("System Settings", "General", "Login Items & Extensions")).",
-                                        "Under \(Fmt.ui("Allow in the Background")), find the item for \(file) and turn it off.",
+                                        "Under \(Fmt.underlined("Allow in the Background")), find the item for \(file) and turn it off.",
                                         "Enter an administrator password if asked."], recommended: true)
             }
             return Card(state: .unknown, CardTemplate("a background item", .words("pretends to be Apple's"), .probablyHarmful,

@@ -8,7 +8,7 @@ public enum Whimsy {
     /// The setting's key in the app's defaults. Unset means off.
     public static let key = "whimsy"
     /// Whether it is on; off until someone turns it on.
-    public static func on(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: key) }
+    public static func isOn(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: key) }
     /// The app's mark that the welcome was finished (PanelView's WelcomeCard).
     public static let welcomedKey = "welcomed"
     /// Set when someone is done with Whimsy's question, in the welcome or in its card: a fact of its own, so flipping the
@@ -20,7 +20,7 @@ public enum Whimsy {
         defaults.bool(forKey: welcomedKey) && !defaults.bool(forKey: askedKey)
     }
     /// The welcome or the card is done: the card never comes back, and Whimsy stays as they left it, on or off.
-    public static func decide(_ defaults: UserDefaults = .standard) { defaults.set(true, forKey: askedKey) }
+    public static func markDecided(_ defaults: UserDefaults = .standard) { defaults.set(true, forKey: askedKey) }
     /// The line under its name: coy on purpose, since turning it on shows what it does at once.
     public static let line = "Strictly optional. Mildly magical."
 
@@ -56,14 +56,14 @@ public enum Whimsy {
         public struct Flight: Sendable { public let fromSwitch: Bool; public let delay, x0, y0, vx, vy, spin, width, height: Double }
         public static func flights(width: Double, height: Double) -> [Flight] {
             var seed: UInt64 = 0xC0FFEE
-            func rnd() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double((seed >> 33) % 10_000) / 10_000 }
+            func randomFraction() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double((seed >> 33) % 10_000) / 10_000 }
             return (0..<count).map { i in
                 let fromSwitch = i < burst
-                let angle = (-165 + 150 * rnd()) * .pi / 180, speed = 260 + 320 * rnd()
-                let delay = fromSwitch ? 0.0 : 0.1 + 0.9 * rnd()
-                let x0 = fromSwitch ? width - 18 : width * rnd(), y0 = fromSwitch ? height / 2 : -10.0
-                let vx = fromSwitch ? cos(angle) * speed : 20 * (rnd() - 0.5), vy = fromSwitch ? sin(angle) * speed : 30 * rnd()
-                let spin = 4 + 8 * rnd(), w = 4 + 2 * rnd(), h = 7 + 4 * rnd()
+                let angle = (-165 + 150 * randomFraction()) * .pi / 180, speed = 260 + 320 * randomFraction()
+                let delay = fromSwitch ? 0.0 : 0.1 + 0.9 * randomFraction()
+                let x0 = fromSwitch ? width - 18 : width * randomFraction(), y0 = fromSwitch ? height / 2 : -10.0
+                let vx = fromSwitch ? cos(angle) * speed : 20 * (randomFraction() - 0.5), vy = fromSwitch ? sin(angle) * speed : 30 * randomFraction()
+                let spin = 4 + 8 * randomFraction(), w = 4 + 2 * randomFraction(), h = 7 + 4 * randomFraction()
                 return Flight(fromSwitch: fromSwitch, delay: delay, x0: x0, y0: y0, vx: vx, vy: vy, spin: spin, width: w, height: h)
             }
         }

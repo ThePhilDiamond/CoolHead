@@ -26,7 +26,7 @@ struct HandDrawn {
         var steel: Color { dark ? Color(red: 0.62, green: 0.66, blue: 0.72) : Color(red: 0.55, green: 0.60, blue: 0.66) }
         var brass: Color { dark ? Color(red: 0.88, green: 0.72, blue: 0.40) : Color(red: 0.78, green: 0.58, blue: 0.22) }
         /// A thing's pencil: a deeper tone of its own color.
-        func deep(_ c: Color) -> Color {
+        func deeperTone(_ c: Color) -> Color {
             let n = NSColor(c).usingColorSpace(.sRGB) ?? .gray
             let f = dark ? 1.25 : 0.62
             return Color(red: min(1, n.redComponent * f), green: min(1, n.greenComponent * f), blue: min(1, n.blueComponent * f))
@@ -88,7 +88,7 @@ struct HandDrawn {
     /// A pencil line along `path` in the deeper tone of `col`: wavering, swelling and thinning, overshooting a little at
     /// its ends, lifting off now and then (`gaps` of the length), and gone over once more, lightly, off to one side.
     func ink(_ path: Path, _ col: Color, _ w: Double = 1.3, _ a: Double = 0.92, amp: Double = 0.45, gaps: Double = 0.05, id: Int = 0) {
-        let pencil = k.deep(col)
+        let pencil = k.deeperTone(col)
         for (r, run) in Self.samples(path).enumerated() where run.count > 2 {
             let s = seed &* 31 &+ id &* 7 &+ r &* 13
             var pts = waver(waver(run, amp: amp, s: s), amp: 0.32, s: s &+ 1009)
@@ -132,12 +132,12 @@ struct HandDrawn {
         l.fill(inner, with: .color((into ?? col).opacity(a * 0.22)))
         // the edge where it dried darker
         var e = c; e.addFilter(.blur(radius: 0.6))
-        e.stroke(shape, with: .color(k.deep(col).opacity(a * 0.35)), style: StrokeStyle(lineWidth: 0.9))
+        e.stroke(shape, with: .color(k.deeperTone(col).opacity(a * 0.35)), style: StrokeStyle(lineWidth: 0.9))
         // a few specks of pigment settled in the paper
         var g = c; g.clip(to: shape)
         for i in 0..<Int(r.width * r.height / 60) {
             let x = r.minX + r.width * Self.noise(i * 2, s &+ 9), y = r.minY + r.height * Self.noise(i * 2 + 1, s &+ 9), d = 0.5 + Self.noise(i, s &+ 3) * 0.7
-            g.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)), with: .color(k.deep(col).opacity(a * 0.35)))
+            g.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)), with: .color(k.deeperTone(col).opacity(a * 0.35)))
         }
     }
     /// A soft glow of light or shade, with no edge at all.

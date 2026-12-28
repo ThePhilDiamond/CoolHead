@@ -73,11 +73,11 @@ public enum IconInk {
 
     /// WCAG 2.2 contrast ratio between two sRGB colors.
     public static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
-        func lum(_ c: UInt32) -> Double {
-            func ch(_ v: UInt32) -> Double { let s = Double(v) / 255; return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4) }
-            return 0.2126 * ch(c >> 16 & 255) + 0.7152 * ch(c >> 8 & 255) + 0.0722 * ch(c & 255)
+        func luminance(_ c: UInt32) -> Double {
+            func linearChannel(_ v: UInt32) -> Double { let s = Double(v) / 255; return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linearChannel(c >> 16 & 255) + 0.7152 * linearChannel(c >> 8 & 255) + 0.0722 * linearChannel(c & 255)
         }
-        let x = lum(a), y = lum(b)
+        let x = luminance(a), y = luminance(b)
         return (max(x, y) + 0.05) / (min(x, y) + 0.05)
     }
 }

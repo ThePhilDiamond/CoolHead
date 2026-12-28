@@ -243,7 +243,7 @@ public enum Ranker {
 
     /// Why `a` beats `b`: the main thing in its favour, as "because …" with its reason, and the name of that reason
     /// for review; nil when it doesn't win. It never says which factor matters more (that's in DIAGNOSIS.md).
-    static func why(_ a: Candidate, over b: Candidate) -> (text: String, kind: String)? {
+    static func reasonToPrefer(_ a: Candidate, over b: Candidate) -> (text: String, kind: String)? {
         if a.type.kind == .identity, b.type.kind != .identity {
             return ("because whether a program is what it claims to be matters before anything else.", "identity")
         }
@@ -268,11 +268,11 @@ public enum Ranker {
         let candidates = cards.compactMap { t in t.card(s).map { Candidate(type: t, card: $0, confidence: t.confidence(s)) } }
         // the job card fits any process, so there is always one
         var best = candidates[0]
-        for c in candidates.dropFirst() where why(c, over: best) != nil { best = c }
+        for c in candidates.dropFirst() where reasonToPrefer(c, over: best) != nil { best = c }
         var reasons: [String] = [], ties: [String] = []
         let rest = candidates.filter { $0.type.id != best.type.id }.sorted { ($0.score.total, $1.type.id) > ($1.score.total, $0.type.id) }
         for c in rest {
-            if let w = why(best, over: c) { reasons.append("Chosen over \(c.type.id) (\(c.score.text)): \(w.text)") } else { ties.append(c.type.id) }
+            if let w = reasonToPrefer(best, over: c) { reasons.append("Chosen over \(c.type.id) (\(c.score.text)): \(w.text)") } else { ties.append(c.type.id) }
         }
         var card = best.card
         for x in extras { if let added = x.add(to: card, s) { card = added } }
@@ -284,7 +284,7 @@ public enum Ranker {
         card.cardID = best.type.id
         let scores = Dictionary(candidates.map { ($0.type.id, $0.score) }, uniquingKeysWith: { a, _ in a })
         return (card, Choice(winner: best.type.id, matched: candidates.map { $0.type.id }, scores: scores, reasons: reasons,
-                             ties: ties, others: rest.map { $0.type.name }, because: rest.first.flatMap { why(best, over: $0) },
+                             ties: ties, others: rest.map { $0.type.name }, because: rest.first.flatMap { reasonToPrefer(best, over: $0) },
                              explanation: Decision.explain(card, subject: s.who)))
     }
 }

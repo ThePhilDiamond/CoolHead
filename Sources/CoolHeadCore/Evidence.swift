@@ -127,7 +127,7 @@ public struct Evidence {
 
         // its working folder is still named, but not on another volume when files aren't to be touched (finding its
         // project looks for a .git folder there)
-        let cwd = Proc.cwd(pid).flatMap { readFiles || !$0.hasPrefix("/Volumes/") ? $0 : nil }
+        let cwd = Proc.workingDirectory(pid).flatMap { readFiles || !$0.hasPrefix("/Volumes/") ? $0 : nil }
         var e = Evidence(pid: pid, name: b.name, path: Proc.path(pid), args: Proc.args(pid), cwd: cwd,
                         start: b.start, mine: b.uid == getuid(), coresNow: now, coresAverage: avg,
                         performanceShare: pshare, memoryBytes: u2?.footprint ?? 0, ancestors: chain,
@@ -147,7 +147,7 @@ public struct Evidence {
     /// any user read its path, but not its details. CPU comes from the caller (the watcher reads it from ps).
     static func limited(pid: pid_t, measured: (cores: Double, written: UInt64)?, gpu: Double? = nil) -> Evidence? {
         guard let path = Proc.path(pid) else { return nil }
-        let cores = measured?.cores ?? (Proc.psCPU()[pid] ?? 0) / 100
+        let cores = measured?.cores ?? (Proc.cpuPercentByProcess()[pid] ?? 0) / 100
         var e = Evidence(pid: pid, name: (path as NSString).lastPathComponent, path: path, args: [], cwd: nil, start: nil,
                          mine: false, coresNow: cores, coresAverage: cores, performanceShare: nil, memoryBytes: 0,
                          ancestors: [], writing: [], locks: [], progress: nil, bytesWrittenDuringSample: 0,

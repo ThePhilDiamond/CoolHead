@@ -52,7 +52,7 @@ public enum Overhead {
     }
 
     /// A path with its links followed, as the kernel reports a running program's path ("/tmp" is "/private/tmp").
-    public static func real(_ path: String) -> String {
+    public static func resolvedPath(_ path: String) -> String {
         guard let r = realpath(path, nil) else { return path }
         defer { free(r) }
         return String(cString: r)
@@ -283,17 +283,17 @@ public enum Overhead {
         public var over: [String] {
             var out: [String] = []
             if let a = averageClosed, a >= Overhead.averageCPU {
-                out.append("CPU on average: \(pct(a)) of one core, at or over the limit of \(limit(Overhead.averageCPU)).")
+                out.append("CPU on average: \(percentText(a)) of one core, at or over the limit of \(limit(Overhead.averageCPU)).")
             }
             if let m = busiestMinute, m >= Overhead.minuteCPU {
-                out.append("CPU in its busiest minute: \(pct(m)) of one core, at or over the limit of \(limit(Overhead.minuteCPU)).")
+                out.append("CPU in its busiest minute: \(percentText(m)) of one core, at or over the limit of \(limit(Overhead.minuteCPU)).")
             }
             if peak >= Overhead.memoryBytes {
                 out.append("Memory at its highest: \(Fmt.bytes(peak)), at or over the limit of \(Fmt.bytes(Overhead.memoryBytes)).")
             }
             // graphics time measured counts even when some readings lacked figures
             if gpuClosed > Overhead.gpuNanoseconds {
-                out.append("Graphics chip with the panel closed: \(ms(gpuClosed)), and the limit is none.")
+                out.append("Graphics chip with the panel closed: \(millisecondsText(gpuClosed)), and the limit is none.")
             }
             return out
         }
@@ -304,16 +304,16 @@ public enum Overhead {
             let watched = "\(Fmt.duration(seconds)) watched"
                 + (openSeconds > 0 ? ", \(Fmt.duration(openSeconds)) of it with a window open (its panel, mostly)" : "")
             out.append(watched)
-            out.append("CPU on average, panel closed: " + (averageClosed.map { "\(pct($0)) of one core" } ?? "not measured")
+            out.append("CPU on average, panel closed: " + (averageClosed.map { "\(percentText($0)) of one core" } ?? "not measured")
                        + " (limit \(limit(Overhead.averageCPU)))")
-            out.append("CPU in its busiest minute, panel closed: " + (busiestMinute.map { "\(pct($0)) of one core" } ?? "not measured: closed for under a minute together")
+            out.append("CPU in its busiest minute, panel closed: " + (busiestMinute.map { "\(percentText($0)) of one core" } ?? "not measured: closed for under a minute together")
                        + " (limit \(limit(Overhead.minuteCPU)))")
-            if let o = averageOpen { out.append("CPU on average, a window open: \(pct(o)) of one core (no limit yet)") }
+            if let o = averageOpen { out.append("CPU on average, a window open: \(percentText(o)) of one core (no limit yet)") }
             out.append("Memory: \(Fmt.bytes(footprint)) now, \(Fmt.bytes(peak)) at its highest since it started (limit \(Fmt.bytes(Overhead.memoryBytes)))")
             if gpuReadings > 0 {
-                out.append("Graphics chip, panel closed: \(gpuClosed == 0 ? "none" : ms(gpuClosed)) (limit: none)"
+                out.append("Graphics chip, panel closed: \(gpuClosed == 0 ? "none" : millisecondsText(gpuClosed)) (limit: none)"
                            + (gpuRead ? "" : ", measured in \(gpuReadings) of its \(readings) readings"))
-                if openSeconds > 0 { out.append("Graphics chip, a window open: \(gpuOpen == 0 ? "none" : ms(gpuOpen)) (no limit yet)") }
+                if openSeconds > 0 { out.append("Graphics chip, a window open: \(gpuOpen == 0 ? "none" : millisecondsText(gpuOpen)) (no limit yet)") }
             } else {
                 out.append("Graphics chip: not measured, since this Mac did not say how much of it each program used")
             }
@@ -333,8 +333,8 @@ public enum Overhead {
         }
 
         /// A measured share, to a hundredth of a percent ("1.34%"), and a limit as it was set ("2%").
-        func pct(_ share: Double) -> String { String(format: "%.2f%%", share * 100) }
+        func percentText(_ share: Double) -> String { String(format: "%.2f%%", share * 100) }
         func limit(_ share: Double) -> String { String(format: "%g%%", share * 100) }
-        func ms(_ ns: UInt64) -> String { ns < 100_000 ? "under 0.1 ms of its time" : String(format: "%.1f ms of its time", Double(ns) / 1e6) }
+        func millisecondsText(_ ns: UInt64) -> String { ns < 100_000 ? "under 0.1 ms of its time" : String(format: "%.1f ms of its time", Double(ns) / 1e6) }
     }
 }

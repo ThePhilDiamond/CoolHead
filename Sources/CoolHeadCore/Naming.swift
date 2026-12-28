@@ -26,7 +26,7 @@ public enum Naming {
     }
 
     /// What a program that isn't an app is: run from a terminal, part of macOS, or running in the background.
-    public static func what(path: String?, hasTerminal: Bool) -> What {
+    public static func programKind(path: String?, hasTerminal: Bool) -> What {
         if let p = path, CaseReport.isMacOS(p) { return .macOS }
         return hasTerminal ? .commandLine : .background
     }
