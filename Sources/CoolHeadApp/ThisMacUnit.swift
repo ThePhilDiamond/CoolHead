@@ -5,7 +5,7 @@ import SwiftUI
 /// what else may be slowing the Mac goes here, rather than among the tiles, which are one small value each. It is here rather than
 /// in EditionUnit because a section is a view, and CoolHeadCore has none.
 @_spi(CoolHeadEditions) public protocol ThisMacUnit: EditionUnit {
-    /// The section, with its own divider under it, so one with nothing to show leaves no gap. `sample`: the page is being
+    /// The section. The page draws the divider above the units' sections, so a section ends without one. `sample`: the page is being
     /// drawn for a screenshot, so the section shows made-up content and never reads this Mac.
     @MainActor func thisMacSection(sample: Bool) -> AnyView
 }
