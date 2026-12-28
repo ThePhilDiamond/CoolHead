@@ -86,8 +86,7 @@ struct HardwareView: View {
                 Text("Checking the hardware…").foregroundStyle(Ink.muted)
             }
             dashboard
-            Divider()
-            // what a unit adds to this page (see ThisMacUnit), with its own divider under it; nothing in the free build
+            // what a unit adds to this page (see ThisMacUnit); nothing in the free build
             ThisMacSections()
         }
         .font(.callout)

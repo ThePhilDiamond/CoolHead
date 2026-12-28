@@ -13,6 +13,9 @@ import SwiftUI
 /// The units' sections on the This Mac page, in the order the units started: nothing in the free build, which has none.
 @MainActor struct ThisMacSections: View {
     var body: some View {
-        ForEach(Units.all.compactMap { $0 as? any ThisMacUnit }, id: \.id) { $0.thisMacSection(sample: PanelView.sampleSnapshot) }
+        let units = Units.all.compactMap { $0 as? any ThisMacUnit }
+        // a line between the tiles and what a unit adds, and none where nothing is added
+        if !units.isEmpty { Divider() }
+        ForEach(units, id: \.id) { $0.thisMacSection(sample: PanelView.sampleSnapshot) }
     }
 }
