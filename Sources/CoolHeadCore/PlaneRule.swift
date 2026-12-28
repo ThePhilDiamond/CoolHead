@@ -34,10 +34,10 @@ public enum PlaneRule {
     // MARK: the plane
 
     /// The plane `u` of the way across, 0 to 1.
-    public static func along(_ u: Double, width w: Double, height h: Double) -> Point {
+    public static func pointAlongPath(_ u: Double, width w: Double, height h: Double) -> Point {
         Point(x: -before + (w + before + after) * u, y: h * 0.5 + 4.5 * h / height * sin(3 * .pi * u + 0.6))
     }
-    public static func plane(at t: Double, width w: Double, height h: Double) -> Point { along(share(t), width: w, height: h) }
+    public static func plane(at t: Double, width w: Double, height h: Double) -> Point { pointAlongPath(share(t), width: w, height: h) }
     /// Which way its nose points there, in radians below level: along its path.
     public static func heading(at t: Double, width w: Double, height h: Double) -> Double {
         atan2(4.5 * h / height * 3 * .pi * cos(3 * .pi * share(t) + 0.6), w + before + after)
@@ -46,7 +46,7 @@ public enum PlaneRule {
     /// where it left them and fade, the oldest `trailLength` points behind it.
     public static let dashes = 134, dash = 0.45, trailLength = 84.0
     /// How strongly the trail shows `d` points behind the plane: nothing right at its tail, then strong, then fading away.
-    public static func trailShows(_ d: Double) -> Double { d < 4 || d > trailLength ? 0 : pow(1 - d / trailLength, 2) }
+    public static func trailStrength(_ d: Double) -> Double { d < 4 || d > trailLength ? 0 : pow(1 - d / trailLength, 2) }
 
     // MARK: the sky
 
@@ -56,7 +56,7 @@ public enum PlaneRule {
     public static let cloudDrift = 18.0
     public static func cloud(_ c: Cloud, at t: Double, width w: Double, height h: Double) -> Point { Point(x: c.x * w + cloudDrift * (share(t, c.phase) - 0.5), y: c.y * h) }
     /// How much of a thing that comes and goes once a loop shows: none as it starts over, all halfway.
-    public static func shows(_ phase: Double, at t: Double) -> Double { sin(.pi * share(t, phase)) }
+    public static func visibility(_ phase: Double, at t: Double) -> Double { sin(.pi * share(t, phase)) }
 
     /// A wind curl: one blows right across, the other gathers where it is, drifts a little, and
     /// melts away, gone while the first goes by.
@@ -66,7 +66,7 @@ public enum PlaneRule {
         let u = share(t, c.phase)
         return Point(x: c.across ? u * (w + 60) - 30 : c.x * w + 22 * u, y: c.y * h)
     }
-    public static func curlShows(_ c: Curl, at t: Double) -> Double { c.across ? 1 : shows(c.phase, at: t) }
+    public static func curlVisibility(_ c: Curl, at t: Double) -> Double { c.across ? 1 : visibility(c.phase, at: t) }
 
     /// The sun or the moon: its middle and radius.
     public static func sun(width w: Double, height h: Double) -> (at: Point, radius: Double) { (Point(x: 0.84 * w, y: 0.45 * h), 6.5) }
@@ -106,9 +106,9 @@ public enum PlaneRule {
     /// The fireflies at night: where, and how brightly lit, 0 to 1.
     public static let fireflies = 5
     public static func firefly(_ i: Int, at t: Double, width w: Double, height h: Double, noise: (Int, Int) -> Double) -> (at: Point, glow: Double) {
-        func n(_ j: Int) -> Double { noise(i * 7 + j, 501) }
+        func fireflyNoise(_ j: Int) -> Double { noise(i * 7 + j, 501) }
         let a = turn(t)
-        return (Point(x: w * (0.05 + 0.9 * n(0)) + 14 * sin(a * Double(1 + i % 2) + 6 * n(1)), y: h * (0.25 + 0.5 * n(2)) + 4 * sin(a * Double(2 + i % 3) + 6 * n(3))),
-                max(0, sin(a * Double(2 + i % 3) + 6 * n(4))))
+        return (Point(x: w * (0.05 + 0.9 * fireflyNoise(0)) + 14 * sin(a * Double(1 + i % 2) + 6 * fireflyNoise(1)), y: h * (0.25 + 0.5 * fireflyNoise(2)) + 4 * sin(a * Double(2 + i % 3) + 6 * fireflyNoise(3))),
+                max(0, sin(a * Double(2 + i % 3) + 6 * fireflyNoise(4))))
     }
 }

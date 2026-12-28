@@ -16,7 +16,7 @@ extension Fixture {
     static func hangsChecks(_ now: Date) -> [(String, Bool, String)] {
         var out: [(String, Bool, String)] = []
         func ids(_ c: Card) -> [String] { c.fixes.map(\.id) }
-        func with(_ e: Evidence, parent: String) -> Evidence {
+        func childOf(_ e: Evidence, parent: String) -> Evidence {
             Evidence(pid: e.pid, name: e.name, path: e.path, args: e.args, cwd: e.cwd, start: e.start, mine: e.mine, coresNow: e.coresNow,
                      coresAverage: e.coresAverage, performanceShare: nil, memoryBytes: e.memoryBytes,
                      ancestors: [.init(pid: parent == "launchd" ? 1 : 500, name: parent, path: parent == "launchd" ? "/sbin/launchd" : "/bin/\(parent)", args: [parent])],
@@ -24,21 +24,21 @@ extension Fixture {
                      savesAsItGoes: false, workStart: e.start)
         }
         // ps's state letters: T paused, U waiting on a drive; a debugger's pause (X) and sleeping (S) aren't hangs
-        let ps = Proc.parsePS("  123   0.0 T\n  124   0.0 TX\n  125   0.0 U\n  126   1.0 S+\n  127   0,0 U+\n")
+        let ps = Proc.parseProcessList("  123   0.0 T\n  124   0.0 TX\n  125   0.0 U\n  126   1.0 S+\n  127   0,0 U+\n")
         let kinds = [123, 124, 125, 126, 127].map { ps[pid_t($0)].flatMap { Hang.kind(psState: $0.state) } }
         out.append(("hang-kinds-from-ps", kinds == [.paused, nil, .diskWait, nil, .diskWait], "\(kinds.map { $0?.rawValue ?? "none" })"))
 
         let job = Evidence.sample(name: "python3", path: "/usr/bin/python3", args: ["python3", "export.py"], cwd: "/Users/x/Photos",
                                   start: now.addingTimeInterval(-7200), cores: 0)
-        let inShell = Hang.card(.paused, with(job, parent: "zsh"), stuckFor: 3600, terminal: "Terminal", now: now)
+        let inShell = Hang.card(.paused, childOf(job, parent: "zsh"), stuckFor: 3600, terminal: "Terminal", now: now)
         out.append(("hang-paused-in-terminal", inShell.state == .waiting && inShell.recommended?.title == "Continue it"
                         && !inShell.fixes.contains { $0.kind == .resume } && inShell.explanation.contains("Control-Z"),
                     inShell.headline))
-        let other = Hang.card(.paused, with(job, parent: "launchd"), stuckFor: 600, waiting: ["ffmpeg", "ffmpeg"], now: now)
+        let other = Hang.card(.paused, childOf(job, parent: "launchd"), stuckFor: 600, waiting: ["ffmpeg", "ffmpeg"], now: now)
         out.append(("hang-paused-by-something-else", other.state == .unknown && other.recommended?.title == "Continue it"
                         && ids(other).contains("stop") && ids(other).contains("share") && other.explanation.contains("started 2 copies of ffmpeg, which may wait for it."),
                     other.headline + " " + other.explanation))
-        let drive = Hang.card(.diskWait, with(job, parent: "launchd"), stuckFor: 300, volumes: ["Backup"], now: now)
+        let drive = Hang.card(.diskWait, childOf(job, parent: "launchd"), stuckFor: 300, volumes: ["Backup"], now: now)
         out.append(("hang-waiting-on-a-drive", drive.headline.contains("Backup") && drive.recommended?.title == "Reconnect Backup"
                         && !drive.fixes.contains { $0.kind == .stop || $0.kind == .forceQuit },
                     drive.headline))

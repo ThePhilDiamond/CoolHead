@@ -90,7 +90,7 @@ public enum RuleDates {
     }
 
     /// A rule was just added to a list (from Trust.add or CoolerRules.add, only when it wasn't on it).
-    static func added(_ l: List, _ key: String, now: Date = Date()) {
+    static func recordAdded(_ l: List, _ key: String, now: Date = Date()) {
         var d = stored(l); d[key] = Entry(added: now); save(l, d)
     }
 
@@ -133,7 +133,7 @@ public enum RuleDates {
 
     /// What the watcher saw this sample: the rules on a list that changed what Cool Head did. Written only when a rule's
     /// last day changes, so once a day at most.
-    public static func acted(_ l: List, _ keys: Set<String>, now: Date = Date()) {
+    public static func recordActed(_ l: List, _ keys: Set<String>, now: Date = Date()) {
         guard !keys.isEmpty else { return }
         var d = all(l, now: now)
         let today = day(now)
@@ -147,7 +147,7 @@ public enum RuleDates {
 
     /// For Always cooler rules with a CPU limit: which ran this sample, and which of those the limit held back. A day is
     /// added once; only the last `keptDays` are kept.
-    public static func limitSeen(ran: Set<String>, held: Set<String>, now: Date = Date()) {
+    public static func recordLimitRuns(ran: Set<String>, held: Set<String>, now: Date = Date()) {
         guard !ran.isEmpty || !held.isEmpty else { return }
         var d = all(.cooler, now: now)
         let today = day(now)
@@ -168,7 +168,7 @@ public enum RuleDates {
     }
 
     /// The rule's limit changed (or went): what was seen of the old one no longer describes it.
-    static func limitChanged(_ key: String) {
+    static func forgetLimitHistory(_ key: String) {
         var d = stored(.cooler)
         guard var e = d[key], !(e.ran.isEmpty && e.held.isEmpty && e.limitKept == nil) else { return }
         e.ran = []; e.held = []; e.limitKept = nil
@@ -180,7 +180,7 @@ public enum RuleDates {
     /// (Watcher.noteRulesActed); the last `watchedKept` days are kept.
     static let watchedKey = "rulesWatchedDays"
     static let watchedKept = 400
-    public static func watched(now: Date = Date()) {
+    public static func recordWatchedDay(now: Date = Date()) {
         var days = watchedDays()
         let today = day(now)
         guard !days.contains(today) else { return }
@@ -208,7 +208,7 @@ public enum RuleDates {
 /// limit is raised once it has held something back on every day it ran, on at least `dailyDays` days in the last
 /// `windowDays`, and once answered (Lift the limit, or Keep it) isn't raised again at that limit.
 public enum RuleTidy {
-    /// A rule not needed on this many days Cool Head was running is offered for tidying (RuleDates.watched).
+    /// A rule not needed on this many days Cool Head was running is offered for tidying (RuleDates.recordWatchedDay).
     public static let unusedDays = 30
     /// After Tidy or Keep them, the unused rules aren't offered again for this long.
     public static let answerLasts: TimeInterval = 30 * 86_400
@@ -288,7 +288,7 @@ public enum RuleTidy {
     }
 
     /// Tidy or Keep them was pressed: the unused rules are put away for a month.
-    public static func answered(now: Date = Date()) { Trust.defaults.set(now, forKey: tidiedKey) }
+    public static func recordAnswer(now: Date = Date()) { Trust.defaults.set(now, forKey: tidiedKey) }
 
     // MARK: - Words
 
@@ -317,7 +317,7 @@ public enum RuleTidy {
 
     /// Under the button: how to put a rule back. Trusted's + adds an app to either list; a job or script is added from
     /// its card (the clock to trust it, Every time after Run it cooler).
-    public static func putBack(_ rules: [Rule]) -> String {
+    public static func putBackHint(_ rules: [Rule]) -> String {
         if rules.allSatisfy({ $0.key.hasPrefix("app:") }) {
             return rules.count == 1 ? "You can add it back from Trusted." : "You can add any of them back from Trusted."
         }
@@ -333,14 +333,14 @@ public enum RuleTidy {
     }
 
     /// After Tidy: "Removed Slack, Spotify, and export.py."
-    public static func tidied(_ names: [String]) -> String { "Removed \(Fmt.list(names))." }
+    public static func removedMessage(_ names: [String]) -> String { "Removed \(Fmt.list(names))." }
     /// After Tidy, when every rule the card showed was needed since or had already gone.
     public static let nothingTidied = "Nothing was removed: those rules were needed since, or had already gone."
     public static let kept = "Kept. Cool Head asks again in a month about any still not needed."
     /// After Lift the limit or Keep it, when the rule or its limit changed after the card showed it.
-    public static func limitChangedSince(_ name: String) -> String { "Nothing was changed: \(name)'s rule or its limit has changed since." }
-    public static func lifted(_ name: String) -> String { "\(name) has no limit now. It still runs cooler every time." }
-    public static func limitKept(_ name: String) -> String { "Kept. Cool Head will not ask about \(name)'s limit again unless you change it." }
+    public static func nothingChangedMessage(_ name: String) -> String { "Nothing was changed: \(name)'s rule or its limit has changed since." }
+    public static func limitLiftedMessage(_ name: String) -> String { "\(name) has no limit now. It still runs cooler every time." }
+    public static func limitKeptMessage(_ name: String) -> String { "Kept. Cool Head will not ask about \(name)'s limit again unless you change it." }
 
     /// "28 October", with the year when it isn't this year's.
     static func date(_ d: Date, now: Date, calendar: Calendar = .current) -> String {

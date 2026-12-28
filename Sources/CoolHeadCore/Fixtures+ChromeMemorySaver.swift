@@ -8,13 +8,13 @@ extension Fixture {
         typealias S = ChromeMemorySaver.State
         // when it's offered: 8 GB or less; twice this week; once and off; never at Maximum, or within 30 days of Cool Head
         // setting it when the person has lowered it since
-        func offer(_ s: S?, count: Int, gb: Double = 16, setDaysAgo: Double? = nil) -> Bool {
+        func isOffered(_ s: S?, count: Int, gb: Double = 16, setDaysAgo: Double? = nil) -> Bool {
             ChromeMemorySaver.shouldOffer(s, week: PressureHistory.Week(count: count, minutes: count * 10, chromeCount: count), memoryGB: gb,
                                           setAt: setDaysAgo.map { now.addingTimeInterval(-$0 * 86400) }, now: now)
         }
         let moderate = S(on: true, level: 0), off = S(on: false, level: 0), max = S(on: true, level: 2)
-        let rules = [offer(moderate, count: 0, gb: 8), offer(moderate, count: 2), offer(off, count: 1), offer(moderate, count: 1), offer(moderate, count: 0),
-                     offer(max, count: 3, gb: 8), offer(moderate, count: 3, setDaysAgo: 10), offer(moderate, count: 3, setDaysAgo: 40)]
+        let rules = [isOffered(moderate, count: 0, gb: 8), isOffered(moderate, count: 2), isOffered(off, count: 1), isOffered(moderate, count: 1), isOffered(moderate, count: 0),
+                     isOffered(max, count: 3, gb: 8), isOffered(moderate, count: 3, setDaysAgo: 10), isOffered(moderate, count: 3, setDaysAgo: 40)]
         review.append(("saver-offered-when", rules == [true, true, true, false, false, false, false, true],
                        "8 GB, twice, once and off, once and on, never, already Maximum, lowered 10 days after Cool Head set it, 40 days: \(rules)"))
 

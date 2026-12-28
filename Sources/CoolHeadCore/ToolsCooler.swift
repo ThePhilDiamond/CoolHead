@@ -18,7 +18,7 @@ import Foundation
 /// - What was set back is set back once more a moment later (`again`): macOS drops a change made while a program is
 ///   starting, so one set back just then would stay slow with no record of it. Kept in memory only; set by a release,
 ///   cleared by the next sample `againAfter` or more later, or by Cool Head quitting (which waits a moment and does
-///   it then). A program anything slows again before that (these tools, a rule, Run it cooler: `slowing`) is taken
+///   it then). A program anything slows again before that (these tools, a rule, Run it cooler: `willSlow`) is taken
 ///   off it, with what it starts.
 /// - Read by the watcher's queue (which apps to leave off the card, each sample) and the main thread (the panel, the
 ///   buttons), so every access takes the lock.
@@ -95,7 +95,7 @@ public final class ToolsCooler: @unchecked Sendable {
 
     /// `p` is about to be slowed, by anything: the second setting back leaves it, and what it starts, alone. Called
     /// before it is slowed, so a second setting back under way finishes first.
-    public func slowing(_ p: pid_t) {
+    public func willSlow(_ p: pid_t) {
         lock.lock(); defer { lock.unlock() }
         for app in Array(again.keys) {
             again[app]?.programs[p] = nil
@@ -121,7 +121,7 @@ public final class ToolsCooler: @unchecked Sendable {
     }
 
     /// When a process started, as seconds since 1970; nil when it has gone.
-    static func start(_ p: pid_t) -> Double? { Proc.bsd(p)?.start.timeIntervalSince1970 }
+    static func startTime(_ p: pid_t) -> Double? { Proc.bsd(p)?.start.timeIntervalSince1970 }
 
     /// Whether `p` is one of the app's tools: yours, under the app, and not part of it.
     static func isTool(_ p: pid_t, app: pid_t, bundle: String, parent: [pid_t: pid_t]) -> Bool {
@@ -147,22 +147,22 @@ public final class ToolsCooler: @unchecked Sendable {
 
     // MARK: - Acting
 
-    static func same(_ p: Int32, _ st: Double) -> Bool { start(p).map { abs($0 - st) < 1 } ?? false }
+    static func same(_ p: Int32, _ st: Double) -> Bool { startTime(p).map { abs($0 - st) < 1 } ?? false }
 
     /// Whether the app has quit: its process is gone (or another took its number). A moment's failed read isn't a quit.
-    static func gone(_ g: Group) -> Bool {
-        if let s = start(g.app) { return abs(s - g.appStart) >= 1 }
+    static func hasQuit(_ g: Group) -> Bool {
+        if let s = startTime(g.app) { return abs(s - g.appStart) >= 1 }
         return kill(g.app, 0) != 0 && errno == ESRCH
     }
 
     /// Slows the app's busy tools (`members`, the programs the card measured), each through `set` (Watcher.setBackground,
     /// which refuses the protected list): how many were slowed, of how many tools there were.
     public func slow(app: pid_t, name: String, bundle: String, members: [pid_t], set: (pid_t, Bool) -> Bool) -> (slowed: Int, of: Int) {
-        guard let appStart = Self.start(app) else { return (0, 0) }
+        guard let appStart = Self.startTime(app) else { return (0, 0) }
         let parent = Self.parents()
         let tools = members.filter { Self.isTool($0, app: app, bundle: bundle, parent: parent) }
         var done: [Int32: Double] = [:], refused: [Int32: Double] = [:]
-        for p in tools { guard let s = Self.start(p) else { continue }; slowing(p); if set(p, true) { done[p] = s } else { refused[p] = s } }
+        for p in tools { guard let s = Self.startTime(p) else { continue }; willSlow(p); if set(p, true) { done[p] = s } else { refused[p] = s } }
         guard !done.isEmpty else { return (0, tools.count) }
         lock.lock()
         var g = groups[app] ?? Group(app: app, appStart: appStart, name: name, bundle: bundle, since: Date(), slowed: [:])
@@ -180,14 +180,14 @@ public final class ToolsCooler: @unchecked Sendable {
     /// tools: released by Speed up, by the app quitting, when Cool Head quits, and after a crash. How many were slowed,
     /// of how many were still running. A record already there (the app's tools run cooler) keeps its kind.
     public func slowPrograms(key: pid_t, name: String, bundle: String, members: [pid_t], set: (pid_t, Bool) -> Bool) -> (slowed: Int, of: Int) {
-        guard let keyStart = Self.start(key) else { return (0, 0) }
+        guard let keyStart = Self.startTime(key) else { return (0, 0) }
         // each still running, and the group's own: the key itself or started by it (a number reused since the card was
         // drawn is someone else's)
         let parent = Self.parents()
         let under = Set([key]).union(Self.descendants(of: [key], parent: parent))
-        let running = members.filter { Self.start($0) != nil && under.contains($0) }
+        let running = members.filter { Self.startTime($0) != nil && under.contains($0) }
         var done: [Int32: Double] = [:], refused: [Int32: Double] = [:]
-        for p in running { guard let s = Self.start(p) else { continue }; slowing(p); if set(p, true) { done[p] = s } else { refused[p] = s } }
+        for p in running { guard let s = Self.startTime(p) else { continue }; willSlow(p); if set(p, true) { done[p] = s } else { refused[p] = s } }
         guard !done.isEmpty else { return (0, running.count) }
         lock.lock()
         var g = groups[key] ?? Group(app: key, appStart: keyStart, name: name, bundle: bundle, since: Date(), slowed: [:])
@@ -215,7 +215,7 @@ public final class ToolsCooler: @unchecked Sendable {
         let parent = Self.parents()
         var notes: [String] = []
         for g in current {
-            let quit = Self.gone(g)
+            let quit = Self.hasQuit(g)
             // the app quit, or a release macOS partly refused: set back again, and add nothing; the quit is said once, the
             // first time
             if quit || g.releasing {
@@ -228,12 +228,12 @@ public final class ToolsCooler: @unchecked Sendable {
             let alive = Set(g.slowed.filter { Self.same($0.key, $0.value) }.keys)
             var inherited: [Int32: Double] = [:], add: [Int32: Double] = [:], refused: [Int32: Double] = [:]
             for p in Self.descendants(of: alive, parent: parent) where g.slowed[p] == nil && (Proc.schedulingPriority(p) ?? 99) <= 4 {
-                if let st = Self.start(p) { inherited[p] = st }
+                if let st = Self.startTime(p) { inherited[p] = st }
             }
             for p in busy where g.slowed[p] == nil && inherited[p] == nil && g.refused[p] == nil && (Proc.schedulingPriority(p) ?? 0) > 4
                 && !g.programs && Self.isTool(p, app: g.app, bundle: g.bundle, parent: parent) {
-                guard let st = Self.start(p) else { continue }
-                slowing(p)
+                guard let st = Self.startTime(p) else { continue }
+                willSlow(p)
                 if set(p, true) { add[p] = st } else { refused[p] = st }
             }
             beforeRelock?()
@@ -294,13 +294,13 @@ public final class ToolsCooler: @unchecked Sendable {
             if new.isEmpty { break }
             seen.formUnion(new)
             for p in new.subtracting(heldElsewhere) {
-                guard let st = start(p) else { continue }
+                guard let st = startTime(p) else { continue }
                 // started before the root it is under was slowed: not inherited, so not ours to set back
                 // (or under one that started before: that one isn't slowed by it, so what is under it isn't either)
                 if !slowedAt.isEmpty {
                     var chain = [p], q = parent[p] ?? 0, hops = 0
                     while q > 1, alive[q] == nil, hops < 64 { chain.append(q); q = parent[q] ?? 0; hops += 1 }
-                    if let at = slowedAt[q], chain.contains(where: { (start($0) ?? .infinity) < at - 1 }) { skipped.insert(p); continue }
+                    if let at = slowedAt[q], chain.contains(where: { (startTime($0) ?? .infinity) < at - 1 }) { skipped.insert(p); continue }
                 }
                 let slow = (Proc.schedulingPriority(p) ?? 99) <= 4
                 if set(p, false) { done[p] = st; if slow { back += 1 } }
@@ -342,7 +342,7 @@ public final class ToolsCooler: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         for (app, a) in again where Date().timeIntervalSince(a.at) >= after {
             // at a quit the list still names the lines just set back (kept until then); what is set back here was ours, and
-            // anything slowed since was taken off by `slowing`
+            // anything slowed since was taken off by `willSlow`
             _ = Self.letGo(a.programs, set: set, heldElsewhere: listIsStale ? heldElsewhere.subtracting(a.programs.keys) : heldElsewhere,
                            leave: listIsStale ? a.leave : a.leave.union(heldElsewhere))
             again.removeValue(forKey: app)
@@ -389,5 +389,5 @@ public final class ToolsCooler: @unchecked Sendable {
     }
 
     /// How many of the app's recorded tools are still running, for the line at the top of the panel.
-    public func running(_ g: Group) -> Int { g.slowed.filter { p, st in Self.start(p).map { abs($0 - st) < 1 } ?? false }.count }
+    public func running(_ g: Group) -> Int { g.slowed.filter { p, st in Self.startTime(p).map { abs($0 - st) < 1 } ?? false }.count }
 }

@@ -11,7 +11,7 @@ enum CatalogueCard: ProcessCard {
     static let samples = ["spotlight-normal", "spotlight-long", "kernel-task-long", "docker-vm", "windowserver-old-electron", "time-machine-build"]
 
     static func card(_ s: Situation) -> Card? {
-        guard var c = made(s) else { return nil }
+        guard var c = baseCard(s) else { return nil }
         let e = s.e
         guard let k = Pattern.match(name: e.name, path: e.path, pid: e.pid) else { return c }
         let updated = k.afterUpdate ? s.background?.update : nil
@@ -68,10 +68,10 @@ enum CatalogueCard: ProcessCard {
     /// this backup would have at its next one, so nothing is lost; the menu item's name and Control Center's Show in
     /// Menu Bar are macOS's own words (TimeMachine.menu and ControlCenterSettings.appex, macOS 26).
     static let skipBackup = Fix.guide("skip", "Skip this backup", "This shows the steps. Your latest changes are backed up at Time Machine's next backup.", steps: [
-        "Click the Time Machine icon in the menu bar and choose \(Fmt.ui("Skip This Backup")).",
-        "If the icon is not there, choose \(Fmt.ui("Show in Menu Bar")) beside Time Machine in \(Fmt.path("System Settings", "Control Center")), then try again."])
+        "Click the Time Machine icon in the menu bar and choose \(Fmt.underlined("Skip This Backup")).",
+        "If the icon is not there, choose \(Fmt.underlined("Show in Menu Bar")) beside Time Machine in \(Fmt.path("System Settings", "Control Center")), then try again."])
 
-    static func made(_ s: Situation) -> Card? {
+    static func baseCard(_ s: Situation) -> Card? {
         let e = s.e
         guard let k = Pattern.match(name: e.name, path: e.path, pid: e.pid), e.progress == nil else { return nil }
         // after a macOS update, indexing and analysis are expected for hours to days (see BackgroundWork)

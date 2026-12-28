@@ -33,7 +33,7 @@ extension Fixture {
     static func storageWatchChecks(_ now: Date) -> [(String, Bool, String)] {
         var review: [(String, Bool, String)] = []
         typealias S = StorageWatch
-        func fallText(_ f: S.Fall?) -> String { f.map { "\($0.hours) h, \(S.gbText($0.fallen)), \(S.gbText(UInt64($0.perHour)))/h" } ?? "none" }
+        func fallText(_ f: S.Fall?) -> String { f.map { "\($0.hours) h, \(S.gigabytesText($0.fallen)), \(S.gigabytesText(UInt64($0.perHour)))/h" } ?? "none" }
 
         // a fall: 3 hours and 2 GB, not 2 hours or 1.5 GB; it ends at the first hour that does not fall
         let nine = S.fall(storagePoints(hours: 9, perHour: 1.9, endFree: 31, now: now))

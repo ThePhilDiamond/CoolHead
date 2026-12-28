@@ -20,7 +20,7 @@ struct SceneClock<Content: View>: View {
 
     var body: some View {
         Group {
-            if let t = SceneTime.held(still: still, reduceMotion: reduceMotion) {
+            if let t = SceneTime.heldMoment(still: still, reduceMotion: reduceMotion) {
                 content(t)
             } else if done, let ends {
                 content(ends)
@@ -54,7 +54,7 @@ enum SceneTime {
     }
     static let screenshot = ProcessInfo.processInfo.environment["COOLHEAD_SNAPSHOT"] != nil
     /// The moment to hold, or nil to run: a screenshot's moment, or the still one for a screenshot or Reduce motion.
-    static func held(still: Double, reduceMotion: Bool) -> Double? {
+    static func heldMoment(still: Double, reduceMotion: Bool) -> Double? {
         if screenshot { return snapshotT ?? still }
         return reduceMotion ? still : nil
     }

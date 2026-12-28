@@ -69,8 +69,8 @@ extension Fixture {
         var journey: [String] = []
         var nexts: [String] = []
         for (id, c) in samples {
-            guard let r = c.recommended else { if c.after(["x"]).recommended != nil { journey.append("\(id): a recommendation where there was none") }; continue }
-            let a = c.after([r.doneKey])
+            guard let r = c.recommended else { if c.updatedAfter(["x"]).recommended != nil { journey.append("\(id): a recommendation where there was none") }; continue }
+            let a = c.updatedAfter([r.doneKey])
             if a.fixes.contains(where: { $0.id == r.id }) { journey.append("\(id): \(r.title) still offered once done") }
             if a.fixes.filter(\.recommended).count > 1 { journey.append("\(id): more than one next") }
             let left = c.fixes.filter { $0.id != r.id }
@@ -81,14 +81,14 @@ extension Fixture {
             if a.recommended != nil, a.why == nil { journey.append("\(id): the next has no line") }
             if a.recommended.map({ $0.id != a.fixes.first?.id }) ?? false { journey.append("\(id): the next is not first") }
             if let n = a.recommended { nexts.append("\(id) → \(n.title)") }
-            if c.after([]).fixes.map(\.id) != c.fixes.map(\.id) || c.after([]).recommended?.id != r.id { journey.append("\(id): changed with nothing done") }
+            if c.updatedAfter([]).fixes.map(\.id) != c.fixes.map(\.id) || c.updatedAfter([]).recommended?.id != r.id { journey.append("\(id): changed with nothing done") }
             // another option done leaves the recommendation where it is
             for o in c.fixes where o.id != r.id {
-                if c.after([o.doneKey]).recommended?.id != r.id { journey.append("\(id): \(o.title) done moved the recommendation"); break }
+                if c.updatedAfter([o.doneKey]).recommended?.id != r.id { journey.append("\(id): \(o.title) done moved the recommendation"); break }
             }
             // and two in turn: the next after the next
             if let n = a.recommended {
-                let b = c.after([r.doneKey, n.doneKey])
+                let b = c.updatedAfter([r.doneKey, n.doneKey])
                 if b.fixes.contains(where: { $0.id == n.id }) || b.recommended?.caution == true || b.fixes.filter(\.recommended).count > 1 { journey.append("\(id): second step wrong") }
             }
         }
@@ -99,7 +99,7 @@ extension Fixture {
         ]
         for (id, t) in expectedNext {
             guard let c = byID[id], let r = c.recommended else { journey.append("\(id): no such card or no recommendation"); continue }
-            if c.after([r.doneKey]).recommended?.title != t { journey.append("\(id): next is \(c.after([r.doneKey]).recommended?.title ?? "none")") }
+            if c.updatedAfter([r.doneKey]).recommended?.title != t { journey.append("\(id): next is \(c.updatedAfter([r.doneKey]).recommended?.title ?? "none")") }
         }
         // two rules no sample card tells apart, on made-up cards. The card's own pick comes back next even where
         // another option left would come first in the card's order (a task that fixes the cause):
@@ -108,20 +108,20 @@ extension Fixture {
         let fast = Fix(id: "fast", title: "Run it cooler", consequence: "This slows it.", kind: .cooler)
         let made = Card(state: .unknown, headline: "x", explanation: "", fixes: [own, more, fast])
         if made.recommended?.id != "fast" { journey.append("made-up card: \(made.recommended?.id ?? "none") recommended, not the one-click option") }
-        if made.after([fast.doneKey]).recommended?.id != "own" { journey.append("made-up card: next is \(made.after([fast.doneKey]).recommended?.id ?? "none"), not the card's own pick") }
+        if made.updatedAfter([fast.doneKey]).recommended?.id != "own" { journey.append("made-up card: next is \(made.updatedAfter([fast.doneKey]).recommended?.id ?? "none"), not the card's own pick") }
         // and still, with a sentence added to the card (Card.adding makes a new card)
-        if made.adding(effect: "It adds heat.").after([fast.doneKey]).recommended?.id != "own" { journey.append("made-up card: the card's own pick lost by adding a sentence") }
+        if made.adding(effect: "It adds heat.").updatedAfter([fast.doneKey]).recommended?.id != "own" { journey.append("made-up card: the card's own pick lost by adding a sentence") }
         // done is what an option acts on, not its id: Quit Slack done doesn't hide Quit Xcode, which reuses the id
         let quitSlack = Fix(id: "quit", title: "Quit Slack", consequence: "This quits it.", kind: .quitApp("/Applications/Slack.app"), recommended: true)
         let quitXcode = Fix(id: "quit", title: "Quit Xcode", consequence: "This quits it.", kind: .quitApp("/Applications/Xcode.app"), recommended: true)
-        if !Card(state: .unknown, headline: "x", explanation: "", fixes: [quitXcode]).after([quitSlack.doneKey]).fixes.contains(where: { $0.title == "Quit Xcode" }) {
+        if !Card(state: .unknown, headline: "x", explanation: "", fixes: [quitXcode]).updatedAfter([quitSlack.doneKey]).fixes.contains(where: { $0.title == "Quit Xcode" }) {
             journey.append("made-up card: Quit Xcode hidden by Quit Slack done")
         }
         // a held-back option is never the next: the cooler for a virtual machine, say
         var held = fast; held.holdBack = true
         let stop = Fix(id: "stop", title: "Stop it", consequence: "This stops it.", kind: .stop, recommended: true)
         let look = Fix(id: "lookup", title: "Search the web", consequence: "This searches.", kind: .lookUp("x"))
-        if Card(state: .unknown, headline: "x", explanation: "", fixes: [look, held, stop]).after([stop.doneKey]).recommended?.holdBack == true {
+        if Card(state: .unknown, headline: "x", explanation: "", fixes: [look, held, stop]).updatedAfter([stop.doneKey]).recommended?.holdBack == true {
             journey.append("made-up card: a held-back option put forward")
         }
         // and an option in one click that only tells you more gives way to one in one click that helps
@@ -159,7 +159,7 @@ extension Fixture {
             // each restart done in turn, then both: the words stay only while a restart of the same app is left
             let restartKeys = c.fixes.filter { $0.restarts != nil }.map(\.doneKey)
             for done in restartKeys.map({ Set([$0]) }) + (restartKeys.count > 1 ? [Set(restartKeys)] : []) {
-                for left in [c.after(done), c.after(done).adding(effect: "It is busy.")] {
+                for left in [c.updatedAfter(done), c.updatedAfter(done).adding(effect: "It is busy.")] {
                     let restarted = Set(left.fixes.compactMap(\.restarts))
                     for f in left.fixes {
                         guard case .quitApp(let b) = f.kind else { continue }

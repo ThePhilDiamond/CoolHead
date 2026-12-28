@@ -38,8 +38,8 @@ extension Fixture {
         var warmMac = MacState(); warmMac.thermal = "fair"; warmMac.charging = true; warmMac.batteryPercent = 54; warmMac.batteryWatts = 38
         warmMac.adapterWatts = 96; warmMac.macWatts = 14; warmMac.memoryPressure = "normal"
         let plain = Card(state: .working, headline: "", explanation: "", fixes: [Fix.guide("air", "Give it air", "This shows how.", steps: ["Move it."], recommended: true)])
-        out.append(("charging", made("charging", card: plain, NerdyStuff.charging(warmMac, card: plain, now: now))))
-        out.append(("heat", made("heat", card: plain, NerdyStuff.warm(warmMac, card: plain, busiest: (1...9).map { ("p\($0)", 0.9 - Double($0) / 20) }, now: now))))
+        out.append(("charging", makeLiveCard("charging", card: plain, NerdyStuff.charging(warmMac, card: plain, now: now))))
+        out.append(("heat", makeLiveCard("heat", card: plain, NerdyStuff.warm(warmMac, card: plain, busiest: (1...9).map { ("p\($0)", 0.9 - Double($0) / 20) }, now: now))))
         out += warmLiveSamples(now)
         // memory, with the samples' own groups and a few more, so the list is cut at five
         // the same card as Wording's memory-chrome sample (its MacState and Chrome group), so a screenshot's Nerdy stuff
@@ -50,14 +50,14 @@ extension Fixture {
         tight.swappedOutMB = 600; tight.memoryGB = 16; tight.diskFreeBytes = 180_000_000_000
         let groups = [chrome0] + [("Slack", 1.2, 6), ("Docker", 0.9, 4), ("Mail", 0.6, 3), ("Xcode", 0.54, 2), ("Music", 0.3, 1), ("Notes", 0.2, 1)]
             .map { MemGroup(key: $0.0, name: $0.0, kind: .app, bundle: "/Applications/\($0.0).app", bytes: UInt64($0.1 * 1_073_741_824), count: $0.2) }
-        out.append(("memory-chrome", made("memory-warning", card: mc, NerdyStuff.memory(groups, mac: tight, card: mc, now: now))))
+        out.append(("memory-chrome", makeLiveCard("memory-warning", card: mc, NerdyStuff.memory(groups, mac: tight, card: mc, now: now))))
         // storage, as the app makes each sample card
         out += storageWatchLive(now)
         return out
     }
 
     /// A made-up card with its Nerdy stuff written from these slots, as the app makes them.
-    static func made(_ id: String, pid: pid_t? = nil, card: Card, _ n: NerdyStuff) -> LiveCard {
+    static func makeLiveCard(_ id: String, pid: pid_t? = nil, card: Card, _ n: NerdyStuff) -> LiveCard {
         var c = LiveCard(id: id, pid: pid, card: card, details: [])
         c.nerdy = n
         return c
@@ -128,10 +128,10 @@ extension Fixture {
         let t0 = now.addingTimeInterval(-60)
         let mixed = [Watcher.LogEntry(t: t0, text: "Stop pressed for a Python script: stopped", about: "pid-1"),
                      Watcher.LogEntry(t: t0, text: "Card: a Python script, working", about: "pid-2")]
-        if NerdyStuff.did(mixed, about: "pid-2") != ["\(Fmt.time(t0)) Card: a Python script, working"] { bad.append("made-up: another card's log line shows") }
+        if NerdyStuff.actionsTaken(mixed, about: "pid-2") != ["\(Fmt.time(t0)) Card: a Python script, working"] { bad.append("made-up: another card's log line shows") }
         // a process's own text: secrets hidden, the home folder as ~
         let raw = "step 40/100 token=abc123 in " + NSHomeDirectory() + "/Projects/x"
-        if NerdyStuff.shown(raw).contains("abc123") || NerdyStuff.shown(raw).contains(NSHomeDirectory()) { bad.append("made-up: \(NerdyStuff.shown(raw))") }
+        if NerdyStuff.redactedText(raw).contains("abc123") || NerdyStuff.redactedText(raw).contains(NSHomeDirectory()) { bad.append("made-up: \(NerdyStuff.redactedText(raw))") }
         // the battery's condition and capacity name system_profiler, with no time, since they are read up to an hour earlier
         if !live.contains(where: { $0.0.hasPrefix("hardware-battery") && $0.1.details.contains { $0.hasPrefix("Maximum Capacity: ") && $0.hasSuffix("(\(NerdyStuff.Source.systemProfiler.rawValue))") } }) {
             bad.append("hardware-battery: Maximum Capacity does not name system_profiler")

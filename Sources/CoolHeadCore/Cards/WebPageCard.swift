@@ -16,7 +16,7 @@ enum WebPageCard: ProcessCard {
     static let samples = ["browser-tab", "safari-tab", "web-page-drawing"]
 
     static func card(_ s: Situation) -> Card? {
-        guard var c = made(s) else { return nil }
+        guard var c = baseCard(s) else { return nil }
         let app = s.webkit ? "Safari" : (s.e.app ?? "the browser")
         c.diagnosis = Diagnosis(saw: s.webkitGPU ? "a web page is drawing a lot, usually video or animation" : "one \(app) tab or extension \(s.used.dropLast())")
         c.optionFacts["find"] = OptionFacts(helps: "shows which tab is busy, so you can close it")
@@ -24,11 +24,11 @@ enum WebPageCard: ProcessCard {
         return c
     }
 
-    static func made(_ s: Situation) -> Card? {
+    static func baseCard(_ s: Situation) -> Card? {
         let e = s.e
         guard let app = s.webkit ? "Safari" : e.app,
               s.webkit || e.name.contains("Renderer") || e.name.contains("Web Content") || e.name.contains("(Plugin)") else { return nil }
-        let steps = [TaskManager.open(app.contains("Safari") ? "Safari" : app), TaskManager.sort(by: "CPU", so: "the busiest tab"), "Close that tab, or reload it if you need it."]
+        let steps = [TaskManager.howToOpen(app.contains("Safari") ? "Safari" : app), TaskManager.howToSort(by: "CPU", so: "the busiest tab"), "Close that tab, or reload it if you need it."]
         let forSafari = e.servedBy.map(Served.isSafari) == true
         let bundle = e.outerBundle ?? (s.webkit ? "/Applications/Safari.app" : nil)
         return Card(state: !s.active ? .quiet : s.busyFor > 20 * 60 ? .unknown : .starting,

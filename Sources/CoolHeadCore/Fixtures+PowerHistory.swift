@@ -86,8 +86,8 @@ extension Fixture {
             (2, false, false, 0, "exactly the minimum"), (3.5, false, false, 0, "a slow read adds nothing"),
             (0.5, true, false, 0, "Reduce motion on"), (0.5, false, true, 0, "already seen this run"),
             (-1, false, false, 0, "a clock that went back"), (.nan, false, false, 0, "no number")]
-        for (took, rm, seen, want, name) in holds where !(abs(r.hold(took: took, reduceMotion: rm, seen: seen) - want) <= 1e-9) { waitWrong.append("hold: \(name)") }
-        for k in stride(from: 0.26, through: 1.99, by: 0.01) where !(abs(k + r.hold(took: k, reduceMotion: false, seen: false) - r.minimumShow) <= 1e-9) { waitWrong.append("hold at \(k) does not end at the minimum") }
+        for (took, rm, seen, want, name) in holds where !(abs(r.holdTime(took: took, reduceMotion: rm, seen: seen) - want) <= 1e-9) { waitWrong.append("hold: \(name)") }
+        for k in stride(from: 0.26, through: 1.99, by: 0.01) where !(abs(k + r.holdTime(took: k, reduceMotion: false, seen: false) - r.minimumShow) <= 1e-9) { waitWrong.append("hold at \(k) does not end at the minimum") }
         let sees: [(Double, Bool, Bool)] = [(2, false, true), (5, false, true), (1.99, false, false), (0.1, false, false), (2, true, false), (.nan, false, false)]
         for (took, rm, want) in sees where r.seen(took: took, reduceMotion: rm) != want { waitWrong.append("seen \(took) reduce \(rm)") }
         if !r.readingWords.hasSuffix("…") || r.readingWords.contains("!") || r.nothingWords.contains("!") { waitWrong.append("words") }

@@ -7,14 +7,14 @@ extension Fixture {
 
     static func copyFlashChecks(_ now: Date) -> [(String, Bool, String)] {
         var out: [(String, Bool, String)] = []
-        func f(_ x: Double) -> String { String(format: "%.2f", x) }
+        func twoDecimals(_ x: Double) -> String { String(format: "%.2f", x) }
 
         // the flash: at the click the border is at full strength and thicker than at rest
         let s0 = CopyFlash.strength(elapsed: 0, reduceMotion: false)
         out.append(("copy-flash-peak",
                     s0 == 1 && CopyFlash.borderOpacity(strength: s0) == 1 && CopyFlash.borderOpacity(strength: s0) > CopyFlash.restingOpacity * 4
                         && CopyFlash.borderWidth(strength: s0) == 2 && CopyFlash.glow(strength: s0, reduceMotion: false) > 0,
-                    "strength \(f(s0)), opacity \(f(CopyFlash.borderOpacity(strength: s0))), width \(CopyFlash.borderWidth(strength: s0))"))
+                    "strength \(twoDecimals(s0)), opacity \(twoDecimals(CopyFlash.borderOpacity(strength: s0))), width \(CopyFlash.borderWidth(strength: s0))"))
 
         // the fade is longer than a blink (a blink is about 0.3 to 0.4 s), still visible just before its end, gone at its end, and
         // falls without going back up
@@ -27,7 +27,7 @@ extension Fixture {
                     CopyFlash.fadeSeconds >= 1.4 && CopyFlash.fadeSeconds <= 1.6 && CopyFlash.strength(elapsed: 1.0, reduceMotion: false) > 0
                         && CopyFlash.strength(elapsed: 1.4, reduceMotion: false) > 0 && CopyFlash.strength(elapsed: 1.5, reduceMotion: false) == 0
                         && falling && mid > 0.3 && mid < 0.6,
-                    "fade \(CopyFlash.fadeSeconds) s; at 0.5 s \(f(mid)); at 1.4 s \(f(CopyFlash.strength(elapsed: 1.4, reduceMotion: false)))"))
+                    "fade \(CopyFlash.fadeSeconds) s; at 0.5 s \(twoDecimals(mid)); at 1.4 s \(twoDecimals(CopyFlash.strength(elapsed: 1.4, reduceMotion: false)))"))
 
         // back at rest when it is over, for good: the resting border, width, no glow, no underlay; also before any click and for a
         // time before the click (a clock that stepped back)
@@ -68,7 +68,7 @@ extension Fixture {
         let top = burst.strength(now: burst.lastClick ?? -1, reduceMotion: false)
         out.append(("copy-flash-second-click-restarts",
                     before < 0.2 && right == 1 && later > 0.3 && afterFirstEnd > 0.3 && endsLate && top == 1 && st.lastClick == 1.0,
-                    "faint \(f(before)), restarted \(f(right)), 0.5 s later \(f(later)), at 1.6 s \(f(afterFirstEnd))"))
+                    "faint \(twoDecimals(before)), restarted \(twoDecimals(right)), 0.5 s later \(twoDecimals(later)), at 1.6 s \(twoDecimals(afterFirstEnd))"))
 
         // the dark underlay: only on a light card, strongest at the peak, gone at rest
         out.append(("copy-flash-light-underlay",
@@ -90,7 +90,7 @@ extension Fixture {
         let vsLight = IconInk.contrast(under, 0xF6F6F6), greenOnLight = IconInk.contrast(green, 0xF6F6F6)
         out.append(("copy-flash-readable",
                     vsScreen >= 7 && vsDark >= 7 && vsLight >= 2.5 && greenOnLight < 2,
-                    "green on screen \(f(vsScreen)):1, on dark card \(f(vsDark)):1; underlay at the pane edge on the light card \(f(vsLight)):1 (green alone \(f(greenOnLight)):1)"))
+                    "green on screen \(twoDecimals(vsScreen)):1, on dark card \(twoDecimals(vsDark)):1; underlay at the pane edge on the light card \(twoDecimals(vsLight)):1 (green alone \(twoDecimals(greenOnLight)):1)"))
         return out
     }
 }

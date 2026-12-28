@@ -95,7 +95,7 @@ extension Fixture {
 
         // when the explanation is full, the first evidence and the first effect stay, then the growth sentence; the rest moves
         var t = CardTemplate("Site", .working, .normal, evidence: ["First.", "Second."], effect: ["It adds heat."])
-        t.grew = MemoryGrowth.said(grew, now: now)
+        t.grew = MemoryGrowth.describeGrowth(grew, now: now)
         let pieces = t.pieces
         out.append(("growth-line-priority", pieces.shown == ["First.", face, "It adds heat."] && pieces.overflow == ["Second."],
                     "\(pieces.shown) | \(pieces.overflow)"))

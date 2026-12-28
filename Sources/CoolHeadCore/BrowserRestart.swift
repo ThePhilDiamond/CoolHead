@@ -55,11 +55,11 @@ public enum BrowserRestart {
         guard running.map({ $0.terminate() }).contains(true) else { log("the quit request could not be sent"); return .refused }
         log("asked it to quit")
         let started = Date()
-        func open(_ pid: pid_t, _ start: Date?) -> Bool {
+        func isOpen(_ pid: pid_t, _ start: Date?) -> Bool {
             guard let b = Proc.bsd(pid) else { return false }
             return start.map { abs(b.start.timeIntervalSince($0)) < 1 } ?? true
         }
-        while watched.contains(where: open) {
+        while watched.contains(where: isOpen) {
             if Date().timeIntervalSince(started) > wait {
                 log("still open after \(Int(wait)) seconds, so not reopened")
                 return .stillOpen
@@ -256,7 +256,7 @@ public enum BrowserRestart {
         let fm = FileManager.default
         let app = testApp(in: folder).path
         var r = Removal()
-        func ask(_ again: Bool) {
+        func tryUnlisting(_ again: Bool) {
             switch unregister(app) {
             case .removed: r.off = true; if again { r.cameBack += 1 }
             case .notListed: break
@@ -265,10 +265,10 @@ public enum BrowserRestart {
         }
         if fm.fileExists(atPath: app) {
             let first = Date(), until = first.addingTimeInterval(watch)
-            ask(false)
+            tryUnlisting(false)
             while Date() < until {
                 RunLoop.current.run(until: min(Date().addingTimeInterval(0.25), until))
-                ask(true)
+                tryUnlisting(true)
             }
             r.watched = Date().timeIntervalSince(first)
         }

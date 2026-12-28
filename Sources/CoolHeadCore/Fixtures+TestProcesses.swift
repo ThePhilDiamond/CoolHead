@@ -60,7 +60,7 @@ extension Fixture {
     /// selftest's own output open, which kept `coolhead selftest | tail -1` waiting, and a build slot held, for hours.
     /// Whether `ps -M` shows the process with threads, every one of them in the background band (priority 4 or lower), and
     /// macOS's own reading of its priority agrees: for a loop on a Mac too busy for it to use the 5% of a core that
-    /// `BackgroundWork.cool` needs. No threads read, or one above background, is false.
+    /// `BackgroundWork.runsCool` needs. No threads read, or one above background, is false.
     static func readsAsBackground(_ pid: pid_t) -> Bool {
         let threads = BackgroundWork.threads(pid)
         return !threads.isEmpty && threads.allSatisfy { $0.priority <= 4 } && (Proc.schedulingPriority(pid) ?? 99) <= 4
@@ -102,18 +102,18 @@ extension Fixture {
     static func end(_ p: Process) -> Bool {
         let g = p.processIdentifier
         func alive() -> Bool { p.isRunning || groupAlive(g) }
-        func gone(within seconds: Double) -> Bool {
+        func isGone(within seconds: Double) -> Bool {
             let deadline = Date().addingTimeInterval(seconds)
             while alive() && Date() < deadline { usleep(20_000) }
             return !alive()
         }
-        func done() -> Bool { StartedGroups.shared.close(g); return true }
+        func closeGroup() -> Bool { StartedGroups.shared.close(g); return true }
         if groupAlive(g) { kill(-g, SIGTERM) }
         if p.isRunning { p.terminate() }
-        if gone(within: 3) { return done() }
+        if isGone(within: 3) { return closeGroup() }
         if groupAlive(g) { kill(-g, SIGKILL) }
         if p.isRunning { kill(g, SIGKILL) }
-        return gone(within: 2) && done()
+        return isGone(within: 2) && closeGroup()
     }
 
     /// Of these process groups, the ones still running, each with the programs in it.
@@ -181,7 +181,7 @@ extension Fixture {
             p.arguments = ["20"]
             return start(p) ? p : nil
         }
-        func until(_ seconds: Double, _ ok: () -> Bool) -> Bool {
+        func waitUntil(_ seconds: Double, _ ok: () -> Bool) -> Bool {
             let end = Date().addingTimeInterval(seconds)
             while !ok() { if Date() > end { return false }; usleep(20_000) }
             return true
@@ -194,7 +194,7 @@ extension Fixture {
         stubborn.arguments = ["-c", "trap '' TERM; /bin/sleep 30 & wait"]
         if start(stubborn) {
             let pid = stubborn.processIdentifier
-            let child = until(3) { Proc.children(of: pid).contains { Proc.path($0) == "/bin/sleep" } }
+            let child = waitUntil(3) { Proc.children(of: pid).contains { Proc.path($0) == "/bin/sleep" } }
             let ended = end(stubborn)
             out.append(("test-process-ended-even-ignoring-sigterm", child && ended && Proc.bsd(pid) == nil && !groupAlive(pid),
                         "its sleep started \(child); both ended \(ended)"))
@@ -203,9 +203,9 @@ extension Fixture {
         // it belongs to a sleeper, which is ended
         let owner = sleeper(), loop = owner.flatMap { busyLoop(owner: $0.processIdentifier) }
         if let owner, let loop {
-            let busy = until(2) { (Proc.usage(loop.processIdentifier)?.cpuSeconds ?? 0) > 0.1 }
+            let busy = waitUntil(2) { (Proc.usage(loop.processIdentifier)?.cpuSeconds ?? 0) > 0.1 }
             end(owner)
-            let gone = until(3) { !loop.isRunning }
+            let gone = waitUntil(3) { !loop.isRunning }
             out.append(("busy-loop-ends-with-the-selftest", busy && gone, "busy \(busy); ended by itself once its owner had gone \(gone)"))
         } else { out.append(("busy-loop-ends-with-the-selftest", false, "could not start /bin/sleep or the loop")) }
         [owner, loop].compactMap { $0 }.forEach { end($0) }
@@ -218,7 +218,7 @@ extension Fixture {
         tree.arguments = ["-c", "/bin/sh -c '/bin/sleep 30 & wait' & wait"]
         if start(tree) {
             let g = tree.processIdentifier
-            let deep = until(3) { Proc.allPIDs().contains { getpgid($0) == g && Proc.path($0) == "/bin/sleep" } }
+            let deep = waitUntil(3) { Proc.allPIDs().contains { getpgid($0) == g && Proc.path($0) == "/bin/sleep" } }
             kill(g, SIGKILL); tree.waitUntilExit()
             let orphaned = !tree.isRunning && groupAlive(g)
             let named = leftRunning([g]).first.map { $0.programs.contains("sleep") } ?? false
@@ -254,7 +254,7 @@ extension Fixture {
         // selftest's own output happens to be /dev/null already
         probe.standardOutput = Pipe(); probe.standardError = Pipe()
         if start(probe) {
-            _ = until(3) { !probe.isRunning }
+            _ = waitUntil(3) { !probe.isRunning }
             end(probe)
             func read(_ f: String) -> String { (try? String(contentsOfFile: dir + "/" + f, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
             let o = read("out"), e = read("err"), n = read("null")
@@ -269,7 +269,7 @@ extension Fixture {
         quick.executableURL = URL(fileURLWithPath: "/usr/bin/true")
         if start(quick) {
             let qg = quick.processIdentifier
-            let closedByItself = until(3) { !StartedGroups.shared.open.contains(qg) }
+            let closedByItself = waitUntil(3) { !StartedGroups.shared.open.contains(qg) }
             let list = StartedGroups()
             func sleeper30() -> Process? {
                 let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sleep"); p.arguments = ["30"]
@@ -281,20 +281,20 @@ extension Fixture {
             list.endAllNow()
             let endedByStop = before.map { !groupAlive($0.processIdentifier) } ?? false
             let after = sleeper30()
-            let endedOnArrival = after.map { p in until(2) { !groupAlive(p.processIdentifier) } } ?? false
+            let endedOnArrival = after.map { p in waitUntil(2) { !groupAlive(p.processIdentifier) } } ?? false
             [before, after].compactMap { $0 }.forEach { end($0) }
             out.append(("test-process-groups-closed-and-stopped", closedByItself && endedByStop && endedOnArrival,
                         "closed when it ended by itself \(closedByItself); a stop ended what was open \(endedByStop), and what started after it \(endedOnArrival)"))
         } else { out.append(("test-process-groups-closed-and-stopped", false, "could not start /usr/bin/true")) }
 
         // The selftest killed outright (SIGKILL: nothing can catch it) leaves nothing running: the guard's pipe closes
-        // when the selftest goes, as `parentGone` does here, and the guard ends every group still open. Each check has a
+        // when the selftest goes, as `simulateParentExit` does here, and the guard ends every group still open. Each check has a
         // guard and a list of its own, so the selftest's real ones are untouched.
-        func guarded() -> (list: StartedGroups, guardian: ParentGuard)? {
+        func guardedList() -> (list: StartedGroups, guardian: ParentGuard)? {
             let list = StartedGroups(guarded: true)
             return list.guardian.map { (list, $0) }
         }
-        func recorded(_ list: StartedGroups, _ launch: String) -> Process? {
+        func startRecorded(_ list: StartedGroups, _ launch: String) -> Process? {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/bin/sh")
             p.arguments = ["-c", launch]
@@ -305,15 +305,15 @@ extension Fixture {
         }
         // a shell that starts a shell that starts a sleep, and a shell with no end of its own, as the leftovers were; the
         // first shell is killed alone, so what it started runs on with launchd as its parent
-        if let (list, guardian) = guarded(), let tree = recorded(list, "/bin/sh -c '/bin/sleep 30 & wait' & wait"),
-           let waiting = recorded(list, "while [ ! -f /nonexistent/coolhead-test-never ]; do /bin/sleep 0.05; done") {
+        if let (list, guardian) = guardedList(), let tree = startRecorded(list, "/bin/sh -c '/bin/sleep 30 & wait' & wait"),
+           let waiting = startRecorded(list, "while [ ! -f /nonexistent/coolhead-test-never ]; do /bin/sleep 0.05; done") {
             let g = tree.processIdentifier, w = waiting.processIdentifier
-            let deep = until(3) { Proc.allPIDs().contains { getpgid($0) == g && Proc.path($0) == "/bin/sleep" } }
+            let deep = waitUntil(3) { Proc.allPIDs().contains { getpgid($0) == g && Proc.path($0) == "/bin/sleep" } }
             kill(g, SIGKILL); tree.waitUntilExit()
             let orphaned = groupAlive(g) && groupAlive(w)
-            guardian.parentGone()
-            let ended = until(3) { !groupAlive(g) && !groupAlive(w) }
-            let guardEnded = until(3) { !guardian.isRunning }
+            guardian.simulateParentExit()
+            let ended = waitUntil(3) { !groupAlive(g) && !groupAlive(w) }
+            let guardEnded = waitUntil(3) { !guardian.isRunning }
             [tree, waiting].forEach { end($0) }
             out.append(("selftest-killed-leaves-nothing-running", deep && orphaned && ended && guardEnded,
                         "grandchild started \(deep), still running after its parent was killed \(orphaned); ended once the selftest had gone \(ended); the guard ended too \(guardEnded)"))
@@ -321,11 +321,11 @@ extension Fixture {
 
         // a group the selftest saw gone is never signalled, since its number can be another program's by then: here a
         // sleeper stands for that other program (the number is its own, as a reused one would be)
-        if let (list, guardian) = guarded(), let other = recorded(list, "exec /bin/sleep 20") {
+        if let (list, guardian) = guardedList(), let other = startRecorded(list, "exec /bin/sleep 20") {
             let o = other.processIdentifier
             list.close(o)
-            guardian.parentGone()
-            let guardEnded = until(3) { !guardian.isRunning }
+            guardian.simulateParentExit()
+            let guardEnded = waitUntil(3) { !guardian.isRunning }
             let spared = groupAlive(o)
             end(other)
             out.append(("selftest-killed-spares-closed-groups", guardEnded && spared, "the guard ended \(guardEnded); a group seen gone was left alone \(spared)"))
@@ -333,10 +333,10 @@ extension Fixture {
 
         // a program the selftest starts after the guard does not keep the guard waiting: the pipe's write end is not
         // inherited, or the guard would run for as long as any child did, and what it ends would not be ended
-        if let (list, guardian) = guarded(), let later = recorded(list, "exec /bin/sleep 20"), let bystander = sleeper() {
-            guardian.parentGone()
-            let guardEnded = until(3) { !guardian.isRunning }
-            let laterEnded = until(3) { !groupAlive(later.processIdentifier) }
+        if let (list, guardian) = guardedList(), let later = startRecorded(list, "exec /bin/sleep 20"), let bystander = sleeper() {
+            guardian.simulateParentExit()
+            let guardEnded = waitUntil(3) { !guardian.isRunning }
+            let laterEnded = waitUntil(3) { !groupAlive(later.processIdentifier) }
             end(bystander); end(later)
             out.append(("selftest-guard-not-held-by-children", guardEnded && laterEnded, "the guard ended with a child still running \(guardEnded); and ended that child \(laterEnded)"))
         } else { out.append(("selftest-guard-not-held-by-children", false, "could not start the guard or /bin/sleep")) }
@@ -351,12 +351,12 @@ extension Fixture {
         // exits normally) never signals a number another program may have by then: a shell leaves a sleeper running in
         // its group, the sleeper ends, and the group is open until the last check closes it
         let swept = StartedGroups(guarded: true)
-        if let tree = recorded(swept, "/bin/sleep 20 & exit 0") {
+        if let tree = startRecorded(swept, "/bin/sleep 20 & exit 0") {
             let g = tree.processIdentifier
             tree.waitUntilExit()
-            let stayed = until(2) { swept.open.contains(g) && groupAlive(g) }
+            let stayed = waitUntil(2) { swept.open.contains(g) && groupAlive(g) }
             kill(-g, SIGKILL)
-            _ = until(3) { !groupAlive(g) }
+            _ = waitUntil(3) { !groupAlive(g) }
             let openBefore = swept.open.contains(g)
             _ = noneLeftRunning(swept.open, started: 1, in: swept)
             out.append(("last-check-closes-groups-seen-gone", stayed && openBefore && !swept.open.contains(g),

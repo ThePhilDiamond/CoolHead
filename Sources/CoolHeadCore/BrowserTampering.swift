@@ -23,7 +23,7 @@ public enum BrowserTampering {
     ]
 
     /// What foreign policies a browser has: each kind's words, in order. `has` says whether a policy name is set.
-    public static func foreign(_ has: (String) -> Bool) -> [String] {
+    public static func foreignPolicies(_ has: (String) -> Bool) -> [String] {
         kinds.filter { $0.keys.contains(where: has) }.map(\.words)
     }
 
@@ -46,7 +46,7 @@ public enum BrowserTampering {
     }
     /// From a process's path, arguments and parent's name: a browser's main program started with `--load-extension` by
     /// anything but launchd (the Dock, Finder and Spotlight all start apps through it).
-    public static func scripted(pid: Int32, path: String, args: [String], parentPID: Int32, parentName: String) -> Scripted? {
+    public static func detectScripted(pid: Int32, path: String, args: [String], parentPID: Int32, parentName: String) -> Scripted? {
         guard parentPID > 1,
               let b = browsers.first(where: { path.hasSuffix("/Contents/MacOS/" + $0.executable) }),
               let arg = args.first(where: { $0.hasPrefix("--load-extension=") }) else { return nil }
@@ -110,7 +110,7 @@ public enum BrowserTampering {
     /// browser's arguments and parent.
     public static func read() -> (policies: [(browser: String, bundle: String, foreign: [String])], managed: Bool, scripted: [Scripted]) {
         let policies = browsers.map { b in
-            (b.name, b.bundle, foreign { CFPreferencesCopyAppValue($0 as CFString, b.domain as CFString) != nil })
+            (b.name, b.bundle, foreignPolicies { CFPreferencesCopyAppValue($0 as CFString, b.domain as CFString) != nil })
         }
         let enrolled = Hardware.run("/usr/bin/profiles", ["status", "-type", "enrollment"]).map { parseEnrollment(String(decoding: $0, as: UTF8.self)) } ?? false
         let managed = enrolled || FileManager.default.fileExists(atPath: "/Library/Managed Preferences/" + NSUserName())
@@ -119,7 +119,7 @@ public enum BrowserTampering {
             guard let path = Proc.path(pid), browsers.contains(where: { path.hasSuffix("/Contents/MacOS/" + $0.executable) }),
                   let b = Proc.bsd(pid) else { continue }
             let parent = Proc.path(b.ppid).map { ($0 as NSString).lastPathComponent } ?? Proc.bsd(b.ppid)?.name ?? "another program"
-            if let s = BrowserTampering.scripted(pid: pid, path: path, args: Proc.args(pid), parentPID: b.ppid, parentName: parent) { scripted.append(s) }
+            if let s = BrowserTampering.detectScripted(pid: pid, path: path, args: Proc.args(pid), parentPID: b.ppid, parentName: parent) { scripted.append(s) }
         }
         return (policies, managed, scripted)
     }

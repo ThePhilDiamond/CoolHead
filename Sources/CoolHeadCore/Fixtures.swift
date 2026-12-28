@@ -137,9 +137,9 @@ public struct Fixture {
         review.append(("chrome-limit-retired", noLimit && earlier && didRemove && gone && leftAlone,
                        "not offered \(noLimit); an earlier version's settings written \(earlier), removed \(didRemove), all gone \(gone); others' settings left alone \(leftAlone)"))
         // Show each tab's memory: offered on Chrome's card until Chrome's own setting is on, read from Local State
-        func hover(_ json: String) -> Bool? { ChromeHoverMemory.isOn(Data(json.utf8)) }
-        let reads = [hover(#"{"browser":{"hovercard":{"memory_usage_enabled":true}}}"#), hover(#"{"browser":{"hovercard":{"memory_usage_enabled":false}}}"#),
-                     hover(#"{"browser":{}}"#), hover("not json")]
+        func isHoverMemoryOn(_ json: String) -> Bool? { ChromeHoverMemory.isOn(Data(json.utf8)) }
+        let reads = [isHoverMemoryOn(#"{"browser":{"hovercard":{"memory_usage_enabled":true}}}"#), isHoverMemoryOn(#"{"browser":{"hovercard":{"memory_usage_enabled":false}}}"#),
+                     isHoverMemoryOn(#"{"browser":{}}"#), isHoverMemoryOn("not json")]
         let tabMemory = { (on: Bool) in MemoryAdvice.card(chromeGroup, mac: tight, now: now, tabMemoryOn: on).fixes.first { $0.id == "tabmemory" } }
         let edgeTabMemory = card("Microsoft Edge").fixes.contains { $0.id == "tabmemory" }
         review.append(("chrome-tab-memory", reads == [true, false, true, nil] && tabMemory(false)?.kind == .openPage("/Applications/Google Chrome.app", "chrome://settings/appearance")
@@ -211,18 +211,18 @@ public struct Fixture {
                 busyRepeats.append("\(id) \(g)")
             }
         } }
-        func stopOf(_ id: String) -> String? { samples[id]?.fixes.first { $0.kind == .stop }?.consequence }
+        func stopConsequence(_ id: String) -> String? { samples[id]?.fixes.first { $0.kind == .stop }?.consequence }
         // a job whose work began before its busy streak: what's at stake isn't the headline's time, so it's said in full
         let olderWork = Card.make(Evidence.sample(name: "node", path: "/opt/homebrew/bin/node", args: ["node", "server.js"], cwd: "/Users/x/Site",
                                                   start: now.addingTimeInterval(-3 * 3600), cores: 1.2), now: now, busySince: now.addingTimeInterval(-3600))
-        let busyWords = samples["job-stalled"]?.explanation == "" && stopOf("job-stalled")?.hasPrefix("You lose no work from after ") == true
-            && stopOf("job-no-signs") == "Use this only if you know what it is. You may lose the work it did."
+        let busyWords = samples["job-stalled"]?.explanation == "" && stopConsequence("job-stalled")?.hasPrefix("You lose no work from after ") == true
+            && stopConsequence("job-no-signs") == "Use this only if you know what it is. You may lose the work it did."
             && olderWork.fixes.first { $0.kind == .stop }?.consequence == "Use this only if you know what it is. You may lose up to 3 hours of its work."
             && samples["job-with-progress"]?.explanation.hasPrefix("Its own log reports this.") == true
             && samples["job-just-started"].map { $0.headline.hasPrefix("train.py started at ") && $0.headline.hasSuffix(". Wait a few minutes.") } == true
             && samples["hang-not-responding-new"]?.headline == "Foo is not responding."      // a verdict that stands on its own
         review.append(("busy-figure-once", busyRepeats.isEmpty && busyWords,
-                       busyRepeats.isEmpty ? "stalled: \(stopOf("job-stalled") ?? "-"); no signs: \(stopOf("job-no-signs") ?? "-"); older work: \(olderWork.fixes.first { $0.kind == .stop }?.consequence ?? "-")"
+                       busyRepeats.isEmpty ? "stalled: \(stopConsequence("job-stalled") ?? "-"); no signs: \(stopConsequence("job-no-signs") ?? "-"); older work: \(olderWork.fixes.first { $0.kind == .stop }?.consequence ?? "-")"
                                            : busyRepeats.joined(separator: "; ")))
         // the card template (docs/BRAND.md, Card template; docs/CARD-TEMPLATE.md): every sample card is written
         // from its slots, its headline is the template's, and its words keep the rules (no negative contractions, no present
@@ -400,11 +400,11 @@ public struct Fixture {
                                      start: now, cores: 1)
         let system = Evidence.sample(name: "mds_stores", path: "/System/Library/Frameworks/CoreServices.framework/mds_stores", start: now, cores: 1)
         let keys = Trust.key(scriptJob) == "script:/Users/x/Photos/export.py" && Trust.key(fooHelper) == "app:/Applications/Foo.app" && Trust.key(system) == nil
-        let limits = Trust.overLimit(state: .working, thermal: "fair", busyFor: 3600) == nil
-            && Trust.overLimit(state: .unknown, thermal: "nominal", busyFor: 7 * 3600) == nil
-            && Trust.overLimit(state: .stalled, thermal: "nominal", busyFor: 60) == "it is probably stuck"
-            && Trust.overLimit(state: .working, thermal: "serious", busyFor: 60) == "your Mac is hot"
-            && Trust.overLimit(state: .working, thermal: "nominal", busyFor: 9 * 3600) == "it is busy past the limit for trusted programs"
+        let limits = Trust.overLimitReason(state: .working, thermal: "fair", busyFor: 3600) == nil
+            && Trust.overLimitReason(state: .unknown, thermal: "nominal", busyFor: 7 * 3600) == nil
+            && Trust.overLimitReason(state: .stalled, thermal: "nominal", busyFor: 60) == "it is probably stuck"
+            && Trust.overLimitReason(state: .working, thermal: "serious", busyFor: 60) == "your Mac is hot"
+            && Trust.overLimitReason(state: .working, thermal: "nominal", busyFor: 9 * 3600) == "it is busy past the limit for trusted programs"
         var calm = LiveCard(id: "3-unknown", pid: 3, card: Card(state: .unknown, headline: "", explanation: "", fixes: []), details: [])
         calm.trusted = true
         review.append(("trust-has-limits", keys && limits && !calm.needsLook && calm.severity == 0,

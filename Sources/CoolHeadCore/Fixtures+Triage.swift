@@ -139,7 +139,7 @@ extension Fixture {
         let other = LiveCard(id: "pid-1", pid: 1, card: scene[3].card, details: [])
         let mixed = Triage.plan([scene[0], other, scene[1]], cooled: never)
         // each with a process of its own, so only the rule under test keeps them apart
-        func copy(_ id: pid_t, _ card: Card, mac: Bool = false) -> LiveCard {
+        func liveCard(_ id: pid_t, _ card: Card, mac: Bool = false) -> LiveCard {
             var c = LiveCard(id: "pid-\(id)", pid: id, card: card, details: []); c.aboutTheMac = mac; return c
         }
         let base = scene[0].card
@@ -150,11 +150,11 @@ extension Fixture {
                                     start: now.addingTimeInterval(-60), cores: 1.0, pid: 90010)
         let starting = Card.make(fresh, now: now, busySince: fresh.start)
         let apart: [(String, [LiveCard])] = [
-            ("about the Mac", [copy(10, base, mac: true), copy(11, base, mac: true)]),
+            ("about the Mac", [liveCard(10, base, mac: true), liveCard(11, base, mac: true)]),
             ("no process", [LiveCard.sample("n1", base), LiveCard.sample("n2", base)]),
-            ("other names", [copy(12, base), copy(13, renamed)]),
-            ("no kind", [copy(14, unkinded), copy(15, unkinded)]),
-            ("other state", [copy(16, base), copy(17, starting)])]
+            ("other names", [liveCard(12, base), liveCard(13, renamed)]),
+            ("no kind", [liveCard(14, unkinded), liveCard(15, unkinded)]),
+            ("other state", [liveCard(16, base), liveCard(17, starting)])]
         let wrongly = apart.filter { Triage.plan($0.1, cooled: never).expected.count != 2 }.map(\.0)
         let stateMeant = starting.cardID == base.cardID && starting.state != base.state && starting.names == base.names
         review.append(("triage-copies-grouped", mixed.expected.map(\.count) == [2] && ids(mixed.rows) == "pid-1" && wrongly.isEmpty && stateMeant
@@ -170,11 +170,11 @@ extension Fixture {
                        "needs a look \(unexplained.needsLook), verdict says a problem \(Triage.saysAProblem(unexplained.card)), to act on \(Triage.plan([unexplained], cooled: never).toActOn)"))
 
         // a red card, or a safety matter, is to act on even when its job is going as it should
-        var red = copy(20, base), hot = copy(21, base)
+        var red = liveCard(20, base), hot = liveCard(21, base)
         red.serious = true; hot.safety = true
         let calmRed = Triage.plan([red], cooled: never), calmHot = Triage.plan([hot], cooled: never)
-        review.append(("triage-red-acts", Triage.plan([copy(22, base)], cooled: never).toActOn == 0 && calmRed.toActOn == 1 && calmHot.toActOn == 1,
-                       "working job: \(Triage.plan([copy(22, base)], cooled: never).toActOn), red: \(calmRed.toActOn), safety: \(calmHot.toActOn)"))
+        review.append(("triage-red-acts", Triage.plan([liveCard(22, base)], cooled: never).toActOn == 0 && calmRed.toActOn == 1 && calmHot.toActOn == 1,
+                       "working job: \(Triage.plan([liveCard(22, base)], cooled: never).toActOn), red: \(calmRed.toActOn), safety: \(calmHot.toActOn)"))
 
         // a card that says only to wait ("Wait a few minutes.", "Let it cool.") is never a cause of heat to act on, even
         // on a warm Mac where it has something to press: nothing counted, no row, no bar, and the heat line doesn't

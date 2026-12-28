@@ -9,7 +9,7 @@ public enum RunCooler {
     /// Its busy work is already at background priority (90% or more of its busy CPU at priority 4 or lower, from `ps -M`);
     /// nil when too little is busy to tell. Readable for your own processes.
     public static func alreadyBackground(_ pid: pid_t) -> Bool? {
-        BackgroundWork.cool(BackgroundWork.threads(pid), efficiencyCores: 0)
+        BackgroundWork.runsCool(BackgroundWork.threads(pid), efficiencyCores: 0)
     }
 
     /// A virtual machine's host process: QEMU (UTM and others), Parallels, VMware Fusion, VirtualBox, and macOS's own

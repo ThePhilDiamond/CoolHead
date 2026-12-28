@@ -36,7 +36,7 @@ final class StorageReader {
         if !force, let last = lastRead, now.timeIntervalSince(last) < 60 { return }
         reading = true
         DispatchQueue.global(qos: .utility).async {
-            let point = StorageReader.point(now: now)
+            let point = StorageReader.readFreeSpace(now: now)
             let writes = StorageReader.writes()
             let update = StorageWatch.recentUpdate(BackgroundWork.lastUpdate(now: now), now: now)
             DispatchQueue.main.async {
@@ -56,7 +56,7 @@ final class StorageReader {
     /// The card from the records as they are, and a folder scan when one is due.
     private func rebuild(update: (name: String, at: Date)?, now: Date) {
         let run = StorageWatch.run(history.points)
-        folders.follow(run)
+        folders.keepScansOfRun(run)
         let fall = StorageWatch.fall(history.points)
         let low = history.points.last.map { $0.free < StorageWatch.almostFull } ?? false
         cards = StorageWatch.cards(history.points, folders: folders.growth(), writers: fall.map { writes.writers(since: $0.since) } ?? [],
@@ -75,14 +75,14 @@ final class StorageReader {
             DispatchQueue.main.async {
                 let r = StorageWatch.shared
                 r.scanning = false
-                // a fall that ended while the scan ran: the next reading's follow() drops the scan
+                // a fall that ended while the scan ran: the next reading's keepScansOfRun() drops the scan
                 r.folders.note(.init(at: now, folders: found))
             }
         }
     }
 
     /// Free storage on the startup disk, without and with what macOS may clear.
-    nonisolated static func point(now: Date) -> StorageWatch.Point? {
+    nonisolated static func readFreeSpace(now: Date) -> StorageWatch.Point? {
         let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
         guard let free = v?.volumeAvailableCapacity, free >= 0 else { return nil }
         let important = v?.volumeAvailableCapacityForImportantUsage.flatMap { $0 >= 0 ? UInt64($0) : nil }
@@ -96,7 +96,7 @@ final class StorageReader {
         return Proc.allPIDs().compactMap { pid in
             guard let b = Proc.bsd(pid), b.uid == me, let u = Proc.usage(pid), u.diskWritten > 0, let path = Proc.path(pid) else { return nil }
             return StorageWatch.ProcessWrites(pid: pid, start: b.start, name: (path as NSString).lastPathComponent, path: path,
-                                              app: PowerWatch.who(pid)?.bundle, written: u.diskWritten)
+                                              app: PowerWatch.appIdentity(pid)?.bundle, written: u.diskWritten)
         }
     }
 

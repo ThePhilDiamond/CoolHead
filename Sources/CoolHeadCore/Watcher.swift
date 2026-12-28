@@ -530,7 +530,7 @@ public final class Watcher {
     public init() { wireSecondSetting() }
 
     /// For the selftest: a watcher that starts with nothing paused and no sync reminders, whatever this Mac has saved,
-    /// and never retires a Chrome limit, so a pass it runs (`land`) changes nothing saved.
+    /// and never retires a Chrome limit, so a pass it runs (`applyResults`) changes nothing saved.
     static func blank() -> Watcher {
         let w = Watcher()
         w.pausedJobs = []; w.syncPauses = []; w.triedRetiringChromeLimit = true
@@ -599,7 +599,7 @@ public final class Watcher {
 
     /// Whether a process's busy work is already at background priority, read at most every 30 seconds each.
     @ObservationIgnored private var priorityReadings: [pid_t: (at: Date, value: Bool?)] = [:]
-    func backgroundPriority(_ pid: pid_t, _ now: Date) -> Bool? {
+    func isAtBackgroundPriority(_ pid: pid_t, _ now: Date) -> Bool? {
         if let r = priorityReadings[pid], now.timeIntervalSince(r.at) < 30 { return r.value }
         let v = RunCooler.alreadyBackground(pid)
         priorityReadings = priorityReadings.filter { now.timeIntervalSince($0.value.at) < 600 }
@@ -678,8 +678,8 @@ public final class Watcher {
     }
 
     /// A job's card while battery cards are on or off. Off, one with another reason to show is made again without the battery's
-    /// words. One that shows for the battery alone keeps its marks, so `land` can tell it and leave it out on every pass.
-    static func forBattery(off: Bool, _ make: (_ batteryCards: Bool) -> Card) -> Card {
+    /// words. One that shows for the battery alone keeps its marks, so `applyResults` can tell it and leave it out on every pass.
+    static func cardForBatterySetting(off: Bool, _ make: (_ batteryCards: Bool) -> Card) -> Card {
         let c = make(true)
         return off && c.drainsBattery && !c.batteryAlone ? make(false) : c
     }
@@ -700,7 +700,7 @@ public final class Watcher {
         let ok = kill(j.pid, SIGCONT) == 0
         // noted from when Cool Head paused it, which after a restart the process list alone would not show; not if
         // something else had already let it run
-        if ok && b.stopped { aside.with { $0.wasPaused(AsideLog.Who(j.pid, b.start), from: j.since, to: Date()) } }
+        if ok && b.stopped { aside.withLock { $0.recordPause(AsideLog.Who(j.pid, b.start), from: j.since, to: Date()) } }
         log("Resumed \(j.reportSubject) (\(why))" + (ok ? "" : ": failed"))
         return ok ? .done("\(j.name) carries on.") : .failed(String(cString: strerror(errno)))
     }
@@ -770,7 +770,7 @@ public final class Watcher {
     /// Marks a card trusted, or flagged anyway with the reason, from the trust list and its limits.
     static func applyTrust(_ lc: inout LiveCard, thermal: String, busyFor: TimeInterval) {
         guard Trust.contains(lc.trustKey) else { lc.trusted = false; lc.trustNote = nil; return }
-        if let why = Trust.overLimit(state: lc.card.state, thermal: thermal, busyFor: busyFor) {
+        if let why = Trust.overLimitReason(state: lc.card.state, thermal: thermal, busyFor: busyFor) {
             lc.trusted = false
             lc.trustNote = Trust.flaggedNote(name: lc.trustName, why: why)
         } else {
@@ -798,7 +798,7 @@ public final class Watcher {
     /// instead), so this says no to them.
     public func trust(appPath: String) -> Bool {
         // links followed: /Applications/Safari.app is a link to macOS's own copy
-        guard !CaseReport.isMacOS(Protected.resolved(appPath)), appPath.hasSuffix(".app") else { return false }
+        guard !CaseReport.isMacOS(Protected.resolvedPath(appPath)), appPath.hasSuffix(".app") else { return false }
         let name = (FileManager.default.displayName(atPath: appPath) as NSString).deletingPathExtension
         Trust.add(Trust.key(appPath: appPath), name: name)
         log("Trusted an app from the trusted list")
@@ -927,7 +927,7 @@ public final class Watcher {
     public func deleteBuildData(_ folder: String) -> Outcome {
         let ok = Leftovers.deleteBuildData(folder)
         log("Delete Xcode's build data pressed: " + (ok ? "deleted" : "not all deleted"))
-        Leftovers.sizeCache.with { $0.read = nil }
+        Leftovers.sizeCache.withLock { $0.read = nil }
         return ok ? .done("Deleted. Xcode rebuilds what it needs on the next build.") : .failed("some of it could not be deleted")
     }
 
@@ -983,7 +983,7 @@ public final class Watcher {
         guard let p = c.pid, sameProcess(c) else { log("\(what) pressed for \(c.reportSubject): it had already gone", about: c.cause); return .gone }
         // back to full speed is always allowed: it only lets go
         if on, let no = refuses(p, what, c) { return no }
-        if on { toolsStore.slowing(p) }
+        if on { toolsStore.willSlow(p) }
         // recorded before it is slowed (and cleared once its line is in `cooled`, or it is refused)
         // when it is slowed, for dating what it starts: before macOS is asked; unknown (so nothing is left alone for starting
         // earlier) when it is slow already (by inheritance, or a slowing whose priority came late), or has a line
@@ -1230,7 +1230,7 @@ public final class Watcher {
         toolsVersion += 1
     }
 
-    /// Told of each program about to be slowed, so a release a moment ago doesn't set it back again (ToolsCooler.slowing);
+    /// Told of each program about to be slowed, so a release a moment ago doesn't set it back again (ToolsCooler.willSlow);
     /// replaced in the selftest.
     var toolsStore = ToolsCooler.shared { didSet { wireSecondSetting() } }
 
@@ -1256,7 +1256,7 @@ public final class Watcher {
         if refuseSetting.contains(pid) { return false }
         if on {
             if protects(pid) != nil { return false }
-            toolsStore.slowing(pid)
+            toolsStore.willSlow(pid)
         }
         return setpriority(4 /* PRIO_DARWIN_PROCESS */, id_t(pid), on ? 0x1000 /* PRIO_DARWIN_BG */ : 0) == 0
     }
@@ -1312,15 +1312,15 @@ public final class Watcher {
 
     var hasSetBackAlone: Bool { setBackAlone.values.contains { !$0.isEmpty } }
 
-    private func noteAlone(_ rule: String, _ pid: pid_t, _ start: Double?) {
-        guard let s = start ?? ToolsCooler.start(pid) else { return }
+    private func recordSetBackAlone(_ rule: String, _ pid: pid_t, _ start: Double?) {
+        guard let s = start ?? ToolsCooler.startTime(pid) else { return }
         var m = (setBackAlone[rule] ?? [:]).filter { ToolsCooler.same($0.key, $0.value) }
         m[pid] = s
         setBackAlone[rule] = m
     }
 
     /// What was set back alone for one rule, or (nil) for rules that no longer exist, taken off the list.
-    private func takeAlone(_ key: String?, all: Bool = false) -> [(pid: pid_t, start: Date?, rule: String)] {
+    private func takeSetBackAlone(_ key: String?, all: Bool = false) -> [(pid: pid_t, start: Date?, rule: String)] {
         let rules = activeRules, held = heldElsewhere.union(toolsStore.held)
         let keys = setBackAlone.keys.filter { all || (key != nil && $0 == key!) || (key == nil && rules[$0] == nil) }
         // one something else holds slow since (Run it cooler on it, an app's tools) is theirs now, so it is dropped
@@ -1338,7 +1338,7 @@ public final class Watcher {
         var roots: [Int32: Double] = [:], done = Set<pid_t>()
         for t in these {
             if tools.contains(t.pid) { if setBackground(t.pid, false) { done.insert(t.pid) } }
-            else if let s = t.start?.timeIntervalSince1970 ?? ToolsCooler.start(t.pid) { roots[t.pid] = s }
+            else if let s = t.start?.timeIntervalSince1970 ?? ToolsCooler.startTime(t.pid) { roots[t.pid] = s }
         }
         // what started under them while they were slow, directly, so one whose parent has ended is not lost
         let skip = heldElsewhere.union(tools).union(also)
@@ -1399,8 +1399,8 @@ public final class Watcher {
                 var chain = [d], q = parent[d] ?? 0, hops = 0
                 while q > 1, roots[q] == nil, hops < 64 { chain.append(q); q = parent[q] ?? 0; hops += 1 }
                 // what started before a card's slowing can't have inherited it (it was slowed by something else)
-                if let at = cardSince[q], chain.contains(where: { (ToolsCooler.start($0) ?? .infinity) < at - 1 }) { continue }
-                if let rootStart = roots[q], let st = ToolsCooler.start(d) { next[d] = Inherited(start: st, root: q, rootStart: rootStart) }
+                if let at = cardSince[q], chain.contains(where: { (ToolsCooler.startTime($0) ?? .infinity) < at - 1 }) { continue }
+                if let rootStart = roots[q], let st = ToolsCooler.startTime(d) { next[d] = Inherited(start: st, root: q, rootStart: rootStart) }
             }
         }
         if next != inheritedSlow { inheritedSlow = next }
@@ -1425,14 +1425,14 @@ public final class Watcher {
             cooled.removeValue(forKey: k)
         }
         if forNow {
-            for i in lifted { _ = setBackground(i.pid, false); if let r = i.rule { noteAlone(r, i.pid, i.start?.timeIntervalSince1970) } }
+            for i in lifted { _ = setBackground(i.pid, false); if let r = i.rule { recordSetBackAlone(r, i.pid, i.start?.timeIntervalSince1970) } }
         } else {
             // and what was set back alone before, whose app was in front or sped up
-            let alone = takeAlone(key)
+            let alone = takeSetBackAlone(key)
             let accepted = setBackWithStarted(lifted.map { ($0.pid, $0.start) } + alone.map { ($0.pid, $0.start) }, slowedAt: dates)
             for p in accepted { ruleFirstSlowed[p] = nil }
             // one macOS refused stays remembered, for the next sample's look
-            for a in alone where !accepted.contains(a.pid) { noteAlone(a.rule, a.pid, a.start?.timeIntervalSince1970) }
+            for a in alone where !accepted.contains(a.pid) { recordSetBackAlone(a.rule, a.pid, a.start?.timeIntervalSince1970) }
         }
     }
 
@@ -1495,7 +1495,7 @@ public final class Watcher {
                                           since: first, before: nil, after: nil, rule: r.key, trustKey: r.key)
             } else if !slow, let (k, item) = existing, item.rule != nil {
                 _ = setBackground(r.pid, false)
-                noteAlone(r.key, r.pid, r.start.timeIntervalSince1970)
+                recordSetBackAlone(r.key, r.pid, r.start.timeIntervalSince1970)
                 cooled.removeValue(forKey: k)
             }
         }
@@ -1516,7 +1516,7 @@ public final class Watcher {
             if let k = ruleKeys[pid], k.start == st, k.scripts == scripts { key = k.key } else {
                 let path = Proc.path(pid)
                 let runtime = scripts && Evidence.isRuntime(path: path, name: b.name)
-                key = Trust.key(path: path, name: b.name, args: runtime ? Proc.args(pid) : [], cwd: runtime ? Proc.cwd(pid) : nil)
+                key = Trust.key(path: path, name: b.name, args: runtime ? Proc.args(pid) : [], cwd: runtime ? Proc.workingDirectory(pid) : nil)
             }
             keys[pid] = (st, scripts, key)
             // nothing on the protected list is slowed, whatever a rule says (setBackground refuses it)
@@ -1617,7 +1617,7 @@ public final class Watcher {
             }
             removed.append(r.name)
         }
-        if !removed.isEmpty { RuleTidy.answered(now: now) }
+        if !removed.isEmpty { RuleTidy.recordAnswer(now: now) }
         log("Tidy-up: \(removed.count) rule\(removed.count == 1 ? "" : "s") not needed in 30 days removed")
         refreshTrust()
         return removed
@@ -1625,7 +1625,7 @@ public final class Watcher {
 
     /// Keep them: the rules stay, and the tidy-up is put away for a month.
     public func keepRules(now: Date = Date()) {
-        RuleTidy.answered(now: now)
+        RuleTidy.recordAnswer(now: now)
         log("Tidy-up: the rules not needed in 30 days kept")
         refreshTidy()
         onPublish?()
@@ -1731,7 +1731,7 @@ public final class Watcher {
     /// What is held for now and kept by no rule, as it would be saved (on the main thread): Run it cooler and limits set
     /// once from a card, rules switched to This once, and rules at full speed for now. A line with no start time is left
     /// out, as it couldn't be told from another process with its number.
-    func carriedNow() -> CarriedLimits {
+    func limitsToCarry() -> CarriedLimits {
         var c = CarriedLimits()
         c.items = Watcher.carriedItems(Array(cooled.values))
         c.once = onceRules.sorted { $0.key < $1.key }.map { r, o in
@@ -1776,7 +1776,7 @@ public final class Watcher {
         let ended = cards + once
         // a slowing macOS showed late, with no line: set back too, as nothing would at the next launch
         let late = pendingSlow.values.filter { p in !ended.contains { $0.pid == p.pid } }.map { ($0.pid, Optional(Date(timeIntervalSince1970: $0.start))) }
-        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + late + takeAlone(nil, all: true).map { ($0.pid, $0.start) },
+        let accepted = setBackWithStarted(ended.map { ($0.pid, $0.start) } + late + takeSetBackAlone(nil, all: true).map { ($0.pid, $0.start) },
                                           slowedAt: slowedAtDates())
         for p in accepted { ruleFirstSlowed[p] = nil }
         let freed = ended.filter { accepted.contains($0.pid) }.count
@@ -1789,11 +1789,11 @@ public final class Watcher {
         }
     }
 
-    /// Saves what `carriedNow` holds, for the next launch. A line it leaves out (one with no start time: a card's, or a
+    /// Saves what `limitsToCarry` holds, for the next launch. A line it leaves out (one with no start time: a card's, or a
     /// rule's that began as a card's and was set to Every time) is set back to full speed now, since nothing would undo
     /// the background priority it would keep.
     func saveCarried() {
-        let c = carriedNow()
+        let c = limitsToCarry()
         CarriedLimits.save(c)
         let left = cooled.values.filter { $0.start == nil }
         let accepted = setBackWithStarted(left.map { ($0.pid, $0.start) })
@@ -1828,9 +1828,9 @@ public final class Watcher {
         }
         // let go for good, once every line that comes back is in place
         var ended: [(pid: pid_t, start: Date?)] = []
-        func end(_ pid: pid_t, _ start: Double) { ended.append((pid, Date(timeIntervalSince1970: start))) }
+        func recordEnded(_ pid: pid_t, _ start: Double) { ended.append((pid, Date(timeIntervalSince1970: start))) }
         for i in c.items where CarriedLimits.same(i.pid, start: i.start) {
-            guard setBackground(i.pid, true) else { end(i.pid, i.start); refused += 1; continue }
+            guard setBackground(i.pid, true) else { recordEnded(i.pid, i.start); refused += 1; continue }
             let level = known(i.level)
             cooled[i.key] = CooledItem(key: i.key, pid: i.pid, start: Date(timeIntervalSince1970: i.start), name: i.name,
                                        reportSubject: i.reportSubject, since: i.since, before: i.before, after: i.after,
@@ -1857,9 +1857,9 @@ public final class Watcher {
         }
         let active = activeRules
         for l in c.ruled where CarriedLimits.same(l.pid, start: l.start) {
-            guard active[l.rule] != nil else { end(l.pid, l.start); ruledEnded += 1; continue }
+            guard active[l.rule] != nil else { recordEnded(l.pid, l.start); ruledEnded += 1; continue }
             guard l.rule != frontKey else { _ = setBackground(l.pid, false); ruledFront += 1; continue }
-            guard setBackground(l.pid, true) else { end(l.pid, l.start); refused += 1; continue }
+            guard setBackground(l.pid, true) else { recordEnded(l.pid, l.start); refused += 1; continue }
             cooled[l.key] = CooledItem(key: l.key, pid: l.pid, start: Date(timeIntervalSince1970: l.start), name: l.name,
                                        reportSubject: "something on Always cooler", since: l.since, before: nil, after: nil,
                                        rule: l.rule, trustKey: l.rule, capLevel: activeLevels[l.rule])
@@ -2015,7 +2015,7 @@ public final class Watcher {
         for e in later where e.from == .lifted {
             guard let r = e.rule, rules[r] != nil else { ending.append((e, .liftedGone)); continue }
             if cooled.values.contains(where: { $0.pid == e.pid }) || carriedPIDs.contains(e.pid) { continue }
-            noteAlone(r, e.pid, e.start)
+            recordSetBackAlone(r, e.pid, e.start)
             liftedKept += 1
         }
         // what started under a slowed program: remembered again while that program is held again (a line, or lifted),
@@ -2124,14 +2124,14 @@ public final class Watcher {
     /// What these cards say, for the snowflake. Memory is its own sign; a stuck card or critical memory is severe; a
     /// warm Mac with a cause on screen needs a look, unless that cause is already running cooler.
     public func signs(_ cards: [LiveCard]) -> HardwarePage.Signs {
-        func memory(_ c: LiveCard) -> Bool { c.id.hasPrefix("memory-") }
+        func isMemoryCard(_ c: LiveCard) -> Bool { c.id.hasPrefix("memory-") }
         var s = HardwarePage.Signs()
         s.stuck = cards.filter { $0.card.state == .stalled }.count
-        s.memoryCritical = cards.contains { memory($0) && $0.severity >= 2 }
-        s.memoryTight = cards.contains { memory($0) && $0.severity < 2 && $0.needsLook }
+        s.memoryCritical = cards.contains { isMemoryCard($0) && $0.severity >= 2 }
+        s.memoryTight = cards.contains { isMemoryCard($0) && $0.severity < 2 && $0.needsLook }
         s.addingHeat = cards.contains { $0.heatCause && !isCooled($0) }
         s.chipQueued = cards.contains { $0.slowsMac }
-        s.toWatch = cards.filter { !memory($0) && $0.card.state != .stalled && ($0.needsLook || ($0.draining && !isCooled($0))) }.count
+        s.toWatch = cards.filter { !isMemoryCard($0) && $0.card.state != .stalled && ($0.needsLook || ($0.draining && !isCooled($0))) }.count
         s.resumeSync = syncPauses.contains { $0.until <= Date() }                       // time to resume syncing
         s.partHeat = partHeat
         return s
@@ -2146,17 +2146,17 @@ public final class Watcher {
         defer { lastContinuous = continuous }
         guard let last = lastContinuous else { return }
         let elapsed = Double(continuous &- last) / 1_000_000_000
-        let asleep = BusyBreak.asleep(elapsed: elapsed, awake: awake)
+        let asleep = BusyBreak.timeAsleep(elapsed: elapsed, awake: awake)
         let ended = busyBreak.add(elapsed: elapsed, awake: awake)
         guard asleep > 0 else { return }
-        aside.with { $0.slept(asleep, long: ended, woke: now) }
+        aside.withLock { $0.recordSleep(asleep, long: ended, woke: now) }
         for pid in Array(tracks.keys) {
             guard var tr = tracks[pid], tr.busySince != nil else { continue }
             tr.asleep += asleep
             if ended { tr.broke = (now, tr.asleep) }
             tracks[pid] = tr
         }
-        BackgroundWork.slept(asleep, ended: ended, defaults)
+        BackgroundWork.subtractSleep(asleep, ended: ended, defaults)
     }
 
     /// Evidence for a process as the watcher's cards read it: every one it gathers is marked with sleep.
@@ -2171,19 +2171,19 @@ public final class Watcher {
     func markAside(_ e: inout Evidence, now: Date = Date()) {
         let who = e.start.map { AsideLog.Who(e.pid, $0) }
         let log = aside.value
-        if let t = e.progress?.lineTime { e.progress?.aside = log.since(t, who, now: now) }
-        if let t = e.lastOutput { e.outputAside = log.since(t, who, now: now) }
+        if let t = e.progress?.lineTime { e.progress?.aside = log.timeAside(t, who, now: now) }
+        if let t = e.lastOutput { e.outputAside = log.timeAside(t, who, now: now) }
     }
 
     /// macOS's list of every process, noting as it reads who is paused and who Cool Head holds to a CPU limit.
     /// `read`: the selftest gives its own, to start or end a limit while the list is being read.
-    func psTableNoting(now: Date, read: () -> [pid_t: Proc.PS] = Proc.psTable) -> [pid_t: Proc.PS] {
+    func processTableNotingPauses(now: Date, read: () -> [pid_t: Proc.PS] = Proc.psTable) -> [pid_t: Proc.PS] {
         // a limit set aside for now (the app in front, sound, a download) holds nothing. Read on both sides of the list,
         // so a stop by a limit started or ended meanwhile is never taken for a pause
-        func holding() -> Set<pid_t> { Set(limiter.snapshot.values.filter { !$0.held }.flatMap(\.pids)) }
-        let before = holding()
+        func limitedPIDs() -> Set<pid_t> { Set(limiter.snapshot.values.filter { !$0.held }.flatMap(\.pids)) }
+        let before = limitedPIDs()
         let table = read()
-        noteStopped(table, limited: before.union(holding()), now: now)
+        noteStopped(table, limited: before.union(limitedPIDs()), now: now)
         return table
     }
 
@@ -2193,7 +2193,7 @@ public final class Watcher {
         guard !table.isEmpty else { return }
         func who(_ pid: pid_t) -> AsideLog.Who? { Proc.bsd(pid).map { AsideLog.Who(pid, $0.start) } }
         let paused = table.filter { $0.value.state.hasPrefix("T") && !limited.contains($0.key) }.keys.compactMap(who)
-        aside.with { $0.saw(paused: Set(paused), limited: Set(limited.compactMap(who)), now: now) }
+        aside.withLock { $0.recordPausedAndLimited(paused: Set(paused), limited: Set(limited.compactMap(who)), now: now) }
     }
 
     /// Notes each program of 500 MB or more for MemoryGrowth: every open app (with its helpers; its window count
@@ -2338,7 +2338,7 @@ public final class Watcher {
         // processes owned by other users (root, _mds_stores, _windowserver): macOS doesn't let us read their usage
         // directly, but ps can; its figure is a recent average, which is what a lasting load needs. The same run of ps
         // gives every process's state, for the hang cards. Full samples only.
-        let table = full ? psTableNoting(now: now) : [:]
+        let table = full ? processTableNotingPauses(now: now) : [:]
         if full && !unreadable.isEmpty {
             for pid in unreadable {
                 guard let pc = table[pid]?.cpu else { continue }
@@ -2389,7 +2389,7 @@ public final class Watcher {
                 // your own busy work already at background priority: Run it cooler would do nothing (see RunCooler); not
                 // read once Cool Head has slowed it, so "Back to full speed" stays
                 var e = e
-                if e.mine, e.coresNow >= 0.5, cooledSeen["\(pid)-\(e.start?.timeIntervalSince1970 ?? 0)"] == nil { e.atBackgroundPriority = backgroundPriority(pid, now) }
+                if e.mine, e.coresNow >= 0.5, cooledSeen["\(pid)-\(e.start?.timeIntervalSince1970 ?? 0)"] == nil { e.atBackgroundPriority = isAtBackgroundPriority(pid, now) }
                 return (pid, tr, e)
             }
         }
@@ -2402,7 +2402,7 @@ public final class Watcher {
         // processes writing lots to disk right now (over 100 KB a second), for a busy sync app: a build in a folder it
         // syncs makes it upload every file (see SyncFeed). Read only when a sync app is on the list.
         lazy var writers: [(cwd: String, who: String, bytes: UInt64)] = tracks.compactMap { pid, tr in
-            guard pid != me, dt > 0, Double(tr.lastWritten) / dt >= 100_000, let cwd = Proc.cwd(pid), cwd != "/",
+            guard pid != me, dt > 0, Double(tr.lastWritten) / dt >= 100_000, let cwd = Proc.workingDirectory(pid), cwd != "/",
                   let b = Proc.bsd(pid), b.uid == getuid(), SyncApps.app(bundle: Evidence.bundle(Proc.path(pid))) == nil else { return nil }
             return (cwd, b.name, tr.lastWritten)
         }
@@ -2428,7 +2428,7 @@ public final class Watcher {
             let apps = AppBuild.facts(e, isWindowServer: Pattern.match(name: e.name, path: e.path, pid: e.pid)?.id == "windowserver")
             // the program's signature, for a script's or command-line tool's story (read once per file, see Origins)
             let signing = Watcher.signing(e)
-            var c = Watcher.forBattery(off: batteryOff) { batteryCards in Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
+            var c = Watcher.cardForBatterySetting(off: batteryOff) { batteryCards in Card.make(e, now: now, busySince: tr.awakeSince, warm: warm, gameRunning: game, frontApp: front, battery: battery,
                           syncFeed: feed, agent: agent, backupFeed: backup, disguise: disguise, background: bg, apps: apps, batteryCards: batteryCards,
                           asleep: tr.asleep, signing: signing, memoryGrowth: growth) }
             guard c.state != .quiet else { continue }
@@ -2476,7 +2476,7 @@ public final class Watcher {
 
     /// The cards the panel shows (not dismissed or waited on), each with its history: only these are counted in the card
     /// record. Static, so the selftest runs this same step.
-    static func shownWithHistory(_ live: [LiveCard], hidden: (LiveCard) -> Bool, record: CardRecord, now: Date) -> [LiveCard] {
+    static func cardsWithHistory(_ live: [LiveCard], hidden: (LiveCard) -> Bool, record: CardRecord, now: Date) -> [LiveCard] {
         var shown = live.filter { !hidden($0) }
         addHistory(&shown, record: record, now: now)
         return shown
@@ -2657,7 +2657,7 @@ public final class Watcher {
                        kind: .coolerBusiest(targets), recommended: true)
         }
         /// The names the card shows: the two in its explanation, and each with an option among the three it looks at.
-        static func shown(_ groups: [BusyGroup]) -> [String] {
+        static func shownNames(_ groups: [BusyGroup]) -> [String] {
             var seen = Set<String>()
             return (groups.prefix(2).map(\.name) + groups.prefix(3).filter { $0.option() != nil }.map(\.name))
                 .filter { seen.insert($0).inserted }
@@ -2713,9 +2713,9 @@ public final class Watcher {
     static func warmCard(busiest: (String, Double)?, memoryFull: Bool, together: [BusyGroup]? = nil, queue: (ready: Double, cores: Int)? = nil,
                          cooledApps: Set<pid_t> = [], warm: Bool = true, now: Date) -> Card {
         // the options as another build's units leave them (see EditionUnit.draft)
-        func drafted(_ fixes: [Fix]) -> [Fix] {
+        func applyUnitDrafts(_ fixes: [Fix]) -> [Fix] {
             let chrome: CardDraft.ChromePlace = together?.first?.name == "Google Chrome" ? .biggest : together?.contains { $0.name == "Google Chrome" } == true ? .below : .absent
-            return Units.drafted(CardDraft(about: .busy, chrome: chrome, fixes: fixes)).fixes
+            return Units.applyUnitDrafts(CardDraft(about: .busy, chrome: chrome, fixes: fixes)).fixes
         }
         // on a cool Mac the work, not the heat: nothing says heat to a Mac macOS calls a normal temperature
         let memory = memoryFull ? "Apps and programs also use almost all of its memory, so your Mac moves data between memory and storage, which adds work" + (warm ? " and some heat." : ".") : nil
@@ -2732,8 +2732,8 @@ public final class Watcher {
                         // the one click first when the busiest programs can be slowed (closes nothing, loses nothing); then one
                         // option per busy group, the busiest's recommended only when there is no such click; Activity Monitor
                         // is recommended only when neither exists
-                        fixes: drafted(queueFixes(together, cooledApps: cooledApps, now: now)))
-            card.names = BusyGroup.shown(together)
+                        fixes: applyUnitDrafts(queueFixes(together, cooledApps: cooledApps, now: now)))
+            card.names = BusyGroup.shownNames(together)
             return card
         }
         if let together {
@@ -2741,11 +2741,11 @@ public final class Watcher {
                         CardTemplate("Your Mac", .words("is warm, and many programs together keep its chip busy"), .normal,
                                      evidence: [BusyGroup.sentence(together), memory].compactMap { $0 },
                                      effect: [BusyGroup.leftAlone(together) ?? "None works hard for long enough to have a card of its own, and the heat eases as they finish."]),
-                        fixes: drafted([Card.wait(until: nil, now: now, recommended: true)]
+                        fixes: applyUnitDrafts([Card.wait(until: nil, now: now, recommended: true)]
                             + BusyGroup.options(together, recommendFirst: false, cooledApps: cooledApps)
                             + [Fix.openApp("busy", "See what's busy", bundle: Fix.activityMonitor,
                                            steps: "Click % CPU to put the busiest first. Quit what you do not need.")]))
-            card.names = BusyGroup.shown(together)
+            card.names = BusyGroup.shownNames(together)
             return card
         }
         return Card(state: .working,
@@ -3079,7 +3079,7 @@ public final class Watcher {
     /// The apps whose CPU limit a restart of Cool Head would end, by name, each once, oldest first. A restart carries what
     /// is held for now to the copy that opens (`beforeQuit`, CarriedLimits): a line set from a card, This once, and sped
     /// up for now, and what rules slowed. So what it ends is a line set once from a card and held at a level (no rule)
-    /// that the save leaves out (`carriedItems`, as `carriedNow` saves them): one whose start time wasn't known. Read from
+    /// that the save leaves out (`carriedItems`, as `limitsToCarry` saves them): one whose start time wasn't known. Read from
     /// what the save keeps, so the two can't disagree. An app with no name is "an app".
     var limitsLostOnRestart: [String] { Watcher.limitsLostOnRestart(Array(cooled.values)) }
     static func limitsLostOnRestart(_ items: [CooledItem]) -> [String] {
@@ -3118,11 +3118,11 @@ public final class Watcher {
     /// `look`: this sample's part in the first look (see `noteSample`).
     private func publish(_ state: MacState, _ found: [LiveCard], own: Double, ruled: [Ruled] = [], look: (over: Bool, judging: Int)) {
         let now = Date()
-        DispatchQueue.main.async { [self] in land(state, found, own: own, ruled: ruled, look: look, now: now) }
+        DispatchQueue.main.async { [self] in applyResults(state, found, own: own, ruled: ruled, look: look, now: now) }
     }
 
     /// The low-battery notification: what to open Cool Head for is what this card can do.
-    static func lowBattery(_ c: Card) -> String {
+    static func lowBatteryNotice(_ c: Card) -> String {
         var does = c.recommended?.kind == .cooler ? "slow it down" : "see what you can do"
         if case .unit(let o)? = c.recommended?.kind, let r = o.reminder { does = r }
         return "Your battery is low and a job is draining it. Open Cool Head to \(does)."
@@ -3130,7 +3130,7 @@ public final class Watcher {
 
     /// What a pass found, taken in on the main thread: the cards, with the units' options added; what is held back,
     /// kept up to date; and each unit's step. The selftest calls it directly, to run a pass through the units.
-    func land(_ state: MacState, _ found: [LiveCard], own: Double, ruled: [Ruled], look: (over: Bool, judging: Int), now: Date) {
+    func applyResults(_ state: MacState, _ found: [LiveCard], own: Double, ruled: [Ruled], look: (over: Bool, judging: Int), now: Date) {
         // the units' options join the cards here, on the main thread, as every unit's call is made (see EditionUnit)
         let live = Units.addOptions(Watcher.withoutBattery(found), now: now)
         mac = state
@@ -3154,7 +3154,7 @@ public final class Watcher {
             log("Cleared: \(c.reportSubject)", about: c.cause); seenIDs.remove(id)
         }
         let hadMemoryCard = cards.contains { $0.causeKey == "memory" }
-        cards = Watcher.shownWithHistory(live, hidden: { dismissed.contains($0.id) || waitingOn($0) }, record: cardRecord, now: now)
+        cards = Watcher.cardsWithHistory(live, hidden: { dismissed.contains($0.id) || waitingOn($0) }, record: cardRecord, now: now)
         // memory no longer tight while its card was in the open panel: the panel says so (MemoryCleared)
         let hasMemoryCard = cards.contains { $0.causeKey == "memory" }
         let cleared = Watcher.memoryClearedNext(memoryCleared, cardWasShown: hadMemoryCard, cardShown: hasMemoryCard, tight: state.memoryLevel != nil,
@@ -3175,7 +3175,7 @@ public final class Watcher {
         let low = (state.batteryPercent ?? 100) < 20 && !state.onPower
         let draining = live.filter { c in c.card.drainsBattery && !waitingOn(c) && !c.trusted }
         for c in draining where low && batteryAlerted.insert(c.id).inserted {
-            onReminder?(Watcher.lowBattery(c.card))
+            onReminder?(Watcher.lowBatteryNotice(c.card))
         }
         // a job hidden by turning battery cards off was told about already, so turning them back on does not tell it again
         batteryAlerted = batteryAlerted.filter { id in BatteryCards.off || draining.contains { $0.id == id } }
@@ -3227,7 +3227,7 @@ public final class Watcher {
         // what the option turned off or left out shows at once, with its undo
         refreshHeldBack(force: true)
         // by the option's id, as the log names no app: a title can (see Protected.Reason.why)
-        log("Option unit/\(o.unit)/\(o.action) pressed for \(card.reportSubject): " + Watcher.said(r), about: card.cause)
+        log("Option unit/\(o.unit)/\(o.action) pressed for \(card.reportSubject): " + Watcher.outcomeText(r), about: card.cause)
         unitLines = Units.lines(now: Date())
         return r
     }
@@ -3241,13 +3241,13 @@ public final class Watcher {
     /// Undoes a unit's line in Managed by Cool Head, as `performUnit` carries out an option. Called on the main thread.
     public func releaseUnit(_ line: ManagedLine) -> Outcome {
         let r = Units.release(line)
-        log("\(line.undoTitle) pressed for \(line.reportLine): " + Watcher.said(r))
+        log("\(line.undoTitle) pressed for \(line.reportLine): " + Watcher.outcomeText(r))
         unitLines = Units.lines(now: Date())
         return r
     }
 
     /// An outcome as the activity log says it.
-    static func said(_ o: Outcome) -> String {
+    static func outcomeText(_ o: Outcome) -> String {
         switch o { case .done: return "done"; case .gone: return "already gone"; case .failed(let why): return "not done, \(why)" }
     }
 
@@ -3259,10 +3259,10 @@ public final class Watcher {
     func noteRulesActed(_ live: [LiveCard], _ ruled: [Ruled], _ now: Date) {
         let a = Watcher.rulesActed(live: live, slowing: cooled.values.compactMap(\.rule), spedUp: Set(spedUp.keys),
                                    running: ruled.map(\.key), levels: CoolerRules.levels, groups: limiter.snapshot)
-        RuleDates.acted(.trusted, a.trusted, now: now)
-        RuleDates.acted(.cooler, a.cooler, now: now)
-        RuleDates.limitSeen(ran: a.ran, held: a.held, now: now)
-        RuleDates.watched(now: now)
+        RuleDates.recordActed(.trusted, a.trusted, now: now)
+        RuleDates.recordActed(.cooler, a.cooler, now: now)
+        RuleDates.recordLimitRuns(ran: a.ran, held: a.held, now: now)
+        RuleDates.recordWatchedDay(now: now)
         refreshTidy(now)
     }
 

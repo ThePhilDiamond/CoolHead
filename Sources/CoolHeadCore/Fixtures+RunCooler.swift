@@ -36,7 +36,7 @@ extension Fixture {
 
         // on this Mac, for real: a busy loop of Cool Head's own reads as above background priority, and the same loop
         // started at background priority (taskpolicy -b) reads as already there
-        func loop(background: Bool) -> Bool? {
+        func measureBusyLoop(background: Bool) -> Bool? {
             guard let p = Fixture.busyLoop(background: background) else { return nil }
             // a loop at background priority gets little of a busy Mac, and its priority can't be judged until it has used
             // 5% of a core: read every second, for up to 10 seconds, until it can be (it failed now and then on a busy Mac)
@@ -53,7 +53,7 @@ extension Fixture {
             Fixture.end(p)
             return v
         }
-        let normal = loop(background: false), slowed = loop(background: true)
+        let normal = measureBusyLoop(background: false), slowed = measureBusyLoop(background: true)
         review.append(("cooler-priority-this-mac", normal == false && slowed == true,
                        "a busy loop: already background \(String(describing: normal)); started with taskpolicy -b: \(String(describing: slowed))"))
         return review

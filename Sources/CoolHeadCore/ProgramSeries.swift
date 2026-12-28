@@ -109,7 +109,7 @@ public enum ProgramSeries {
 
         /// Programs that reached `peakAtLeast` in some hour and are no longer noted (`endedAfter`): for a list of
         /// what was busy earlier. A program still running and quiet now is not here; its own points say so.
-        public func ended(_ metric: Metric, peakAtLeast: Double, now: Date) -> [(key: Key, peak: Double, last: Date)] {
+        public func endedPrograms(_ metric: Metric, peakAtLeast: Double, now: Date) -> [(key: Key, peak: Double, last: Date)] {
             lock.lock(); defer { lock.unlock() }
             return entries.compactMap { k, v -> (key: Key, peak: Double, last: Date)? in
                 guard let e = v[metric], now.timeIntervalSince(e.lastSeen) > endedAfter else { return nil }

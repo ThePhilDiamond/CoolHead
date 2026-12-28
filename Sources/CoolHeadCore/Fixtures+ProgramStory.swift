@@ -55,13 +55,13 @@ extension Fixture {
         // the same words never sit beside a paragraph that says it may be needed or cannot see a connection
         out.append(("story-forgotten-agrees-with-needed", sq[0].contains("it has no network connection") && !sq[0].contains("is connected to it") && !sq.joined().contains("no window"), "\(sq)"))
         // and only when nothing speaks for it: children, an app, a server left on purpose, a recent write
-        func said(path: String = pythonTools, children: Int? = 0, wrote: Date? = nil) -> Bool {
+        func saysForgotten(path: String = pythonTools, children: Int? = 0, wrote: Date? = nil) -> Bool {
             var e = storyProcess(path: path, children: children, lastOutput: wrote, start: start); e.network = false
             return paragraphs(e).joined().contains("probably forgotten")
         }
-        let speaks = said(children: 2) || said(path: "/Applications/Tool.app/Contents/MacOS/python3") || said(path: "/opt/homebrew/bin/postgres")
-            || said(wrote: now.addingTimeInterval(-60))
-        out.append(("story-forgotten-needs-nothing-to-speak-for-it", !speaks && said() && said(wrote: now.addingTimeInterval(-3 * 3600)), "children, app, server, recent write"))
+        let speaks = saysForgotten(children: 2) || saysForgotten(path: "/Applications/Tool.app/Contents/MacOS/python3") || saysForgotten(path: "/opt/homebrew/bin/postgres")
+            || saysForgotten(wrote: now.addingTimeInterval(-60))
+        out.append(("story-forgotten-needs-nothing-to-speak-for-it", !speaks && saysForgotten() && saysForgotten(wrote: now.addingTimeInterval(-3 * 3600)), "children, app, server, recent write"))
 
         // the card: the script names it (a scratch folder's name says nothing), and its options say what depends on it, one sentence each
         let card = Card.make(leftover, now: now, busySince: busy)
@@ -74,22 +74,22 @@ extension Fixture {
         out.append(("story-card-headline-and-options", r2, "\(card.headline) | \(cooler?.consequence ?? "none") | \(stop?.consequence ?? "none") | \(card.recommended?.id ?? "none")"))
 
         // the report: a plain section first, each paragraph with how Cool Head knows, and the five parts after it unchanged
-        func live(_ c: Card) -> LiveCard { Watcher.busyCard(leftover, pid: 99999, card: c, helper: nil, buildFolder: nil, busySince: busy, now: now, alsoBusy: [], log: []) }
-        let lines = live(card).nerdy?.lines() ?? []
+        func liveCard(_ c: Card) -> LiveCard { Watcher.busyCard(leftover, pid: 99999, card: c, helper: nil, buildFolder: nil, busySince: busy, now: now, alsoBusy: [], log: []) }
+        let lines = liveCard(card).nerdy?.lines() ?? []
         let five = NerdyStuff.withoutPlain(lines)
         let plain = Array(lines.prefix { $0 != "What Cool Head saw" })
         var bare = card; bare.provenance = nil
         let r3 = lines.first == "In plain words" && plain.count == 3 && five.first == "What Cool Head saw"
             && plain.dropFirst().allSatisfy { $0.hasSuffix(".)") && $0.contains(" (") }
             && plain.contains { $0.hasPrefix("Where it came from:") && $0.contains("is inside /private/tmp/claude-<user number>") && $0.contains("its parent is launchd (process 1)") }
-            && five == (live(bare).nerdy?.lines() ?? [])
+            && five == (liveCard(bare).nerdy?.lines() ?? [])
         out.append(("story-report-plain-first", r3, "\(plain)"))
 
         // where Claude Code's folder is, and is not: the number is a user's, the folder is directly inside the temporary folder
         let folders: [(String, Bool)] = [("/private/tmp/claude-501/s/x", true), ("/tmp/claude-502", true), ("/private/tmp/claude-501", true),
                                          ("/private/tmp/claude-x/s", false), ("/private/tmp/notclaude-501/s", false),
                                          ("/Users/someone/tmp/claude-501/s", false), ("/private/tmp/project/claude-501", false)]
-        let wrong = folders.filter { Provenance.claudeCodeFolder($0.0) != $0.1 }
+        let wrong = folders.filter { Provenance.isClaudeCodeFolder($0.0) != $0.1 }
         out.append(("story-claude-folder-exact", wrong.isEmpty, "\(wrong)"))
 
         // a script in a project's folder in /tmp is named by the project, not the script; one in a home folder by its folder

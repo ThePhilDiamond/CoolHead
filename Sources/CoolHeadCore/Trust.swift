@@ -26,7 +26,7 @@ public enum Trust {
         var d = all
         let new = d[key] == nil
         d[key] = name; defaults.set(d, forKey: defaultsKey)
-        if new { RuleDates.added(.trusted, key) }
+        if new { RuleDates.recordAdded(.trusted, key) }
         CoolerRules.forget(key)
     }
     public static func remove(_ key: String) { forget(key) }
@@ -50,7 +50,7 @@ public enum Trust {
     public static func memoryNote(name: String, critical: Bool) -> String { "You trust \(name), but your Mac's memory is \(critical ? "full" : "almost full")." }
 
     /// Why a trusted item is flagged anyway, in a few words, or nil while it is within its limits.
-    public static func overLimit(state: JobState, thermal: String, busyFor: TimeInterval) -> String? {
+    public static func overLimitReason(state: JobState, thermal: String, busyFor: TimeInterval) -> String? {
         if state == .stalled { return "it is probably stuck" }
         if thermal == "serious" || thermal == "critical" { return "your Mac is hot" }
         // by the minute, as the headline says how long (Fmt.duration): 7 hours 59 minutes 31 seconds reads "8 hours" there

@@ -52,7 +52,7 @@ final class ParentGuard: @unchecked Sendable {
         writer = ends[1]
     }
 
-    deinit { parentGone() }
+    deinit { simulateParentExit() }
 
     /// Tells the guard a group is now the selftest's to end.
     func add(_ group: pid_t) { send("add \(group)\n") }
@@ -60,7 +60,7 @@ final class ParentGuard: @unchecked Sendable {
     func closed(_ group: pid_t) { send("close \(group)\n") }
 
     /// What the kernel does when the selftest ends: closes the pipe. Here so a check can stand in for it.
-    func parentGone() {
+    func simulateParentExit() {
         lock.lock(); defer { lock.unlock() }
         if writer >= 0 { close(writer); writer = -1 }
     }

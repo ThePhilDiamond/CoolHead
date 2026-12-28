@@ -141,13 +141,13 @@ enum SwiftStrings {
         var out: [(line: Int, text: String)] = []
         init(_ s: [Unicode.Scalar]) { self.s = s }
 
-        func at(_ k: Int) -> Unicode.Scalar? { k < s.count ? s[k] : nil }
+        func character(_ k: Int) -> Unicode.Scalar? { k < s.count ? s[k] : nil }
         func starts(_ p: String, _ k: Int) -> Bool {
             var k = k
-            for c in p.unicodeScalars { guard at(k) == c else { return false }; k += 1 }
+            for c in p.unicodeScalars { guard character(k) == c else { return false }; k += 1 }
             return true
         }
-        func hashes(_ k: Int) -> Int { var n = 0; while at(k + n) == "#" { n += 1 }; return n }
+        func hashes(_ k: Int) -> Int { var n = 0; while character(k + n) == "#" { n += 1 }; return n }
         func step() { if s[i] == "\n" { line += 1 }; i += 1 }
 
         /// Code, to the end or, in an interpolation, to its closing bracket.
@@ -165,14 +165,14 @@ enum SwiftStrings {
                     continue
                 }
                 let h = hashes(i)
-                if h > 0, at(i + h) == "/" {
+                if h > 0, character(i + h) == "/" {
                     // an extended regex literal: to "/" and as many "#"
                     i += h + 1
                     while i < s.count, !(s[i] == "/" && hashes(i + 1) >= h) { step() }
                     i += 1 + h
                     continue
                 }
-                if at(i + h) == "\"" {
+                if character(i + h) == "\"" {
                     let multi = starts("\"\"\"", i + h)
                     i += h + (multi ? 3 : 1)
                     string(hashes: h, multi: multi)
@@ -196,17 +196,17 @@ enum SwiftStrings {
                 if starts(close, i) { i += close.unicodeScalars.count; out.append((first, String(text))); return }
                 if starts(escape, i) {
                     let k = i + escape.unicodeScalars.count
-                    if at(k) == "(" {
+                    if character(k) == "(" {
                         text.append("X"); i = k + 1
                         code(nested: true)
                         continue
                     }
-                    if at(k) == "u", at(k + 1) == "{", let end = (k + 2..<s.count).first(where: { s[$0] == "}" }),
+                    if character(k) == "u", character(k + 1) == "{", let end = (k + 2..<s.count).first(where: { s[$0] == "}" }),
                        let v = UInt32(String(String.UnicodeScalarView(s[(k + 2)..<end])), radix: 16), let u = Unicode.Scalar(v) {
                         text.append(u); i = end + 1
                         continue
                     }
-                    if let e = at(k) {
+                    if let e = character(k) {
                         text.append(e == "n" ? "\n" : e == "t" ? "\t" : e)
                         i = k + 1; if e == "\n" { line += 1 }
                         continue

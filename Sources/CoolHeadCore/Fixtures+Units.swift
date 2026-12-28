@@ -1,7 +1,7 @@
 import Foundation
 
 /// Checks for the units another build adds (see EditionUnit.swift): the free build has none and its cards are as they
-/// were, and a test unit goes through each point a unit joins at, on a real watcher pass (`Watcher.land`): an option on
+/// were, and a test unit goes through each point a unit joins at, on a real watcher pass (`Watcher.applyResults`): an option on
 /// a card, carrying out that option, a step on each pass, and a line in Managed by Cool Head with its end time and undo.
 extension Fixture {
     /// A unit for the checks: it offers a pause on one card, holds what was paused until the time chosen, ends it on the
@@ -67,7 +67,7 @@ extension Fixture {
         // the free build: no unit, so a pass leaves every card as it was and holds nothing of a unit's
         let free = Watcher.blank()
         let atStart = Units.count
-        free.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
+        free.applyResults(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
         let freeCard = free.cards.first { $0.id == "c1" }
         let freeSame = keys(freeCard) == keys(cards[0]) && free.unitLines.isEmpty
 
@@ -76,7 +76,7 @@ extension Fixture {
         Units.start([a, twin, b])
         let started = Units.count == 2 && Units.all.first === a
         let w = Watcher.blank()
-        w.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
+        w.applyResults(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
         let c1 = w.cards.first { $0.id == "c1" }, c2 = w.cards.first { $0.id == "c2" }, c3 = w.cards.first { $0.id == "c3" }
         let added = c1?.card.fixes.first { if case .unit = $0.kind { return true }; return false }
         let unitOptions = c1?.card.fixes.filter { if case .unit = $0.kind { return true }; return false }.count ?? 0
@@ -91,11 +91,11 @@ extension Fixture {
         // with the card's own pick done, the next recommendation is one of the card's own, never a unit's; and a unit's
         // option never makes a card count as a cause of heat (hasAction)
         let later = Watcher.blank()
-        later.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now.addingTimeInterval(90))
+        later.applyResults(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now.addingTimeInterval(90))
         let again = later.cards.first { $0.id == "c1" }?.card.fixes.first(where: \.fromUnit)
         let sameKey = added != nil && again?.doneKey == added?.doneKey
-        let cleared = c1.map { c in added.map { a in !c.card.after([a.doneKey]).fixes.contains { $0.id == a.id } } ?? false } ?? false
-        let nextOwn = c1.map { c in c.card.after([c.card.recommended?.doneKey ?? ""]).recommended?.fromUnit == false } ?? false
+        let cleared = c1.map { c in added.map { a in !c.card.updatedAfter([a.doneKey]).fixes.contains { $0.id == a.id } } ?? false } ?? false
+        let nextOwn = c1.map { c in c.card.updatedAfter([c.card.recommended?.doneKey ?? ""]).recommended?.fromUnit == false } ?? false
         let guideOnly = Card(state: .working, headline: "", explanation: "", fixes: [Fix.guide("how", "Show me how", "", steps: ["One"])])
         let noHeat = added.map { !guideOnly.adding([$0]).hasAction } ?? false
         let pressedOnce = sameKey && cleared && nextOwn && noHeat
@@ -115,9 +115,9 @@ extension Fixture {
 
         // each pass is a step: before the time the line stays; on the first pass after it, the unit ends it and it goes
         let stepsBefore = a.steps
-        w.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now.addingTimeInterval(60))
+        w.applyResults(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now.addingTimeInterval(60))
         let kept = a.steps == stepsBefore + 1 && w.unitLines.count == 1
-        w.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: until.addingTimeInterval(1))
+        w.applyResults(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: until.addingTimeInterval(1))
         let ended = a.steps == stepsBefore + 2 && w.unitLines.isEmpty && a.holds.isEmpty && b.steps == a.steps
 
         // the line's undo: carried out by its unit, the line goes at once, and a second press finds nothing to undo
@@ -170,7 +170,7 @@ extension Fixture {
         // the free build again: no unit, so the same pass adds nothing
         Units.start([])
         let after = Watcher.blank()
-        after.land(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
+        after.applyResults(MacState(), cards, own: 0, ruled: [], look: (false, 0), now: now)
         let back = Units.count == 0 && keys(after.cards.first { $0.id == "c1" }) == keys(cards[0])
 
         return [
@@ -262,11 +262,11 @@ extension Fixture {
             // the card recommends its own one click, which nothing displaces, then that is done
             let lead = Fix(id: "lead", title: "", consequence: "", kind: .unloadModels(["x"]), recommended: true)
             let c = Card(state: .working, headline: "", explanation: "", fixes: [lead, f])
-            return c.recommended?.id == "lead" ? c.after([lead.doneKey]).recommended?.id : "not its own"
+            return c.recommended?.id == "lead" ? c.updatedAfter([lead.doneKey]).recommended?.id : "not its own"
         }
         // two steps that are yours: the one among the card's own goes with the one clicks, before the one beside them
-        func yours(_ a: String, _ t: UnitOption.Traits) -> Fix { Fix.unit(UnitOption(unit: u.id, action: a, doer: .you, symbol: "bolt", traits: t), title: a, consequence: "") }
-        let order = Card(state: .working, headline: "", explanation: "", fixes: [yours("beside", []), yours("own", .own)]).fixes.map(\.title) == ["own", "beside"]
+        func yourStep(_ a: String, _ t: UnitOption.Traits) -> Fix { Fix.unit(UnitOption(unit: u.id, action: a, doer: .you, symbol: "bolt", traits: t), title: a, consequence: "") }
+        let order = Card(state: .working, headline: "", explanation: "", fixes: [yourStep("beside", []), yourStep("own", .own)]).fixes.map(\.title) == ["own", "beside"]
         let standing = order && next(u.option("a")) == "unit/test-draft/a" && next(plain) == nil
             && Card(state: .working, headline: "", explanation: "", fixes: [u.option("a")]).hasAction && !Card(state: .working, headline: "", explanation: "", fixes: [plain]).hasAction
         Units.start([])

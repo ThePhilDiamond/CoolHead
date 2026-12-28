@@ -155,7 +155,7 @@ public enum NetworkCheck {
         }
         let servers = value("State:/Network/Global/DNS")?["ServerAddresses"] as? [String] ?? []
         let proxies = store.flatMap { SCDynamicStoreCopyProxies($0) as? [String: Any] } ?? [:]
-        func on(_ k: String) -> Bool { (proxies[k] as? NSNumber)?.boolValue ?? false }
+        func isProxyOn(_ k: String) -> Bool { (proxies[k] as? NSNumber)?.boolValue ?? false }
 
         // a connected VPN from macOS's own list, and the tunnel it uses; or, for one that isn't in the list, a tunnel
         // that is the Mac's main connection (how this was read before)
@@ -178,8 +178,8 @@ public enum NetworkCheck {
         return Setup(link: link,
                      awdlOn: interfaceUp("awdl0"),
                      vpn: vpn,
-                     proxy: on("HTTPEnable") || on("HTTPSEnable") || on("SOCKSEnable"),
-                     autoProxy: on("ProxyAutoConfigEnable") || on("ProxyAutoDiscoveryEnable"),
+                     proxy: isProxyOn("HTTPEnable") || isProxyOn("HTTPSEnable") || isProxyOn("SOCKSEnable"),
+                     autoProxy: isProxyOn("ProxyAutoConfigEnable") || isProxyOn("ProxyAutoDiscoveryEnable"),
                      dns: dnsKind(servers, router: router),
                      dnsName: first.flatMap(resolverName),
                      dnsSetBy: source,
@@ -236,21 +236,21 @@ public enum NetworkCheck {
         var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
         let got = withUnsafeMutablePointer(to: &local) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) } }
         guard got == 0 else { return nil }
-        let mine = withUnsafePointer(to: &local) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { numeric($0) } }
+        let mine = withUnsafePointer(to: &local) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { addressText($0) } }
         // the interface that holds that local address
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0 else { return nil }
         defer { freeifaddrs(list) }
         var p = list
         while let a = p {
-            if let sa = a.pointee.ifa_addr, mine != nil, numeric(sa) == mine { return String(cString: a.pointee.ifa_name) }
+            if let sa = a.pointee.ifa_addr, mine != nil, addressText(sa) == mine { return String(cString: a.pointee.ifa_name) }
             p = a.pointee.ifa_next
         }
         return nil
     }
 
     /// An IPv4 or IPv6 socket address as text, or nil for any other kind.
-    static func numeric(_ sa: UnsafePointer<sockaddr>) -> String? {
+    static func addressText(_ sa: UnsafePointer<sockaddr>) -> String? {
         let family = Int32(sa.pointee.sa_family)
         guard family == AF_INET || family == AF_INET6 else { return nil }
         let length = socklen_t(family == AF_INET6 ? MemoryLayout<sockaddr_in6>.size : MemoryLayout<sockaddr_in>.size)
@@ -411,7 +411,7 @@ public enum NetworkCheck {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (done: CheckedContinuation<Outcome, Never>) in
                 DispatchQueue.global().async {
-                    let ok: Bool? = state.with { s in
+                    let ok: Bool? = state.withLock { s in
                         if s.cancelled { return nil }
                         guard (try? p.run()) != nil else { return false }
                         s.started = true
@@ -428,7 +428,7 @@ public enum NetworkCheck {
                 }
             }
         } onCancel: {
-            state.with { s in
+            state.withLock { s in
                 s.cancelled = true
                 if s.started && p.isRunning { p.terminate() }
             }
@@ -482,7 +482,7 @@ public enum NetworkCheck {
     /// The Privacy section's one sentence: before the test, what the VPN does and what the test will ask; after it,
     /// where websites see you, with any gap in the VPN after it.
     public static func privacySentence(_ s: Setup, _ w: Where?) -> String {
-        let vpn = vpnSaid(s.vpn)
+        let vpn = vpnSummary(s.vpn)
         guard let w else { return vpn.detail + " " + whereNote(s) }
         return whereSaid(w, s.vpn).detail + (vpn.level == 1 ? " " + vpn.detail : "")
     }
@@ -504,14 +504,14 @@ public enum NetworkCheck {
         private let state = Locked((stopped: false, process: Process?.none))
         public init() {}
         public func stop() {
-            state.with { s in
+            state.withLock { s in
                 s.stopped = true
                 if let p = s.process, p.isRunning { p.terminate() }
             }
         }
         /// Starts `p` unless stopped; false when stopped, or when it couldn't start.
         func start(_ p: Process) -> Bool {
-            state.with { s in
+            state.withLock { s in
                 guard !s.stopped, (try? p.run()) != nil else { return false }
                 s.process = p
                 return true
@@ -756,7 +756,7 @@ public enum NetworkCheck {
         // 6. uploads too slow for a video call: what's uploading on this Mac, then the plan's upload speed, which on many
         // plans is far below the download speed (so comparing a fast download with the plan wouldn't help)
         if r.upload < callUploadMbps * 1_000_000 {
-            let up = r.upload / 1_000_000 < 10 ? String(format: "%.1f", r.upload / 1_000_000) : grouped(Int((r.upload / 1_000_000).rounded()))
+            let up = r.upload / 1_000_000 < 10 ? String(format: "%.1f", r.upload / 1_000_000) : withCommas(Int((r.upload / 1_000_000).rounded()))
             out.append(.guide("net-uploads", "Check what's uploading",
                               "Video calls need about \(String(format: "%.1f", callUploadMbps)) Mbps up; this test measured \(up) Mbps.",
                               steps: ["Pause a backup or photo upload (Time Machine, iCloud Photos, Google Photos, or Dropbox), then test again.",
@@ -785,8 +785,8 @@ public enum NetworkCheck {
     public static func lines(_ result: Result?, _ s: Setup) -> [String] {
         var out: [String] = []
         if let r = result {
-            out.append("Speed: \(mbps(r.download)) down, \(mbps(r.upload)) up.")
-            out.append("Responsiveness: \(grouped(r.rpm)) round trips a minute while busy, a wait of about \(grouped(delay(r))) ms each (\(poorRPM) or fewer is poor, \(grouped(goodRPM)) or more is good).")
+            out.append("Speed: \(megabitsText(r.download)) down, \(megabitsText(r.upload)) up.")
+            out.append("Responsiveness: \(withCommas(r.rpm)) round trips a minute while busy, a wait of about \(withCommas(delay(r))) ms each (\(poorRPM) or fewer is poor, \(withCommas(goodRPM)) or more is good).")
         }
         switch s.link {
         case .wifi(let w):
@@ -795,7 +795,7 @@ public enum NetworkCheck {
             } else {
                 out.append("Wi-Fi signal is fine: \(w.rssi) dBm, against \(w.noise) dBm of background noise (weak is \(weakSignal) or lower).")
             }
-            out.append("Wi-Fi is sending at up to \(grouped(Int(w.rate.rounded()))) Mbps on channel \(w.channel)" + (w.band.isEmpty ? "." : " (\(w.band))."))
+            out.append("Wi-Fi is sending at up to \(withCommas(Int(w.rate.rounded()))) Mbps on channel \(w.channel)" + (w.band.isEmpty ? "." : " (\(w.band))."))
             if s.awdlOn && !awdlChannels.contains(w.channel) {
                 out.append("The radio link AirDrop and Continuity use is on, and it listens on channel 6, 44, or 149 rather than your router's \(w.channel). Several people report this causes short, regular stutters, though Apple has not said so; setting AirDrop to No One stopped it for some.")
             }
@@ -849,7 +849,7 @@ public enum NetworkCheck {
     }
 
     /// The VPN in a word or two and a short sentence, for the panel, with how it went (0 good, 1 a gap, -1 neutral).
-    public static func vpnSaid(_ v: VPN?) -> (level: Int, value: String, detail: String) {
+    public static func vpnSummary(_ v: VPN?) -> (level: Int, value: String, detail: String) {
         guard let v else { return (-1, "Off", "No VPN is connected.") }
         let name = v.name ?? "On"
         switch v.carries {
@@ -861,7 +861,7 @@ public enum NetworkCheck {
     }
 
     /// Who looks website names up, in a word or two and a short sentence, for the panel.
-    public static func dnsSaid(_ s: Setup) -> (value: String, detail: String) {
+    public static func dnsSummary(_ s: Setup) -> (value: String, detail: String) {
         let value: String = {
             switch s.dns {
             case .router: return "Router"
@@ -879,14 +879,14 @@ public enum NetworkCheck {
     }
 
     /// Bits a second as Mbps: "240 Mbps", "4.5 Mbps", "under 1 Mbps".
-    public static func mbps(_ bits: Double) -> String {
+    public static func megabitsText(_ bits: Double) -> String {
         let m = bits / 1_000_000
         if m < 1 { return "under 1 Mbps" }
-        return m < 10 ? String(format: "%.1f Mbps", m) : "\(grouped(Int(m.rounded()))) Mbps"
+        return m < 10 ? String(format: "%.1f Mbps", m) : "\(withCommas(Int(m.rounded()))) Mbps"
     }
 
     /// 1240 as "1,240", whatever the Mac's region, so the wording is the same everywhere (US English, like every card).
-    public static func grouped(_ n: Int) -> String {
+    public static func withCommas(_ n: Int) -> String {
         let f = NumberFormatter()
         f.locale = Locale(identifier: "en_US")
         f.numberStyle = .decimal
@@ -908,5 +908,5 @@ final class Locked<T>: @unchecked Sendable {
         get { lock.lock(); defer { lock.unlock() }; return stored }
         set { lock.lock(); stored = newValue; lock.unlock() }
     }
-    @discardableResult func with<R>(_ body: (inout T) -> R) -> R { lock.lock(); defer { lock.unlock() }; return body(&stored) }
+    @discardableResult func withLock<R>(_ body: (inout T) -> R) -> R { lock.lock(); defer { lock.unlock() }; return body(&stored) }
 }

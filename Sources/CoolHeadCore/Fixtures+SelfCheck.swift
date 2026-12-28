@@ -5,12 +5,12 @@ import Foundation
 extension Fixture {
     static func selfCheckSamples(_ now: Date) -> [(String, Card)] {
         [Overhead.SelfCheck.Reason.cpu, .memory, .graphics].compactMap { r in
-            selfFeed(r).card(version: "0.23.0").map { ("self-\(r.rawValue)", $0.card) }
+            fedSelfCheck(r).card(version: "0.23.0").map { ("self-\(r.rawValue)", $0.card) }
         }
     }
 
     /// A watch fed so its card shows for `r`: 12 quiet minutes, then the cause.
-    static func selfFeed(_ r: Overhead.SelfCheck.Reason) -> Overhead.SelfCheck {
+    static func fedSelfCheck(_ r: Overhead.SelfCheck.Reason) -> Overhead.SelfCheck {
         var f = SelfFeeder()
         f.run(minutes: 12, rate: 0.005)
         switch r {
@@ -354,7 +354,7 @@ extension Fixture {
         }
         let lost = Watcher.limitsLostOnRestart([item("Zoom", 3), item("Slack", 1), item("Slack", 2), item("It", 4), item("Mail", 5, rule: "app:mail"),
                                                 item("Music", 6, start: true), item("Notes", 7, level: nil)])
-        let restartWords = { (names: [String]) in selfFeed(.memory).card(version: "0.23.0", limitsEnding: names)?.card.fixes.first?.consequence ?? "" }
+        let restartWords = { (names: [String]) in fedSelfCheck(.memory).card(version: "0.23.0", limitsEnding: names)?.card.fixes.first?.consequence ?? "" }
         let wordsOne = restartWords(["Slack"]), wordsThree = restartWords(["Slack", "Zoom", "Music"]), wordsNone = restartWords([])
         let keyNone = Overhead.SelfCheck.cardKey(id: "self-memory", limitsEnding: [])
         let keySlack = Overhead.SelfCheck.cardKey(id: "self-memory", limitsEnding: ["Slack"])
@@ -366,11 +366,11 @@ extension Fixture {
                        && wordsOne == "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once. The limit you set on Slack ends."
                        && wordsThree.hasSuffix(" The limits you set on Slack, Zoom, and Music end.")
                        && wordsNone == "This frees the memory Cool Head holds and ends any work stuck in it. Cool Head opens again at once."
-                       && selfFeed(.memory).card(version: "0.23.0", limitsEnding: ["Slack", "an app"])?.card.names == ["Cool Head", "Slack"],
+                       && fedSelfCheck(.memory).card(version: "0.23.0", limitsEnding: ["Slack", "an app"])?.card.names == ["Cool Head", "Slack"],
                        "\(lost) | key set again \(keyed) | \(wordsOne) | \(wordsThree)"))
 
         // the card, three ways: the approved words, Cool Head's own options, and Nerdy stuff that says what was set aside
-        let cards = [Overhead.SelfCheck.Reason.cpu, .memory, .graphics].map { selfFeed($0).card(version: "0.23.0") }
+        let cards = [Overhead.SelfCheck.Reason.cpu, .memory, .graphics].map { fedSelfCheck($0).card(version: "0.23.0") }
         let kinds = cards.first??.card.fixes.map(\.kind) ?? []
         var spiked = quiet
         spiked.run(minutes: 4, rate: 0.005, aside: ["a network test ran"])

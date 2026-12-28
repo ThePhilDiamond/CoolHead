@@ -208,7 +208,7 @@ struct PillPicker: View {
     }
 
     /// A choice's symbol and name; VoiceOver hears the name alone, not the symbol's ("moon").
-    static func name(_ option: Option, bold: Bool) -> some View {
+    static func optionLabel(_ option: Option, bold: Bool) -> some View {
         HStack(spacing: 5) {
             Image(systemName: option.symbol).font(.system(size: 11, weight: bold ? .semibold : .regular)).accessibilityHidden(true)
             Text(option.name).font(.callout.weight(bold ? .semibold : .regular))
@@ -233,8 +233,8 @@ struct PillPicker: View {
                     // the semibold name's room is kept whether or not it's chosen, so the pill keeps one width and
                     // nothing in it moves when another is chosen
                     ZStack {
-                        PillPicker.name(option, bold: true).hidden()
-                        PillPicker.name(option, bold: chosen)
+                        PillPicker.optionLabel(option, bold: true).hidden()
+                        PillPicker.optionLabel(option, bold: chosen)
                     }
                     .foregroundStyle(chosen ? Ink.onFill : Ink.muted)
                     .frame(minHeight: 24).padding(.horizontal, i == 0 ? 10 : 8)

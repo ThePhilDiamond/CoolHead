@@ -29,12 +29,12 @@ extension Fixture {
         // recommended when it's the way to free memory; quitting what loses work in progress (containers, a call, a
         // terminal, a game, a browser's tabs), stopping, force quitting, and restarting a browser are Caution
         var tight = MacState(); tight.memoryPressure = "warning"
-        func quit(_ name: String, _ kind: MemGroup.Kind = .app) -> Fix? {
+        func quitOption(_ name: String, _ kind: MemGroup.Kind = .app) -> Fix? {
             MemoryAdvice.card([MemGroup(key: name, name: name, kind: kind, bundle: "/Applications/\(name).app", bytes: 3_000_000_000, count: 3)],
                               mac: tight, now: now, tabMemoryOn: false).fixes.first { $0.id == "quit" }
         }
-        let calm = ["Slack", "Spotify", "Pages", "Google Drive"].map { (n: String) in (n, quit(n)) }
-        let risky = [("Docker", quit("Docker")), ("zoom.us", quit("zoom.us")), ("Terminal", quit("Terminal")), ("Google Chrome", quit("Google Chrome", .browser))]
+        let calm = ["Slack", "Spotify", "Pages", "Google Drive"].map { (n: String) in (n, quitOption(n)) }
+        let risky = [("Docker", quitOption("Docker")), ("zoom.us", quitOption("zoom.us")), ("Terminal", quitOption("Terminal")), ("Google Chrome", quitOption("Google Chrome", .browser))]
         let wrongCalm = calm.filter { $0.1 == nil || $0.1!.caution || !$0.1!.recommended }.map(\.0)
         let wrongRisky = risky.filter { $0.1 == nil || !$0.1!.caution || $0.1!.recommended }.map(\.0)
         let alwaysRisky = [Fix.Kind.stop, .forceQuit, .restartBrowser("/Applications/Google Chrome.app")]
