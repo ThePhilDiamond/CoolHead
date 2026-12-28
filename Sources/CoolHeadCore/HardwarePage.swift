@@ -368,8 +368,10 @@ public enum ThisMacDash {
         public let value: String
         /// 0 fine, 1 worth a look, 2 a problem (the page's levels).
         public let level: Int
-        public init(id: String, symbol: String, name: String, value: String, level: Int) {
-            self.id = id; self.symbol = symbol; self.name = name; self.value = value; self.level = level
+        /// Whether there is anything to show under it; without, it is not a button.
+        public let more: Bool
+        public init(id: String, symbol: String, name: String, value: String, level: Int, more: Bool = true) {
+            self.id = id; self.symbol = symbol; self.name = name; self.value = value; self.level = level; self.more = more
         }
     }
 
@@ -379,13 +381,14 @@ public enum ThisMacDash {
         if let s = space {
             out.append(Tile(id: "storage", symbol: "internaldrive", name: "Storage", value: "\(MemoryAdvice.diskGB(s.free)) free", level: s.low ? 1 : 0))
         }
-        out += parts.map { Tile(id: $0.kind.rawValue, symbol: $0.symbol, name: $0.name, value: $0.value, level: $0.level) }
+        out += parts.map { Tile(id: $0.kind.rawValue, symbol: $0.symbol, name: $0.name, value: $0.value, level: $0.level,
+                               more: !$0.tiles.isEmpty || !$0.lines.isEmpty || $0.backup != nil) }
         out.append(memory(week))
         return out
     }
 
     /// Memory this week, short: slowed is worth a look; tight without slowing, or neither, is fine (the sentence under the
-    /// tiles, PressureHistory.weekLine, has the times).
+    /// tiles, PressureHistory.timeLine, has how long).
     public static func memory(_ w: PressureHistory.Week) -> Tile {
         let value: String
         switch (w.count, w.tightCount) {
@@ -421,9 +424,10 @@ public enum ThisMacDash {
             if settled == nil { settled = .some(first) }
         }
         /// The tile whose details show: the one pressed, else, until one has been closed, the one that opened by itself.
-        /// A tile that has gone (the temperatures stop being read) is never shown, so there is no empty box.
+        /// A tile that has gone (the temperatures stop being read), or with nothing under it, is never shown, so there is
+        /// no empty box.
         public func shown(_ tiles: [Tile], first: String?) -> String? {
-            func there(_ id: String?) -> String? { id.flatMap { id in tiles.contains { $0.id == id } ? id : nil } }
+            func there(_ id: String?) -> String? { id.flatMap { id in tiles.contains { $0.id == id && $0.more } ? id : nil } }
             if let open = there(opened) { return open }
             return closed ? nil : there(settled ?? first)
         }

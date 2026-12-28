@@ -96,7 +96,7 @@ extension Fixture {
                        && many.allSatisfy { now.timeIntervalSince($0.start) < 30 * 24 * 3600 },
                        "crashed spell ended at its last sighting \(crashed.first?.end == at(200)); kept \(many.count), none older than 30 days"))
 
-        // the week line: only spells that slowed the Mac, in the last 7 days
+        // the week's time line: only spells that slowed the Mac, in the last 7 days
         func ep(_ daysAgo: Double, _ minutes: Double, _ top: E.Top, slowed: Bool = true, slowedMinutes: Double? = nil) -> E {
             let s = now.addingTimeInterval(-daysAgo * 24 * 3600)
             return E(start: s, last: s.addingTimeInterval(minutes * 60), end: s.addingTimeInterval(minutes * 60), peak: .warning, slowed: slowed, top: top, startPages: nil,
@@ -109,25 +109,25 @@ extension Fixture {
         let wBrief1 = PressureHistory.week([ep(1, 30, .chrome, slowedMinutes: 10.0 / 60)], now: now)
         let briefCard = MemoryAdvice.card(chromeHeavy, mac: mac("warning", swappedMB: 600), now: now, context: MemoryContext(slowed: true, week: wBrief), tabMemoryOn: false)
         review.append(("pressure-week-slowed-only", wLong.count == 2 && wLong.minutes == 15 && wLong.tightMinutes == 900
-                       && PressureHistory.weekLine(wLong) == "Memory slowed your Mac 2 times this week, about 15 minutes in all."
-                       && PressureHistory.weekLine(wBrief) == "Memory slowed your Mac 2 times this week, less than a minute in all."
-                       && PressureHistory.weekLine(wBrief1) == "Memory slowed your Mac once this week, for less than a minute."
+                       && PressureHistory.timeLine(wLong) == "About 15 minutes in all."
+                       && PressureHistory.timeLine(wBrief) == "Less than a minute in all."
+                       && PressureHistory.timeLine(wBrief1) == "For less than a minute."
                        && wBrief.tightMinutes == 60 && briefCard.explanation.contains("for less than a minute in total"),
-                       "\(wLong.minutes) slowed minutes, \(wLong.tightMinutes) tight: " + PressureHistory.weekLine(wLong) + " | " + PressureHistory.weekLine(wBrief)
-                       + " | " + PressureHistory.weekLine(wBrief1) + " | " + briefCard.explanation))
+                       "\(wLong.minutes) slowed minutes, \(wLong.tightMinutes) tight: " + (PressureHistory.timeLine(wLong) ?? "-") + " | " + (PressureHistory.timeLine(wBrief) ?? "-")
+                       + " | " + (PressureHistory.timeLine(wBrief1) ?? "-") + " | " + briefCard.explanation))
         let w3 = PressureHistory.week(PressureHistory.sample(now: now), now: now)
         let w1 = PressureHistory.week([ep(2, 12.4, .chrome), ep(3, 30, .chrome, slowed: false), ep(9, 50, .chrome)], now: now)
         let w0 = PressureHistory.week([], now: now)
         // tight but never slowed by the gate (the 23 November state): said as tight, never as "hasn't slowed"
         let wTight = PressureHistory.week([ep(1, 16, .chrome, slowed: false), ep(3, 30, .chrome, slowed: false)], now: now)
         let wTight1 = PressureHistory.week([ep(1, 16, .chrome, slowed: false)], now: now)
-        let lines = [PressureHistory.weekLine(w3), PressureHistory.chromeLine(w3) ?? "-", PressureHistory.weekLine(w1), PressureHistory.chromeLine(w1) ?? "-",
-                     PressureHistory.weekLine(w0), PressureHistory.chromeLine(w0) ?? "-", PressureHistory.weekLine(wTight), PressureHistory.chromeLine(wTight) ?? "-",
-                     PressureHistory.weekLine(wTight1)]
-        review.append(("pressure-week-line", lines == ["Memory slowed your Mac 3 times this week, about 40 minutes in all.", "Chrome was using the most memory in 2 of them.",
-                                                       "Memory slowed your Mac once this week, for about 12 minutes.", "Chrome was using the most memory.",
-                                                       "Memory was not tight this week.", "-", "Memory was tight 2 times this week, about 46 minutes in all.", "-",
-                                                       "Memory was tight once this week, for about 16 minutes."], lines.joined(separator: " | ")))
+        let lines = [PressureHistory.timeLine(w3) ?? "-", PressureHistory.chromeLine(w3) ?? "-", PressureHistory.timeLine(w1) ?? "-", PressureHistory.chromeLine(w1) ?? "-",
+                     PressureHistory.timeLine(w0) ?? "-", PressureHistory.chromeLine(w0) ?? "-", PressureHistory.timeLine(wTight) ?? "-", PressureHistory.chromeLine(wTight) ?? "-",
+                     PressureHistory.timeLine(wTight1) ?? "-"]
+        review.append(("pressure-week-line", lines == ["About 40 minutes in all.", "Chrome was using the most memory in 2 of them.",
+                                                       "For about 12 minutes.", "Chrome was using the most memory.",
+                                                       "-", "-", "About 46 minutes in all.", "-",
+                                                       "For about 16 minutes."], lines.joined(separator: " | ")))
 
         // saved in Cool Head's preferences and read back, with no names in it
         let suite = "coolhead-selftest-pressure"

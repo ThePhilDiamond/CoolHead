@@ -21,6 +21,11 @@ extension Fixture {
             let got = words.map { ThisMacDash.memory(PressureHistory.Week(count: $0.0, minutes: 5, chromeCount: 0, tightCount: $0.1, tightMinutes: 9)) }
             review.append(("this-mac-dash-memory", zip(words, got).allSatisfy { $0.0.2 == $0.1.value && $0.0.3 == $0.1.level },
                            got.map { "\($0.value) (\($0.level))" }.joined(separator: ", ")))
+            // a tile with nothing under it is not a button, and nothing can open it; one with something is
+            var quiet = ThisMacDash.Choice(); quiet.press("ports", t, first: nil)
+            let dull = t.filter { !$0.more }.map(\.id)
+            review.append(("this-mac-dash-more", dull == ["crashes", "ports"] && quiet.shown(t, first: nil) == nil && quiet.shown(t, first: "ports") == nil,
+                           "nothing under: \(dull.joined(separator: ", ")); pressed: \(quiet.shown(t, first: nil) ?? "none")"))
             // healthy: nothing opens; low space opens Storage; a problem opens before a mere look, wherever it is
             let healthy = ThisMacDash.openFirst(t)
             let low = ThisMacDash.openFirst(ThisMacDash.tiles(space: tight, parts: parts, week: calm))

@@ -164,18 +164,14 @@ public enum PressureHistory {
                     tightMinutes: total(tight, \.seconds, floor: 1))
     }
 
-    /// For the This Mac page: how often memory slowed the Mac this week, and for how long in all.
-    /// With no slowed spells it says how often memory was tight, never that memory didn't slow the Mac: the gate counts
-    /// only memory moved to disk, and a Mac was slowed badly at warning with nothing moved (23 November 2026).
-    public static func weekLine(_ w: Week) -> String {
-        let time = Fmt.duration(Double(w.minutes) * 60)
-        switch w.count {
-        case 0 where w.tightCount == 0: return "Memory was not tight this week."
-        case 0 where w.tightCount == 1: return "Memory was tight once this week, for about \(Fmt.duration(Double(w.tightMinutes) * 60))."
-        case 0: return "Memory was tight \(w.tightCount) times this week, about \(Fmt.duration(Double(w.tightMinutes) * 60)) in all."
-        case 1: return "Memory slowed your Mac once this week, for " + (w.minutes >= 1 ? "about \(time)." : "less than a minute.")
-        default: return "Memory slowed your Mac \(w.count) times this week, " + (w.minutes >= 1 ? "about \(time) in all." : "less than a minute in all.")
-        }
+    /// For the This Mac page, under the tile that says how often (ThisMacDash.memory): for how long this week; nil when
+    /// memory wasn't tight. The slowed time where memory slowed the Mac, else the tight time.
+    public static func timeLine(_ w: Week) -> String? {
+        let slowed = w.count > 0, times = slowed ? w.count : w.tightCount, minutes = slowed ? w.minutes : w.tightMinutes
+        guard times > 0 else { return nil }
+        let time = minutes >= 1 ? "about \(Fmt.duration(Double(minutes) * 60))" : "less than a minute"
+        let line = times == 1 ? "for \(time)." : "\(time) in all."
+        return line.prefix(1).uppercased() + line.dropFirst()
     }
 
     /// Whether Chrome was the biggest user then, so the person knows whether Chrome's advice is worth their effort; nil
