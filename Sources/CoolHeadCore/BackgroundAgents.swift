@@ -17,6 +17,12 @@ public enum BackgroundAgents {
         public let program: String
         /// Who it belongs to, as shown: the app it's inside ("Google Updater"), or else its label.
         public let owner: String
+        /// The helper as a problem report may name it: its label and its owner can name the program (see
+        /// `CaseReport.publicName`).
+        public var reportName: String { CaseReport.publicName(program).map { "\($0)'s background helper" } ?? "a background helper" }
+        /// The helper, turned off, as a report's line and as the start of its title.
+        public var reportLine: String { "Turned off: \(reportName)" }
+        public var reportDoing: String { "Turning off \(reportName)" }
     }
 
     public static var folders: [String] { [NSHomeDirectory() + "/Library/LaunchAgents", "/Library/LaunchAgents"] }

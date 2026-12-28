@@ -58,6 +58,22 @@ public enum CaseReport {
     /// What a report may call this process (see `identity`).
     public static func subject(_ e: Evidence) -> String { identity(e, short: false) }
 
+    /// The name a report may use for the app or program at `path` (an app's bundle, or an executable), or nil when it
+    /// must be withheld: as `identity`, part of macOS, or an app in an Applications folder signed by a developer. For
+    /// the activity log's lines about something there is no Evidence for.
+    public static func publicName(_ path: String?) -> String? {
+        guard let path, !path.isEmpty else { return nil }
+        if let known = publicNames.object(forKey: path as NSString) { return known.length == 0 ? nil : known as String }
+        let app = Evidence.appName(path.hasSuffix("/") ? path : path + "/")
+        let name = isMacOS(path) ? app ?? (path as NSString).lastPathComponent
+            : app != nil && inApplications(path) && teamID(path) != nil ? app : nil
+        publicNames.setObject((name ?? "") as NSString, forKey: path as NSString)
+        return name
+    }
+
+    /// Kept, since a signature is read from disk and the panel asks each time it redraws.
+    private static let publicNames = NSCache<NSString, NSString>()
+
     static func identity(_ e: Evidence, short: Bool = false) -> String {
         if let p = e.path, isMacOS(p) { return short ? e.name : "\(e.name) (part of macOS)" }
         if let p = e.path, let app = e.app, inApplications(p), teamID(p) != nil {
@@ -78,7 +94,8 @@ public enum CaseReport {
     }
 
     public static func isMacOS(_ path: String) -> Bool {
-        ["/System/", "/usr/libexec/", "/usr/sbin/", "/usr/bin/", "/sbin/", "/bin/", "/Library/Apple/"].contains { path.hasPrefix($0) }
+        // your own files can be spelled under /System/Volumes/Data, so that is not macOS
+        !path.hasPrefix("/System/Volumes/Data/") && ["/System/", "/usr/libexec/", "/usr/sbin/", "/usr/bin/", "/sbin/", "/bin/", "/Library/Apple/"].contains { path.hasPrefix($0) }
     }
 
     /// The developer Team ID a program is signed with, or nil for unsigned and ad-hoc signed programs.

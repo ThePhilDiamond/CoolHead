@@ -21,6 +21,12 @@ public struct SyncPause: Codable, Identifiable {
     public let bundle: String
     public let until: Date
     public var reminded = false
+    /// The sync app as a problem report may name it (see `CaseReport.publicName`).
+    public var reportName: String { SyncPause.reportName(bundle) }
+    public static func reportName(_ bundle: String?) -> String { CaseReport.publicName(bundle) ?? "a sync app" }
+    /// The reminder as a report's line and as the start of its title.
+    public func reportLine(due: Bool) -> String { (due ? "Time to resume syncing for " : "Syncing is paused for ") + reportName }
+    public var reportDoing: String { "Pausing syncing for \(reportName)" }
 }
 
 /// The paused jobs and sync reminders, saved on this Mac with Cool Head's settings so a restart or an update doesn't

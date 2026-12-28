@@ -1120,7 +1120,7 @@ struct CardView: View {
             if saver { whileClosed = { SaverResult.setMaximumSaving(into: wrote) } }
             Task {
                 let w = watcher
-                let o = await BrowserRestart.restart(bundle: bundle, whileClosed: whileClosed, log: { step in w.log("Restart \(name) pressed: \(step)") })
+                let o = await BrowserRestart.restart(bundle: bundle, whileClosed: whileClosed, log: { step in w.logRestart("Restart", bundle: bundle, step: step) })
                 var n = BrowserRestart.note(o, name: name)
                 if saver, !n.failed {
                     if wrote.value == .set { n.text += " Memory Saver is now at Maximum; change it any time in Chrome's Performance settings." }
@@ -1139,7 +1139,7 @@ struct CardView: View {
             note = "Asked \(name) to quit. It opens again once it has closed."; noteFailed = false; acted = true; pending = true
             Task {
                 let w = watcher
-                let o = await BrowserRestart.restart(bundle: bundle, arguments: [], log: { step in w.log("Quit and reopen \(name) pressed: \(step)") })
+                let o = await BrowserRestart.restart(bundle: bundle, arguments: [], log: { step in w.logRestart("Quit and reopen", bundle: bundle, step: step) })
                 let n: (text: String, failed: Bool) = {
                     if case .restarted = o { return ("Reopened \(name). The memory it had built up is free.", false) }
                     if case .stillOpen = o { return ("\(name) is still open after \(Int(BrowserRestart.wait)) seconds, so it was not reopened. It may be asking you something.", true) }
@@ -2037,9 +2037,9 @@ enum FrozenItem: Identifiable {
     var reportDoing: String {
         switch self {
         case .cooled(let c): return "Running \(c.reportSubject) cooler"
-        case .sync(let s): return "Pausing \(s.name) syncing"
+        case .sync(let s): return s.reportDoing
         case .chrome: return "Chrome's memory limit"
-        case .agent(let a): return a.owner == a.label ? "Turning off a background helper" : "Turning off \(a.owner)'s background helper"
+        case .agent(let a): return a.reportDoing
         case .backup: return "Skipping a build folder in Time Machine"
         case .unit(let l): return l.reportDoing
         case .rule: return "Running something cooler every time"
@@ -2051,7 +2051,9 @@ enum FrozenItem: Identifiable {
         case .backup: return "Time Machine skips a build folder"
         case .rule: return "Slowing something on Always cooler"
         case .unit(let l): return l.reportLine
-        case .sync, .chrome, .agent: return line
+        case .sync(let s): return s.reportLine(due: due)
+        case .agent(let a): return a.reportLine
+        case .chrome: return line
         }
     }
     var detail: String {
