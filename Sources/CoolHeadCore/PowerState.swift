@@ -105,7 +105,7 @@ public enum PowerState {
 
     public static func parseLog(_ text: String) -> Night? {
         var night: Night?, last: Night?
-        func charge(_ line: String) -> (Int?, Bool) {
+        func parseCharge(_ line: String) -> (Int?, Bool) {
             let c = line.firstMatch(of: #/Charge:(\d+)%/#).flatMap { Int($0.1) }
             return (c, line.contains("Using Batt") || line.contains("Using BATT"))
         }
@@ -114,17 +114,17 @@ public enum PowerState {
             let rest = line.dropFirst(26)
             if rest.hasPrefix("Sleep ") && line.contains("Entering Sleep") {
                 if night == nil {
-                    let (c, batt) = charge(line)
+                    let (c, batt) = parseCharge(line)
                     night = Night(from: date, to: date, chargeFrom: c, chargeTo: nil, onBattery: batt, wakes: [:])
                 }
             } else if rest.hasPrefix("DarkWake "), night != nil {
                 night!.wakes[wakeClass(line), default: 0] += 1
-                if !charge(line).1 { night!.onBattery = false }
+                if !parseCharge(line).1 { night!.onBattery = false }
             // every "Wake" line is the Mac fully awake (dark wakes are "DarkWake"; "Wake Requests" only schedules one).
             // Opening the lid reads "due to smc.sysState.Wake ... lid ... HID Activity", with no "UserActivity", so a
             // test for particular reasons merged a day of use into one long sleep
             } else if rest.hasPrefix("Wake "), !rest.hasPrefix("Wake Requests"), var n = night {
-                let (c, batt) = charge(line)
+                let (c, batt) = parseCharge(line)
                 n.to = date; n.chargeTo = c
                 if !batt { n.onBattery = false }
                 last = n; night = nil

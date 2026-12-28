@@ -76,7 +76,7 @@ public enum Protected {
     /// An app chosen with Always cooler's + button: nil when it may have a rule. Links are followed first:
     /// /Applications/Safari.app is a link to macOS's own copy.
     public static func reason(appPath given: String) -> Reason? {
-        let appPath = resolved(given)
+        let appPath = resolvedPath(given)
         if isCoolHead(appPath + "/") { return .coolHead }
         let name = ((appPath as NSString).lastPathComponent as NSString).deletingPathExtension
         if let p = SecuritySoftware.product(path: appPath + "/", name: name) { return .security(p.name) }
@@ -102,12 +102,12 @@ public enum Protected {
         guard let r else { return true }
         guard r == .macOS, let p = path, let at = p.range(of: ".app/Contents/MacOS/") else { return false }
         let bundle = String(p[..<at.lowerBound]) + ".app"
-        return Served.opened(bundle) || bundle == "/System/Library/CoreServices/Finder.app"
+        return Served.isUserOpened(bundle) || bundle == "/System/Library/CoreServices/Finder.app"
     }
 
     /// Why a quit or restart option can't be offered for this app (security software, or Cool Head itself), or nil;
     /// macOS's own apps, such as Safari, can be quit like any other. Card.init leaves such options out of every card.
-    public static func refusesQuit(_ k: Fix.Kind) -> Reason? {
+    public static func quitRefusal(_ k: Fix.Kind) -> Reason? {
         switch k {
         case .quitApp(let b), .restartBrowser(let b):
             let r = reason(appPath: b)
@@ -118,7 +118,7 @@ public enum Protected {
 
     /// The path with every link followed, as the kernel reports a program's (/private/var, not /var: Foundation's
     /// resolvingSymlinksInPath takes /private off again, so it never matches the kernel's); as given if it can't be.
-    static func resolved(_ path: String) -> String {
+    static func resolvedPath(_ path: String) -> String {
         guard let r = realpath(path, nil) else { return path }
         defer { free(r) }
         return String(cString: r)
@@ -130,7 +130,7 @@ public enum Protected {
     /// through a link, or typed in another case), so both are compared that way.
     static func isCoolHead(_ path: String, app: String = Bundle.main.bundlePath) -> Bool {
         guard app.hasSuffix(".app") else { return false }
-        let real = resolved(app).lowercased()
+        let real = resolvedPath(app).lowercased()
         return path.lowercased().hasPrefix(real + "/") || path.lowercased().hasPrefix(app.lowercased() + "/")
     }
 }

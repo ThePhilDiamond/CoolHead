@@ -216,9 +216,9 @@ enum Lake {
             beach.stroke(rest, with: .color(k.sand), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
             beach.stroke(edge { lake.near($0, reach: 1) - 0.4 }, with: .color(k.wetSand), style: StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round))
             var pebbleSeed = UInt64(3)
-            func pr() -> Double { pebbleSeed = pebbleSeed &* 6364136223846793005 &+ 1442695040888963407; return Double(pebbleSeed >> 11) / Double(1 << 53) }
+            func pebbleRandom() -> Double { pebbleSeed = pebbleSeed &* 6364136223846793005 &+ 1442695040888963407; return Double(pebbleSeed >> 11) / Double(1 << 53) }
             for _ in 0..<Int(W / 14) {
-                let x = lake.left + 4 + (lake.right - lake.left - 8) * pr(), out = 1 + 4.5 * pr(), w = 1.3 + 1.4 * pr(), h = w * (0.55 + 0.2 * pr()), tone = pr()
+                let x = lake.left + 4 + (lake.right - lake.left - 8) * pebbleRandom(), out = 1 + 4.5 * pebbleRandom(), w = 1.3 + 1.4 * pebbleRandom(), h = w * (0.55 + 0.2 * pebbleRandom()), tone = pebbleRandom()
                 let y = lake.near(x, reach: 0) + out * (0.4 + 0.6 * lake.depth(x))
                 guard y < H - 0.6 else { continue }
                 beach.fill(Path(ellipseIn: CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h)), with: .color(k.pebble.opacity(0.55 + 0.35 * tone)))
@@ -273,11 +273,11 @@ enum Lake {
                     out.append(Mark(path: path, color: k.warm, strength: (k.night ? 0.10 : 0.13) * light.shows, ink: .fill, onWater: true, blur: 2.5))
                 }
                 var seed = UInt64(11)
-                func n() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 11) / Double(1 << 53) }
+                func nextRandom() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 11) / Double(1 << 53) }
                 for (row, b) in bands.enumerated() {
                     let d = Double(row) / Double(rows - 1)
                     for _ in 0..<(2 + Int(4 * d)) {
-                        let r1 = n(), r2 = n(), r3 = n()
+                        let r1 = nextRandom(), r2 = nextRandom(), r3 = nextRandom()
                         let off = -b.left + (b.left + b.right) * r1 + 1.5 * sin(phase * 2 + r2 * 6.3)
                         let len = (1.4 + 4.5 * d) * (0.6 + 0.8 * r3)
                         let middle = max(0, 1 - abs(off) / (max(b.left, b.right) + 1))
@@ -286,7 +286,7 @@ enum Lake {
                         out.append(Mark(path: line(-len / 2, len / 2), at: CGPoint(x: b.mid + off, y: b.y), color: k.warm, strength: dash(a), ink: .stroke(0.9), onWater: true))
                     }
                     if row % 2 == 1 {
-                        for x in [b.mid - b.left - 2 - 2 * n(), b.mid + b.right + 2 + 2 * n()] {
+                        for x in [b.mid - b.left - 2 - 2 * nextRandom(), b.mid + b.right + 2 + 2 * nextRandom()] {
                             let len = 3 + 4 * d
                             wavelets.append(Mark(path: line(-len / 2, len / 2), at: CGPoint(x: x, y: b.y), color: k.water, strength: dash(0.32 - 0.1 * (1 - d)), ink: .stroke(0.8), onWater: true))
                         }
@@ -347,7 +347,7 @@ enum Lake {
                 out.append(Mark(path: rock, color: k.pebble, strength: 0.9, ink: .fill)); pencil(rock, k.stone, 0.5, 0.45)
             }
             for (i, spot) in [(6.0, H - 4), (14, H - 11), (21, H - 2), (27, H - 14)].enumerated() {
-                let y = lake.onShore(spot.0, spot.1)
+                let y = lake.placedOnShore(spot.0, spot.1)
                 let s = 0.7 + 0.5 * (y - shore) / (H - shore), stir = 0.6 * sin(phase + Double(i) * 1.3)
                 for (lean, tall) in [(-3.4, 5.5), (-1.8, 7.5), (-0.4, 9.0), (1.2, 8.0), (2.8, 6.0), (4.0, 4.5)] {
                     let top = CGPoint(x: spot.0 + (lean + stir * tall / 8) * s, y: y - tall * s)
@@ -355,7 +355,7 @@ enum Lake {
                 }
             }
             for (i, spot) in [(W - 27, H - 2), (W - 22, H - 6), (W - 17, H - 1), (W - 13, H - 8), (W - 8, H - 3), (W - 4, H - 10)].enumerated() {
-                let y = lake.onShore(spot.0, spot.1)
+                let y = lake.placedOnShore(spot.0, spot.1)
                 let s = 0.6 + 0.4 * (y - shore) / (H - shore), sway = 1.2 * sin(phase + Double(i))
                 let top = max(shore + 3, y - (12 + 3 * Double(i % 3)) * s), tip = CGPoint(x: spot.0 + sway, y: top)
                 pencil(Path { p in p.move(to: CGPoint(x: spot.0, y: y)); p.addQuadCurve(to: tip, control: CGPoint(x: spot.0, y: (y + top) / 2)) }, k.green, 0.9, 0.85)

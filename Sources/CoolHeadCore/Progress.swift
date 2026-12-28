@@ -15,7 +15,7 @@ public struct Progress {
     public var aside = TimeAside()
 
     /// How long the job has gone without progress while it could have made some (see TimeAside).
-    func quiet(now: Date) -> TimeInterval { aside.counted(since: lineTime, now: now) }
+    func quietTime(now: Date) -> TimeInterval { aside.runnableTime(since: lineTime, now: now) }
 
     public var fraction: Double? {
         guard let d = done, let t = total, t > 0 else { return nil }
@@ -137,19 +137,19 @@ public struct Progress {
     static func parse(_ line: String, file: String, time: Date) -> Progress? {
         let ns = line as NSString
         let all = NSRange(location: 0, length: ns.length)
-        func num(_ r: NSRange) -> Double? {
+        func number(_ r: NSRange) -> Double? {
             r.location == NSNotFound ? nil : Double(ns.substring(with: r).replacingOccurrences(of: ",", with: ""))
         }
         var done: Double?, total: Double?, unit: String?, minutes: Double?
-        if let m = ratio.firstMatch(in: line, range: all), let d = num(m.range(at: 1)), let t = num(m.range(at: 2)),
+        if let m = ratio.firstMatch(in: line, range: all), let d = number(m.range(at: 1)), let t = number(m.range(at: 2)),
            t > 0, d <= t, t > 1 {
             done = d; total = t
             if m.range(at: 3).location != NSNotFound { unit = ns.substring(with: m.range(at: 3)) }
-        } else if let m = percent.firstMatch(in: line, range: all), let p = num(m.range(at: 1)), p <= 100,
+        } else if let m = percent.firstMatch(in: line, range: all), let p = number(m.range(at: 1)), p <= 100,
                   progressWords.firstMatch(in: line, range: all) != nil {
             done = p; total = 100; unit = "%"
         }
-        if let m = left.firstMatch(in: line, range: all), let v = num(m.range(at: 1)) {
+        if let m = left.firstMatch(in: line, range: all), let v = number(m.range(at: 1)) {
             let u = ns.substring(with: m.range(at: 2)).lowercased()
             minutes = u.hasPrefix("h") ? v * 60 : u.hasPrefix("s") ? v / 60 : v
             if m.range(at: 1).location > 0 && ns.substring(with: NSRange(location: m.range(at: 1).location - 1, length: 1)) == "-" { minutes = 0 }

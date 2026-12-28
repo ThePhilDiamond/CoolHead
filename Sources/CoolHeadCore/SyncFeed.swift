@@ -29,7 +29,7 @@ public struct SyncFeed: Equatable {
     /// Where `path` sits, for the sync app named `sync`: in its own folder (certain), in Documents or Desktop
     /// (it may be backing those up), or neither (nil). `home` is the home folder.
     /// `.some(nil)` for its own folder, `.some("Documents")` or `.some("Desktop")`, or nil for neither.
-    public static func place(_ path: String, sync: String, home: String = NSHomeDirectory()) -> String?? {
+    public static func locateInSync(_ path: String, sync: String, home: String = NSHomeDirectory()) -> String?? {
         let cloud = home + "/Library/CloudStorage/"
         if path.hasPrefix(cloud) {
             let top = path.dropFirst(cloud.count).split(separator: "/").first.map(String.init) ?? ""
@@ -44,7 +44,7 @@ public struct SyncFeed: Equatable {
     /// folder, a name for it, and how much it wrote in the last sample. A job in the sync app's own folder wins over
     /// one in Documents or Desktop; then the one writing most.
     public static func find(sync: String, writers: [(cwd: String, who: String, bytes: UInt64)], home: String = NSHomeDirectory()) -> SyncFeed? {
-        let placed = writers.compactMap { w in place(w.cwd, sync: sync, home: home).map { (w, $0) } }
+        let placed = writers.compactMap { w in locateInSync(w.cwd, sync: sync, home: home).map { (w, $0) } }
         guard let best = placed.max(by: { ($0.1 == nil ? 1 : 0, $0.0.bytes) < ($1.1 == nil ? 1 : 0, $1.0.bytes) }) else { return nil }
         return SyncFeed(who: best.0.who, folder: (best.0.cwd as NSString).lastPathComponent, area: best.1, path: best.0.cwd)
     }

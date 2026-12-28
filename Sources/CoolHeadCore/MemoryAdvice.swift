@@ -54,10 +54,10 @@ public enum MemoryAdvice {
         for gr in growers {
             guard let g = groups.first(where: { $0.key == gr.groupKey }), MemoryGrowth.tracks(g.kind, bytes: g.bytes),
                   g.bytes >= gr.growth.from, !(g.kind == .other && g.count > 1), !(leaking && g.key == top.key) else { continue }
-            if g.key == top.key { return MemoryGrowth.said(gr.growth, now: now) }
+            if g.key == top.key { return MemoryGrowth.describeGrowth(gr.growth, now: now) }
             let name = Naming.distinct([top.named, g.named])[1]
             guard name == g.named.name else { continue }
-            return MemoryGrowth.said(gr.growth, now: now, of: Fmt.sentenceStart(name))
+            return MemoryGrowth.describeGrowth(gr.growth, now: now, of: Fmt.sentenceStart(name))
         }
         return nil
     }
@@ -147,7 +147,7 @@ public enum MemoryAdvice {
         let name = path.map { ($0 as NSString).lastPathComponent } ?? "process \(pid)"
         if let p = path, CaseReport.isMacOS(p) { return MemGroup(key: "macos-\(name)", name: name, kind: .macOS, bundle: nil, bytes: footprint, count: 1) }
         var g = MemGroup(key: "other-\(name)", name: name, kind: .other, bundle: nil, bytes: footprint, count: 1)
-        g.what = Naming.what(path: path, hasTerminal: Proc.bsd(pid)?.hasTerminal ?? false)
+        g.what = Naming.programKind(path: path, hasTerminal: Proc.bsd(pid)?.hasTerminal ?? false)
         return g
     }
 
@@ -215,7 +215,7 @@ public enum MemoryAdvice {
 
         switch top.kind {
         case .browser:
-            let steps = [TaskManager.open(top.name), TaskManager.sort(by: "Memory", so: "the tab using the most"), "Close the tabs near the top that you do not need."]
+            let steps = [TaskManager.howToOpen(top.name), TaskManager.howToSort(by: "Memory", so: "the tab using the most"), "Close the tabs near the top that you do not need."]
             fixes.append((top.bundle.map { Fix.openApp("tabs", "Close \(top.name)'s heaviest tabs", bundle: $0, steps: steps.joined(separator: " "), recommended: true) }
                          ?? Fix.guide("tabs", "Close \(top.name)'s heaviest tabs", "This shows how to find and close the tabs that use the most memory in \(top.name).",
                                       steps: ["Open \(top.name)."] + steps, recommended: true)).fixingTheCause())
@@ -235,15 +235,15 @@ public enum MemoryAdvice {
                     // Chrome names each tab and its memory, which Cool Head can't, so the person can see which tabs are
                     // the big ones; not offered once it's on (see ChromeHoverMemory)
                     if (tabMemoryOn ?? ChromeHoverMemory.read()) != true {
-                        fixes.append(Fix(id: "tabmemory", title: "Show each tab's memory", consequence: "This opens Chrome's Appearance settings. Turn on \(Fmt.ui("Show memory usage on tab hover preview card")), then point at a tab to see how much memory it uses.", kind: .openPage(b, "chrome://settings/appearance")))
+                        fixes.append(Fix(id: "tabmemory", title: "Show each tab's memory", consequence: "This opens Chrome's Appearance settings. Turn on \(Fmt.underlined("Show memory usage on tab hover preview card")), then point at a tab to see how much memory it uses.", kind: .openPage(b, "chrome://settings/appearance")))
                     }
                     // tab groups hold whole projects of hidden tabs: hiding a group gives their memory back and keeps the group
                     // to open again (Chrome 158's menu: "Hide group"; "Close group" and "Delete group" are beside it)
                     // extensions hold memory that unloading tabs never reaches (see ChromeParts): Chrome's Task Manager names each
                     if let parts = context.chrome, parts.extensionBytes >= ChromeParts.extensionsWorthSaying {
                         fixes.append(Fix.openApp("extensions", "Turn off extensions you do not use", bundle: b,
-                                                 steps: [parts.extensionSentence ?? "", TaskManager.open("Google Chrome"), TaskManager.sort(by: "Memory", so: "what uses the most"),
-                                                         "Extensions are the rows that start with \(Fmt.ui("Extension:")). Turn off the ones you do not use in Chrome's Extensions settings (type \(Fmt.ui("chrome://extensions")) in the address bar)."].joined(separator: " ")))
+                                                 steps: [parts.extensionSentence ?? "", TaskManager.howToOpen("Google Chrome"), TaskManager.howToSort(by: "Memory", so: "what uses the most"),
+                                                         "Extensions are the rows that start with \(Fmt.underlined("Extension:")). Turn off the ones you do not use in Chrome's Extensions settings (type \(Fmt.underlined("chrome://extensions")) in the address bar)."].joined(separator: " ")))
                     }
                     if let parts = context.chrome, parts.markWorks, parts.hiddenBytes >= ChromeParts.worthGroups {
                         fixes.append(Fix.guide("groups", "Hide tab groups you are not using",
@@ -332,7 +332,7 @@ public enum MemoryAdvice {
             fixes.append(Fix(id: "companion", title: "Get \(ChromeCompanion.name)", consequence: ChromeCompanion.offer, kind: .getExtension))
         }
         // what another build's units do in one click takes the place of the steps here (see EditionUnit.draft)
-        let draft = Units.drafted(CardDraft(about: .memory, chrome: chrome, fixes: fixes, hiddenTabs: top.name == "Google Chrome" ? context.chrome?.hiddenSentence : nil))
+        let draft = Units.applyUnitDrafts(CardDraft(about: .memory, chrome: chrome, fixes: fixes, hiddenTabs: top.name == "Google Chrome" ? context.chrome?.hiddenSentence : nil))
         fixes = draft.fixes
         // a leak: the growth is the reading and the leak the verdict, with the evidence alone; otherwise who uses the most,
         // and the verdict on memory (docs/BRAND.md, Card template)

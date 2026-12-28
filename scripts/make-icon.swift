@@ -101,10 +101,10 @@ struct Iso {
         mid = NSPoint(x: cx, y: cy + h / 2 - d); lb = NSPoint(x: cx - w, y: cy - h / 2); rb = NSPoint(x: cx + w, y: cy - h / 2)
         bot = NSPoint(x: cx, y: cy - h / 2 - d)
     }
-    func outline() -> NSBezierPath { poly([top, r, rb, bot, lb, l]) }
+    func outline() -> NSBezierPath { polygon([top, r, rb, bot, lb, l]) }
 }
 
-func poly(_ pts: [NSPoint], closed: Bool = true) -> NSBezierPath {
+func polygon(_ pts: [NSPoint], closed: Bool = true) -> NSBezierPath {
     let p = NSBezierPath(); p.move(to: pts[0]); pts.dropFirst().forEach { p.line(to: $0) }
     if closed { p.close() }
     p.lineJoinStyle = .round; p.lineCapStyle = .round; return p
@@ -115,7 +115,7 @@ func stroke(_ p: NSBezierPath, _ width: CGFloat, _ c: NSColor = ink) { p.lineWid
 /// The front vertical edge as a lightning bolt: the ice has cracked into a bolt.
 func boltEdge(_ c: Iso) -> NSBezierPath {
     let h = c.mid.y - c.bot.y, x = c.mid.x, j = h * 0.26
-    return poly([c.mid, NSPoint(x: x - j, y: c.mid.y - h * 0.5), NSPoint(x: x + j, y: c.mid.y - h * 0.5), c.bot], closed: false)
+    return polygon([c.mid, NSPoint(x: x - j, y: c.mid.y - h * 0.5), NSPoint(x: x + j, y: c.mid.y - h * 0.5), c.bot], closed: false)
 }
 
 /// A puddle under the cube: a wavy, flattened blob.
@@ -153,25 +153,25 @@ func lineCube(_ s: CGFloat, boltCrack: Bool, melting: Bool, glints: Bool, tileBG
         water.setFill(); pd.fill(); stroke(pd, sw)
     }
     iceFill.setFill(); c.outline().fill()
-    stroke(poly([c.l, c.mid, c.r], closed: false), sw)
+    stroke(polygon([c.l, c.mid, c.r], closed: false), sw)
     if boltCrack {
         stroke(boltEdge(c), sw * 1.25, amber)
     } else {
-        stroke(poly([c.mid, c.bot], closed: false), sw)
+        stroke(polygon([c.mid, c.bot], closed: false), sw)
     }
     if glints {
         // two short shine marks on the right face
         let ax = c.mid.x + (c.r.x - c.mid.x) * 0.45, ay = c.mid.y - (c.mid.y - c.bot.y) * 0.35
         for (i, len) in [CGFloat(70), 45].enumerated() {
             let o = CGFloat(i) * 38 * k
-            stroke(poly([NSPoint(x: ax + o, y: ay - 30 * k), NSPoint(x: ax + o + len * 0.5 * k, y: ay - 30 * k + len * k)], closed: false), sw * 0.75)
+            stroke(polygon([NSPoint(x: ax + o, y: ay - 30 * k), NSPoint(x: ax + o + len * 0.5 * k, y: ay - 30 * k + len * k)], closed: false), sw * 0.75)
         }
     }
     if melting { drips(c, sw) }
     stroke(c.outline(), sw)
 }
 
-func lerp(_ a: NSPoint, _ b: NSPoint, _ t: CGFloat) -> NSPoint { NSPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t) }
+func interpolate(_ a: NSPoint, _ b: NSPoint, _ t: CGFloat) -> NSPoint { NSPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t) }
 
 /// The broken-line style: an outline with one gap near the top-left (where light catches the edge), a short
 /// shine dash beside it, and inner edges that stop short of the outline. `clearInside` empties the cube first,
@@ -184,15 +184,15 @@ func gapCube(_ c: Iso, _ sw: CGFloat, _ inkColor: NSColor, clearInside: Bool) {
         if inkColor != .black { iceFill.setFill(); c.outline().fill() }
     }
     // outline, leaving a gap on the top-left edge between 35% and 55% of the way from l to top
-    stroke(poly([lerp(c.l, c.top, 0.55), c.top, c.r, c.rb, c.bot, c.lb, c.l, lerp(c.l, c.top, 0.35)], closed: false), sw, inkColor)
+    stroke(polygon([interpolate(c.l, c.top, 0.55), c.top, c.r, c.rb, c.bot, c.lb, c.l, interpolate(c.l, c.top, 0.35)], closed: false), sw, inkColor)
     // a shine dash inside, parallel to that edge
     let inset = NSPoint(x: (c.mid.x - c.l.x) * 0.16, y: (c.mid.y - c.l.y) * 0.16)
-    let a = lerp(c.l, c.top, 0.62), b = lerp(c.l, c.top, 0.82)
-    stroke(poly([NSPoint(x: a.x + inset.x, y: a.y + inset.y), NSPoint(x: b.x + inset.x, y: b.y + inset.y)], closed: false), sw, inkColor)
+    let a = interpolate(c.l, c.top, 0.62), b = interpolate(c.l, c.top, 0.82)
+    stroke(polygon([NSPoint(x: a.x + inset.x, y: a.y + inset.y), NSPoint(x: b.x + inset.x, y: b.y + inset.y)], closed: false), sw, inkColor)
     // inner edges, stopping short of the outline; the vertical one broken near its foot
-    stroke(poly([lerp(c.mid, c.l, 0.82), c.mid, lerp(c.mid, c.r, 0.82)], closed: false), sw, inkColor)
-    stroke(poly([c.mid, lerp(c.mid, c.bot, 0.55)], closed: false), sw, inkColor)
-    stroke(poly([lerp(c.mid, c.bot, 0.72), lerp(c.mid, c.bot, 0.8)], closed: false), sw, inkColor)
+    stroke(polygon([interpolate(c.mid, c.l, 0.82), c.mid, interpolate(c.mid, c.r, 0.82)], closed: false), sw, inkColor)
+    stroke(polygon([c.mid, interpolate(c.mid, c.bot, 0.55)], closed: false), sw, inkColor)
+    stroke(polygon([interpolate(c.mid, c.bot, 0.72), interpolate(c.mid, c.bot, 0.8)], closed: false), sw, inkColor)
 }
 
 func gapTile(_ s: CGFloat, pair: Bool) {
@@ -233,8 +233,8 @@ func menuTemplate(_ name: String) -> (CGFloat) -> Void {
         NSGraphicsContext.current?.compositingOperation = .clear
         c.outline().fill()
         NSGraphicsContext.current?.compositingOperation = .sourceOver
-        stroke(poly([c.l, c.mid, c.r], closed: false), sw, .black)
-        stroke(bolt ? boltEdge(c) : poly([c.mid, c.bot], closed: false), sw, .black)
+        stroke(polygon([c.l, c.mid, c.r], closed: false), sw, .black)
+        stroke(bolt ? boltEdge(c) : polygon([c.mid, c.bot], closed: false), sw, .black)
         stroke(c.outline(), sw, .black)
     }
 }
@@ -250,17 +250,17 @@ func snowflake(_ c: NSPoint, _ r: CGFloat, _ sw: CGFloat, _ col: NSColor) {
     for i in 0..<6 {
         let a = CGFloat(i) * .pi / 3 + .pi / 2
         let tip = NSPoint(x: c.x + cos(a) * r, y: c.y + sin(a) * r)
-        stroke(poly([c, tip], closed: false), sw, col)
+        stroke(polygon([c, tip], closed: false), sw, col)
         let m = NSPoint(x: c.x + cos(a) * r * 0.6, y: c.y + sin(a) * r * 0.6)
         for side in [-1.0, 1.0] as [CGFloat] {
             let b = a + side * .pi / 4
-            stroke(poly([m, NSPoint(x: m.x + cos(b) * r * 0.32, y: m.y + sin(b) * r * 0.32)], closed: false), sw, col)
+            stroke(polygon([m, NSPoint(x: m.x + cos(b) * r * 0.32, y: m.y + sin(b) * r * 0.32)], closed: false), sw, col)
         }
     }
 }
 
 /// k: scale from the 1024 canvas. line: draw as a one-colour line icon (for the menu bar).
-func face(_ s: CGFloat, style: String, line: Bool = false) {
+func drawFirstRoundFace(_ s: CGFloat, style: String, line: Bool = false) {
     let k = s / 1024
     let col: NSColor = line ? .black : ink
     let sw = (line ? 64 : 30) * k
@@ -288,7 +288,7 @@ func face(_ s: CGFloat, style: String, line: Bool = false) {
                                     xRadius: r * 0.12, yRadius: r * 0.12)
             if line { stroke(lens, sw, col) } else { col.setFill(); lens.fill() }
         }
-        stroke(poly([NSPoint(x: c.x - r * 0.08, y: ey + r * 0.08), NSPoint(x: c.x + r * 0.08, y: ey + r * 0.08)], closed: false), sw, col)
+        stroke(polygon([NSPoint(x: c.x - r * 0.08, y: ey + r * 0.08), NSPoint(x: c.x + r * 0.08, y: ey + r * 0.08)], closed: false), sw, col)
         stroke(arc(NSPoint(x: c.x + r * 0.05, y: c.y - r * 0.12), r * 0.32, 215, 320), sw, col)    // a relaxed half smile
     case "frosty":
         // frost along the top of the head: a scalloped cap with icicles
@@ -307,7 +307,7 @@ func face(_ s: CGFloat, style: String, line: Bool = false) {
             cap.close()
             iceFill.setFill(); cap.fill(); stroke(cap, sw * 0.8, col)
         } else {
-            stroke(poly([NSPoint(x: c.x - r * 0.8, y: c.y + r * 0.4), NSPoint(x: c.x + r * 0.8, y: c.y + r * 0.4)], closed: false), sw * 0.8, col)
+            stroke(polygon([NSPoint(x: c.x - r * 0.8, y: c.y + r * 0.4), NSPoint(x: c.x + r * 0.8, y: c.y + r * 0.4)], closed: false), sw * 0.8, col)
         }
         for side in [-1.0, 1.0] as [CGFloat] {      // happy eyes, closed in a smile
             stroke(arc(NSPoint(x: c.x + side * ex, y: ey - r * 0.12), r * 0.13, 20, 160), sw, col)
@@ -345,7 +345,7 @@ func outlinedFlake(_ c: NSPoint, _ r: CGFloat, _ sw: CGFloat, line: Bool) {
 }
 
 /// Round 2 of faces: a blue smiley, with icicles, snowflake "sweat", snowflakes behind, or made of the letters C and H.
-func face2(_ s: CGFloat, style: String, line: Bool = false) {
+func drawSecondRoundFace(_ s: CGFloat, style: String, line: Bool = false) {
     let k = s / 1024
     let col: NSColor = line ? .black : ink
     let sw = (line ? 64 : 30) * k
@@ -369,7 +369,7 @@ func face2(_ s: CGFloat, style: String, line: Bool = false) {
         // the H is the face: its legs are the eyes, its bar a smile between them
         let ex = r * 0.34, top = c.y + r * 0.36, bottom = c.y - r * 0.12
         for side in [-1.0, 1.0] as [CGFloat] {
-            stroke(poly([NSPoint(x: c.x + side * ex, y: top), NSPoint(x: c.x + side * ex, y: bottom)], closed: false), sw * 1.5, col)
+            stroke(polygon([NSPoint(x: c.x + side * ex, y: top), NSPoint(x: c.x + side * ex, y: bottom)], closed: false), sw * 1.5, col)
         }
         let smile = NSBezierPath(); smile.move(to: NSPoint(x: c.x - ex, y: c.y + r * 0.12))
         smile.curve(to: NSPoint(x: c.x + ex, y: c.y + r * 0.12), controlPoint1: NSPoint(x: c.x - ex * 0.5, y: c.y - r * 0.12), controlPoint2: NSPoint(x: c.x + ex * 0.5, y: c.y - r * 0.12))
@@ -452,8 +452,8 @@ func droopingFlake(center c: NSPoint, r: CGFloat, width: CGFloat = 1.4, color: N
     return lowerTips
 }
 
-/// A falling drop: round at the bottom, pointed at the top. Copied from `MenuIcon.drop`.
-func drop(at p: NSPoint, size d: CGFloat) {
+/// A falling drop: round at the bottom, pointed at the top. Copied from `MenuIcon.dropPath`.
+func drawDrop(at p: NSPoint, size d: CGFloat) {
     let path = NSBezierPath()
     path.move(to: NSPoint(x: p.x, y: p.y + d * 1.4))
     path.curve(to: NSPoint(x: p.x, y: p.y - d * 0.5), controlPoint1: NSPoint(x: p.x - d * 0.9, y: p.y), controlPoint2: NSPoint(x: p.x - d * 0.6, y: p.y - d * 0.5))
@@ -478,7 +478,7 @@ func drawMelting(_ s: CGFloat) {
     // the drops and puddle at the Melting Snowflake's middle-state sizes (MenuIcon.melting(.warning)), in the quiet
     // puddle's pale white
     NSColor.white.withAlphaComponent(0.35).setFill()
-    for (i, tip) in tips.enumerated() { drop(at: NSPoint(x: tip.x, y: tip.y - 2.4 - CGFloat(i % 2) * 0.8), size: 1.1) }
+    for (i, tip) in tips.enumerated() { drawDrop(at: NSPoint(x: tip.x, y: tip.y - 2.4 - CGFloat(i % 2) * 0.8), size: 1.1) }
     NSBezierPath(ovalIn: NSRect(x: 4.5, y: 0.4, width: 11, height: 2.0)).fill()
     NSGraphicsContext.restoreGraphicsState()
 }
@@ -515,7 +515,7 @@ for (name, draw) in options where which == "all" || which == name {
 if which == "facesheet" || which == "facesheet2" {
     let second = which == "facesheet2"
     let names = second ? face2Options : faceOptions
-    func drawFace(_ s: CGFloat, _ style: String, _ line: Bool) { second ? face2(s, style: style, line: line) : face(s, style: style, line: line) }
+    func drawFace(_ s: CGFloat, _ style: String, _ line: Bool) { second ? drawSecondRoundFace(s, style: style, line: line) : drawFirstRoundFace(s, style: style, line: line) }
     let n = names.count, w = 40 + n * 380, h = 820
     try! render({ _ in
         for (row, bg) in [(0, color(0xF5F5F7)), (1, color(0x1E1E1E))] {
@@ -630,7 +630,7 @@ if which == "sheet" {
 // "app": the chosen logo, the melting snowflake, and its icon set. "face": the logo before it, the
 // smiley with snowflakes behind, as logo-face.png and AppIcon-face.iconset.
 if which == "app" || which == "face" {
-    let draw: (CGFloat) -> Void = which == "app" ? drawMelting : { face2($0, style: "flurry") }
+    let draw: (CGFloat) -> Void = which == "app" ? drawMelting : { drawSecondRoundFace($0, style: "flurry") }
     let suffix = which == "app" ? "" : "-face"
     try! render(draw, size: 1024).write(to: out.appendingPathComponent("logo\(suffix).png"))
     let set = out.appendingPathComponent("AppIcon\(suffix).iconset")

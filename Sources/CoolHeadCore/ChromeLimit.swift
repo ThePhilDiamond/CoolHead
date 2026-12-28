@@ -19,7 +19,7 @@ public enum ChromeLimit {
     static let keys = ["TotalMemoryLimitMb", "HighEfficiencyModeEnabled", "MemorySaverModeSavings"]
     public static let marker = "chromeLimitMB"
 
-    public static func gb(_ mb: Int) -> String { "\(mb / 1024) GB" }
+    public static func gigabytesText(_ mb: Int) -> String { "\(mb / 1024) GB" }
 
     static func value(_ key: String, _ domain: String) -> Any? {
         CFPreferencesCopyAppValue(key as CFString, domain as CFString)

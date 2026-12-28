@@ -110,7 +110,7 @@ extension Fixture {
             let slowedFirst = (Proc.schedulingPriority(pid) ?? 99) <= 4
             // and set back to full speed at quit, since nothing would undo it after
             quitToReopen(v)
-            let unsaved = v.cooled.count == 1 && v.carriedNow().items.isEmpty && slowedFirst && (Proc.schedulingPriority(pid) ?? 0) > 4
+            let unsaved = v.cooled.count == 1 && v.limitsToCarry().items.isEmpty && slowedFirst && (Proc.schedulingPriority(pid) ?? 0) > 4
             v.limiter.removeAll(); _ = v.setCooler(nostart, on: false)
             // and one that became a rule's line (Every time) still has no start time, so it too is at full speed after
             let noStartRule = "program:/Users/x/bin/carried-nostart"
@@ -119,7 +119,7 @@ extension Fixture {
             _ = u.limit(nostartKept, level: .slow); u.addRule(nostartKept)
             let ruleLineFirst = u.cooled.values.contains { $0.pid == pid && $0.rule == noStartRule && $0.start == nil } && (Proc.schedulingPriority(pid) ?? 99) <= 4
             quitToReopen(u)
-            let ruleLineFreed = ruleLineFirst && u.carriedNow().ruled.isEmpty && (Proc.schedulingPriority(pid) ?? 0) > 4
+            let ruleLineFreed = ruleLineFirst && u.limitsToCarry().ruled.isEmpty && (Proc.schedulingPriority(pid) ?? 0) > 4
             u.limiter.removeAll(); CoolerRules.remove(noStartRule)
             review.append(("carried-limit-other-process-not", none && ids && unsaved && ruleLineFreed,
                            "same number, other start, or quit: none put back \(none); ids read by number and start \(ids); a line with no start time not saved, and at full speed after the quit \(unsaved), a rule's too \(ruleLineFreed)"))
@@ -161,17 +161,17 @@ extension Fixture {
             w.addRule(lc)
             let item = w.cooledList.first { $0.rule == rule }
             _ = item.map { w.setEveryTime($0, false) }
-            let once = !CoolerRules.contains(rule) && w.carriedNow().once.map(\.rule) == [rule]
-            let savedDates = w.carriedNow().once.first?.dates
+            let once = !CoolerRules.contains(rule) && w.limitsToCarry().once.map(\.rule) == [rule]
+            let savedDates = w.limitsToCarry().once.first?.dates
             let next = restart(w)
             next.applyRules(ruled(a, rule), now); next.applyLimits(ruled(a, rule), now)
-            let back = next.carriedNow().once.first.map { $0.rule == rule && $0.level == "slow" && savedDates != nil && $0.dates == savedDates } ?? false
+            let back = next.limitsToCarry().once.first.map { $0.rule == rule && $0.level == "slow" && savedDates != nil && $0.dates == savedDates } ?? false
             let slowed = next.cooled.values.contains { $0.pid == a.processIdentifier && $0.rule == rule && $0.capLevel == .slow }
                 && next.limiter.snapshot["rule:" + rule]?.level == .slow
             let notKept = !CoolerRules.contains(rule)
             Fixture.end(a)
             next.applyRules([], now); next.applyLimits([], now)
-            let ended = next.carriedNow().once.isEmpty && next.limiter.isEmpty
+            let ended = next.limitsToCarry().once.isEmpty && next.limiter.isEmpty
             next.applyRules(ruled(b, rule), now)
             let newNotSlowed = !next.cooled.values.contains { $0.pid == b.processIdentifier }
             // its processes quit while Cool Head was off
@@ -186,7 +186,7 @@ extension Fixture {
             let off = Watcher()
             off.restoreCarried(CarriedLimits.take())
             // not back even before the first sample, which would end it anyway
-            let notBack = off.carriedNow().once.isEmpty
+            let notBack = off.limitsToCarry().once.isEmpty
             off.applyRules(ruled(b, rule), now)
             let quitWhileOff = notBack && !off.cooled.values.contains { $0.pid == b.processIdentifier }
             review.append(("carried-this-once-ends-when-it-quits", once && back && slowed && notKept && ended && newNotSlowed && quitWhileOff,
@@ -205,15 +205,15 @@ extension Fixture {
             _ = w.setCooler(lc, on: true)
             w.addRule(lc)
             _ = w.cooledList.first { $0.rule == fastRule }.map { w.speedUpForNow($0) }
-            let savedAt = w.carriedNow().spedUp.first?.at
+            let savedAt = w.limitsToCarry().spedUp.first?.at
             usleep(10_000)
             let next = restart(w)
             next.applyRules(ruled(a, fastRule), now)
-            let stillFast = !next.cooled.values.contains { $0.pid == a.processIdentifier } && next.carriedNow().spedUp.map(\.rule) == [fastRule]
-                && savedAt != nil && next.carriedNow().spedUp.first?.at == savedAt
+            let stillFast = !next.cooled.values.contains { $0.pid == a.processIdentifier } && next.limitsToCarry().spedUp.map(\.rule) == [fastRule]
+                && savedAt != nil && next.limitsToCarry().spedUp.first?.at == savedAt
             Fixture.end(a)
             next.applyRules(ruled(b, fastRule), now)
-            let nextSlowed = next.cooled.values.contains { $0.pid == b.processIdentifier && $0.rule == fastRule } && next.carriedNow().spedUp.isEmpty
+            let nextSlowed = next.cooled.values.contains { $0.pid == b.processIdentifier && $0.rule == fastRule } && next.limitsToCarry().spedUp.isEmpty
             // sped up for now, then it quit while Cool Head was off: not back even before the first sample (b ends first,
             // as Speed up for now also keeps every line the rule has, and b's would otherwise still be running)
             Fixture.end(b)
@@ -221,12 +221,12 @@ extension Fixture {
             if let c = sleeper() {
                 next.applyRules(ruled(c, fastRule), now)
                 _ = next.cooledList.first { $0.pid == c.processIdentifier }.map { next.speedUpForNow($0) }
-                let spedNow = next.carriedNow().spedUp.map(\.rule) == [fastRule]
+                let spedNow = next.limitsToCarry().spedUp.map(\.rule) == [fastRule]
                 quitToReopen(next); next.limiter.removeAll()
                 Fixture.end(c)
                 let off = Watcher()
                 off.restoreCarried(CarriedLimits.take())
-                quitWhileOff = spedNow && off.carriedNow().spedUp.isEmpty
+                quitWhileOff = spedNow && off.limitsToCarry().spedUp.isEmpty
             }
             review.append(("carried-sped-up-for-now", stillFast && nextSlowed && quitWhileOff,
                            "still at full speed after the restart \(stillFast); once it quit, the next one slowed by the rule \(nextSlowed); "
@@ -299,14 +299,14 @@ extension Fixture {
                     && bBack.map { seeded.contains($0.key) } == true && ruled(c, fastToo).allSatisfy { seeded.contains($0.id) }
                 // before any sample: a limit set on the rule sped up for now
                 _ = next.spedUpItems.first { $0.rule == fastToo }.map { next.setLimit($0, level: .easy) }
-                keptBeforeSample = next.carriedNow().once.map(\.rule) == [laterRule]
+                keptBeforeSample = next.limitsToCarry().once.map(\.rule) == [laterRule]
                     && next.cooled.values.contains { $0.pid == b.processIdentifier && $0.rule == laterRule }
                 // quit to open again, and the first process quits while Cool Head is off
                 quitToReopen(next); next.limiter.removeAll()
                 Fixture.end(a)
                 let third = Watcher()
                 third.restoreCarried(CarriedLimits.take())
-                endedFreed = third.carriedNow().once.isEmpty && !third.cooled.values.contains { $0.pid == b.processIdentifier }
+                endedFreed = third.limitsToCarry().once.isEmpty && !third.cooled.values.contains { $0.pid == b.processIdentifier }
                     && (Proc.schedulingPriority(b.processIdentifier) ?? 0) > 4
                     // c is back under its stored rule at the level that rule has now (Easy, set after it came back)
                     && third.cooled.values.first { $0.pid == c.processIdentifier }?.capLevel == .easy
@@ -343,7 +343,7 @@ extension Fixture {
             let v = Watcher()
             let le = card(e, trust: keptOnly)
             _ = v.setCooler(le, on: true); v.addRule(le)
-            let onlyRuled = v.carriedNow().items.isEmpty && v.carriedNow().once.isEmpty && v.carriedNow().ruled.count == 1
+            let onlyRuled = v.limitsToCarry().items.isEmpty && v.limitsToCarry().once.isEmpty && v.limitsToCarry().ruled.count == 1
             let ePid = e.processIdentifier
             let refused = restart(v, protects: { $0 == ePid ? .macOS : Protected.reason(pid: $0) })
             let protectedFree = onlyRuled && !refused.cooled.values.contains { $0.pid == ePid } && (Proc.schedulingPriority(ePid) ?? 0) > 4
@@ -372,19 +372,19 @@ extension Fixture {
             _ = w.cooledList.first { $0.rule == onceRule }.map { w.setEveryTime($0, false) }
             let lc = card(c, trust: keptRule)
             _ = w.setCooler(lc, on: true); w.addRule(lc)
-            func slow(_ p: Process) -> Bool { (Proc.schedulingPriority(p.processIdentifier) ?? 99) <= 4 }
-            let slowedFirst = slow(a) && slow(b) && slow(c) && w.carriedNow().once.map(\.rule) == [onceRule]
+            func isSlowed(_ p: Process) -> Bool { (Proc.schedulingPriority(p.processIdentifier) ?? 99) <= 4 }
+            let slowedFirst = isSlowed(a) && isSlowed(b) && isSlowed(c) && w.limitsToCarry().once.map(\.rule) == [onceRule]
             // and a card line whose process has quit, which can't be set back: the log counts what was
             if let f = sleeper() { _ = w.limit(card(f), level: .slow); _ = Fixture.end(f) }
             w.beforeQuit()
             w.limiter.removeAll()
             let nothingSaved = Trust.defaults.object(forKey: CarriedLimits.defaultsKey) == nil
-            let fullSpeed = !slow(a) && !slow(b)
+            let fullSpeed = !isSlowed(a) && !isSlowed(b)
                 && w.activity.contains { $0.text == "Quit, not to open again, so nothing is carried: 2 of 3 set back to full speed (2 set from cards, 1 slowed by This once)" }
-            let keptSlowed = slow(c)
+            let keptSlowed = isSlowed(c)
             let next = Watcher()
             next.restoreCarried(CarriedLimits.take())
-            let nothingBack = next.cooled.isEmpty && next.carriedNow().isEmpty && next.limiter.isEmpty
+            let nothingBack = next.cooled.isEmpty && next.limitsToCarry().isEmpty && next.limiter.isEmpty
             review.append(("carried-plain-quit-not", slowedFirst && nothingSaved && fullSpeed && keptSlowed && nothingBack,
                            "all three slowed first \(slowedFirst); nothing saved, an earlier copy removed \(nothingSaved); "
                            + "set from a card and This once at full speed \(fullSpeed); a stored rule's line still slowed \(keptSlowed); nothing back at launch \(nothingBack)"))

@@ -55,33 +55,33 @@ extension Fixture {
         review.append(("hardware-battery-cards", batteryOK, [service, wornBattery, failed].map { $0?.card.headline ?? "none" }.joined(separator: " | ")))
 
         // plugged in but not charging: why, best guess first; nothing when charging, full, or unplugged
-        func plugged(_ pct: Int, temp: Double = 30, watts: Double = 0) -> BatteryHealth {
+        func pluggedInBattery(_ pct: Int, temp: Double = 30, watts: Double = 0) -> BatteryHealth {
             var b = good; b.onPower = true; b.percent = pct; b.temperatureC = temp; b.batteryWatts = watts; b.adapterWatts = 30; return b
         }
-        var charging = plugged(50); charging.charging = true
-        var unplugged = plugged(50); unplugged.onPower = false
-        var full = plugged(100); full.fullyCharged = true
-        let why = [plugged(80).notCharging, plugged(60, temp: 42).notCharging, plugged(60, watts: -8).notCharging, plugged(60).notCharging]
+        var charging = pluggedInBattery(50); charging.charging = true
+        var unplugged = pluggedInBattery(50); unplugged.onPower = false
+        var full = pluggedInBattery(100); full.fullyCharged = true
+        let why = [pluggedInBattery(80).notCharging, pluggedInBattery(60, temp: 42).notCharging, pluggedInBattery(60, watts: -8).notCharging, pluggedInBattery(60).notCharging]
         let chargeOK = why == [.onHold(80), .tooWarm(42), .chargerTooWeak(30), .unknown]
             && charging.notCharging == nil && unplugged.notCharging == nil && full.notCharging == nil
-            && headlines(HardwareReport(battery: plugged(80))) == ["Charging is on hold at 80%. This is normal."]
-            && headlines(HardwareReport(battery: plugged(60, watts: -8))) == ["The charger does not give enough power. The battery drains while plugged in."]
-            && HardwareReport(battery: plugged(60)).cards(now: now).first?.card.explanation.contains("charger, then restart the Mac.") == true
-            && HardwareReport(battery: plugged(60), appleSilicon: false).cards(now: now).first?.card.explanation.contains("SMC") == false
+            && headlines(HardwareReport(battery: pluggedInBattery(80))) == ["Charging is on hold at 80%. This is normal."]
+            && headlines(HardwareReport(battery: pluggedInBattery(60, watts: -8))) == ["The charger does not give enough power. The battery drains while plugged in."]
+            && HardwareReport(battery: pluggedInBattery(60)).cards(now: now).first?.card.explanation.contains("charger, then restart the Mac.") == true
+            && HardwareReport(battery: pluggedInBattery(60), appleSilicon: false).cards(now: now).first?.card.explanation.contains("SMC") == false
         review.append(("hardware-not-charging", chargeOK, why.map { "\($0.map { "\($0)" } ?? "none")" }.joined(separator: ", ")))
 
         // heat: the battery's and drive's own lines, the same as the heat ring's; warm while charging is expected, and a
         // battery too warm to charge gets the heat card, not a second one about charging
         var hotBattery = good; hotBattery.temperatureC = 46
-        var warmCharging = plugged(50, temp: 42); warmCharging.charging = true
+        var warmCharging = pluggedInBattery(50, temp: 42); warmCharging.charging = true
         var warmDrive = DriveHealth(); warmDrive.temperatureC = 72
         let heatOK = headlines(HardwareReport(battery: hotBattery)).first?.hasPrefix("The battery is hot, at ") == true
             && HardwareReport(battery: hotBattery).cards(now: now).first?.needsLook == true
             && headlines(HardwareReport(battery: warmCharging)).isEmpty
-            && headlines(HardwareReport(battery: plugged(60, temp: 42))).first?.hasSuffix("Let it cool.") == true && headlines(HardwareReport(battery: plugged(60, temp: 42))).first?.hasPrefix("The battery is warm, at ") == true
-            && HardwareReport(battery: plugged(60, temp: 42)).cards(now: now).first?.card.explanation.contains("paused charging") == true
+            && headlines(HardwareReport(battery: pluggedInBattery(60, temp: 42))).first?.hasSuffix("Let it cool.") == true && headlines(HardwareReport(battery: pluggedInBattery(60, temp: 42))).first?.hasPrefix("The battery is warm, at ") == true
+            && HardwareReport(battery: pluggedInBattery(60, temp: 42)).cards(now: now).first?.card.explanation.contains("paused charging") == true
             && headlines(HardwareReport(drive: warmDrive)).first?.hasPrefix("The internal drive is warm, at ") == true
-        review.append(("hardware-heat-cards", heatOK, [HardwareReport(battery: hotBattery), HardwareReport(battery: plugged(60, temp: 42)), HardwareReport(drive: warmDrive)]
+        review.append(("hardware-heat-cards", heatOK, [HardwareReport(battery: hotBattery), HardwareReport(battery: pluggedInBattery(60, temp: 42)), HardwareReport(drive: warmDrive)]
             .map { headlines($0).joined(separator: "; ") }.joined(separator: " | ")))
 
         // crash restarts: what the report says, read the way Howard Oakley reads them

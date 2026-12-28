@@ -35,7 +35,7 @@ extension Fixture {
         let m = DriveRule.homography
         for x in stride(from: -140.0, through: 160, by: 20) { for y in stride(from: -100.0, through: 140, by: 20) {
             let w = x * m.m14 + y * m.m24 + m.m44, X = (x * m.m11 + y * m.m21 + m.m41) / w, Y = (x * m.m12 + y * m.m22 + m.m42) / w
-            let p = DriveRule.project(x, y)
+            let p = DriveRule.drivePoint(x, y)
             off = max(off, hypot(X - p.x, Y - p.y))
         } }
         review.append(("drive-homography", off < 1e-6, "the perspective given to the layers matches the drawing's to \(String(format: "%.1e", off)) points"))
@@ -57,10 +57,10 @@ extension Fixture {
         // the arm is drawn once and turned and stretched about its pivot as drawn; its tip then lands where the drawing's
         // own perspective puts it, so the arm still reads the platter
         var worst = 0.0
-        let pivot = DriveRule.project(DriveRule.armPivot.x, DriveRule.armPivot.y), tip0 = DriveRule.project(DriveRule.armTip(0).x, DriveRule.armTip(0).y)
+        let pivot = DriveRule.drivePoint(DriveRule.armPivot.x, DriveRule.armPivot.y), tip0 = DriveRule.drivePoint(DriveRule.armTip(0).x, DriveRule.armTip(0).y)
         for t in moments {
             let m = DriveRule.armTurn(t), a = m.angle, dx = (tip0.x - pivot.x) * m.stretch, dy = (tip0.y - pivot.y) * m.stretch
-            let turned = (pivot.x + dx * cos(a) - dy * sin(a), pivot.y + dx * sin(a) + dy * cos(a)), truth = DriveRule.project(DriveRule.armTip(t).x, DriveRule.armTip(t).y)
+            let turned = (pivot.x + dx * cos(a) - dy * sin(a), pivot.y + dx * sin(a) + dy * cos(a)), truth = DriveRule.drivePoint(DriveRule.armTip(t).x, DriveRule.armTip(t).y)
             worst = max(worst, hypot(turned.0 - truth.x, turned.1 - truth.y))
         }
         review.append(("drive-arm-turns", worst < 0.01, "the arm turned and stretched as drawn keeps its tip within \(String(format: "%.3f", worst)) points of where it reads"))
@@ -93,18 +93,18 @@ extension Fixture {
         // the pad's left edge and wholly in the picture; and desk shows behind the pad's far end, all along it
         var standing: [String] = []
         let pad = DriveRule.pad, co = DriveRule.coaster, cs = DriveRule.shadow(height: co.thick)
-        let near = DriveRule.onDesk(pad.x, pad.y + pad.depth), farLeft = DriveRule.onDesk(pad.x, pad.y)
-        func padLeft(atY y: Double) -> Double { farLeft.x + (near.x - farLeft.x) * (y - farLeft.y) / (near.y - farLeft.y) }
+        let near = DriveRule.deskPoint(pad.x, pad.y + pad.depth), farLeft = DriveRule.deskPoint(pad.x, pad.y)
+        func padLeftEdge(atY y: Double) -> Double { farLeft.x + (near.x - farLeft.x) * (y - farLeft.y) / (near.y - farLeft.y) }
         for i in 0..<72 {
             let a = Double(i) * .pi / 36, x = co.x + co.rx * cos(a), y = co.y + co.ry * sin(a)
             for (dx, dy) in [(0.0, 0.0), (0.0, co.thick), (cs.x, co.thick + cs.y)] {
-                if x + dx > padLeft(atY: y + dy) - 2 { standing.append("the coaster reaches the pad at (\(Int(x + dx)), \(Int(y + dy)))"); break }
+                if x + dx > padLeftEdge(atY: y + dy) - 2 { standing.append("the coaster reaches the pad at (\(Int(x + dx)), \(Int(y + dy)))"); break }
                 if x + dx < 2 || x + dx > W - 2 || y + dy < 2 || y + dy > H - 2 { standing.append("the coaster leaves the picture at (\(Int(x + dx)), \(Int(y + dy)))"); break }
             }
         }
-        let backL = DriveRule.onDesk(-420, DriveRule.deskBack), backR = DriveRule.onDesk(420, DriveRule.deskBack)
+        let backL = DriveRule.deskPoint(-420, DriveRule.deskBack), backR = DriveRule.deskPoint(420, DriveRule.deskBack)
         for x in stride(from: pad.x, through: pad.x + pad.width, by: 10) {
-            let p = DriveRule.onDesk(x, pad.y), edge = backL.y + (backR.y - backL.y) * (p.x - backL.x) / (backR.x - backL.x)
+            let p = DriveRule.deskPoint(x, pad.y), edge = backL.y + (backR.y - backL.y) * (p.x - backL.x) / (backR.x - backL.x)
             if p.y - edge < 10 { standing.append("only \(String(format: "%.1f", p.y - edge)) points of desk behind the pad at x \(Int(p.x))") }
         }
         // the pad is a US letter pad's shape, 8.5 wide to 11 long; the drive, askew, sits wholly on it with a margin; and it
@@ -122,7 +122,7 @@ extension Fixture {
         // one light casts every shadow the same way, by height; the lens's shadow, cast from the lens above the point it
         // looks at, stays over the platter as it drifts
         var lit: [String] = []
-        let ring = (0..<72).map { i -> (x: Double, y: Double) in let a = Double(i) * .pi / 36; return DriveRule.project(DriveRule.platter.x + (DriveRule.platter.r - 4) * cos(a), DriveRule.platter.y + (DriveRule.platter.r - 4) * sin(a)) }
+        let ring = (0..<72).map { i -> (x: Double, y: Double) in let a = Double(i) * .pi / 36; return DriveRule.drivePoint(DriveRule.platter.x + (DriveRule.platter.r - 4) * cos(a), DriveRule.platter.y + (DriveRule.platter.r - 4) * sin(a)) }
         func onPlatter(_ p: (x: Double, y: Double)) -> Bool {
             var inside = false, j = ring.count - 1
             for i in 0..<ring.count { let a = ring[i], b = ring[j]; if (a.y > p.y) != (b.y > p.y), p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { inside.toggle() }; j = i }
@@ -191,7 +191,7 @@ extension Fixture {
                 }
             }
         }
-        if CleanerScene.allCases.count == 1, CleanerScene.ofWeek(now) != .drive { weekly.append("the one scene is not the drive") }
+        if CleanerScene.allCases.count == 1, CleanerScene.sceneOfWeek(now) != .drive { weekly.append("the one scene is not the drive") }
         review.append(("cleaner-scene-weekly", weekly.isEmpty, weekly.isEmpty ? "one scene a week, Monday to Sunday, the next the week after, across years and time zones (\(CleanerScene.allCases.map(\.rawValue).joined(separator: ", ")) now)" : weekly.prefix(3).joined(separator: "; ")))
 
         return review

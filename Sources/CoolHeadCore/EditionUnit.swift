@@ -321,7 +321,7 @@ public enum Units {
     }
 
     /// The card's options as the units leave them, each in turn; as they were when there is none.
-    static func drafted(_ card: CardDraft) -> CardDraft {
+    static func applyUnitDrafts(_ card: CardDraft) -> CardDraft {
         var d = card
         for u in started { u.draft(&d) }
         return d

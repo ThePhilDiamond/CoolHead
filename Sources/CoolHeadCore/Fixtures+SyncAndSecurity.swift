@@ -27,10 +27,10 @@ extension Fixture {
         // a build writing into a folder the sync app syncs (the Google Drive upload errors in SyncFeed): its own folder
         // is certain; Documents and Desktop only "may" be backed up; anything else isn't its business
         let home = "/Users/x"
-        let ownFolder = SyncFeed.place(home + "/Library/CloudStorage/GoogleDrive-x@example.com/My Drive/App", sync: "Google Drive", home: home)
-        let otherApps = SyncFeed.place(home + "/Library/CloudStorage/Dropbox/App", sync: "Google Drive", home: home)
-        let docs = SyncFeed.place(home + "/Documents/AI/Mac.apk", sync: "Google Drive", home: home)
-        let elsewhere = SyncFeed.place(home + "/Coding/Mac.apk", sync: "Google Drive", home: home)
+        let ownFolder = SyncFeed.locateInSync(home + "/Library/CloudStorage/GoogleDrive-x@example.com/My Drive/App", sync: "Google Drive", home: home)
+        let otherApps = SyncFeed.locateInSync(home + "/Library/CloudStorage/Dropbox/App", sync: "Google Drive", home: home)
+        let docs = SyncFeed.locateInSync(home + "/Documents/AI/Mac.apk", sync: "Google Drive", home: home)
+        let elsewhere = SyncFeed.locateInSync(home + "/Coding/Mac.apk", sync: "Google Drive", home: home)
         let placesOK = ownFolder == .some(nil) && otherApps == nil && docs == .some("Documents") && elsewhere == nil
         let feed = SyncFeed.find(sync: "Google Drive", writers: [(home + "/Documents/AI/Mac.apk", "java", 5_000_000), (home + "/Coding/Other", "clang", 9_000_000)], home: home)
         let fed = Card.make(gd, now: now, busySince: now.addingTimeInterval(-3600), warm: true, syncFeed: feed)

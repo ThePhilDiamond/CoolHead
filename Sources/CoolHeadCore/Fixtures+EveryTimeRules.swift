@@ -64,7 +64,7 @@ extension Fixture {
             let offAtLaunch = CoolerRules.settleAtLaunch()
             let neverActed = keys(CoolerRules.working)
             CoolerRules.setOff([])
-            RuleDates.acted(.cooler, [a], now: now)
+            RuleDates.recordActed(.cooler, [a], now: now)
             CoolerRules.settleAtLaunch()
             let acted = keys(CoolerRules.working)
             Units.start([RulesUnit(2)])

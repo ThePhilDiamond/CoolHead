@@ -76,14 +76,14 @@ public struct DriveHealth: Equatable {
     public static func parse(_ b: [UInt8]) -> DriveHealth? {
         guard b.count >= 192 else { return nil }
         // the counters are 128-bit; the low 64 bits are plenty for any drive
-        func u64(_ o: Int) -> UInt64 { (0..<8).reduce(0) { $0 | UInt64(b[o + $1]) << (8 * UInt64($1)) } }
+        func readUInt64(_ o: Int) -> UInt64 { (0..<8).reduce(0) { $0 | UInt64(b[o + $1]) << (8 * UInt64($1)) } }
         var d = DriveHealth()
         d.criticalWarning = b[0]
         let kelvin = Int(b[1]) | Int(b[2]) << 8
         d.temperatureC = kelvin > 0 ? kelvin - 273 : nil
         d.spare = Int(b[3]); d.spareThreshold = Int(b[4]); d.percentUsed = Int(b[5])
-        d.dataUnitsWritten = u64(48); d.powerOnHours = u64(128); d.unsafeShutdowns = u64(144)
-        d.mediaErrors = u64(160); d.errorLogEntries = u64(176)
+        d.dataUnitsWritten = readUInt64(48); d.powerOnHours = readUInt64(128); d.unsafeShutdowns = readUInt64(144)
+        d.mediaErrors = readUInt64(160); d.errorLogEntries = readUInt64(176)
         return d
     }
 
@@ -122,7 +122,7 @@ public struct DriveHealth: Equatable {
         var svc = IOIteratorNext(it)
         while svc != 0 {
             // the built-in drive is the one that matters; an external NVMe drive could also match, so keep the first
-            if found == nil, let bytes = smartBytes(svc) { found = parse(bytes) }
+            if found == nil, let bytes = driveHealthBytes(svc) { found = parse(bytes) }
             IOObjectRelease(svc)
             svc = IOIteratorNext(it)
         }
@@ -141,7 +141,7 @@ public struct DriveHealth: Equatable {
         var smartReadData: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> IOReturn
     }
 
-    private static func smartBytes(_ svc: io_service_t) -> [UInt8]? {
+    private static func driveHealthBytes(_ svc: io_service_t) -> [UInt8]? {
         // the header's UUIDs are C macros Swift can't import, so they're written out: kIOCFPlugInInterfaceID,
         // kIONVMeSMARTUserClientTypeID and kIONVMeSMARTInterfaceID
         guard let plugInID = CFUUIDGetConstantUUIDWithBytes(nil, 0xC2, 0x44, 0xE8, 0x58, 0x10, 0x9C, 0x11, 0xD4, 0x91, 0xD4, 0x00, 0x50, 0xE4, 0xC6, 0x42, 0x6F),
@@ -389,15 +389,15 @@ public struct PortErrors: Equatable {
             byName[p.name]!.failedToConnect += p.failedToConnect
             byName[p.name]!.linkErrors += p.linkErrors
         }
-        each("AppleUSBHostPort") { d in
+        forEachService("AppleUSBHostPort") { d in
             let stats = d["port-statistics"] as? [String: Any] ?? [:]
-            func n(_ k: String, _ dict: [String: Any]) -> Int { (dict[k] as? NSNumber)?.intValue ?? 0 }
+            func intValue(_ k: String, _ dict: [String: Any]) -> Int { (dict[k] as? NSNumber)?.intValue ?? 0 }
             let name = (d["UsbCPortNumber"] as? NSNumber).map { "USB-C port \($0.intValue)" } ?? "a port on a hub"
-            add(PortErrors(name: name, overCurrent: n("kPortStatOverCurrentCount", stats),
-                           failedToConnect: n("kPortStatEnumerationFailureCount", stats) + n("kPortStatAddressFailureCount", stats),
-                           linkErrors: n("link-error-count", d)))
+            add(PortErrors(name: name, overCurrent: intValue("kPortStatOverCurrentCount", stats),
+                           failedToConnect: intValue("kPortStatEnumerationFailureCount", stats) + intValue("kPortStatAddressFailureCount", stats),
+                           linkErrors: intValue("link-error-count", d)))
         }
-        each("IOAccessoryManager") { d in
+        forEachService("IOAccessoryManager") { d in
             guard let over = (d["Overcurrent Count"] as? NSNumber)?.intValue else { return }
             let type = d["PortTypeDescription"] as? String ?? "USB-C"
             let number = (d["PortNumber"] as? NSNumber)?.intValue
@@ -407,7 +407,7 @@ public struct PortErrors: Equatable {
         return order.compactMap { byName[$0] }.filter(\.any)
     }
 
-    private static func each(_ cls: String, _ body: ([String: Any]) -> Void) {
+    private static func forEachService(_ cls: String, _ body: ([String: Any]) -> Void) {
         var it: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(cls), &it) == KERN_SUCCESS else { return }
         defer { IOObjectRelease(it) }
@@ -495,8 +495,8 @@ extension HardwareReport {
         if let b = battery {
             let swollen = "If the case bulges, the lid does not close flat, or the trackpad feels raised, stop using the Mac and take it to Apple. A swollen battery is a fire risk."
             let check = Fix.guide("battery", "Check the battery with Apple's steps", "This shows Apple's steps. They take a few minutes, and the last step restarts the Mac.", steps: [
-                "Choose \(Fmt.path("Apple menu", "System Settings", "Battery")), and click the ⓘ next to \(Fmt.ui("Battery Health")).",
-                "Make sure \(Fmt.ui("Optimized Battery Charging")) is on.",
+                "Choose \(Fmt.path("Apple menu", "System Settings", "Battery")), and click the ⓘ next to \(Fmt.underlined("Battery Health")).",
+                "Make sure \(Fmt.underlined("Optimized Battery Charging")) is on.",
                 "Charge with the adapter that came with the Mac, or one with as many watts.",
                 "Shut down the Mac, close the lid for 30 seconds, then start it again.",
                 "If it still says Service Recommended, run Apple Diagnostics and contact Apple.",
@@ -505,7 +505,7 @@ extension HardwareReport {
                 card("battery", .unknown, CardTemplate("the battery", .words("recorded a fault"), .needsService,
                                                        evidence: ["Its controller marked a permanent failure, so it may not charge or hold a charge properly."],
                                                        effect: ["Have Apple check it. Apple Diagnostics names battery faults with a code that starts with PPT."]),
-                     [diagnostics, Hardware.note(swollen)], b.lines, subject: "the battery")
+                     [diagnostics, Hardware.swollenBatteryFix(swollen)], b.lines, subject: "the battery")
             } else if !b.conditionNormal {
                 card("battery", .unknown, CardTemplate("the battery", nil, .needsService,
                                                        evidence: ["macOS rates its condition as \(b.condition ?? "Service Recommended"), because it holds less charge than when it was new or does not work normally."],
@@ -525,7 +525,7 @@ extension HardwareReport {
                     card("charging", .quiet, CardTemplate("Charging", .words("is on hold at \(pct)%"), .normal,
                                                           evidence: ["Optimized Battery Charging, or a Charge Limit you set, probably holds it."],
                                                           effect: ["The hold slows battery wear, and your Mac charges to full before you usually unplug it."]),
-                         [Fix.guide("full", "Charge to full now", "This charges to 100% once, then goes back to normal.", steps: ["Click the battery in the menu bar.", "Choose \(Fmt.ui("Charge to Full Now")). If it is not there, the hold is a Charge Limit. Change it in \(Fmt.path("System Settings", "Battery"))."])],
+                         [Fix.guide("full", "Charge to full now", "This charges to 100% once, then goes back to normal.", steps: ["Click the battery in the menu bar.", "Choose \(Fmt.underlined("Charge to Full Now")). If it is not there, the hold is a Charge Limit. Change it in \(Fmt.path("System Settings", "Battery"))."])],
                          b.lines, subject: "charging")
                 case .tooWarm(let t) where HardwarePage.batteryHeatLevel(t, charging: b.charging) == 0:
                     card("charging", .quiet, CardTemplate("the battery", .words("is too warm to charge"), .normal,
@@ -643,7 +643,7 @@ public enum Hardware {
 
     static let backUp = Fix.guide("backup", "Back up now", "This shows how to copy your files to another drive, so nothing is lost if this one fails.", steps: [
         "Connect your backup drive.",
-        "Click the Time Machine icon in the menu bar and choose \(Fmt.ui("Back Up Now")).",
+        "Click the Time Machine icon in the menu bar and choose \(Fmt.underlined("Back Up Now")).",
         "If you do not use Time Machine yet, set it up in \(Fmt.path("System Settings", "General", "Time Machine")).", "Or copy what matters to another drive."])
 
     static let lessPower = Fix.guide("power", "Give the device the power it needs", "This shows Apple's steps for a device that wants too much power.", steps: [
@@ -652,7 +652,7 @@ public enum Hardware {
         "If it is on a hub, plug it straight into the Mac.",
         "If the hub has its own power adapter, make sure it is connected to power."])
 
-    static func note(_ text: String) -> Fix { Fix.guide("note", "Check for a swollen battery", "This shows the signs. If you see them, stop using the Mac.", steps: [text]) }
+    static func swollenBatteryFix(_ text: String) -> Fix { Fix.guide("note", "Check for a swollen battery", "This shows the signs. If you see them, stop using the Mac.", steps: [text]) }
 
     static func recommend(_ f: Fix) -> Fix { var f = f; f.recommended = true; return f }
 
@@ -714,10 +714,10 @@ public enum ChipTemperature {
     }
     private static let functions: Functions? = {
         guard let h = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW) else { return nil }
-        func f<T>(_ name: String, _ type: T.Type) -> T? { dlsym(h, name).map { unsafeBitCast($0, to: type) } }
-        guard let a = f("IOHIDEventSystemClientCreate", Create.self), let b = f("IOHIDEventSystemClientSetMatching", SetMatching.self),
-              let c = f("IOHIDEventSystemClientCopyServices", CopyServices.self), let d = f("IOHIDServiceClientCopyEvent", CopyEvent.self),
-              let e = f("IOHIDEventGetFloatValue", GetFloat.self), let g = f("IOHIDServiceClientCopyProperty", CopyProperty.self)
+        func loadSymbol<T>(_ name: String, _ type: T.Type) -> T? { dlsym(h, name).map { unsafeBitCast($0, to: type) } }
+        guard let a = loadSymbol("IOHIDEventSystemClientCreate", Create.self), let b = loadSymbol("IOHIDEventSystemClientSetMatching", SetMatching.self),
+              let c = loadSymbol("IOHIDEventSystemClientCopyServices", CopyServices.self), let d = loadSymbol("IOHIDServiceClientCopyEvent", CopyEvent.self),
+              let e = loadSymbol("IOHIDEventGetFloatValue", GetFloat.self), let g = loadSymbol("IOHIDServiceClientCopyProperty", CopyProperty.self)
         else { return nil }
         return Functions(create: a, setMatching: b, copyServices: c, copyEvent: d, getFloat: e, copyProperty: g)
     }()

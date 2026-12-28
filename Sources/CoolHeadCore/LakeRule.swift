@@ -59,9 +59,9 @@ public enum LakeRule {
     /// same every time.
     public static let pines: [(x: Double, height: Double)] = {
         var r = UInt64(5)
-        func n() -> Double { r = r &* 6364136223846793005 &+ 1442695040888963407; return Double(r >> 11) / Double(1 << 53) }
+        func randomFraction() -> Double { r = r &* 6364136223846793005 &+ 1442695040888963407; return Double(r >> 11) / Double(1 << 53) }
         var x = -0.02, out: [(x: Double, height: Double)] = []
-        while x < 1.03 { out.append((x, 7 + n() * 8)); x += (5 + n() * 7) / 420 }
+        while x < 1.03 { out.append((x, 7 + randomFraction() * 8)); x += (5 + randomFraction() * 7) / 420 }
         return out
     }()
 
@@ -144,7 +144,7 @@ public enum LakeRule {
         public func near(_ x: Double, at t: Double) -> Double { near(x, reach: surge(x, t)) }
         /// Where a thing on the near shore stands: at y, or farther forward, beyond where the water ever reaches, and
         /// never below the scene's foot.
-        public func onShore(_ x: Double, _ y: Double) -> Double { min(height - 0.5, max(y, near(x, reach: 1) + 2)) }
+        public func placedOnShore(_ x: Double, _ y: Double) -> Double { min(height - 0.5, max(y, near(x, reach: 1) + 2)) }
     }
 
     // MARK: - The path of light

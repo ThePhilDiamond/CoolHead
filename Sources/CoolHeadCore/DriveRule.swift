@@ -36,10 +36,10 @@ public enum DriveRule {
     public static let middle = (x: size.width / 2 + 4, y: size.height / 2 - 15)
 
     /// A point on the desk's plane (the pad, the pencil, the desk's edge) as the drawing shows it.
-    public static func onDesk(_ x: Double, _ y: Double) -> (x: Double, y: Double) { view(x, y, yaw: yaw) }
+    public static func deskPoint(_ x: Double, _ y: Double) -> (x: Double, y: Double) { view(x, y, yaw: yaw) }
     /// A point on the drive's top face as the drawing shows it: the face's own points, scaled (`driveScale`) and turned
     /// (`askew`) onto the desk's plane.
-    public static func project(_ x: Double, _ y: Double) -> (x: Double, y: Double) { view(driveScale * x, driveScale * y, yaw: yaw + askew) }
+    public static func drivePoint(_ x: Double, _ y: Double) -> (x: Double, y: Double) { view(driveScale * x, driveScale * y, yaw: yaw + askew) }
     /// Where a point on the drive's face lies on the desk's plane, in the desk's points (for what the drive sits on).
     public static func driveOnDesk(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
         (driveScale * (x * cos(askew) - y * sin(askew)), driveScale * (x * sin(askew) + y * cos(askew)))
@@ -79,7 +79,7 @@ public enum DriveRule {
     /// shorter it shows (the perspective draws it a little shorter as it swings away): the drawing turns and stretches
     /// the arm drawn once, so both the still picture and the layers move it by these, and its tip lands where it reads.
     public static func armTurn(_ t: Double) -> (angle: Double, stretch: Double) {
-        let p = project(armPivot.x, armPivot.y), a = project(armTip(0).x, armTip(0).y), b = project(armTip(t).x, armTip(t).y)
+        let p = drivePoint(armPivot.x, armPivot.y), a = drivePoint(armTip(0).x, armTip(0).y), b = drivePoint(armTip(t).x, armTip(t).y)
         return (atan2(b.y - p.y, b.x - p.x) - atan2(a.y - p.y, a.x - p.x), hypot(b.x - p.x, b.y - p.y) / hypot(a.x - p.x, a.y - p.y))
     }
 
@@ -96,12 +96,12 @@ public enum DriveRule {
     /// The middle of the lens's shadow at `t` seconds: the light casts it from the lens, held `lensLift` above the point
     /// it looks at, to the right of that point and toward the front, as it casts every shadow in the scene.
     public static func lensShadow(_ t: Double) -> (x: Double, y: Double) {
-        let g = lensGround(t), p = project(g.x, g.y), s = shadow(height: -lensLift.y)
+        let g = lensGround(t), p = drivePoint(g.x, g.y), s = shadow(height: -lensLift.y)
         return (p.x + s.x, p.y + s.y)
     }
     /// The lens's middle as drawn, at `t` seconds.
     public static func lens(_ t: Double) -> (x: Double, y: Double) {
-        let g = lensGround(t), p = project(g.x, g.y)
+        let g = lensGround(t), p = drivePoint(g.x, g.y)
         return (p.x + lensLift.x, p.y + lensLift.y)
     }
 
@@ -206,7 +206,7 @@ public struct DriveLabel: Equatable, Sendable {
 public enum CleanerScene: String, CaseIterable, Sendable {
     case drive
     /// The scene for the week `date` falls in: the same all that week, and the next in the list the week after.
-    public static func ofWeek(_ date: Date, calendar: Calendar = .current) -> CleanerScene {
+    public static func sceneOfWeek(_ date: Date, calendar: Calendar = .current) -> CleanerScene {
         allCases[index(ofWeek: date, count: allCases.count, calendar: calendar)]
     }
     /// Which of `count` scenes shows in the week `date` falls in: weeks counted from Monday 5 January 2026 in the

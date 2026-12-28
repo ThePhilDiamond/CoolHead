@@ -15,7 +15,7 @@ final class TidyNotes: ObservableObject {
     @Published private var notes: [String: Note] = [:]
     private var session = -1
     func notes(in s: Int) -> [String: Note] { session == s ? notes : [:] }
-    func say(_ key: String, _ text: String, done: Bool = true, in s: Int) {
+    func addNote(_ key: String, _ text: String, done: Bool = true, in s: Int) {
         if session != s { session = s; notes = [:] }
         notes[key] = Note(text: text, done: done)
         var said = AttributedString(text)
@@ -75,7 +75,7 @@ struct RuleTidyCard: View {
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
         Button {
             let names = madeUp ? rules.map(\.name) : watcher.tidy(rules)
-            TidyNotes.shared.say("unused", names.isEmpty ? RuleTidy.nothingTidied : RuleTidy.tidied(names), done: !names.isEmpty,
+            TidyNotes.shared.addNote("unused", names.isEmpty ? RuleTidy.nothingTidied : RuleTidy.removedMessage(names), done: !names.isEmpty,
                                  in: watcher.panelSession)
         } label: {
             HStack(spacing: 8) {
@@ -85,13 +85,13 @@ struct RuleTidyCard: View {
             }
         }
         .buttonStyle(TidyButtonStyle())
-        .accessibilityHint("Removes " + Fmt.list(rules.map(\.name)) + ". " + RuleTidy.putBack(rules))
+        .accessibilityHint("Removes " + Fmt.list(rules.map(\.name)) + ". " + RuleTidy.putBackHint(rules))
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(RuleTidy.putBack(rules)).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+            Text(RuleTidy.putBackHint(rules)).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
             Button("Keep them") {
                 if !madeUp { watcher.keepRules() }
-                TidyNotes.shared.say("unused", RuleTidy.kept, in: watcher.panelSession)
+                TidyNotes.shared.addNote("unused", RuleTidy.kept, in: watcher.panelSession)
             }
             .panelButton().controlSize(.small)
             .accessibilityLabel("Keep them: " + Fmt.list(rules.map(\.name)))
@@ -113,14 +113,14 @@ struct RuleTidyCard: View {
             HStack(spacing: 8) {
                 Button("Lift the limit") {
                     let done = madeUp || watcher.liftLimit(rule: l.rule.key, level: l.level)
-                    TidyNotes.shared.say("limit|" + l.rule.key, done ? RuleTidy.lifted(l.rule.name) : RuleTidy.limitChangedSince(l.rule.name),
+                    TidyNotes.shared.addNote("limit|" + l.rule.key, done ? RuleTidy.limitLiftedMessage(l.rule.name) : RuleTidy.nothingChangedMessage(l.rule.name),
                                          done: done, in: watcher.panelSession)
                 }
                 // the words on the button first, so Voice Control's "Click Lift the limit" finds it
                 .accessibilityLabel("Lift the limit on \(l.rule.name)")
                 Button("Keep it") {
                     let done = madeUp || watcher.keepLimit(rule: l.rule.key, level: l.level)
-                    TidyNotes.shared.say("limit|" + l.rule.key, done ? RuleTidy.limitKept(l.rule.name) : RuleTidy.limitChangedSince(l.rule.name),
+                    TidyNotes.shared.addNote("limit|" + l.rule.key, done ? RuleTidy.limitKeptMessage(l.rule.name) : RuleTidy.nothingChangedMessage(l.rule.name),
                                          done: done, in: watcher.panelSession)
                 }
                 .accessibilityLabel("Keep it: \(l.rule.name)'s limit")

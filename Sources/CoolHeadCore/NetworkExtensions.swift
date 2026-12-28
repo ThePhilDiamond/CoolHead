@@ -32,7 +32,7 @@ public enum NetworkExtensions {
         /// The extensions macOS runs, as a list for a sentence ("Proton VPN WireGuard"); nil when none was read.
         public var extensionList: String? {
             guard let e = extensions, !e.isEmpty else { return nil }
-            return Facts.named(e).text
+            return Facts.namesForSentence(e).text
         }
 
         /// The one sentence for a card, from what was read; nil when neither list said anything, so a failed read says nothing.
@@ -44,12 +44,12 @@ public enum NetworkExtensions {
             var parts: [String] = []
             if let e = extensions {
                 if e.isEmpty { parts.append("no network extension is turned on") }
-                else { let n = Facts.named(e); parts.append("\(n.text) \(n.count == 1 ? "is" : "are") turned on") }
+                else { let n = Facts.namesForSentence(e); parts.append("\(n.text) \(n.count == 1 ? "is" : "are") turned on") }
             }
             if let v = vpns, !v.isEmpty {
                 let on = v.filter(\.connected).map(\.name)
                 if on.isEmpty { parts.append("no VPN is connected") }
-                else { let n = Facts.named(on); parts.append("\(n.text) \(n.count == 1 ? "is" : "are") connected") }
+                else { let n = Facts.namesForSentence(on); parts.append("\(n.text) \(n.count == 1 ? "is" : "are") connected") }
             }
             guard !parts.isEmpty else { return nil }
             let s = parts.joined(separator: ", and ")
@@ -102,20 +102,20 @@ public enum NetworkExtensions {
     /// The facts now; `run` is the tool runner (the selftest gives its own). The tools run outside the lock, so a slow one
     /// holds nobody else; two callers at once may both run them, and the later answer is kept.
     static func read(now: Date = Date(), run: (String, [String]) -> Data? = Hardware.run) -> Facts? {
-        let kept = cache.with { $0 }
+        let kept = cache.withLock { $0 }
         if let at = kept.read, now.timeIntervalSince(at) >= 0, now.timeIntervalSince(at) < (kept.value == nil ? keepFailed : keep) { return kept.value }
         func text(_ path: String, _ args: [String]) -> String? { run(path, args).map { String(decoding: $0, as: UTF8.self) } }
         let f = Facts(extensions: text("/usr/bin/systemextensionsctl", ["list"]).flatMap(parseExtensions),
                       vpns: text("/usr/sbin/scutil", ["--nc", "list"]).flatMap(parseVPNs))
         let value = f.extensions == nil && f.vpns == nil ? nil : f
-        cache.with { $0 = (now, value) }
+        cache.withLock { $0 = (now, value) }
         return value
     }
 }
 
 extension NetworkExtensions.Facts {
     /// Names for a sentence: repeats dropped, each cut to 30 characters, at most three, then "and 2 more".
-    static func named(_ names: [String]) -> (text: String, count: Int) {
+    static func namesForSentence(_ names: [String]) -> (text: String, count: Int) {
         var seen = Set<String>(), unique: [String] = []
         for n in names where seen.insert(n).inserted { unique.append(n.count > 30 ? String(n.prefix(30)) + "…" : n) }
         guard unique.count > 3 else { return (Fmt.list(unique), unique.count) }

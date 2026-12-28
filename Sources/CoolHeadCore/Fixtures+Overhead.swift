@@ -203,7 +203,7 @@ extension Fixture {
                        calm.verdict.joined(separator: " ") + " | " + spike.verdict.joined(separator: " ")))
 
         // figures that cannot be judged: not running, quit, opened again, too short, the panel never closed for a minute
-        func one(_ ts: [Double], _ pids: [pid_t?], open: Bool = false) -> Overhead.Watch {
+        func watchReadings(_ ts: [Double], _ pids: [pid_t?], open: Bool = false) -> Overhead.Watch {
             var w = Overhead.Watch()
             // a second app process is the app opened again, so it started then (just before the reading at 60 seconds)
             for (t, p) in zip(ts, pids) {
@@ -213,13 +213,13 @@ extension Fixture {
             return w
         }
         let ts = Array(stride(from: 0.0, through: 120, by: 5))
-        let reasons = [one(ts, ts.map { _ in nil }).unjudged, one(ts, ts.map { $0 < 100 ? 100 : nil }).unjudged,
-                       one(ts, ts.map { $0 < 60 ? 100 : 101 }).unjudged, one([0, 5, 10], [100, 100, 100]).unjudged,
-                       one(ts, ts.map { _ in 100 }, open: true).unjudged, Overhead.Watch().unjudged]
+        let reasons = [watchReadings(ts, ts.map { _ in nil }).unjudged, watchReadings(ts, ts.map { $0 < 100 ? 100 : nil }).unjudged,
+                       watchReadings(ts, ts.map { $0 < 60 ? 100 : 101 }).unjudged, watchReadings([0, 5, 10], [100, 100, 100]).unjudged,
+                       watchReadings(ts, ts.map { _ in 100 }, open: true).unjudged, Overhead.Watch().unjudged]
         let said = ["Cool Head was not running.", "Cool Head quit while it was watched.", "Cool Head quit and opened again while it was watched.",
                     "It was watched for under a minute.", "Its panel was never closed for a whole minute, and the limits are for the panel closed.",
                     "Cool Head was not running."]
-        review.append(("overhead-not-judged", reasons == said && one(ts, ts.map { _ in 100 }).unjudged == nil,
+        review.append(("overhead-not-judged", reasons == said && watchReadings(ts, ts.map { _ in 100 }).unjudged == nil,
                        reasons.map { $0 ?? "judged" }.joined(separator: " | ")))
 
         // which windows count as open: the app's panel (pop-up menu level) and a window (level 0) do; its menu bar icon's

@@ -39,7 +39,7 @@ extension Fixture {
                       560         1.5 S     4T   0:00.04   0:00.39          4T
         """
         let parsed = BackgroundWork.parseThreads(text)
-        let cool = BackgroundWork.cool
+        let cool = BackgroundWork.runsCool
         let r1 = parsed.map(\.priority) == [31, 31, 4, 4] && parsed.map(\.cpu) == [82.0, 0.0, 80.5, 1.5]
             && cool(Array(parsed.dropFirst()), 4) == true
             && cool([T(cpu: 60, priority: 4), T(cpu: 40, priority: 31)], 4) == false
@@ -105,11 +105,11 @@ extension Fixture {
             && timedItself?.since == now.addingTimeInterval(-2 * day)
         review.append(("background-stuck-break", r4a, "quiet an hour \(String(describing: carriedOn)); a second more \(String(describing: broken)); a day \(String(describing: quietDay)); timed itself \(String(describing: timedItself))"))
         let restart = now.addingTimeInterval(-2 * day)
-        func resumed(_ wait: TimeInterval) -> BackgroundWork.Stuck? {
+        func stuckAfterResume(_ wait: TimeInterval) -> BackgroundWork.Stuck? {
             var r: [String: BackgroundWork.Record] = ["dasd": .init(since: now.addingTimeInterval(-3 * day), last: restart.addingTimeInterval(-600), boot: longUp, restarted: false)]
             return BackgroundWork.note("dasd", busySince: restart.addingTimeInterval(wait), now: restart.addingTimeInterval(wait + 60), boot: restart, records: &r)
         }
-        let soon = resumed(3600), late = resumed(3601)
+        let soon = stuckAfterResume(3600), late = stuckAfterResume(3601)
         review.append(("background-stuck-resumed-after-restart", soon?.afterRestart == true && late == nil,
                        "busy again an hour after the restart \(String(describing: soon)); a second later \(String(describing: late))"))
 
@@ -149,14 +149,14 @@ extension Fixture {
         let ns: UInt64 = 1_000_000_000
         var clock: UInt64 = 100
         func pass(_ seconds: UInt64) { clock += seconds; w.noteSleep(continuous: clock * ns, awake: 5, now: now, defaults: defaults) }
-        func saved() -> TimeInterval? { BackgroundWork.saved(defaults)?["dasd"]?.asleep }
+        func savedSleep() -> TimeInterval? { BackgroundWork.saved(defaults)?["dasd"]?.asleep }
         // records kept the old way are dropped unread
         defaults.set(try? JSONEncoder().encode(["mds": record]), forKey: BackgroundWork.oldRecordsKey)
         let oldGone = BackgroundWork.saved(defaults)?["mds"] == nil && defaults.object(forKey: BackgroundWork.oldRecordsKey) == nil
         pass(0); pass(7)
-        let awakeKept = w.tracks[1]?.awakeSince == began && saved() == 0
+        let awakeKept = w.tracks[1]?.awakeSince == began && savedSleep() == 0
         pass(605)
-        let nap = w.tracks[1]?.awakeSince == began.addingTimeInterval(600) && w.tracks[2]?.asleep == 0 && saved() == 600
+        let nap = w.tracks[1]?.awakeSince == began.addingTimeInterval(600) && w.tracks[2]?.asleep == 0 && savedSleep() == 600
             && w.tracks[1]?.serviceSince == began && w.tracks[1]?.serviceAsleep == 600
         pass(7205)
         let night = w.tracks[1]?.busySince == began && w.tracks[1]?.awakeSince == began.addingTimeInterval(7800)
@@ -227,7 +227,7 @@ extension Fixture {
             for _ in 0..<10 {
                 Thread.sleep(forTimeInterval: 1)
                 threads = BackgroundWork.threads(p.processIdentifier)
-                c = BackgroundWork.cool(threads, efficiencyCores: 4)
+                c = BackgroundWork.runsCool(threads, efficiencyCores: 4)
                 if c != nil { break }
             }
             // too little of a busy Mac to judge by (see RunCooler's check): judged by the priority ps shows for its threads

@@ -39,7 +39,7 @@ public enum MemoryGrowth {
     /// "Claude's", and "Notes'" for a name that ends in s.
     static func possessive(_ name: String) -> String { name.hasSuffix("s") || name.hasSuffix("S") ? name + "'" : name + "'s" }
 
-    public static func said(_ g: Growth, now: Date, of name: String? = nil) -> Said {
+    public static func describeGrowth(_ g: Growth, now: Date, of name: String? = nil) -> Said {
         let span = max(0, now.timeIntervalSince(g.since))
         let closed = "\(name.map(possessive) ?? "Its") memory grew from \(Fmt.bytes(g.from)) to \(Fmt.bytes(g.to)) in the last \(spanWords(span))."
         return Said(growth: g, span: span, face: String(closed.dropLast()) + ", so less is left for other programs.", closed: closed)

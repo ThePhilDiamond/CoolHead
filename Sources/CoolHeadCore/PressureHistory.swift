@@ -184,12 +184,12 @@ public enum PressureHistory {
 
     /// Made-up spells for screenshots (COOLHEAD_SNAPSHOT_PRESSURE): three this week, 40 minutes in all, Chrome in two.
     public static func sample(now: Date = Date()) -> [Episode] {
-        func e(_ daysAgo: Double, _ minutes: Double, _ top: Episode.Top, _ peak: Episode.Level = .warning) -> Episode {
+        func episode(_ daysAgo: Double, _ minutes: Double, _ top: Episode.Top, _ peak: Episode.Level = .warning) -> Episode {
             let s = now.addingTimeInterval(-daysAgo * 24 * 3600)
             let end = s.addingTimeInterval(minutes * 60)
             return Episode(start: s, last: end, end: end, peak: peak, slowed: true, top: top, startPages: nil, movedMB: minutes * 60, slowedSeconds: minutes * 60)
         }
-        return [e(5, 18, .chrome), e(3, 9, .app), e(1, 13, .chrome, .critical)]
+        return [episode(5, 18, .chrome), episode(3, 9, .app), episode(1, 13, .chrome, .critical)]
     }
 }
 

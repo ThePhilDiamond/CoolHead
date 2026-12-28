@@ -62,7 +62,7 @@ extension Fixture {
     /// Made-up processes that two or more cards match, beyond what the samples cover: the card each must get.
     public static func overlaps(now: Date = Date()) -> [(String, Situation)] {
         let start = now.addingTimeInterval(-7200)
-        func probe(_ name: String, _ path: String, _ args: [String] = [], by: String? = nil) -> Situation {
+        func makeSituation(_ name: String, _ path: String, _ args: [String] = [], by: String? = nil) -> Situation {
             var e = Evidence.sample(name: name, path: path, args: args, start: start, cores: 1.5)
             e.servedBy = by
             return Situation(e, now: now, busySince: now.addingTimeInterval(-3600))
@@ -71,16 +71,16 @@ extension Fixture {
         func helper(_ app: String, _ kind: String) -> String { "\(app)/Contents/Frameworks/\(kind).app/Contents/MacOS/\(kind)" }
         let webkit = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/"
         return [
-            ("sync-app", probe("Dropbox Helper (Renderer)", helper("/Applications/Dropbox.app", "Dropbox Helper (Renderer)"), ["--type=renderer"])),
-            ("game", probe("Lumen Helper (Renderer)", helper(steam, "Lumen Helper (Renderer)"), ["--type=renderer"])),
-            ("game", probe("Lumen Helper (GPU)", helper(steam, "Lumen Helper (GPU)"), ["--type=gpu-process"])),
-            ("game", probe("Lumen", steam + "/Contents/MacOS/Lumen")),
+            ("sync-app", makeSituation("Dropbox Helper (Renderer)", helper("/Applications/Dropbox.app", "Dropbox Helper (Renderer)"), ["--type=renderer"])),
+            ("game", makeSituation("Lumen Helper (Renderer)", helper(steam, "Lumen Helper (Renderer)"), ["--type=renderer"])),
+            ("game", makeSituation("Lumen Helper (GPU)", helper(steam, "Lumen Helper (GPU)"), ["--type=gpu-process"])),
+            ("game", makeSituation("Lumen", steam + "/Contents/MacOS/Lumen")),
             // can't happen today (macOS names the app only for its XPC services, and no catalogue entry is one): if one
             // were added, the served card would win, since it also knows which app the work is for
-            ("served", probe("mds_stores", "/System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Versions/A/Support/mds_stores", by: "/Applications/Google Drive.app")),
-            ("security-software", probe("Netskope Helper (Renderer)", helper("/Applications/Netskope Client.app", "Netskope Helper (Renderer)"), ["--type=renderer"])),
-            ("web-page", probe("com.apple.WebKit.WebContent", webkit + "com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent", by: "/Applications/Safari.app")),
-            ("web-page-in-app", probe("com.apple.WebKit.GPU", webkit + "com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU", by: "/System/Applications/Mail.app")),
+            ("served", makeSituation("mds_stores", "/System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Versions/A/Support/mds_stores", by: "/Applications/Google Drive.app")),
+            ("security-software", makeSituation("Netskope Helper (Renderer)", helper("/Applications/Netskope Client.app", "Netskope Helper (Renderer)"), ["--type=renderer"])),
+            ("web-page", makeSituation("com.apple.WebKit.WebContent", webkit + "com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent", by: "/Applications/Safari.app")),
+            ("web-page-in-app", makeSituation("com.apple.WebKit.GPU", webkit + "com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU", by: "/System/Applications/Mail.app")),
         ]
     }
 

@@ -17,21 +17,21 @@ extension Fixture {
 
         // the verdict follows the responsiveness draft's bands (300 or fewer is poor, 1,000 or more is good) and the speed
         // HD video needs (5 Mbps); each task is checked against its own published speed and, for calls and games, responsiveness
-        func res(_ down: Double, _ up: Double, _ rpm: Int) -> N.Result { .init(download: down * 1e6, upload: up * 1e6, rpm: rpm) }
-        let poor = N.verdict(.done(res(300, 20, 300))), fair = N.verdict(.done(res(300, 20, 301))), fine = N.verdict(.done(res(300, 20, 1000)))
-        let thin = N.verdict(.done(res(4, 1, 2000))), down = N.verdict(.failed("x"))
+        func speedResult(_ down: Double, _ up: Double, _ rpm: Int) -> N.Result { .init(download: down * 1e6, upload: up * 1e6, rpm: rpm) }
+        let poor = N.verdict(.done(speedResult(300, 20, 300))), fair = N.verdict(.done(speedResult(300, 20, 301))), fine = N.verdict(.done(speedResult(300, 20, 1000)))
+        let thin = N.verdict(.done(speedResult(4, 1, 2000))), down = N.verdict(.failed("x"))
         let v1 = poor.level == 2 && poor.meaning.hasPrefix("The Mac is fine") && fair.level == 1 && fine.level == 0
             && fine.meaning.contains("the cause is on the Mac") && thin.level == 2 && thin.title == "The network is slow" && down.level == 2
         let calls = N.tasks.first { $0.name == "Video calls" }!, hd = N.tasks.first { $0.name == "HD video" }!, uhd = N.tasks.first { $0.name == "4K video" }!
-        let v2 = N.fit(calls, res(300, 20, 250)) == .laggy && N.fit(calls, res(300, 3, 2000)) == .tooSlow && N.fit(calls, res(300, 20, 301)) == .fine
-            && N.fit(hd, res(300, 20, 100)) == .fine && N.fit(uhd, res(12, 20, 2000)) == .tooSlow && N.delay(res(1, 1, 300)) == 200
+        let v2 = N.fit(calls, speedResult(300, 20, 250)) == .laggy && N.fit(calls, speedResult(300, 3, 2000)) == .tooSlow && N.fit(calls, speedResult(300, 20, 301)) == .fine
+            && N.fit(hd, speedResult(300, 20, 100)) == .fine && N.fit(uhd, speedResult(12, 20, 2000)) == .tooSlow && N.delay(speedResult(1, 1, 300)) == 200
         review.append(("network-verdict-and-tasks", v1 && v2, "verdicts \(v1), tasks \(v2): \(poor.title) | \(fair.title) | \(fine.title) | \(thin.title)"))
 
         // the result in one plain sentence: what's fine, then at most two things that aren't and what each affects
         let strong = N.Link.wifi(.init(rssi: -55, noise: -92, rate: 864, channel: 44, band: "5 GHz"))
         let weakLink = N.Link.wifi(.init(rssi: -80, noise: -90, rate: 50, channel: 1, band: "2.4 GHz"))
-        let sums = [N.summary(res(300, 40, 1500), strong), N.summary(res(300, 2, 1500), strong), N.summary(res(8, 20, 250), .cable),
-                    N.summary(res(2, 0.5, 100), weakLink), N.summary(res(10, 20, 1500), strong)]
+        let sums = [N.summary(speedResult(300, 40, 1500), strong), N.summary(speedResult(300, 2, 1500), strong), N.summary(speedResult(8, 20, 250), .cable),
+                    N.summary(speedResult(2, 0.5, 100), weakLink), N.summary(speedResult(10, 20, 1500), strong)]
         let summed = sums == [
             "Fast enough for everything, from 4K video to calls and games.",
             "Fine for browsing, HD video, 4K video, and games, but uploads are slow, so video calls may break up.",
@@ -46,30 +46,30 @@ extension Fixture {
         // a fine verdict with slow uploads, or a weaker signal, isn't good news
         func setup(_ l: N.Link, dns: N.DNS = .router) -> N.Setup { N.Setup(link: l, dns: dns) }
         func wifi(_ rssi: Int) -> N.Link { .wifi(.init(rssi: rssi, noise: -92, rate: 864, channel: 44, band: "5 GHz")) }
-        let g1 = N.nothingToImprove(res(300, 40, 1500), setup(strong)) && N.nothingToImprove(res(300, 40, 1500), setup(.cable))
-            && N.nothingToImprove(res(300, 40, 1500), setup(wifi(-67)))
-        let g2 = !N.nothingToImprove(res(300, 2, 1500), setup(strong)) && !N.nothingToImprove(res(50, 10, 2000), setup(weakLink))
-            && !N.nothingToImprove(res(300, 40, 1000 - 1), setup(strong)) && !N.nothingToImprove(res(10, 20, 1500), setup(strong))
-            && !N.nothingToImprove(res(300, 40, 1500), setup(wifi(-68))) && !N.nothingToImprove(res(300, 40, 1500), setup(wifi(-74)))
-            && !N.nothingToImprove(res(300, 40, 1500), setup(.none)) && !N.nothingToImprove(res(300, 40, 1500), setup(strong, dns: .none))
+        let g1 = N.nothingToImprove(speedResult(300, 40, 1500), setup(strong)) && N.nothingToImprove(speedResult(300, 40, 1500), setup(.cable))
+            && N.nothingToImprove(speedResult(300, 40, 1500), setup(wifi(-67)))
+        let g2 = !N.nothingToImprove(speedResult(300, 2, 1500), setup(strong)) && !N.nothingToImprove(speedResult(50, 10, 2000), setup(weakLink))
+            && !N.nothingToImprove(speedResult(300, 40, 1000 - 1), setup(strong)) && !N.nothingToImprove(speedResult(10, 20, 1500), setup(strong))
+            && !N.nothingToImprove(speedResult(300, 40, 1500), setup(wifi(-68))) && !N.nothingToImprove(speedResult(300, 40, 1500), setup(wifi(-74)))
+            && !N.nothingToImprove(speedResult(300, 40, 1500), setup(.none)) && !N.nothingToImprove(speedResult(300, 40, 1500), setup(strong, dns: .none))
         // and never beside a task the Good for row marks too slow or laggy, or a signal tile that isn't strong, at every
         // speed band the tasks use and every signal band
         let links = [wifi(-55), wifi(-67), wifi(-68), wifi(-74), wifi(-75), .cable, .other, .none]
-        let bands = [0.5, 2, 3.5, 4.5, 6, 10, 14.9, 15, 300].flatMap { d in [0.5, 2, 3.7, 3.8, 40].flatMap { u in [200, 300, 301, 999, 1000, 2000].map { res(d, u, $0) } } }
+        let bands = [0.5, 2, 3.5, 4.5, 6, 10, 14.9, 15, 300].flatMap { d in [0.5, 2, 3.7, 3.8, 40].flatMap { u in [200, 300, 301, 999, 1000, 2000].map { speedResult(d, u, $0) } } }
         let honest = links.allSatisfy { l in bands.allSatisfy { r in
             !N.nothingToImprove(r, setup(l)) || (N.tasks.allSatisfy { N.fit($0, r) == .fine } && N.signalLevel(l) == 0) } }
         // and whatever isn't good news brings advice for what it names, even with a fine verdict: a weaker signal, slow
         // uploads, downloads too slow for 4K video; so the page never names a problem and offers nothing for it
-        let fairSignal = N.fixes(res(300, 40, 1500), setup(wifi(-70)))
-        let g3 = N.fixes(res(50, 10, 2000), setup(weakLink)).map(\.id) == ["net-signal", "net-diagnostics"]
+        let fairSignal = N.fixes(speedResult(300, 40, 1500), setup(wifi(-70)))
+        let g3 = N.fixes(speedResult(50, 10, 2000), setup(weakLink)).map(\.id) == ["net-signal", "net-diagnostics"]
             && fairSignal.map(\.id) == ["net-signal"] && fairSignal.first?.consequence.contains("fair") == true
-            && N.fixes(res(300, 2, 1500), setup(strong)).map(\.id) == ["net-uploads"]
-            && N.fixes(res(300, 2, 1500), setup(strong)).first?.consequence == "Video calls need about 3.8 Mbps up; this test measured 2.0 Mbps."
-            && N.fixes(res(10, 2, 1500), setup(strong)).map(\.id) == ["net-uploads", "net-provider"]
-            && N.fixes(res(10, 20, 1500), setup(strong)).map(\.id) == ["net-provider"]
-            && N.fixes(res(300, 40, 1500), setup(strong)).isEmpty
-            && N.fixes(res(300, 40, 1500), N.Setup(link: wifi(-80), proxy: true)).map(\.id) == ["net-signal", "net-diagnostics"]
-            && N.fixes(res(300, 2, 1500), N.Setup(link: strong, talkers: [.init(name: "Dropbox", bytesPerSecond: 2_000_000, bundle: "/Applications/Dropbox.app")])).map(\.id) == ["net-pause-sync", "net-uploads"]
+            && N.fixes(speedResult(300, 2, 1500), setup(strong)).map(\.id) == ["net-uploads"]
+            && N.fixes(speedResult(300, 2, 1500), setup(strong)).first?.consequence == "Video calls need about 3.8 Mbps up; this test measured 2.0 Mbps."
+            && N.fixes(speedResult(10, 2, 1500), setup(strong)).map(\.id) == ["net-uploads", "net-provider"]
+            && N.fixes(speedResult(10, 20, 1500), setup(strong)).map(\.id) == ["net-provider"]
+            && N.fixes(speedResult(300, 40, 1500), setup(strong)).isEmpty
+            && N.fixes(speedResult(300, 40, 1500), N.Setup(link: wifi(-80), proxy: true)).map(\.id) == ["net-signal", "net-diagnostics"]
+            && N.fixes(speedResult(300, 2, 1500), N.Setup(link: strong, talkers: [.init(name: "Dropbox", bytesPerSecond: 2_000_000, bundle: "/Applications/Dropbox.app")])).map(\.id) == ["net-pause-sync", "net-uploads"]
         let advised = links.filter { $0 != .none }.allSatisfy { l in bands.allSatisfy { r in N.fixes(r, setup(l)).isEmpty == N.nothingToImprove(r, setup(l)) } }
         review.append(("network-good-news", g1 && g2 && g3 && honest && advised,
                        "all clear \(g1), named problems \(g2), advice for each \(g3), every task fine and signal strong \(honest), advice exactly when not good news \(advised)"))
@@ -79,13 +79,13 @@ extension Fixture {
         // and a VPN is never turned off by Cool Head
         let busySync = N.Setup(link: .wifi(.init(rssi: -80, noise: -90, rate: 100, channel: 36, band: "5 GHz")), awdlOn: true, vpn: .init(),
                                talkers: [.init(name: "Dropbox", bytesPerSecond: 2_000_000, bundle: "/Applications/Dropbox.app")])
-        let f1 = N.fixes(res(50, 10, 200), busySync).map(\.id)
-        let f2 = N.fixes(res(500, 40, 2400), busySync)
-        let f3 = N.fixes(res(500, 40, 2400), N.Setup(link: .cable)).isEmpty && N.fixes(res(3, 1, 2400), N.Setup(link: .cable)).map(\.id) == ["net-uploads", "net-provider"]
+        let f1 = N.fixes(speedResult(50, 10, 200), busySync).map(\.id)
+        let f2 = N.fixes(speedResult(500, 40, 2400), busySync)
+        let f3 = N.fixes(speedResult(500, 40, 2400), N.Setup(link: .cable)).isEmpty && N.fixes(speedResult(3, 1, 2400), N.Setup(link: .cable)).map(\.id) == ["net-uploads", "net-provider"]
         let fx = f1 == ["net-pause-sync", "net-signal", "net-diagnostics", "net-smart-queue", "net-airdrop", "net-private-relay", "net-vpn", "net-uploads", "net-provider"].filter { f1.contains($0) }
             && f1.first == "net-pause-sync" && f1.contains("net-airdrop") && f1.contains("net-vpn") && f2.map(\.id) == ["net-signal", "net-diagnostics"] && f3
-            && N.fixes(res(50, 10, 200), busySync).first?.recommended == true
-            && N.fixes(res(50, 10, 200), busySync).allSatisfy { $0.doer == .you }
+            && N.fixes(speedResult(50, 10, 200), busySync).first?.recommended == true
+            && N.fixes(speedResult(50, 10, 200), busySync).allSatisfy { $0.doer == .you }
         // a double click on the button row presses one button, not the one that takes its place: its second click (and a
         // third) doesn't count; a single click, and a press without a click (keyboard, VoiceOver), always does
         let clicks = [nil, 1, 2, 3].map { Clicks.counts(clickCount: $0) } + [Clicks.counts(clickCount: nil, keyRepeat: true)]
@@ -126,7 +126,7 @@ extension Fixture {
         let l4 = wl.first == "Speed: 90 Mbps down, 10 Mbps up." && sl[1].hasPrefix("Responsiveness: 2,400 round trips a minute")
             && cl.contains("Connected by cable.") && cl.contains { $0.hasPrefix("The VPN carries all your traffic") } && cl.contains { $0.hasPrefix("A proxy") }
             && cl.contains { $0.contains("a server on the internet") } && !cl.contains { $0.hasPrefix("Speed") }
-        let l5 = N.mbps(4_520_000) == "4.5 Mbps" && N.mbps(400_000) == "under 1 Mbps" && N.mbps(1_234_000_000) == "1,234 Mbps"
+        let l5 = N.megabitsText(4_520_000) == "4.5 Mbps" && N.megabitsText(400_000) == "under 1 Mbps" && N.megabitsText(1_234_000_000) == "1,234 Mbps"
             && N.lines(nil, .init(link: .wifi(.init(rssi: -50, noise: -89, rate: 1200, channel: 157, band: "5 GHz")))).contains("Wi-Fi is sending at up to 1,200 Mbps on channel 157 (5 GHz).")
         review.append(("network-facts", l1 && l2 && l3 && l4 && l5,
                        "signal \(l1), AirDrop \(l2), delay \(l3), lines \(l4), speeds \(l5): \(wl.joined(separator: " "))"))
@@ -172,9 +172,9 @@ extension Fixture {
         // is warned about the data the test uses; a result that isn't a finite number reads as a failed test
         let secret = N.Setup(link: .wifi(.init(rssi: -80, noise: -90, rate: 100, channel: 36, band: "5 GHz")), awdlOn: true, vpn: .init(), proxy: true,
                              talkers: [.init(name: "Secret Thesis Renderer", bytesPerSecond: 3_000_000, bundle: "/Users/alice/Projects/Secret Thesis Renderer.app")])
-        let logged = N.fixes(res(3, 1, 200), secret).map(N.logLine)
+        let logged = N.fixes(speedResult(3, 1, 200), secret).map(N.logLine)
         let leaks = logged.filter { l in ["Secret", "Thesis", "alice", "Renderer"].contains { l.contains($0) } }
-        let s1 = !logged.isEmpty && leaks.isEmpty && N.fixes(res(3, 1, 200), secret).first?.title.contains("Secret Thesis Renderer") == true
+        let s1 = !logged.isEmpty && leaks.isEmpty && N.fixes(speedResult(3, 1, 200), secret).first?.title.contains("Secret Thesis Renderer") == true
         let s2 = N.Setup(link: .other).mayBeMetered && N.Setup(link: .cable, metered: true).mayBeMetered && !N.Setup(link: .cable).mayBeMetered
         let s3 = { if case .failed = N.parse(Data(#"{"responsiveness":1e400,"dl_throughput":1}"#.utf8)) { return true }; return false }()
             && N.parse(Data(#"{"responsiveness":5e300,"dl_throughput":1}"#.utf8)) == .done(.init(download: 1, upload: 0, rpm: 1_000_000))
@@ -186,14 +186,14 @@ extension Fixture {
         let full = N.VPN(name: "WireGuard"), split = N.VPN(name: "WireGuard", carries: .someAddresses, lookups: false)
         let v6 = N.VPN(carries: .notIPv6), dnsOut = N.VPN(name: "WireGuard", lookups: false)
         let wifi44 = N.Link.wifi(.init(rssi: -80, noise: -90, rate: 100, channel: 44, band: "5 GHz"))
-        let vf1 = N.fixes(res(50, 10, 200), .init(link: wifi44, vpn: full)).contains { $0.id == "net-vpn" }
-            && !N.fixes(res(50, 10, 200), .init(link: wifi44, vpn: split)).contains { $0.id == "net-vpn" }
+        let vf1 = N.fixes(speedResult(50, 10, 200), .init(link: wifi44, vpn: full)).contains { $0.id == "net-vpn" }
+            && !N.fixes(speedResult(50, 10, 200), .init(link: wifi44, vpn: split)).contains { $0.id == "net-vpn" }
         let vl = [N.vpnLine(full), N.vpnLine(split), N.vpnLine(v6), N.vpnLine(dnsOut)]
         let vf2 = vl[0].hasPrefix("WireGuard carries all your traffic") && vl[1].contains("websites go directly") && vl[1].contains("send all traffic")
             && vl[2].hasPrefix("The VPN is on, but newer IPv6 traffic") && vl[2].contains("leak protection")
             && vl[3].contains("your internet provider can still see") && vl[3].contains("DNS leak protection")
-        let vf3 = N.vpnSaid(nil) == (-1, "Off", "No VPN is connected.") && N.vpnSaid(full).level == 0 && N.vpnSaid(dnsOut).level == 1
-            && N.vpnSaid(split).detail.contains("websites go directly") && N.vpnSaid(v6).value == "On"
+        let vf3 = N.vpnSummary(nil) == (-1, "Off", "No VPN is connected.") && N.vpnSummary(full).level == 0 && N.vpnSummary(dnsOut).level == 1
+            && N.vpnSummary(split).detail.contains("websites go directly") && N.vpnSummary(v6).value == "On"
         review.append(("network-vpn", vf1 && vf2 && vf3, "test-without fix only when it carries websites \(vf1), lines \(vf2), panel words \(vf3): \(vl.joined(separator: " | "))"))
 
         // who looks names up, named when it's a well-known service, with who set it; the router's own page in the
@@ -206,8 +206,8 @@ extension Fixture {
         let dl = byHand.hasPrefix("Website names are looked up by Cloudflare, set by hand on this Mac") && byHand.contains("first thing to remove")
             && byVPN == "Website names are looked up by Quad9, set by WireGuard."
             && N.dnsLine(.init(link: .cable)) == "Website names are looked up by your router."
-            && N.dnsSaid(.init(link: .cable, dns: .internet, dnsSetBy: .thisMac)) == ("Internet", "Set by hand on this Mac.")
-        let queue = N.fixes(res(300, 20, 250), .init(link: .cable, router: "192.168.1.1")).first { $0.id == "net-smart-queue" }
+            && N.dnsSummary(.init(link: .cable, dns: .internet, dnsSetBy: .thisMac)) == ("Internet", "Set by hand on this Mac.")
+        let queue = N.fixes(speedResult(300, 20, 250), .init(link: .cable, router: "192.168.1.1")).first { $0.id == "net-smart-queue" }
         let rq = { if case .guide(let steps)? = queue?.kind { return steps.first == "Open your router's settings: its app, or http://192.168.1.1 in a browser." }; return false }()
         let sa = N.lines(nil, .init(link: .wifi(.init(rssi: -50, noise: -90, rate: 600, channel: 44, band: "5 GHz")), selfAssigned: true))
             .contains { $0.hasPrefix("The router did not give this Mac an address") }
@@ -235,7 +235,7 @@ extension Fixture {
         // built in typed parts: one long expression of + and flatMap is too slow for the compiler's type checker
         var all: [String] = [N.explainer, N.dataNote, N.meteredNote]
         for v in [poor, fair, fine, thin] { all += [v.title, v.meaning] }
-        for f in N.fixes(res(50, 10, 200), busySync) { all += [f.title, f.consequence] }
+        for f in N.fixes(speedResult(50, 10, 200), busySync) { all += [f.title, f.consequence] }
         all += wl
         all += sl
         all += cl
@@ -245,7 +245,7 @@ extension Fixture {
         all += [byHand, byVPN, N.whereNote(.init(link: .cable)), N.whereNote(.init(link: .cable, vpn: full)),
                 N.privacySentence(.init(link: .cable, vpn: v6), nil), N.privacySentence(.init(link: .cable, vpn: dnsOut), .failed)]
         for x in seen { all += [x.value, x.detail] }
-        for v in [nil, full, split, v6, dnsOut] { let x = N.vpnSaid(v); all += [x.value, x.detail] }
+        for v in [nil, full, split, v6, dnsOut] { let x = N.vpnSummary(v); all += [x.value, x.detail] }
         let bad = all.filter { $0.contains("\u{2014}") || $0.contains("!") }
         review.append(("network-wording", bad.isEmpty, bad.isEmpty ? "\(all.count) sentences" : "breaks: \(bad)"))
 

@@ -14,17 +14,17 @@ extension Fixture {
         defer { Trust.defaults = saved; UserDefaults.standard.removePersistentDomain(forName: suite) }
         var out: [(String, Bool, String)] = []
 
-        func pri(_ p: pid_t) -> Int { Proc.schedulingPriority(p) ?? -1 }
-        func slow(_ p: pid_t) -> Bool { (0...4).contains(pri(p)) }
+        func priority(_ p: pid_t) -> Int { Proc.schedulingPriority(p) ?? -1 }
+        func isSlowed(_ p: pid_t) -> Bool { (0...4).contains(priority(p)) }
         // waited for, never read after a fixed pause: a program shows its inherited priority late on a busy Mac (#228)
         func wait(_ seconds: Double = 60, _ done: () -> Bool) {
             let deadline = Date().addingTimeInterval(seconds)
             while !done() && Date() < deadline { usleep(20_000) }
         }
-        func full(_ p: pid_t) -> Bool { wait(1) { pri(p) > 4 }; return pri(p) > 4 }
-        func pri(_ p: Process) -> Int { pri(p.processIdentifier) }
-        func slow(_ p: Process) -> Bool { slow(p.processIdentifier) }
-        func full(_ p: Process) -> Bool { full(p.processIdentifier) }
+        func isFullSpeed(_ p: pid_t) -> Bool { wait(1) { priority(p) > 4 }; return priority(p) > 4 }
+        func priority(_ p: Process) -> Int { priority(p.processIdentifier) }
+        func isSlowed(_ p: Process) -> Bool { isSlowed(p.processIdentifier) }
+        func isFullSpeed(_ p: Process) -> Bool { isFullSpeed(p.processIdentifier) }
         func background(_ p: pid_t, _ on: Bool) { _ = setpriority(4, id_t(p), on ? 0x1000 : 0) }
         func background(_ p: Process, _ on: Bool) { background(p.processIdentifier, on) }
         func watcher() -> Watcher { let w = Watcher(); w.toolsStore = ToolsCooler(defaults: nil); return w }
@@ -49,11 +49,11 @@ extension Fixture {
             usleep(200_000)
             return s
         }
-        func start(_ p: pid_t) -> Double { Proc.bsd(p)?.start.timeIntervalSince1970 ?? 0 }
-        func start(_ p: Process) -> Double { start(p.processIdentifier) }
-        func rec() -> [SlowedRecord.Entry] { SlowedRecord.load().entries }
-        func kinds() -> Set<String> { Set(rec().map { "\($0.pid)-\($0.from.rawValue)" }) }
-        func said(_ w: Watcher) -> String? { w.activity.first { $0.text.hasPrefix("At background priority when Cool Head last ended") }?.text }
+        func startTime(_ p: pid_t) -> Double { Proc.bsd(p)?.start.timeIntervalSince1970 ?? 0 }
+        func startTime(_ p: Process) -> Double { startTime(p.processIdentifier) }
+        func slowedEntries() -> [SlowedRecord.Entry] { SlowedRecord.load().entries }
+        func entryKeys() -> Set<String> { Set(slowedEntries().map { "\($0.pid)-\($0.from.rawValue)" }) }
+        func slowedNotice(_ w: Watcher) -> String? { w.activity.first { $0.text.hasPrefix("At background priority when Cool Head last ended") }?.text }
         let none = (false, "the test shell started nothing")
         let path = "/Applications/coolhead-test-slowed-scan.app", key = Trust.key(appPath: path)
 
@@ -79,12 +79,12 @@ extension Fixture {
                     return deep != nil
                 }
                 guard let child, let deep else { return nil }
-                if slow(top) { wait { slow(child) && slow(deep) } }
+                if isSlowed(top) { wait { isSlowed(child) && isSlowed(deep) } }
                 return (child, deep)
             }
             out.append((id, ok, note))
         }
-        func told(_ top: pid_t, _ s: (child: pid_t, deep: pid_t)) -> String { "top \(pri(top)), child \(pri(s.child)), its child \(pri(s.deep))" }
+        func treePriorities(_ top: pid_t, _ s: (child: pid_t, deep: pid_t)) -> String { "top \(priority(top)), child \(priority(s.child)), its child \(priority(s.deep))" }
 
         // 1. what started under a slowed program is written to the record, with the program it started under, and taken
         // out when it is set back
@@ -93,23 +93,23 @@ extension Fixture {
             _ = w.setCooler(card(top), on: true)
             guard let s = go() else { return none }
             w.noteInherited()
-            let r = rec().filter { $0.from == .child }
-            let written = Set(r.map(\.pid)) == [s.child, s.deep] && r.allSatisfy { $0.root == top && $0.rootStart.map { abs($0 - start(top)) < 1 } == true }
-                && kinds().contains("\(top)-card")
+            let r = slowedEntries().filter { $0.from == .child }
+            let written = Set(r.map(\.pid)) == [s.child, s.deep] && r.allSatisfy { $0.root == top && $0.rootStart.map { abs($0 - startTime(top)) < 1 } == true }
+                && entryKeys().contains("\(top)-card")
             _ = w.setCooler(card(top), on: false)
-            let removed = rec().isEmpty && Trust.defaults.object(forKey: SlowedRecord.defaultsKey) == nil
-            return (written && removed && full(top) && full(s.child) && full(s.deep), "written \(written); set back, record empty \(removed); \(told(top, s))")
+            let removed = slowedEntries().isEmpty && Trust.defaults.object(forKey: SlowedRecord.defaultsKey) == nil
+            return (written && removed && isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep), "written \(written); set back, record empty \(removed); \(treePriorities(top, s))")
         }
 
-        // 1b. a sample finds them: the watcher's own pass (`land`) looks, with no call from the check
+        // 1b. a sample finds them: the watcher's own pass (`applyResults`) looks, with no call from the check
         check("slowed-child-found-by-sample") { top, _, go in
             let w = watcher()
             _ = w.setCooler(card(top), on: true)
             guard let s = go() else { return none }
-            w.land(MacState(), [], own: 0, ruled: [], look: (over: false, judging: 0), now: Date())
-            let found = Set(w.inheritedSlow.keys) == [s.child, s.deep] && kinds().contains("\(s.deep)-child")
+            w.applyResults(MacState(), [], own: 0, ruled: [], look: (over: false, judging: 0), now: Date())
+            let found = Set(w.inheritedSlow.keys) == [s.child, s.deep] && entryKeys().contains("\(s.deep)-child")
             _ = w.setCooler(card(top), on: false)
-            return (found && full(s.deep), "found by a sample \(found); \(told(top, s))")
+            return (found && isFullSpeed(s.deep), "found by a sample \(found); \(treePriorities(top, s))")
         }
 
         // 1c. one held under another: what starts under the inner one is its, so setting back the outer leaves it slow
@@ -118,14 +118,14 @@ extension Fixture {
             _ = w.setCooler(card(top), on: true)
             guard let s = go() else { return none }
             _ = w.setCooler(card(s.child), on: true)
-            wait { slow(s.deep) }
+            wait { isSlowed(s.deep) }
             w.noteInherited()
             let owner = w.inheritedSlow[s.deep]?.root == s.child
             _ = w.setCooler(card(top), on: false)
-            let kept = slow(s.child) && slow(s.deep)
-            let line = told(top, s)
+            let kept = isSlowed(s.child) && isSlowed(s.deep)
+            let line = treePriorities(top, s)
             _ = w.setCooler(card(s.child), on: false)
-            return (owner && kept && full(s.deep), "its program is the nearest held one \(owner); the outer one set back leaves it \(kept); \(line)")
+            return (owner && kept && isFullSpeed(s.deep), "its program is the nearest held one \(owner); the outer one set back leaves it \(kept); \(line)")
         }
 
         // 1d. a Quit between samples: what started since the last one is recorded (or set back) at the quit
@@ -134,9 +134,9 @@ extension Fixture {
             _ = w.setCooler(card(top, trust: key), on: true); w.addRule(card(top, trust: key))
             guard let s = go() else { return none }
             w.beforeQuit()
-            let recorded = kinds() == ["\(top)-rule", "\(s.child)-child", "\(s.deep)-child"]
+            let recorded = entryKeys() == ["\(top)-rule", "\(s.child)-child", "\(s.deep)-child"]
             w.removeRule(key: key)
-            return (recorded && full(top) && full(s.deep), "recorded at the quit \(recorded); \(told(top, s))")
+            return (recorded && isFullSpeed(top) && isFullSpeed(s.deep), "recorded at the quit \(recorded); \(treePriorities(top, s))")
         }
 
         // 1e. a set-back macOS refuses is recorded again and tried again at the next sample, not forgotten
@@ -146,10 +146,10 @@ extension Fixture {
             guard go() != nil else { return none }
             w.refuseSetting = [top]
             w.removeRule(key: key)
-            let recorded = kinds().contains("\(top)-child") && slow(top)
+            let recorded = entryKeys().contains("\(top)-child") && isSlowed(top)
             w.refuseSetting = []
             w.noteInherited()
-            return (recorded && full(top) && rec().isEmpty, "rule removed, macOS refused: still recorded and slow \(recorded); next sample: \(pri(top)), record \(kinds())")
+            return (recorded && isFullSpeed(top) && slowedEntries().isEmpty, "rule removed, macOS refused: still recorded and slow \(recorded); next sample: \(priority(top)), record \(entryKeys())")
         }
 
         // 1e2. a program macOS keeps refusing is tried at each sample, but nothing is written or said again
@@ -163,11 +163,11 @@ extension Fixture {
             Trust.defaults.set(Data("unchanged".utf8), forKey: SlowedRecord.defaultsKey)
             let lines = w.activity.count
             w.noteInherited(); w.noteInherited()
-            let quiet = Trust.defaults.data(forKey: SlowedRecord.defaultsKey) == Data("unchanged".utf8) && w.activity.count == lines && slow(top)
+            let quiet = Trust.defaults.data(forKey: SlowedRecord.defaultsKey) == Data("unchanged".utf8) && w.activity.count == lines && isSlowed(top)
             w.refuseSetting = []
             Trust.defaults.removeObject(forKey: SlowedRecord.defaultsKey)
             w.noteInherited()
-            return (quiet && full(top), "three samples with macOS refusing: record and log untouched \(quiet); then accepted: \(pri(top))")
+            return (quiet && isFullSpeed(top), "three samples with macOS refusing: record and log untouched \(quiet); then accepted: \(priority(top))")
         }
 
         // 1e3. a retry of a refused set-back never undoes a newer slowing of the same program that has no line yet
@@ -181,24 +181,24 @@ extension Fixture {
             w.readPriority = { _ in 31 }
             _ = w.setCooler(card(top), on: true)               // slowed again by hand; its priority shows late
             w.noteInherited()
-            let left = slow(top)
+            let left = isSlowed(top)
             w.readPriority = { Proc.schedulingPriority($0) }
             _ = w.setCooler(card(top), on: false)
-            return (left && full(top), "the retry left the newer slowing \(left); then set back \(pri(top))")
+            return (left && isFullSpeed(top), "the retry left the newer slowing \(left); then set back \(priority(top))")
         }
 
         // 1f. the same at a launch: what the record says to set back and macOS refuses stays recorded
         if let a = sleeper() {
             let pa = a.processIdentifier
             background(a, true)
-            SlowedRecord.save([.init(key: "c", pid: pa, start: start(a), from: .card, rule: nil, since: now)])
+            SlowedRecord.save([.init(key: "c", pid: pa, start: startTime(a), from: .card, rule: nil, since: now)])
             let next = watcher()
             next.refuseSetting = [pa]
             next.restoreAtLaunch(CarriedLimits.take())
-            let kept = slow(a) && kinds() == ["\(pa)-child"]
+            let kept = isSlowed(a) && entryKeys() == ["\(pa)-child"]
             next.refuseSetting = []
             next.noteInherited()
-            out.append(("slowed-launch-set-back-refused-retried", kept && full(a) && rec().isEmpty, "refused at launch, still recorded \(kept); next sample \(pri(a)), record \(kinds())"))
+            out.append(("slowed-launch-set-back-refused-retried", kept && isFullSpeed(a) && slowedEntries().isEmpty, "refused at launch, still recorded \(kept); next sample \(priority(a)), record \(entryKeys())"))
             Fixture.end(a)
         } else { out.append(("slowed-launch-set-back-refused-retried", false, "could not start child processes")) }
 
@@ -209,10 +209,10 @@ extension Fixture {
             w.readPriority = { _ in 31 }
             var failed = false
             if case .failed = w.setCooler(card(pa), on: true) { failed = true }
-            let recorded = kinds() == ["\(pa)-card"] && slow(a)
+            let recorded = entryKeys() == ["\(pa)-card"] && isSlowed(a)
             w.readPriority = { Proc.schedulingPriority($0) }
             _ = w.setCooler(card(pa), on: false)
-            out.append(("slowed-late-priority-recorded", failed && recorded && full(a) && rec().isEmpty, "said it failed \(failed); slow and still recorded \(recorded); then set back: \(pri(a)), record \(kinds())"))
+            out.append(("slowed-late-priority-recorded", failed && recorded && isFullSpeed(a) && slowedEntries().isEmpty, "said it failed \(failed); slow and still recorded \(recorded); then set back: \(priority(a)), record \(entryKeys())"))
             Fixture.end(a)
         } else { out.append(("slowed-late-priority-recorded", false, "could not start child processes")) }
 
@@ -223,9 +223,9 @@ extension Fixture {
             w.readPriority = { _ in 31 }
             _ = w.setCooler(card(pa), on: true)
             w.noteInherited()
-            let kept = slow(a) && kinds() == ["\(pa)-card"]
+            let kept = isSlowed(a) && entryKeys() == ["\(pa)-card"]
             w.beforeQuit()
-            out.append(("slowed-late-priority-quit", kept && full(a) && rec().isEmpty, "kept until the quit \(kept); after the quit \(pri(a)), record \(kinds())"))
+            out.append(("slowed-late-priority-quit", kept && isFullSpeed(a) && slowedEntries().isEmpty, "kept until the quit \(kept); after the quit \(priority(a)), record \(entryKeys())"))
             Fixture.end(a)
         } else { out.append(("slowed-late-priority-quit", false, "could not start child processes")) }
 
@@ -236,7 +236,7 @@ extension Fixture {
             _ = w.setCooler(line, on: true); w.addRule(line); _ = w.setCooler(line, on: false)
             SlowedRecord.save([])
             w.refuseSetting = [pa]
-            let ruled = [Watcher.Ruled(pid: pa, start: Date(timeIntervalSince1970: start(a)), key: key)]
+            let ruled = [Watcher.Ruled(pid: pa, start: Date(timeIntervalSince1970: startTime(a)), key: key)]
             w.applyRules(ruled, Date().addingTimeInterval(600))
             Trust.defaults.set(Data("unchanged".utf8), forKey: SlowedRecord.defaultsKey)
             w.applyRules(ruled, Date().addingTimeInterval(700))
@@ -255,10 +255,10 @@ extension Fixture {
             guard let s = go() else { return none }
             w.noteInherited()
             kill(top, SIGKILL); sh.waitUntilExit()
-            let stillSlow = slow(s.child) && slow(s.deep)
+            let stillSlow = isSlowed(s.child) && isSlowed(s.deep)
             w.noteInherited()
-            return (stillSlow && full(s.child) && full(s.deep) && rec().filter { $0.from == .child }.isEmpty,
-                    "slow after its parent ended \(stillSlow); after a sample \(pri(s.child)), \(pri(s.deep)); record \(kinds())")
+            return (stillSlow && isFullSpeed(s.child) && isFullSpeed(s.deep) && slowedEntries().filter { $0.from == .child }.isEmpty,
+                    "slow after its parent ended \(stillSlow); after a sample \(priority(s.child)), \(priority(s.deep)); record \(entryKeys())")
         }
 
         // 3. set back by hand with the program between them gone: the one under it is set back directly (a walk from the
@@ -270,9 +270,9 @@ extension Fixture {
             w.noteInherited()
             kill(s.child, SIGKILL)
             wait(5) { Proc.bsd(s.deep)?.ppid != s.child }
-            let orphan = slow(s.deep)
+            let orphan = isSlowed(s.deep)
             _ = w.setCooler(card(top), on: false)
-            return (orphan && full(top) && full(s.deep), "orphan slow \(orphan); after setting back \(pri(top)), \(pri(s.deep))")
+            return (orphan && isFullSpeed(top) && isFullSpeed(s.deep), "orphan slow \(orphan); after setting back \(priority(top)), \(priority(s.deep))")
         }
 
         // 4. a program a rule slowed, at full speed while its app is in front, is written to the record with what it
@@ -283,14 +283,14 @@ extension Fixture {
             guard let s = go(), let begun = Proc.bsd(top)?.start else { return none }
             w.frontChanged(path)
             w.noteInherited()
-            let lifted = kinds().contains("\(top)-lifted") && !kinds().contains("\(top)-rule") && full(top)
-            let kids = Set(rec().filter { $0.from == .child }.map(\.pid)) == [s.child, s.deep] && rec().filter { $0.from == .child }.allSatisfy { $0.root == top }
+            let lifted = entryKeys().contains("\(top)-lifted") && !entryKeys().contains("\(top)-rule") && isFullSpeed(top)
+            let kids = Set(slowedEntries().filter { $0.from == .child }.map(\.pid)) == [s.child, s.deep] && slowedEntries().filter { $0.from == .child }.allSatisfy { $0.root == top }
             w.frontChanged(nil)
             w.applyRules([Watcher.Ruled(pid: top, start: begun, key: key)], Date().addingTimeInterval(600))
-            let again = kinds().contains("\(top)-rule") && !kinds().contains("\(top)-lifted") && slow(top)
+            let again = entryKeys().contains("\(top)-rule") && !entryKeys().contains("\(top)-lifted") && isSlowed(top)
             w.removeRule(key: key)
-            return (lifted && kids && again && full(top) && full(s.child) && full(s.deep) && rec().isEmpty,
-                    "lifted recorded \(lifted); its children \(kids); slowed again, lifted entry gone \(again); rule removed: \(told(top, s)), record \(kinds())")
+            return (lifted && kids && again && isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep) && slowedEntries().isEmpty,
+                    "lifted recorded \(lifted); its children \(kids); slowed again, lifted entry gone \(again); rule removed: \(treePriorities(top, s)), record \(entryKeys())")
         }
 
         // 5. a crash while a rule's app is in front: the next launch remembers the lifted program, so when the rule ends
@@ -302,11 +302,11 @@ extension Fixture {
             w.frontChanged(path)
             w.noteInherited()
             let next = crashAndLaunch(w, front: path)
-            let remembered = next.hasSetBackAlone && Set(next.inheritedSlow.keys) == [s.child, s.deep] && kinds() == ["\(top)-lifted", "\(s.child)-child", "\(s.deep)-child"]
-            let leftSlow = full(top) && slow(s.child) && slow(s.deep)
+            let remembered = next.hasSetBackAlone && Set(next.inheritedSlow.keys) == [s.child, s.deep] && entryKeys() == ["\(top)-lifted", "\(s.child)-child", "\(s.deep)-child"]
+            let leftSlow = isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep)
             next.removeRule(key: key)
-            return (remembered && leftSlow && full(top) && full(s.child) && full(s.deep),
-                    "remembered \(remembered), \(kinds()); then rule removed: \(told(top, s))")
+            return (remembered && leftSlow && isFullSpeed(top) && isFullSpeed(s.child) && isFullSpeed(s.deep),
+                    "remembered \(remembered), \(entryKeys()); then rule removed: \(treePriorities(top, s))")
         }
 
         // 6. the same launch when the rule has gone meanwhile: the lifted program is set back with what it started
@@ -318,8 +318,8 @@ extension Fixture {
             w.noteInherited()
             CoolerRules.remove(key)
             let next = crashAndLaunch(w)
-            let logged = said(next)?.contains("lifted for now by a rule that has gone") == true
-            return (full(s.child) && full(s.deep) && !next.hasSetBackAlone && rec().isEmpty && logged, "\(told(top, s)); said \(logged); record \(kinds())")
+            let logged = slowedNotice(next)?.contains("lifted for now by a rule that has gone") == true
+            return (isFullSpeed(s.child) && isFullSpeed(s.deep) && !next.hasSetBackAlone && slowedEntries().isEmpty && logged, "\(treePriorities(top, s)); said \(logged); record \(entryKeys())")
         }
 
         // 7. a quit and a reopen with the line still held (a stored rule stays slow at a plain Quit): the record keeps what
@@ -331,14 +331,14 @@ extension Fixture {
             guard let s = go() else { return none }
             w.noteInherited()
             w.beforeQuit()
-            let kept = kinds() == ["\(top)-rule", "\(s.child)-child", "\(s.deep)-child"] && slow(top) && slow(s.deep)
+            let kept = entryKeys() == ["\(top)-rule", "\(s.child)-child", "\(s.deep)-child"] && isSlowed(top) && isSlowed(s.deep)
             kill(s.child, SIGKILL)
             wait(5) { Proc.bsd(s.deep)?.ppid != s.child }
             let next = crashAndLaunch(w)
-            let back = next.cooled.values.contains { $0.pid == top } && next.inheritedSlow.keys.contains(s.deep) && slow(top) && slow(s.deep)
-                && kinds().contains("\(s.deep)-child")
+            let back = next.cooled.values.contains { $0.pid == top } && next.inheritedSlow.keys.contains(s.deep) && isSlowed(top) && isSlowed(s.deep)
+                && entryKeys().contains("\(s.deep)-child")
             next.removeRule(key: key)
-            return (kept && back && full(top) && full(s.deep) && rec().isEmpty, "kept at the quit \(kept); back at launch \(back); rule removed: \(pri(top)), \(pri(s.deep)); record \(kinds())")
+            return (kept && back && isFullSpeed(top) && isFullSpeed(s.deep) && slowedEntries().isEmpty, "kept at the quit \(kept); back at launch \(back); rule removed: \(priority(top)), \(priority(s.deep)); record \(entryKeys())")
         }
 
         // 8. a plain Quit sets back what started under a line set from a card, orphans included, and leaves no record
@@ -350,13 +350,13 @@ extension Fixture {
             kill(s.child, SIGKILL)
             wait(5) { Proc.bsd(s.deep)?.ppid != s.child }
             w.beforeQuit()
-            return (full(top) && full(s.deep) && Trust.defaults.object(forKey: SlowedRecord.defaultsKey) == nil, "after the quit: \(pri(top)), \(pri(s.deep)); record \(kinds())")
+            return (isFullSpeed(top) && isFullSpeed(s.deep) && Trust.defaults.object(forKey: SlowedRecord.defaultsKey) == nil, "after the quit: \(priority(top)), \(priority(s.deep)); record \(entryKeys())")
         }
 
         // 9. the record, read at launch: what started under a program no longer held is set back directly, though its
         // parent is gone; the same number with another start time is left alone, in each new kind
         if let orphan = sleeper(), let dead = sleeper(), let other = sleeper(), let lifted = sleeper(), let otherLifted = sleeper() {
-            let deadPid = dead.processIdentifier, deadStart = start(dead)
+            let deadPid = dead.processIdentifier, deadStart = startTime(dead)
             Fixture.end(dead)
             let rule = "program:/Users/x/bin/slowed-scan-lifted"
             let line = card(lifted.processIdentifier, trust: rule)
@@ -365,16 +365,16 @@ extension Fixture {
             for p in [orphan, other, lifted, otherLifted] { background(p, true) }
             let (o, x, l, ol) = (orphan.processIdentifier, other.processIdentifier, lifted.processIdentifier, otherLifted.processIdentifier)
             SlowedRecord.save([
-                .init(key: "child-\(o)", pid: o, start: start(orphan), from: .child, rule: nil, since: now, root: deadPid, rootStart: deadStart),
-                .init(key: "child-\(x)", pid: x, start: start(other) - 100, from: .child, rule: nil, since: now, root: deadPid, rootStart: deadStart),
-                .init(key: "lifted-\(l)", pid: l, start: start(lifted), from: .lifted, rule: rule, since: now),
-                .init(key: "lifted-\(ol)", pid: ol, start: start(otherLifted) - 100, from: .lifted, rule: rule, since: now)])
+                .init(key: "child-\(o)", pid: o, start: startTime(orphan), from: .child, rule: nil, since: now, root: deadPid, rootStart: deadStart),
+                .init(key: "child-\(x)", pid: x, start: startTime(other) - 100, from: .child, rule: nil, since: now, root: deadPid, rootStart: deadStart),
+                .init(key: "lifted-\(l)", pid: l, start: startTime(lifted), from: .lifted, rule: rule, since: now),
+                .init(key: "lifted-\(ol)", pid: ol, start: startTime(otherLifted) - 100, from: .lifted, rule: rule, since: now)])
             let next = crashAndLaunch(nil)
-            let setBack = full(orphan) && slow(other) && slow(lifted) && slow(otherLifted)
-            let log = said(next)?.contains("1 started by a slowed program that is no longer held") == true
-            let remembered = next.hasSetBackAlone && next.inheritedSlow.isEmpty && kinds() == ["\(l)-lifted"]
+            let setBack = isFullSpeed(orphan) && isSlowed(other) && isSlowed(lifted) && isSlowed(otherLifted)
+            let log = slowedNotice(next)?.contains("1 started by a slowed program that is no longer held") == true
+            let remembered = next.hasSetBackAlone && next.inheritedSlow.isEmpty && entryKeys() == ["\(l)-lifted"]
             out.append(("slowed-record-read-at-launch", setBack && log && remembered,
-                        "orphan set back \(full(orphan)), same number with another start time left \(slow(other)), \(slow(otherLifted)); lifted remembered \(remembered); said \(log); record \(kinds())"))
+                        "orphan set back \(isFullSpeed(orphan)), same number with another start time left \(isSlowed(other)), \(isSlowed(otherLifted)); lifted remembered \(remembered); said \(log); record \(entryKeys())"))
             next.removeRule(key: rule); CoolerRules.remove(rule)
             for p in [orphan, other, lifted, otherLifted] { background(p, false); Fixture.end(p) }
         } else { out.append(("slowed-record-read-at-launch", false, "could not start child processes")) }
@@ -388,11 +388,11 @@ extension Fixture {
             _ = w.setCooler(line, on: true); w.addRule(line)
             background(kid, true)
             let (r, k) = (root.processIdentifier, kid.processIdentifier)
-            SlowedRecord.save(rec() + [.init(key: "child-\(k)", pid: k, start: start(kid), from: .child, rule: nil, since: now, root: r, rootStart: start(root))])
+            SlowedRecord.save(slowedEntries() + [.init(key: "child-\(k)", pid: k, start: startTime(kid), from: .child, rule: nil, since: now, root: r, rootStart: startTime(root))])
             let next = crashAndLaunch(w)
-            let held = slow(root) && slow(kid) && next.cooled.values.contains { $0.pid == r } && next.inheritedSlow.keys.contains(k) && kinds() == ["\(r)-rule", "\(k)-child"]
+            let held = isSlowed(root) && isSlowed(kid) && next.cooled.values.contains { $0.pid == r } && next.inheritedSlow.keys.contains(k) && entryKeys() == ["\(r)-rule", "\(k)-child"]
             next.removeRule(key: rule)
-            out.append(("slowed-child-held-with-its-root", held && full(root) && full(kid), "held at launch \(held); rule removed: \(pri(root)), \(pri(kid))"))
+            out.append(("slowed-child-held-with-its-root", held && isFullSpeed(root) && isFullSpeed(kid), "held at launch \(held); rule removed: \(priority(root)), \(priority(kid))"))
             for p in [root, kid] { background(p, false); Fixture.end(p) }
         } else { out.append(("slowed-child-held-with-its-root", false, "could not start child processes")) }
 
@@ -403,13 +403,13 @@ extension Fixture {
             let w = watcher()
             let (pa, pb) = (a.processIdentifier, b.processIdentifier)
             var seenCard: Set<String> = [], seenRule: Set<String> = [], crashed: Data?, crashedRule: Data?
-            w.slowingHook = { p in if p == pa { seenCard = kinds(); crashed = Trust.defaults.data(forKey: SlowedRecord.defaultsKey) } }
+            w.slowingHook = { p in if p == pa { seenCard = entryKeys(); crashed = Trust.defaults.data(forKey: SlowedRecord.defaultsKey) } }
             _ = w.setCooler(card(pa), on: true)
             let ruleLine = card(pb, trust: key)
             _ = w.setCooler(ruleLine, on: true); w.addRule(ruleLine)
             _ = w.setCooler(ruleLine, on: false)
-            w.slowingHook = { p in if p == pb { seenRule = kinds(); crashedRule = Trust.defaults.data(forKey: SlowedRecord.defaultsKey) } }
-            w.applyRules([Watcher.Ruled(pid: pb, start: Date(timeIntervalSince1970: start(b)), key: key)], Date().addingTimeInterval(600))
+            w.slowingHook = { p in if p == pb { seenRule = entryKeys(); crashedRule = Trust.defaults.data(forKey: SlowedRecord.defaultsKey) } }
+            w.applyRules([Watcher.Ruled(pid: pb, start: Date(timeIntervalSince1970: startTime(b)), key: key)], Date().addingTimeInterval(600))
             let before = seenCard == ["\(pa)-card"] && seenRule.contains("\(pb)-rule")
             // the crash: the disk as it was just before each slowing, the program slowed
             w.limiter.removeAll()
@@ -417,16 +417,16 @@ extension Fixture {
             Trust.defaults.set(crashed, forKey: SlowedRecord.defaultsKey)
             background(a, true)
             let next = crashAndLaunch(nil)
-            let cardBack = full(a) && said(next)?.contains("1 set from cards") == true
+            let cardBack = isFullSpeed(a) && slowedNotice(next)?.contains("1 set from cards") == true
             Trust.defaults.set(crashedRule, forKey: SlowedRecord.defaultsKey)
             background(b, true)
             let again = crashAndLaunch(nil)
-            let ruleBack = slow(b) && again.cooled.values.contains { $0.pid == pb }
+            let ruleBack = isSlowed(b) && again.cooled.values.contains { $0.pid == pb }
             // a crash before the program was slowed: nothing to set back, and no line for a program at full speed
             Trust.defaults.set(crashedRule, forKey: SlowedRecord.defaultsKey)
             background(b, false)
             let unslowed = crashAndLaunch(nil)
-            let noLine = full(b) && !unslowed.cooled.values.contains { $0.pid == pb }
+            let noLine = isFullSpeed(b) && !unslowed.cooled.values.contains { $0.pid == pb }
             out.append(("slowed-recorded-before-slowing", before && cardBack && ruleBack && noLine,
                         "recorded before slowing: a card's \(seenCard), a rule's \(seenRule); a crash then, the card's set back \(cardBack), the rule's accounted for \(ruleBack); a crash before it was slowed leaves no line \(noLine)"))
             again.removeRule(key: key); CoolerRules.remove(key)
@@ -437,26 +437,26 @@ extension Fixture {
         // written before the new fields: none is a crash, and each readable entry is still acted on
         if let a = sleeper(), let b = sleeper(), let c = sleeper(), let dead = sleeper() {
             let (pb, pc) = (b.processIdentifier, c.processIdentifier)
-            let deadStart = start(dead), deadPid = dead.processIdentifier
+            let deadStart = startTime(dead), deadPid = dead.processIdentifier
             Fixture.end(dead)
             for p in [a, b, c] { background(p, true) }
             SlowedRecord.save([]); Trust.defaults.removeObject(forKey: SlowedRecord.unreadKey)
             let missing = crashAndLaunch(nil)
-            let ok1 = slow(a) && said(missing) == nil && Trust.defaults.object(forKey: SlowedRecord.defaultsKey) == nil
+            let ok1 = isSlowed(a) && slowedNotice(missing) == nil && Trust.defaults.object(forKey: SlowedRecord.defaultsKey) == nil
             Trust.defaults.set(Data("not a record".utf8), forKey: SlowedRecord.defaultsKey)
             let broken = crashAndLaunch(nil)
             let kept = Trust.defaults.data(forKey: SlowedRecord.unreadKey) == Data("not a record".utf8)
-            let ok2 = slow(a) && said(broken)?.contains("could not be read") == true && kept
-            var json = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode([SlowedRecord.Entry(key: "child-\(pb)", pid: pb, start: start(b), from: .child, rule: nil,
+            let ok2 = isSlowed(a) && slowedNotice(broken)?.contains("could not be read") == true && kept
+            var json = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode([SlowedRecord.Entry(key: "child-\(pb)", pid: pb, start: startTime(b), from: .child, rule: nil,
                                                                                                           since: now, root: deadPid, rootStart: deadStart)]))) as? [[String: Any]] ?? []
             json.append(["key": "x", "pid": 1, "start": 1, "from": "a-kind-later", "since": 0])
             Trust.defaults.set(try? JSONSerialization.data(withJSONObject: json), forKey: SlowedRecord.defaultsKey)
             let mixed = crashAndLaunch(nil)
-            let ok3 = full(b) && slow(a) && said(mixed)?.contains("1 entry of its record could not be read") == true
-            let old = #"[{"key":"\#(pc)-x","pid":\#(pc),"start":\#(start(c)),"from":"card","since":0}]"#
+            let ok3 = isFullSpeed(b) && isSlowed(a) && slowedNotice(mixed)?.contains("1 entry of its record could not be read") == true
+            let old = #"[{"key":"\#(pc)-x","pid":\#(pc),"start":\#(startTime(c)),"from":"card","since":0}]"#
             Trust.defaults.set(Data(old.utf8), forKey: SlowedRecord.defaultsKey)
             let older = crashAndLaunch(nil)
-            let ok4 = full(c) && said(older)?.contains("1 set from cards") == true
+            let ok4 = isFullSpeed(c) && slowedNotice(older)?.contains("1 set from cards") == true
             out.append(("slowed-record-missing-or-corrupt", ok1 && ok2 && ok3 && ok4,
                         "missing: left alone, nothing said \(ok1); unreadable: left alone, said, and a copy kept \(ok2); one unreadable beside a readable one: the readable acted on \(ok3); an entry from before the new fields \(ok4)"))
             for p in [a, b, c] { background(p, false); Fixture.end(p) }
@@ -471,23 +471,23 @@ extension Fixture {
             let (ph, pr, pp) = (held.processIdentifier, recorded.processIdentifier, plain.processIdentifier)
             _ = w.setCooler(card(ph), on: true)
             background(recorded, true)
-            SlowedRecord.save(rec() + [.init(key: "r", pid: pr, start: start(recorded), from: .card, rule: nil, since: now)])
+            SlowedRecord.save(slowedEntries() + [.init(key: "r", pid: pr, start: startTime(recorded), from: .card, rule: nil, since: now)])
             background(top, true)
             guard let s = go() else { return none }
             background(plain, true)
-            wait { slow(s.child) && slow(s.deep) }
+            wait { isSlowed(s.child) && isSlowed(s.deep) }
             let found = Dictionary(w.slowedBySomething().map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
             let listed = found[top] != nil && found[s.child] != nil && found[pp] != nil && found[ph] == nil && found[pr] == nil
-            let changed = slow(top) && slow(s.child) && slow(plain)
+            let changed = isSlowed(top) && isSlowed(s.child) && isSlowed(plain)
             let words = found[top].map { SlowedScan.words($0) } ?? ""
             let wording = words.contains("slowed by something") && !words.contains("slowed by Cool Head")
             var undoneOK = false
             if let f = found[top], case .done = w.undoSlowedBySomething(f) { undoneOK = true }
-            let only = undoneOK && full(top) && slow(s.child) && slow(s.deep)
+            let only = undoneOK && isFullSpeed(top) && isSlowed(s.child) && isSlowed(s.deep)
             var heldRefused = false
-            if case .failed = w.undoSlowedBySomething(.init(pid: ph, start: start(held), name: "x")) { heldRefused = slow(held) }
+            if case .failed = w.undoSlowedBySomething(.init(pid: ph, start: startTime(held), name: "x")) { heldRefused = isSlowed(held) }
             var otherGone = false
-            if case .gone = w.undoSlowedBySomething(.init(pid: pp, start: start(plain) - 100, name: "x")) { otherGone = slow(plain) }
+            if case .gone = w.undoSlowedBySomething(.init(pid: pp, start: startTime(plain) - 100, name: "x")) { otherGone = isSlowed(plain) }
             return (listed && changed && wording && only && heldRefused && otherGone,
                     "listed theirs, not Cool Head's or the record's \(listed); reporting changed nothing \(changed); wording \(wording); Undo set back that program only \(only); "
                     + "refused for Cool Head's own \(heldRefused); a different program with that number left \(otherGone)")

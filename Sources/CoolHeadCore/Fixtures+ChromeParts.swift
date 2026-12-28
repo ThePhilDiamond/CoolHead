@@ -3,7 +3,7 @@ import Foundation
 /// Checks for Chrome's memory by part (see ChromeParts): hidden tabs, restart advice, and hiding tab groups.
 extension Fixture {
     static let chromeApp = "/Applications/Google Chrome.app"
-    static func chromeProc(_ type: String?, _ gb: Double, pri: Int? = 46, ext: Bool = false, start: Date? = nil, app: String = chromeApp) -> ChromeParts.Process {
+    static func chromeProcess(_ type: String?, _ gb: Double, pri: Int? = 46, ext: Bool = false, start: Date? = nil, app: String = chromeApp) -> ChromeParts.Process {
         let helper = app + "/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)"
         let path = type == nil ? app + "/Contents/MacOS/Google Chrome" : helper
         var args = [path] + (type.map { ["--type=\($0)"] } ?? [])
@@ -11,24 +11,24 @@ extension Fixture {
         return ChromeParts.Process(path: path, args: args, footprint: UInt64(gb * 1_073_741_824), priority: pri, start: start)
     }
     static func chromeParts(_ now: Date, hiddenGB: Double = 2.1, browserGB: Double = 0.6, gpuGB: Double = 0.4, openDays: Double = 1, extGB: Double = 0.3) -> ChromeParts {
-        var procs = [chromeProc(nil, browserGB, start: now.addingTimeInterval(-openDays * 86400)), chromeProc("gpu-process", gpuGB),
-                     chromeProc("renderer", 0.7, pri: 97), chromeProc("renderer", 0.7, pri: 47), chromeProc("renderer", extGB, pri: 4, ext: true)]
-        for _ in 0..<7 { procs.append(chromeProc("renderer", hiddenGB / 7, pri: 4)) }
+        var procs = [chromeProcess(nil, browserGB, start: now.addingTimeInterval(-openDays * 86400)), chromeProcess("gpu-process", gpuGB),
+                     chromeProcess("renderer", 0.7, pri: 97), chromeProcess("renderer", 0.7, pri: 47), chromeProcess("renderer", extGB, pri: 4, ext: true)]
+        for _ in 0..<7 { procs.append(chromeProcess("renderer", hiddenGB / 7, pri: 4)) }
         return ChromeParts.read(procs, bundle: chromeApp)
     }
 
     static func chromePartsChecks(_ now: Date) -> [(String, Bool, String)] {
         var review: [(String, Bool, String)] = []
         // reading: hidden tabs at 4, shown above it; extensions, other browsers, and Chrome's own parts kept apart
-        var procs = [chromeProc(nil, 0.6, start: now.addingTimeInterval(-6 * 86400)), chromeProc("gpu-process", 0.4), chromeProc("renderer", 0.7, pri: 97),
-                     chromeProc("renderer", 0.5, pri: 4), chromeProc("renderer", 0.5, pri: 4), chromeProc("renderer", 0.3, pri: 4, ext: true),
-                     chromeProc("renderer", 0.9, pri: 4, app: "/Applications/Microsoft Edge.app"), chromeProc("utility", 0.2)]
+        var procs = [chromeProcess(nil, 0.6, start: now.addingTimeInterval(-6 * 86400)), chromeProcess("gpu-process", 0.4), chromeProcess("renderer", 0.7, pri: 97),
+                     chromeProcess("renderer", 0.5, pri: 4), chromeProcess("renderer", 0.5, pri: 4), chromeProcess("renderer", 0.3, pri: 4, ext: true),
+                     chromeProcess("renderer", 0.9, pri: 4, app: "/Applications/Microsoft Edge.app"), chromeProcess("utility", 0.2)]
         let p = ChromeParts.read(procs, bundle: chromeApp)
         review.append(("chrome-parts-read", p.hiddenCount == 2 && p.hiddenBytes == 2 * UInt64(0.5 * 1_073_741_824) && p.shownCount == 1 && p.shownBytes == UInt64(0.7 * 1_073_741_824)
                        && p.browserBytes == UInt64(0.6 * 1_073_741_824) && p.gpuBytes == UInt64(0.4 * 1_073_741_824) && p.openSince == now.addingTimeInterval(-6 * 86400) && p.markWorks,
                        "hidden \(p.hiddenCount) (\(p.hiddenBytes)), shown \(p.shownCount), browser \(p.browserBytes), graphics \(p.gpuBytes)"))
         // no tab in the band, or none out of it: Chrome isn't marking them here, so nothing is said
-        procs = [chromeProc("renderer", 1, pri: 46), chromeProc("renderer", 1, pri: 47)]
+        procs = [chromeProcess("renderer", 1, pri: 46), chromeProcess("renderer", 1, pri: 47)]
         let unmarked = ChromeParts.read(procs, bundle: chromeApp)
         review.append(("chrome-parts-mark", !unmarked.markWorks && unmarked.hiddenSentence == nil && unmarked.facts.isEmpty, "all at 46 or 47: says nothing"))
 

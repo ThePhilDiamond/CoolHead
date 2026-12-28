@@ -11,7 +11,7 @@ enum WebPageInAppCard: ProcessCard {
     static let samples = ["web-page-in-app"]
 
     static func card(_ s: Situation) -> Card? {
-        guard var c = made(s) else { return nil }
+        guard var c = baseCard(s) else { return nil }
         if let b = s.e.servedBy {
             let app = Served.name(b)
             c.diagnosis = Diagnosis(saw: "the busy web page is one \(app) is showing")
@@ -23,7 +23,7 @@ enum WebPageInAppCard: ProcessCard {
         return c
     }
 
-    static func made(_ s: Situation) -> Card? {
+    static func baseCard(_ s: Situation) -> Card? {
         let e = s.e
         guard s.webkit, let b = e.servedBy, !Served.isSafari(b), s.active else { return nil }
         let app = Served.name(b)
@@ -31,7 +31,7 @@ enum WebPageInAppCard: ProcessCard {
                     CardTemplate("a web page in \(app)", s.reading, .moreThanUsual,
                                  evidence: ["macOS \(s.webkitGPU ? "draws" : "runs") \(app)'s web pages in a separate program.",
                                             s.webkitGPU ? "It draws video or animation." : nil, s.gpuLed ? nil : s.graphics].compactMap { $0 },
-                                 effect: [CardTemplate.it([s.warm && s.heating ? "adds heat" : nil])].compactMap { $0 }),
-                    fixes: [Served.quit(b), Card.lookUp(e.name, recommended: false), Card.wait(until: nil, now: s.now, recommended: false)])
+                                 effect: [CardTemplate.joinEffects([s.warm && s.heating ? "adds heat" : nil])].compactMap { $0 }),
+                    fixes: [Served.quitFix(b), Card.lookUp(e.name, recommended: false), Card.wait(until: nil, now: s.now, recommended: false)])
     }
 }

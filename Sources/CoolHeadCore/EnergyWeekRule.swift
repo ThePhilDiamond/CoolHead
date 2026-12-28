@@ -26,7 +26,7 @@ public enum EnergyWeekRule {
     /// Reduce motion on (nothing moves to wait for), none when this kind of waiting box was already seen for its
     /// minimum earlier in this run (a reopen is never delayed), none for a read that showed at once, and none for one
     /// that already took `minimumShow`; otherwise what is left of it. The week is read meanwhile; only showing it waits.
-    public static func hold(took: Double, reduceMotion: Bool, seen: Bool) -> Double {
+    public static func holdTime(took: Double, reduceMotion: Bool, seen: Bool) -> Double {
         guard !reduceMotion, !seen, took > immediate else { return 0 }
         return max(0, minimumShow - took)
     }

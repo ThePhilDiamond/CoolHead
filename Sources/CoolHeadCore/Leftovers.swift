@@ -39,14 +39,14 @@ public enum Leftovers {
     }
 
     /// The models Ollama has loaded now; nil when it isn't answering (not running, or on another address).
-    public static func loaded(timeout: TimeInterval = 1) -> [Model]? {
+    public static func loadedModels(timeout: TimeInterval = 1) -> [Model]? {
         request(ollama.appendingPathComponent("api/ps"), body: nil, timeout: timeout).flatMap(parseLoaded)
     }
 
     /// The same, asked at most every 30 seconds (the watcher's memory card).
     public static func loadedRecently(now: Date = Date()) -> [Model]? {
         if let c = loadedCache.value, now.timeIntervalSince(c.at) < 30 { return c.models }
-        let m = loaded()
+        let m = loadedModels()
         loadedCache.value = (now, m)
         return m
     }
@@ -59,7 +59,7 @@ public enum Leftovers {
             _ = request(ollama.appendingPathComponent("api/generate"), body: body, timeout: timeout)
         }
         loadedCache.value = nil
-        guard let still = loaded() else { return false }
+        guard let still = loadedModels() else { return false }
         return !still.contains { names.contains($0.name) }
     }
 
@@ -129,10 +129,10 @@ public enum Leftovers {
     public static func buildDataSize(now: Date = Date()) -> UInt64? {
         let c = sizeCache.value
         if (c.read.map { now.timeIntervalSince($0) >= 600 } ?? true), !c.reading {
-            sizeCache.with { $0.reading = true }
+            sizeCache.withLock { $0.reading = true }
             DispatchQueue.global(qos: .utility).async {
                 let s = size(of: derivedData)
-                sizeCache.with { $0 = (Date(), s, false) }
+                sizeCache.withLock { $0 = (Date(), s, false) }
             }
         }
         return c.bytes

@@ -44,7 +44,7 @@ public enum Proc {
 
     /// Recent CPU use, in percent of one core, for every process, from /bin/ps (which can read other users'
     /// processes where our own calls can't). Used only for processes our own calls can't read.
-    public static func psCPU() -> [pid_t: Double] { psTable().mapValues(\.cpu) }
+    public static func cpuPercentByProcess() -> [pid_t: Double] { psTable().mapValues(\.cpu) }
 
     /// One row of `ps` for a process: recent CPU in percent of one core, and its state letters ("S", "T", "U+", "TX").
     public struct PS { public let cpu: Double; public let state: String }
@@ -62,10 +62,10 @@ public enum Proc {
         guard (try? task.run()) != nil else { return [:] }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         task.waitUntilExit()
-        return parsePS(String(decoding: data, as: UTF8.self))
+        return parseProcessList(String(decoding: data, as: UTF8.self))
     }
 
-    static func parsePS(_ text: String) -> [pid_t: PS] {
+    static func parseProcessList(_ text: String) -> [pid_t: PS] {
         var out: [pid_t: PS] = [:]
         for line in text.split(separator: "\n") {
             let f = line.split(separator: " ", omittingEmptySubsequences: true)
@@ -105,8 +105,8 @@ public enum Proc {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        var name = cstr(info.pbi_name)
-        if name.isEmpty { name = cstr(info.pbi_comm) }
+        var name = stringFromCArray(info.pbi_name)
+        if name.isEmpty { name = stringFromCArray(info.pbi_comm) }
         let start = Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1e6)
         var b = BSD(pid: pid, ppid: pid_t(info.pbi_ppid), uid: info.pbi_uid, name: name, start: start)
         b.stopped = info.pbi_status == 4      // SSTOP
@@ -123,7 +123,7 @@ public enum Proc {
 
     /// The command line: argv, from KERN_PROCARGS2.
     public static func args(_ pid: pid_t) -> [String] {
-        guard let (buf, size, start, argc) = procArgs(pid) else { return [] }
+        guard let (buf, size, start, argc) = rawArguments(pid) else { return [] }
         var i = start
         var out: [String] = []
         while out.count < argc && i < size {
@@ -141,7 +141,7 @@ public enum Proc {
     /// and never kept. Unread when macOS doesn't show it (another user's process, and macOS's own programs) or it can't
     /// be read to its end (a program that rewrites its own arguments in place): those are matched by their arguments.
     public static func job(_ pid: pid_t) -> Evidence.Job {
-        guard let (buf, size, start, argc) = procArgs(pid) else { return .unread }
+        guard let (buf, size, start, argc) = rawArguments(pid) else { return .unread }
         var i = start, n = 0
         while n < argc && i < size { while i < size && buf[i] != 0 { i += 1 }; i += 1; n += 1 }
         // The environment, then the strings macOS adds for the program itself ("ptr_munge=", "main_stack=", ...), which
@@ -171,7 +171,7 @@ public enum Proc {
                                          "malloc_entropy", "pfz", "tsp", "dyld_flags", "executable_TeamID"]
 
     /// KERN_PROCARGS2's buffer, where its first argument starts, and how many arguments there are.
-    private static func procArgs(_ pid: pid_t) -> ([UInt8], Int, Int, Int)? {
+    private static func rawArguments(_ pid: pid_t) -> ([UInt8], Int, Int, Int)? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
         guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
@@ -184,11 +184,11 @@ public enum Proc {
         return (buf, size, i, argc)
     }
 
-    public static func cwd(_ pid: pid_t) -> String? {
+    public static func workingDirectory(_ pid: pid_t) -> String? {
         var info = proc_vnodepathinfo()
         let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
-        let p = cstr(info.pvi_cdir.vip_path)
+        let p = stringFromCArray(info.pvi_cdir.vip_path)
         return p.isEmpty ? nil : p
     }
 
@@ -253,7 +253,7 @@ public enum Proc {
             var vi = vnode_fdinfowithpath()
             let sz = Int32(MemoryLayout<vnode_fdinfowithpath>.size)
             guard proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDVNODEPATHINFO, &vi, sz) == sz else { continue }
-            let path = cstr(vi.pvip.vip_path)
+            let path = stringFromCArray(vi.pvip.vip_path)
             guard !path.isEmpty else { continue }
             out.append(OpenFile(fd: fd.proc_fd, path: path, writable: (vi.pfi.fi_openflags & 0x2) != 0))   // FWRITE
         }
@@ -262,6 +262,6 @@ public enum Proc {
 }
 
 /// A fixed-size C char array (imported as a tuple) to a String, stopping at the first zero byte.
-func cstr<T>(_ tuple: T) -> String {
+func stringFromCArray<T>(_ tuple: T) -> String {
     withUnsafeBytes(of: tuple) { raw in String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self) }
 }

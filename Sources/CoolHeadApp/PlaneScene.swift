@@ -34,16 +34,16 @@ struct PlaneScene: View {
         let foot = dark ? Color(red: 0.17, green: 0.22, blue: 0.38) : Color(red: 0.80, green: 0.90, blue: 0.98)
         c.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(Gradient(colors: [top, foot]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
         let sun = PlaneRule.sun(width: size.width, height: size.height), r = sun.radius
-        func round(_ r: Double) -> Path { Path(ellipseIn: CGRect(x: sun.at.x - r, y: sun.at.y - r, width: 2 * r, height: 2 * r)) }
+        func circle(_ r: Double) -> Path { Path(ellipseIn: CGRect(x: sun.at.x - r, y: sun.at.y - r, width: 2 * r, height: 2 * r)) }
         if dark {
-            h.glow(round(r * 2.6), Color(red: 0.75, green: 0.82, blue: 1), 0.22, r)
-            let moon = round(r).subtracting(Path(ellipseIn: CGRect(x: sun.at.x - r * 0.45, y: sun.at.y - r * 1.15, width: 2 * r, height: 2 * r)))
+            h.glow(circle(r * 2.6), Color(red: 0.75, green: 0.82, blue: 1), 0.22, r)
+            let moon = circle(r).subtracting(Path(ellipseIn: CGRect(x: sun.at.x - r * 0.45, y: sun.at.y - r * 1.15, width: 2 * r, height: 2 * r)))
             c.fill(moon, with: .color(Color(red: 0.98, green: 0.94, blue: 0.80)))
             h.ink(moon, Color(red: 0.85, green: 0.80, blue: 0.62), 0.5, 0.6, amp: 0.1, gaps: 0, id: 2)
         } else {
-            h.glow(round(r * 3), Color(red: 1, green: 0.93, blue: 0.70), 0.55, r * 1.2)
-            c.fill(round(r), with: .color(Color(red: 1, green: 0.90, blue: 0.55)))
-            h.wash(round(r), Color(red: 1, green: 0.80, blue: 0.35), 0.7, into: Color(red: 1, green: 0.95, blue: 0.7), id: 1, spread: 0.5)
+            h.glow(circle(r * 3), Color(red: 1, green: 0.93, blue: 0.70), 0.55, r * 1.2)
+            c.fill(circle(r), with: .color(Color(red: 1, green: 0.90, blue: 0.55)))
+            h.wash(circle(r), Color(red: 1, green: 0.80, blue: 0.35), 0.7, into: Color(red: 1, green: 0.95, blue: 0.7), id: 1, spread: 0.5)
         }
         HandDrawn(c: c, k: k, seed: 3).paper(size.width, size.height)
     }
@@ -107,7 +107,7 @@ struct PlaneScene: View {
         Path { p in
             for j in 0..<PlaneRule.dashes {
                 let a = Double(j) / Double(PlaneRule.dashes), b = a + PlaneRule.dash / Double(PlaneRule.dashes)
-                let from = PlaneRule.along(a, width: size.width, height: size.height), to = PlaneRule.along(b, width: size.width, height: size.height)
+                let from = PlaneRule.pointAlongPath(a, width: size.width, height: size.height), to = PlaneRule.pointAlongPath(b, width: size.width, height: size.height)
                 p.move(to: CGPoint(x: from.x, y: from.y)); p.addLine(to: CGPoint(x: to.x, y: to.y))
             }
         }
@@ -115,7 +115,7 @@ struct PlaneScene: View {
     static func trailColor(dark: Bool) -> Color { dark ? Color(red: 0.85, green: 0.90, blue: 1.0).opacity(0.9) : .white.opacity(0.95) }
     static let trailWidth = 1.0
     /// How the trail shows, from its oldest end (0) to the plane's middle (1).
-    static let trailStops: [(at: Double, shows: Double)] = (0...24).map { let s = Double($0) / 24; return (s, PlaneRule.trailShows(PlaneRule.trailLength * (1 - s))) }
+    static let trailStops: [(at: Double, shows: Double)] = (0...24).map { let s = Double($0) / 24; return (s, PlaneRule.trailStrength(PlaneRule.trailLength * (1 - s))) }
 
     /// The plane: a folded dart seen from a little above, its nose to the right.
     static let planeBox = CGSize(width: 32, height: 22)
@@ -124,7 +124,7 @@ struct PlaneScene: View {
         var g = c; g.scaleBy(x: size, y: size)
         let h = HandDrawn(c: g, k: k, seed: 5)
         // a soft shade under it, as a wash would leave
-        h.glow(Path(ellipseIn: CGRect(x: -9, y: 3, width: 18, height: 4)), k.deep(k.sky), 0.10, 2)
+        h.glow(Path(ellipseIn: CGRect(x: -9, y: 3, width: 18, height: 4)), k.deeperTone(k.sky), 0.10, 2)
         let nose = CGPoint(x: 12, y: 0), w = 0.75 / size
         func fold(_ pts: [CGPoint]) -> Path { Path { p in p.addLines(pts); p.closeSubpath() } }
         let far = fold([nose, CGPoint(x: -8, y: -4.2), CGPoint(x: -5, y: -0.4)])
@@ -132,7 +132,7 @@ struct PlaneScene: View {
         let near = fold([nose, CGPoint(x: -5, y: 0.3), CGPoint(x: -9, y: 5.6)])
         let paper = dark ? Color(red: 0.86, green: 0.86, blue: 0.84) : Color.white
         g.fill(far, with: .color(paper)); g.fill(far, with: .color(k.sky.opacity(0.35)))
-        g.fill(keel, with: .color(k.deep(k.sky).opacity(dark ? 0.6 : 0.45)))
+        g.fill(keel, with: .color(k.deeperTone(k.sky).opacity(dark ? 0.6 : 0.45)))
         g.fill(near, with: .color(paper))
         h.wash(near, k.glass, 0.18, into: paper, id: 2, spread: 0.4)
         // a dark edge at night too: the kit's deeper tone is a lighter one there
@@ -200,8 +200,8 @@ struct PlaneScene: View {
         }
         if dark { for s in stars(size) { put(.init(x: s.at.x, y: s.at.y), PlaneRule.twinkle(s.id, at: t)) { star($0, width: s.width) } } }
         else { put(PlaneRule.sun(width: W, height: H).at) { $0.stroke(rays(at: t), with: .color(rayColor), style: StrokeStyle(lineWidth: rayWidth, lineCap: .round)) } }
-        for (i, cl) in PlaneRule.clouds.enumerated() { put(PlaneRule.cloud(cl, at: t, width: W, height: H), PlaneRule.shows(cl.phase, at: t) * cloudStrength(dark: dark)) { cloud($0, cl, id: i, dark: dark) } }
-        for cu in PlaneRule.curls { put(PlaneRule.curl(cu, at: t, width: W, height: H), PlaneRule.curlShows(cu, at: t)) { $0.stroke(curl(cu), with: .color(curlColor(dark: dark)), style: StrokeStyle(lineWidth: 1.1, lineCap: .round)) } }
+        for (i, cl) in PlaneRule.clouds.enumerated() { put(PlaneRule.cloud(cl, at: t, width: W, height: H), PlaneRule.visibility(cl.phase, at: t) * cloudStrength(dark: dark)) { cloud($0, cl, id: i, dark: dark) } }
+        for cu in PlaneRule.curls { put(PlaneRule.curl(cu, at: t, width: W, height: H), PlaneRule.curlVisibility(cu, at: t)) { $0.stroke(curl(cu), with: .color(curlColor(dark: dark)), style: StrokeStyle(lineWidth: 1.1, lineCap: .round)) } }
         if dark { for i in 0..<PlaneRule.fireflies {
             let f = firefly(i, at: t, size)
             put(f.at, f.glow) { fireflyLight($0) }
@@ -235,8 +235,8 @@ struct PlaneLayers: LayerScene {
         /// Puts a layer on its path, with how much of it shows, `count` moments a loop, straight between them.
         func move(_ l: CALayer, _ count: Int, at: (Double) -> PlaneRule.Point, shows: ((Double) -> Double)? = nil) {
             let times = (0...count).map { Double($0) * P / Double(count) }
-            l.position = point(at(0)); l.add(SceneLayers.keys("position", period: P, values: times.map { NSValue(point: point(at($0))) }), forKey: "path")
-            if let shows { l.opacity = Float(shows(0)); l.add(SceneLayers.keys("opacity", period: P, values: times.map(shows)), forKey: "shows") }
+            l.position = point(at(0)); l.add(SceneLayers.keyframes("position", period: P, values: times.map { NSValue(point: point(at($0))) }), forKey: "path")
+            if let shows { l.opacity = Float(shows(0)); l.add(SceneLayers.keyframes("opacity", period: P, values: times.map(shows)), forKey: "shows") }
             scene.addSublayer(l)
         }
         /// As `move`, for what crosses or drifts from `phase` of a loop on, starting over while it can't be seen.
@@ -244,14 +244,14 @@ struct PlaneLayers: LayerScene {
             let begins = (1 - phase) * P, a = at(begins + 1e-6), b = at(begins - 1e-6)
             l.position = point(at(0)); l.add(SceneLayers.slide("position.x", from: a.x, to: b.x, period: P, phase: phase * P), forKey: "drift")
             if let shows {
-                let a = SceneLayers.keys("opacity", period: P, values: (0...48).map { shows(begins + Double($0) * P / 48) }); a.timeOffset = phase * P
+                let a = SceneLayers.keyframes("opacity", period: P, values: (0...48).map { shows(begins + Double($0) * P / 48) }); a.timeOffset = phase * P
                 l.opacity = Float(shows(0)); l.add(a, forKey: "shows")
             }
             scene.addSublayer(l)
         }
         /// Which way a flyer faces, changed at once as it turns.
         func facing(_ l: CALayer, _ faces: (Double) -> Double) {
-            let n = Int(P) * PlaneRule.pace, a = SceneLayers.keys("transform.scale.x", period: P, values: (0..<n).map { faces(Double($0) / Double(PlaneRule.pace)) })
+            let n = Int(P) * PlaneRule.pace, a = SceneLayers.keyframes("transform.scale.x", period: P, values: (0..<n).map { faces(Double($0) / Double(PlaneRule.pace)) })
             a.calculationMode = .discrete
             l.setValue(faces(0), forKeyPath: "transform.scale.x"); l.add(a, forKey: "faces")
         }
@@ -278,16 +278,16 @@ struct PlaneLayers: LayerScene {
         } else {
             let rays = SceneLayers.shape(PlaneScene.rays(at: 0), stroke: PlaneScene.rayColor, width: PlaneScene.rayWidth)
             rays.position = sun
-            rays.add(SceneLayers.keys("path", period: P / 2, values: (0...24).map { PlaneScene.rays(at: Double($0) * P / 48).cgPath }), forKey: "breathe")
+            rays.add(SceneLayers.keyframes("path", period: P / 2, values: (0...24).map { PlaneScene.rays(at: Double($0) * P / 48).cgPath }), forKey: "breathe")
             scene.addSublayer(rays)
         }
         for (i, cl) in PlaneRule.clouds.enumerated() {
             drift(piece(PlaneScene.cloudBox(cl)) { PlaneScene.cloud($0, cl, id: i, dark: dark) }, phase: cl.phase, at: { PlaneRule.cloud(cl, at: $0, width: W, height: H) },
-                  shows: { PlaneRule.shows(cl.phase, at: $0) * PlaneScene.cloudStrength(dark: dark) })
+                  shows: { PlaneRule.visibility(cl.phase, at: $0) * PlaneScene.cloudStrength(dark: dark) })
         }
         for cu in PlaneRule.curls {
             drift(SceneLayers.shape(PlaneScene.curl(cu), stroke: PlaneScene.curlColor(dark: dark), width: 1.1, roundJoin: false), phase: cu.phase, at: { PlaneRule.curl(cu, at: $0, width: W, height: H) },
-                  shows: cu.across ? nil : { PlaneRule.curlShows(cu, at: $0) })
+                  shows: cu.across ? nil : { PlaneRule.curlVisibility(cu, at: $0) })
         }
         let often = Int(P) * PlaneRule.pace
         if dark {
@@ -317,8 +317,8 @@ struct PlaneLayers: LayerScene {
         // the last key is the crossing's own end, out of sight, not the next one's start
         let times = (0...96).map { min(Double($0) * P / 96, P - 1e-6) }
         plane.position = point(PlaneRule.plane(at: 0, width: W, height: H))
-        plane.add(SceneLayers.keys("position", period: P, values: times.map { NSValue(point: point(PlaneRule.plane(at: $0, width: W, height: H))) }), forKey: "path")
-        plane.add(SceneLayers.keys("transform.rotation.z", period: P, values: times.map { PlaneRule.heading(at: $0, width: W, height: H) }), forKey: "nose")
+        plane.add(SceneLayers.keyframes("position", period: P, values: times.map { NSValue(point: point(PlaneRule.plane(at: $0, width: W, height: H))) }), forKey: "path")
+        plane.add(SceneLayers.keyframes("transform.rotation.z", period: P, values: times.map { PlaneRule.heading(at: $0, width: W, height: H) }), forKey: "nose")
         scene.addSublayer(plane)
 
         if !dark {

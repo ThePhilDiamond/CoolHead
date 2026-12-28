@@ -60,7 +60,7 @@ final class PowerWatch {
         // busy: something is working hard, or the Mac is warm; that's when Low Power Mode explains slowness
         let busy = mac.thermal != "nominal" || watcher.cards.contains { $0.pid != nil && $0.card.state != .quiet }
         cards = PowerState.cards(lowPower: lowPower, lowPowerNow: ProcessInfo.processInfo.isLowPowerModeEnabled, onPower: mac.onPower,
-                                 busy: busy, holds: holds, who: PowerWatch.who, idleFor: { self.idleFor($0, now: now) }, night: night, now: now)
+                                 busy: busy, holds: holds, who: PowerWatch.appIdentity, idleFor: { self.idleFor($0, now: now) }, night: night, now: now)
     }
 
     /// The chip time, in seconds, each program and every program it started (and they started) have used so far.
@@ -103,7 +103,7 @@ final class PowerWatch {
     }
 
     /// A process's app name and bundle, as the cards name it: the app's own name where it's an installed app.
-    nonisolated static func who(_ pid: Int32) -> PowerState.Who? {
+    nonisolated static func appIdentity(_ pid: Int32) -> PowerState.Who? {
         guard let path = Proc.path(pid) else { return nil }
         var bundle: String?
         if let r = path.range(of: ".app/") {

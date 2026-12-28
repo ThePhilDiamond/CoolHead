@@ -115,33 +115,33 @@ extension Fixture {
     /// This run's checks, on its app at `app`, whose program is `exec`, in `folder`.
     static func restartChecks(app: String, exec: String, folder: URL, id: String) -> [(String, Bool, String)] {
         // each check, then every copy it left ended; how many were still there afterward
-        func ended<T>(_ check: () -> T) -> (T, left: Int) {
+        func endCopiesAfter<T>(_ check: () -> T) -> (T, left: Int) {
             let r = check()
             endAll(running: exec)
             return (r, processes(running: exec).count)
         }
-        func until(_ seconds: Double, _ ok: () -> Bool) -> Bool {
+        func waitUntil(_ seconds: Double, _ ok: () -> Bool) -> Bool {
             let end = Date().addingTimeInterval(seconds)
             while !ok() { if Date() > end { return false }; RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
             return true
         }
         let refuse = folder.appendingPathComponent("refuse-quit")
-        let (restart, afterRestart) = ended { restartTest(app: app, folder: folder, id: id) }
+        let (restart, afterRestart) = endCopiesAfter { restartTest(app: app, folder: folder, id: id) }
         // a check that gives up while the app is open and declining to quit, as one that failed part way would: still
         // declining when it is ended
         FileManager.default.createFile(atPath: refuse.path, contents: nil)
-        let (declining, afterDeclining) = ended { openNewCopy(app, exec) }
+        let (declining, afterDeclining) = endCopiesAfter { openNewCopy(app, exec) }
         try? FileManager.default.removeItem(at: refuse)
         // the app ends by itself once the run it belongs to has gone, as when the selftest is stopped part way: here it
         // belongs to a sleeper, which is ended
         let sleeper = Process()
         sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep"); sleeper.arguments = ["20"]
-        let ((selfOpened, selfEnded), afterSelf) = ended { () -> (Bool, Bool) in
+        let ((selfOpened, selfEnded), afterSelf) = endCopiesAfter { () -> (Bool, Bool) in
             guard Fixture.start(sleeper), BrowserRestart.setOwner(sleeper.processIdentifier, in: folder) else { return (false, false) }
             defer { BrowserRestart.setOwner(getpid(), in: folder) }
             let opened = openNewCopy(app, exec)
             end(sleeper)
-            return (opened, opened && until(5) { processes(running: exec).isEmpty })
+            return (opened, opened && waitUntil(5) { processes(running: exec).isEmpty })
         }
         end(sleeper)
         return [restart,
@@ -152,7 +152,7 @@ extension Fixture {
     }
 
     /// Waits for `work` on a background thread while the main run loop keeps turning (macOS may answer on it).
-    static func offMain<T>(_ work: @escaping () -> T) -> T {
+    static func runOffMain<T>(_ work: @escaping () -> T) -> T {
         let slot = Slot()
         DispatchQueue.global().async { let v = work(); DispatchQueue.main.async { slot.value = v } }
         while slot.value == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
@@ -164,7 +164,7 @@ extension Fixture {
     static func restartTest(app: String, folder: URL, id: String) -> (String, Bool, String) {
         let launches = folder.appendingPathComponent("launches.txt"), refuse = folder.appendingPathComponent("refuse-quit")
         func lines() -> [String] { ((try? String(contentsOf: launches, encoding: .utf8)) ?? "").split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init) }
-        func until(_ seconds: Double, _ ok: () -> Bool) -> Bool {
+        func waitUntil(_ seconds: Double, _ ok: () -> Bool) -> Bool {
             let end = Date().addingTimeInterval(seconds)
             while !ok() { if Date() > end { return false }; RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
             return true
@@ -181,17 +181,17 @@ extension Fixture {
         func launched() -> Bool { let r = running(); return !r.isEmpty && r.allSatisfy(\.isFinishedLaunching) }
         // and seen from a background thread, where restartBlocking looks (see visibleOffMain below)
         func ready() -> Bool {
-            launched() && offMain { NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            launched() && runOffMain { NSRunningApplication.runningApplications(withBundleIdentifier: id)
                 .contains { $0.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path } }
         }
-        let opened = until(10) { lines().count == 1 } && until(5) { ready() }
+        let opened = waitUntil(10) { lines().count == 1 } && waitUntil(5) { ready() }
         // the first copy by number and start time, as restartBlocking watches it, so a number reused by a new process
         // isn't taken for it
         let first = running().first.map { ($0.processIdentifier, Proc.bsd($0.processIdentifier)?.start) }
         let firstPID = first?.0
         var steps: [String] = []
-        let restarted = offMain { BrowserRestart.restartBlocking(bundle: app, wait: 10, activate: false, log: { steps.append($0) }) }
-        let back = until(10) { lines().count == 2 } && until(5) { running().contains { $0.processIdentifier != firstPID } }
+        let restarted = runOffMain { BrowserRestart.restartBlocking(bundle: app, wait: 10, activate: false, log: { steps.append($0) }) }
+        let back = waitUntil(10) { lines().count == 2 } && waitUntil(5) { running().contains { $0.processIdentifier != firstPID } }
         let l = lines()
         let args = l.count == 2 && !l[0].contains(BrowserRestart.argument) && l[1] == BrowserRestart.argument
         // read once, as soon as the new copy is seen: restartBlocking reopens only once the first copy has gone, so one
@@ -203,31 +203,31 @@ extension Fixture {
         // after opening, it can be seen from the main thread a moment before (GitHub's build machine, 15 November 2026:
         // this step once found it "not running").
         func visibleOffMain() -> Bool {
-            offMain { NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            runOffMain { NSRunningApplication.runningApplications(withBundleIdentifier: id)
                 .contains { $0.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path } }
         }
-        let readyToDecline = until(10) { ready() }
+        let readyToDecline = waitUntil(10) { ready() }
         FileManager.default.createFile(atPath: refuse.path, contents: nil)
-        let declined = offMain { BrowserRestart.restartBlocking(bundle: app, wait: 3, activate: false) }
+        let declined = runOffMain { BrowserRestart.restartBlocking(bundle: app, wait: 3, activate: false) }
         let leftAlone = declined == .stillOpen && lines().count == 2 && !running().isEmpty
         // quit and reopen with no arguments, as for a leaking app that isn't a browser (see Leaks)
         try? FileManager.default.removeItem(at: refuse)
-        let readyForPlain = until(10) { ready() }
-        let plain = offMain { BrowserRestart.restartBlocking(bundle: app, wait: 10, activate: false, arguments: []) }
-        let plainBack = until(10) { lines().count == 3 } && lines().last == ""
+        let readyForPlain = waitUntil(10) { ready() }
+        let plain = runOffMain { BrowserRestart.restartBlocking(bundle: app, wait: 10, activate: false, arguments: []) }
+        let plainBack = waitUntil(10) { lines().count == 3 } && lines().last == ""
         // tidy up: let it quit, and check there is then nothing to restart. The reopened copy can become visible a moment
         // after it starts, so wait for it first, and ask whatever is running to quit until nothing is (GitHub's build
         // machine and this Mac, 17 November 2026: a copy that appeared after Quit was sent stayed open, or was found
         // running by the last step)
-        _ = until(10) { visibleOffMain() && !running().isEmpty }
-        let quit = until(10) {
+        _ = waitUntil(10) { visibleOffMain() && !running().isEmpty }
+        let quit = waitUntil(10) {
             let r = running()
             r.forEach { $0.terminate() }
             return r.allSatisfy { Proc.bsd($0.processIdentifier) == nil }
         }
         if !quit { running().forEach { $0.forceTerminate() } }
-        _ = until(5) { !visibleOffMain() }
-        let none = offMain { BrowserRestart.restartBlocking(bundle: app, wait: 3, activate: false) } == .notRunning
+        _ = waitUntil(5) { !visibleOffMain() }
+        let none = runOffMain { BrowserRestart.restartBlocking(bundle: app, wait: 3, activate: false) } == .notRunning
         let ok = opened && { if case .restarted = restarted { return true }; return false }() && back && args && oldGone && leftAlone && quit && none
             && { if case .restarted = plain { return plainBack }; return false }()
         return ("restart-browser-really-works", ok,
