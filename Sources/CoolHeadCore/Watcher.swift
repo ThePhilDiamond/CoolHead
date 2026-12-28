@@ -607,9 +607,17 @@ public final class Watcher {
         return v
     }
 
+    /// A step of restarting an app, for the log, which names the app only as a report may (see `CaseReport.publicName`).
+    public func logRestart(_ what: String, bundle: String, step: String) {
+        log("\(what) \(CaseReport.publicName(bundle) ?? "an app") pressed: \(step)")
+    }
+
+    /// The selftest swaps in its own, so no helper is really turned on.
+    @ObservationIgnored var turnsOn: (BackgroundAgents.Agent) -> Bool = { BackgroundAgents.turnOn($0) }
+
     @discardableResult public func turnOnAgent(_ a: BackgroundAgents.Agent) -> Bool {
-        let ok = BackgroundAgents.turnOn(a)
-        log("Turn back on pressed for \(a.label): " + (ok ? "turned on" : "failed"))
+        let ok = turnsOn(a)
+        log("Turn back on pressed for \(a.reportName): " + (ok ? "turned on" : "failed"))
         refreshHeldBack(force: true)
         return ok
     }
@@ -716,14 +724,15 @@ public final class Watcher {
         syncPauses.removeAll { $0.name == name }
         syncPauses.append(SyncPause(name: name, bundle: bundle, until: until))
         PauseStore.save(syncPauses, "syncPauses")
-        log("Sync pause reminder set for \(name) until \(Fmt.clock(until))")
+        log("Sync pause reminder set for \(SyncPause.reportName(bundle)) until \(Fmt.clock(until))")
         onPublish?()
     }
 
     public func syncResumed(_ name: String) {
+        let bundle = syncPauses.first { $0.name == name }?.bundle
         syncPauses.removeAll { $0.name == name }
         PauseStore.save(syncPauses, "syncPauses")
-        log("\(name) marked resumed")
+        log("\(SyncPause.reportName(bundle)) marked resumed")
         onPublish?()
     }
 
@@ -1156,9 +1165,14 @@ public final class Watcher {
             log("Run its tools cooler pressed: the app had already gone"); return .gone
         }
         let name = a.localizedName ?? ((bundle as NSString).lastPathComponent as NSString).deletingPathExtension
-        let r = ToolsCooler.shared.slow(app: app, name: name, bundle: bundle, members: members) { setBackground($0, $1) }
-        log("Run \(name)'s tools cooler pressed: \(r.slowed) of \(r.of) slowed")
-        if let problem = ToolsCooler.shared.problem { log("Tools running cooler: \(problem)") }
+        return coolTools(app: app, name: name, bundle: bundle, members: members)
+    }
+
+    /// `setCoolerGroup`, once the app is read.
+    func coolTools(app: pid_t, name: String, bundle: String, members: [pid_t]) -> Outcome {
+        let r = toolsStore.slow(app: app, name: name, bundle: bundle, members: members) { setBackground($0, $1) }
+        log("Run \(CaseReport.publicName(bundle) ?? "an app")'s tools cooler pressed: \(r.slowed) of \(r.of) slowed")
+        if let problem = toolsStore.problem { log("Tools running cooler: \(problem)") }
         toolsVersion += 1
         guard r.slowed > 0 else {
             return .failed(r.of == 0 ? "Cool Head found none of \(name)'s busy programs to slow; they may have just finished"
@@ -1173,23 +1187,26 @@ public final class Watcher {
     /// "Run the busiest programs cooler" (see ToolsCooler.slowPrograms): each group's busy programs, `targets` by the
     /// group's key (the app's number, or the program's own). Says which groups, and how many programs were left alone.
     public func setCoolerBusiest(_ targets: [Int32: [Int32]]) -> Outcome {
-        var names: [String] = [], slowed = 0, of = 0, heldBack = 0
+        var names: [String] = [], reportNames: [String] = [], slowed = 0, of = 0, heldBack = 0
         let playing = BusyWith.playingNow(), recording = BusyWith.recordingNow() ?? []
         let soundOpen = playing == nil ? BusyWith.soundOpenNow() : []
         for (key, members) in targets.sorted(by: { $0.key < $1.key }) {
             let app = NSRunningApplication(processIdentifier: key)
             let bundle = app?.activationPolicy == .regular ? app?.bundleURL?.path : nil
-            guard let name = bundle.flatMap({ _ in app?.localizedName }) ?? Proc.path(key).map({ ($0 as NSString).lastPathComponent }) ?? Proc.bsd(key)?.name else { continue }
+            guard let name = bundle.flatMap({ _ in app?.localizedName }) ?? programPath(key).map({ ($0 as NSString).lastPathComponent }) ?? Proc.bsd(key)?.name else { continue }
             // sound or a call that began since the card was drawn: that group is left as it is
             let parent = ToolsCooler.parents()
             let all = Set([key]).union(ToolsCooler.descendants(of: [key], parent: parent))
             if BusyWith.playingSound(group: all, playing: playing, soundOpen: soundOpen) || !all.isDisjoint(with: recording) { heldBack += 1; continue }
-            let r = ToolsCooler.shared.slowPrograms(key: key, name: name, bundle: bundle ?? "", members: members) { setBackground($0, $1) }
+            let r = toolsStore.slowPrograms(key: key, name: name, bundle: bundle ?? "", members: members) { setBackground($0, $1) }
             slowed += r.slowed; of += r.of
-            if r.slowed > 0 { names.append(name) }
+            if r.slowed > 0 {
+                names.append(name)
+                reportNames.append(CaseReport.publicName(bundle ?? programPath(key)) ?? "a program")
+            }
         }
-        log("Run the busiest programs cooler pressed: \(slowed) of \(of) slowed" + (names.isEmpty ? "" : " (\(names.joined(separator: ", ")))"))
-        if let problem = ToolsCooler.shared.problem { log("Tools running cooler: \(problem)") }
+        log("Run the busiest programs cooler pressed: \(slowed) of \(of) slowed" + (reportNames.isEmpty ? "" : " (\(reportNames.joined(separator: ", ")))"))
+        if let problem = toolsStore.problem { log("Tools running cooler: \(problem)") }
         toolsVersion += 1
         guard slowed > 0 else {
             return .failed(of == 0 ? (heldBack > 0 ? "Cool Head left the busiest programs alone, since one is playing sound or on a call now"
@@ -1209,13 +1226,13 @@ public final class Watcher {
     /// bundle, and how many of them are still running.
     public var toolsItems: [CooledItem] {
         _ = toolsVersion
-        return ToolsCooler.shared.all.map { g in
+        return toolsStore.all.map { g in
             let what = g.programs ? "busy programs" : "tools"
             var c = CooledItem(key: "tools-\(g.app)", pid: g.app, start: Date(timeIntervalSince1970: g.appStart), name: "\(g.name)'s \(what)",
-                               reportSubject: "\(g.name)'s \(what)", since: g.since, before: nil, after: nil)
+                               reportSubject: "\(CaseReport.publicName(g.bundle) ?? (g.bundle.isEmpty ? "a program" : "an app"))'s \(what)", since: g.since, before: nil, after: nil)
             c.programsOnly = g.programs
             c.toolsOf = g.bundle
-            c.toolsRunning = ToolsCooler.shared.running(g)
+            c.toolsRunning = toolsStore.running(g)
             c.toolsReleasing = g.releasing
             return c
         }
@@ -2076,6 +2093,9 @@ public final class Watcher {
         return k
     }
 
+    /// Where a program is run from; the selftest swaps in its own.
+    @ObservationIgnored var programPath: (pid_t) -> String? = { Proc.path($0) }
+
     /// Programs of yours at background priority that Cool Head has no record of slowing (on the main thread). Report only.
     public func slowedBySomething() -> [SlowedScan.Found] { SlowedScan.find(known: knownSlowed()) }
 
@@ -2090,7 +2110,7 @@ public final class Watcher {
         var pri = Proc.schedulingPriority(f.pid)
         if let p = pri, p <= 4 { usleep(300_000); pri = Proc.schedulingPriority(f.pid) }
         guard (pri ?? 99) > 4 else { return .failed("macOS accepted it, but the program is still at background priority") }
-        log("Back to full speed for \(f.name): it was slowed by something Cool Head had no record of")
+        log("Back to full speed for \(CaseReport.publicName(programPath(f.pid)) ?? "a program"): it was slowed by something Cool Head had no record of")
         return .done("\(f.name) is back to full speed.")
     }
 
@@ -2997,8 +3017,7 @@ public final class Watcher {
                                          buildData: MemoryAdvice.lowDisk(s) ? Leftovers.buildDataSize(now: now) : nil)
             let top = groups.first
             let subject = top.map { g -> String in
-                if let e = g.evidence { return "memory running short (\(level)); most used by \(CaseReport.subject(e))" }
-                return "memory running short (\(level)); most used by " + (g.kind == .macOS || g.bundle != nil ? g.name : "a program (its name is withheld)")
+                "memory running short (\(level)); most used by \(Watcher.memoryUser(g))"
             } ?? "memory running short (\(level))"
             var mc = LiveCard(id: "memory-\(level)", pid: top?.kind == .job ? top?.pid : nil,
                               start: top?.kind == .job ? top?.evidence?.start : nil,
@@ -3244,6 +3263,13 @@ public final class Watcher {
         log("\(line.undoTitle) pressed for \(line.reportLine): " + Watcher.outcomeText(r))
         unitLines = Units.lines(now: Date())
         return r
+    }
+
+    /// Who uses the most memory, as a report may say it.
+    static func memoryUser(_ g: MemGroup) -> String {
+        if let e = g.evidence { return CaseReport.subject(e) }
+        if g.kind == .macOS { return g.name }
+        return CaseReport.publicName(g.bundle) ?? "a program (its name is withheld)"
     }
 
     /// An outcome as the activity log says it.
