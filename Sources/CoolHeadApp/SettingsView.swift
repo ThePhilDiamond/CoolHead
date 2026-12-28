@@ -122,7 +122,7 @@ struct SettingsView: View {
                             WhimsyRow()
                             Divider()
                             // off to start: for power users, who want the figures and sources on the card itself
-                            SettingSwitch(title: "Verbose mode", detail: "Key figures in place of each card's explanation.", on: $verbose)
+                            SettingSwitch(title: "Verbose mode", detail: "Key figures on cards and on This Mac.", on: $verbose)
                         }
                     }
                     .tabPane(shown: open == .look)

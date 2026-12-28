@@ -111,6 +111,8 @@ A list shows its first five, then one line for the rest ("and 13 more, 24% in to
 
 A setting for power users, off to start (Settings, Look). With it on, a card's explanation is replaced by its key readings from Nerdy stuff, a short table of names and figures: each reading in What Cool Head saw, by its figure alone (CPU as "1.20 cores (120% in Activity Monitor)", without how it was averaged), readings with one name sharing a row (every file it writes); the first three rows of the first list; what it is; and the rule behind the verdict, named Rule on every card. A reading with a figure shows it in the headline too ("is still using about 1.5 cores after 1 hour"); a reading without one reads as before. Sources, Terminal checks, whole lists, and the log stay in Nerdy stuff, folded as usual. The terms footer is not shown, since a power user knows the words. A card with no key readings shows its whole explanation, with nothing moved to Nerdy stuff.
 
+On This Mac, verbose mode adds the figures that nothing can be done about: what each temperature is, the drive's life used, data written and hours on, and that Time Machine is set up.
+
 ## Terms footer
 
 A word a reader may mix up is defined once, in one visible line with ⓘ under the cards that use it, never on a card. So far there's one: memory and storage ("Memory is where apps and programs work. Storage is where your files are kept."), brought up by either word. A term joins the list only when a card uses it and a reader is likely to confuse it.

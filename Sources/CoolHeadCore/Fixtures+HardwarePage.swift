@@ -14,18 +14,40 @@ extension Fixture {
             let roomy = ThisMac.Space(free: 164_000_000_000, total: 494_000_000_000), tight = ThisMac.Space(free: 5_000_000_000, total: 245_000_000_000)
             let calm = PressureHistory.Week(count: 0, minutes: 0, chromeCount: 0)
             let t = ThisMacDash.tiles(space: roomy, parts: parts, week: calm)
-            review.append(("this-mac-dash-order", t.map(\.id) == ["storage"] + parts.map(\.kind.rawValue) + ["memory"] && t.first?.value == "164 GB free",
+            review.append(("this-mac-dash-order", t.map(\.id) == ["storage"] + parts.map(\.kind.rawValue) + ["memory"] && t.first?.value == "67% full",
                            t.map { "\($0.id): \($0.value)" }.joined(separator: ", ")))
             review.append(("this-mac-dash-no-storage", ThisMacDash.tiles(space: nil, parts: [], week: calm).map(\.id) == ["memory"], "without a disk reading, Memory alone"))
             let words = [(0, 0, "Not tight", 0), (0, 1, "Tight once", 0), (0, 4, "Tight 4 times", 0), (1, 3, "Slowed once", 1), (3, 0, "Slowed 3 times", 1)]
             let got = words.map { ThisMacDash.memory(PressureHistory.Week(count: $0.0, minutes: 5, chromeCount: 0, tightCount: $0.1, tightMinutes: 9)) }
             review.append(("this-mac-dash-memory", zip(words, got).allSatisfy { $0.0.2 == $0.1.value && $0.0.3 == $0.1.level },
                            got.map { "\($0.value) (\($0.level))" }.joined(separator: ", ")))
-            // a tile with nothing under it is not a button, and nothing can open it; one with something is
+            // only something to act on makes a tile a button: on a healthy Mac, Storage alone (its gigabytes); verbose mode
+            // adds the figures; a tile with nothing under it can't be opened
             var quiet = ThisMacDash.Choice(); quiet.press("ports", t, first: nil)
-            let dull = t.filter { !$0.more }.map(\.id)
-            review.append(("this-mac-dash-more", dull == ["crashes", "ports"] && quiet.shown(t, first: nil) == nil && quiet.shown(t, first: "ports") == nil,
-                           "nothing under: \(dull.joined(separator: ", ")); pressed: \(quiet.shown(t, first: nil) ?? "none")"))
+            func dull(_ tiles: [ThisMacDash.Tile]) -> [String] { tiles.filter { !$0.more }.map(\.id) }
+            let wordy = ThisMacDash.tiles(space: roomy, parts: parts, week: calm, verbose: true)
+            let tightOnce = PressureHistory.Week(count: 0, minutes: 0, chromeCount: 0, tightCount: 1, tightMinutes: 9)
+            review.append(("this-mac-dash-more", dull(t) == ["temps", "drive", "crashes", "ports", "memory"] && dull(wordy) == ["crashes", "ports", "memory"]
+                           && quiet.shown(t, first: nil) == nil && quiet.shown(t, first: "ports") == nil
+                           && !ThisMacDash.memory(tightOnce).more && ThisMacDash.memory(tightOnce, verbose: true).more,
+                           "nothing under: \(dull(t).joined(separator: ", ")); verbose: \(dull(wordy).joined(separator: ", "))"))
+            // what to do: a drive nothing backs up is worth a look and says so; heat, ports, repeated crashes and slowing
+            // memory each come with advice
+            var bare = HardwarePage.sample(now: now); bare.timeMachine = .notSetUp
+            let unbacked = HardwarePage.parts(bare, now: now).first { $0.kind == .drive }
+            var hot = HardwarePage.sample(now: now); hot.battery?.temperatureC = 46
+            hot.ports = [PortErrors(name: "USB-C port 1", overCurrent: 1), PortErrors(name: "USB-C port 2", failedToConnect: 1)]
+            hot.crashes = CrashRestarts(lastDate: now.addingTimeInterval(-86400), recent: [now.addingTimeInterval(-86400), now.addingTimeInterval(-2 * 86400)])
+            let told = HardwarePage.parts(hot, now: now)
+            func said(_ k: HardwarePage.Part.Kind) -> String { told.first { $0.kind == k }?.lines.joined(separator: " ") ?? "" }
+            let slowedChrome = ThisMacDash.memoryAdvice(PressureHistory.Week(count: 2, minutes: 5, chromeCount: 1, tightCount: 2, tightMinutes: 9))
+            review.append(("this-mac-dash-advice", unbacked?.value == "Not backed up" && unbacked?.level == 1 && unbacked?.backup != nil
+                           && HardwarePage.verdict(bare, now: now).title == "Not backed up" && HardwarePage.verdict(bare, now: now).about == .drive
+                           && said(.temps).hasPrefix("Use the Mac on a hard surface")
+                           && said(.ports).contains("Unplug that device, or try another port.") && said(.ports).contains("try another cable or port.")
+                           && said(.crashes).contains("then try Safe Mode") && !said(.crashes).hasSuffix("what to try.")
+                           && slowedChrome.count == 2 && ThisMacDash.memoryAdvice(tightOnce).isEmpty,
+                           "\(unbacked?.value ?? "-"); \(said(.temps)) | \(said(.ports)) | \(said(.crashes)) | \(slowedChrome.joined(separator: " "))"))
             // healthy: nothing opens; low space opens Storage; a problem opens before a mere look, wherever it is
             let healthy = ThisMacDash.openFirst(t)
             let low = ThisMacDash.openFirst(ThisMacDash.tiles(space: tight, parts: parts, week: calm))
@@ -97,7 +119,7 @@ extension Fixture {
         let tiles: [String] = calm[0].tiles.map { $0.value + " " + $0.unit }
         let noDrive: [String] = HardwarePage.parts(report { $0.drive = nil }, now: now).map(\.value)
         var p1 = calmAll.map(\.kind) == [.temps, .drive, .crashes, .ports] && calmAll.map(\.level) == [0, 0, 0, 0]
-        p1 = p1 && calm[0].value == "Healthy" && calm[0].lines.isEmpty && calm[0].backup == "Time Machine is set up to back it up."
+        p1 = p1 && calm[0].value == "Healthy" && calm[0].lines.isEmpty && calm[0].backup == nil && calm[0].extra == ["Time Machine is set up to back it up."]
         p1 = p1 && tiles == ["3% life used", "18 TB written", "2,140 hours on"]
         let temps: [String] = calmAll[0].tiles.map { $0.value + " " + $0.unit }
         p1 = p1 && temps == ["\(Fmt.temperature(55)) chip", "\(Fmt.temperature(31)) battery", "\(Fmt.temperature(34)) drive"] && calmAll[0].value == "Normal" && calmAll[0].lines.isEmpty
@@ -111,7 +133,7 @@ extension Fixture {
         p1 = p1 && issue[1].lines.count == 3 && issue[1].lines[0].hasPrefix("Last one ")
         p1 = p1 && issue[1].lines[1] == "WindowServer, the part of macOS that draws the screen, stopped responding, so macOS restarted. Software usually causes this, not hardware."
         p1 = p1 && issue[1].lines[2] == "A one-off crash like this is not a concern. If it happens again in the next week, Cool Head will show you what to try."
-        p1 = p1 && ported[2].value == "2 errors" && ported[2].lines == ["The MagSafe port: a device asked for too much power twice."] && ported[2].level == 1
+        p1 = p1 && ported[2].value == "2 errors" && ported[2].lines == ["The MagSafe port: a device asked for too much power twice. Try another MagSafe cable or charger, and check the connector for dirt or damage."] && ported[2].level == 1
         p1 = p1 && noDrive == ["Normal", "Not read", "None this week", "No errors"]
         // in the unit this Mac is set to, either way
         p1 = p1 && Fmt.temperature(55, fahrenheit: false) == "55°C" && Fmt.temperature(55, fahrenheit: true) == "131°F"

@@ -9,6 +9,9 @@ import SwiftUI
 struct HardwareView: View {
     let close: () -> Void
     @State private var showDiagnostics = false
+    /// Verbose mode (see Verbose): the figures with nothing to act on show too.
+    @AppStorage(Verbose.key) private var verboseSetting = false
+    var verbose: Bool { Verbose.on(verboseSetting) }
     @ObservedObject private var load = PanelReadings.shared
 
     /// This Mac's hardware report, or in a screenshot made-up hardware (never this Mac's own).
@@ -82,27 +85,8 @@ struct HardwareView: View {
             }
             dashboard
             Divider()
-            // what a unit adds to this page (see ThisMacUnit); nothing in the free build
+            // what a unit adds to this page (see ThisMacUnit), with its own divider under it; nothing in the free build
             ThisMacSections()
-            // what can't be read from inside macOS, the memory among it, and Apple's own test for it
-            HStack(spacing: 8) {
-                Image(systemName: "memorychip")
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Memory and other parts")
-                    Text("macOS does not let apps test these.").font(.caption).foregroundStyle(Ink.muted)
-                }
-                Spacer()
-                Button(showDiagnostics ? "Hide" : "How to test them") { showDiagnostics.toggle() }
-                    .panelButton().controlSize(.small)
-                    .help("Apple Diagnostics tests what Cool Head cannot read from inside macOS, such as the memory.")
-            }
-            if showDiagnostics {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Hardware.limits(appleSilicon: report?.appleSilicon ?? true), id: \.self) {
-                        Text($0).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
         }
         .font(.callout)
         .padding(12)
@@ -121,7 +105,7 @@ struct HardwareView: View {
     /// itself when the page opens; a press opens another, and pressing the open one closes it.
     @ViewBuilder var dashboard: some View {
         let parts = parts, week = pressureWeek
-        let tiles = ThisMacDash.tiles(space: space, parts: parts, week: week)
+        let tiles = ThisMacDash.tiles(space: space, parts: parts, week: week, verbose: verbose)
         // nothing opens by itself until the report is read; what does then stays (Choice.settle)
         let first = report.flatMap { ThisMacDash.openFirst(tiles, about: HardwarePage.verdict($0).about?.rawValue) }
         let shown = picked(tiles, first: first).shown(tiles, first: first)
@@ -174,7 +158,7 @@ struct HardwareView: View {
     @ViewBuilder func details(_ id: String, parts: [HardwarePage.Part], week: PressureHistory.Week) -> some View {
         if id == "storage", let space {
             VStack(alignment: .leading, spacing: 8) {
-                Text("\(Int((space.used * 100).rounded()))% of \(MemoryAdvice.diskGB(space.total)) used.")
+                Text("\(MemoryAdvice.diskGB(space.free)) free of \(MemoryAdvice.diskGB(space.total)).")
                     .font(.caption).foregroundStyle(Ink.muted)
                 // When little is free, the line that says so, with the way from this page to something that can help: Clean up,
                 // which opens the Cleaner, or in an edition without it (see CleanerUnit) macOS's Storage settings.
@@ -196,48 +180,67 @@ struct HardwareView: View {
                 }
             }
         } else if id == "memory" {
-            // how often memory slowed this Mac this week, from the history kept for that one purpose (see PressureHistory):
-            // the tile says how often, so this says how long
+            // from the history kept for that one purpose (see PressureHistory): the tile says how often, so this says how
+            // long, and what to do
             VStack(alignment: .leading, spacing: 6) {
                 let times = [PressureHistory.timeLine(week), PressureHistory.chromeLine(week)].compactMap { $0 }
-                if !times.isEmpty {
-                    Text(times.joined(separator: " ")).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-                }
-                Text("Kept for 30 days, only to tell whether memory is what slows this Mac. No app names, and nothing leaves your Mac.")
-                    .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+                lines([times.joined(separator: " ")].filter { !$0.isEmpty } + ThisMacDash.memoryAdvice(week))
             }
+            .help("Cool Head keeps when memory was tight on this Mac for 30 days, only to tell whether memory is what slows it. No app names, and nothing leaves your Mac.")
         } else if let p = parts.first(where: { $0.kind.rawValue == id }) {
             part(p)
         }
     }
 
-    /// One part's details: its figures as tiles, then its lines, then, for the drive, whether anything backs it up, with
-    /// Set up Time Machine at the right when nothing does.
+    /// One part's details: what to know and do, then, for a drive nothing backs up, Set up Time Machine; where Apple
+    /// Diagnostics is the next step, how to run it. Verbose mode adds the figures.
     func part(_ p: HardwarePage.Part) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !p.tiles.isEmpty { HStack(spacing: 8) { ForEach(p.tiles, id: \.symbol) { FigureTile(t: $0) } } }
-            if !p.lines.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(p.lines, id: \.self) {
-                        Text(ui: $0).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
+            if verbose, !p.tiles.isEmpty { HStack(spacing: 8) { ForEach(p.tiles, id: \.symbol) { FigureTile(t: $0) } } }
+            let all = p.lines + (verbose ? p.extra : [])
+            if !all.isEmpty { lines(all) }
             if let backup = p.backup {
                 HStack(spacing: 8) {
                     Image(systemName: "clock.arrow.circlepath").font(.caption).foregroundStyle(Ink.muted)
                     Text(ui: backup).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
-                    // nothing backs the drive up: one click to Time Machine's settings
-                    if report?.timeMachine == .notSetUp {
-                        Button("Set up Time Machine") {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Time-Machine-Settings.extension")!)
-                        }
-                        .panelButton().controlSize(.small).fixedSize()
+                    Button("Set up Time Machine") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Time-Machine-Settings.extension")!)
+                    }
+                    .panelButton().controlSize(.small).fixedSize()
+                }
+            }
+            // Apple's own test, after a crash or for a failing drive
+            if (p.kind == .crashes && p.level > 0) || (p.kind == .drive && p.level > 1) { diagnostics }
+        }
+    }
+
+    func lines(_ all: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(all, id: \.self) { Text(ui: $0).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    /// How to run Apple Diagnostics, folded: it tests what can't be read from inside macOS, the memory among it.
+    @ViewBuilder var diagnostics: some View {
+            HStack(spacing: 8) {
+                Image(systemName: "memorychip")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Apple Diagnostics")
+                    Text("Tests what apps cannot, such as memory.").font(.caption).foregroundStyle(Ink.muted)
+                }
+                Spacer()
+                Button(showDiagnostics ? "Hide" : "How to run it") { showDiagnostics.toggle() }
+                    .panelButton().controlSize(.small)
+                    .help("Apple Diagnostics tests what Cool Head cannot read from inside macOS, such as the memory.")
+            }
+            if showDiagnostics {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Hardware.limits(appleSilicon: report?.appleSilicon ?? true), id: \.self) {
+                        Text($0).font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
-        }
     }
 }
 

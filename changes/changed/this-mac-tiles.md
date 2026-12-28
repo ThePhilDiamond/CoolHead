@@ -1,1 +1,3 @@
-- This Mac is shorter: storage, the temperatures, the drive, crash restarts, the ports, and memory this week are each a small tile. Press a tile for its details; one with a warning opens by itself.
+- This Mac is shorter: storage, the temperatures, the drive, crash restarts, the ports, and memory this week are each a small tile. A tile opens only when it has something for you to do, and one with a warning opens by itself.
+  - A drive that nothing backs up now counts as worth a look, with Set up Time Machine.
+  - Verbose mode in Settings shows the figures, such as temperatures and data written.

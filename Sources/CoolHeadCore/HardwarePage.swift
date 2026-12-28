@@ -32,6 +32,10 @@ public enum HardwarePage {
         if let d = r.drive, d.percentUsed >= 80 {
             return Verdict(level: 1, title: "Drive well worn", meaning: "It still works; keep your backups current.", about: .drive)
         }
+        // last, since everything above is something already wrong
+        if r.drive != nil, r.timeMachine == .notSetUp {
+            return Verdict(level: 1, title: "Not backed up", meaning: "Time Machine is not set up. If the drive fails, you can lose what is on it.", about: .drive)
+        }
         // names what was checked, since "Hardware looks healthy" wouldn't say which hardware
         return r.drive != nil
             ? Verdict(level: 0, title: "Drive and ports look healthy", meaning: "No warnings from either, and no crash restarts this week.")
@@ -43,11 +47,14 @@ public enum HardwarePage {
     public struct Part: Equatable {
         public enum Kind: String { case drive, crashes, ports, temps }
         public let kind: Kind; public let symbol: String; public let name: String; public let value: String; public let level: Int
+        /// What to know and do: only what a person can act on, so a part with none has nothing to open.
         public let lines: [String]
-        /// Figures shown as tiles, above the lines.
+        /// Figures shown as tiles, above the lines, only in verbose mode.
         public var tiles: [Tile] = []
-        /// Whether anything backs the drive up: its own row, with Set up Time Machine at the right when it isn't.
+        /// Nothing backs the drive up: its own row, with Set up Time Machine at the right.
         public var backup: String? = nil
+        /// Lines with nothing to act on, only in verbose mode.
+        public var extra: [String] = []
     }
     public typealias Tile = BatteryPage.Tile
     /// `thermal`: macOS's heat state, so the chip's tile takes the heat dial's step (see `chipHeatLevel`).
@@ -57,27 +64,27 @@ public enum HardwarePage {
             // the drive's wear and what wears it (writing, and time on), its temperature, and any errors, in one place
             var lines: [String] = []
             if !d.warnings.isEmpty { lines.append("It reports: " + d.warnings.joined(separator: ", ") + ". Back up now.") }
+            if d.fault { lines.append("Then run Apple Diagnostics.") }
             if d.mediaErrors > 0 { lines.append("It could not correct \(Hardware.count(d.mediaErrors)) reads. Keep your backups current.") }
+            else if d.percentUsed >= 80, !d.fault { lines.append("It is well through its rated life and still works. Keep your backups current.") }
             // whether anything backs it up, since every drive warning ends in "back up"; only Time Machine counts, since
-            // sync apps (iCloud Drive, Google Drive, Dropbox, Box) aren't backups
-            let backup: String? = switch r.timeMachine {
-            case .notSetUp?: "Time Machine is not set up, so nothing backs this drive up."
-            case .setUp?: "Time Machine is set up to back it up."
-            case nil: nil
-            }
-            let level = d.fault ? 2 : (d.percentUsed >= 80 || d.mediaErrors > 0) ? 1 : 0
+            // sync apps (iCloud Drive, Google Drive, Dropbox, Box) aren't backups. Not set up is worth a look by itself
+            let backup = r.timeMachine == .notSetUp ? "Time Machine is not set up, so nothing backs this drive up." : nil
+            let extra = r.timeMachine == .setUp ? ["Time Machine is set up to back it up."] : []
+            let health = d.fault ? 2 : (d.percentUsed >= 80 || d.mediaErrors > 0) ? 1 : 0
+            let level = max(health, backup == nil ? 0 : 1)
             // the figures as tiles, as Test my network shows its own: three, in one row, since its temperature is with
             // the others under Temperatures
             let tiles = [Tile(symbol: "gauge.with.dots.needle.33percent", value: "\(d.percentUsed)%", unit: "life used", level: d.percentUsed >= 80 ? 1 : 0),
                          Tile(symbol: "square.and.pencil", value: Hardware.size(d.bytesWritten), unit: "written", level: 0),
                          Tile(symbol: "clock", value: Hardware.count(d.powerOnHours), unit: "hours on", level: 0)]
             out.append(Part(kind: .drive, symbol: "internaldrive", name: "Drive",
-                            value: ["Healthy", d.fault ? "Needs a look" : d.mediaErrors > 0 ? "Errors" : "Well worn", "Needs a look"][level],
-                            level: level, lines: lines, tiles: tiles, backup: backup))
+                            value: d.fault ? "Needs a look" : d.mediaErrors > 0 ? "Errors" : d.percentUsed >= 80 ? "Well worn" : backup != nil ? "Not backed up" : "Healthy",
+                            level: level, lines: lines, tiles: tiles, backup: backup, extra: extra))
         } else {
             // never left out without a word: an Intel Mac's drive, or a read that failed
             out.append(Part(kind: .drive, symbol: "internaldrive", name: "Drive", value: "Not read",
-                            level: 0, lines: ["Cool Head could not read its health record. It tries again every 10 minutes."]))
+                            level: 0, lines: [], extra: ["Cool Head could not read its health record. It tries again every 10 minutes."]))
         }
         // crash restarts: the count, when the last one was, and what it means with what to do, together, not the time at
         // one end of the part and the meaning at the other; short, in plain words ("A one-off crash like this isn't a
@@ -91,7 +98,8 @@ public enum HardwarePage {
             crashLines.append(CrashRestarts.plainCause(r.crashes.lastText.map(CrashRestarts.cause) ?? .unclear).joined(separator: " "))
             crashLines.append("A one-off crash like this is not a concern. If it happens again in the next week, Cool Head will show you what to try.")
         } else if crashes >= 2 {
-            crashLines.append("Its card, in the list, says what that means and what to try.")
+            crashLines.append(CrashRestarts.plainCause(r.crashes.lastText.map(CrashRestarts.cause) ?? .unclear)[0])
+            crashLines.append("Disconnect docks and hubs, then try Safe Mode; its steps are on the card in the list. If the crashes go on, run Apple Diagnostics.")
         }
         out.append(Part(kind: .crashes, symbol: "arrow.clockwise", name: "Crash restarts",
                         value: crashes == 0 ? "None this week" : "\(crashes) this week",
@@ -103,7 +111,11 @@ public enum HardwarePage {
             if p.overCurrent > 0 { what.append("asked for too much power \(Hardware.times(p.overCurrent))") }
             if p.failedToConnect > 0 { what.append("failed to connect \(Hardware.times(p.failedToConnect))") }
             if p.linkErrors > 0 { what.append("lost its link \(Hardware.times(p.linkErrors))") }
-            return (p.name.prefix(1).uppercased() + p.name.dropFirst()) + ": a device " + what.joined(separator: ", ") + "."
+            // what to do about it, as on its card
+            let next = p.overCurrent == 0 ? "A worn or loose cable is the usual cause, so try another cable or port."
+                : p.name.hasPrefix("the MagSafe") ? "Try another MagSafe cable or charger, and check the connector for dirt or damage."
+                : "Unplug that device, or try another port."
+            return (p.name.prefix(1).uppercased() + p.name.dropFirst()) + ": a device " + what.joined(separator: ", ") + ". " + next
         }
         out.append(Part(kind: .ports, symbol: "cable.connector", name: "Ports",
                         value: errors == 0 ? "No errors" : errors == 1 ? "1 error" : "\(Hardware.count(UInt64(errors))) errors",
@@ -122,10 +134,9 @@ public enum HardwarePage {
         if !temps.isEmpty {
             let worst = temps.map(\.level).max() ?? 0
             out.insert(Part(kind: .temps, symbol: "thermometer.medium", name: "Temperatures", value: ["Normal", "Warm", "Hot"][worst],
-                            level: worst, lines: [],
-                            // no lines under the tiles: the heat dial at the top names its part, the dial and the chip tile share
-                            // one reading, and a heat card says what heat means when it matters, so text here would
-                            // only repeat them
+                            level: worst,
+                            // nothing to do while normal; the figures are for verbose mode
+                            lines: worst == 0 ? [] : ["Use the Mac on a hard surface, out of the sun, and give it a break from heavy work."],
                             tiles: temps), at: 0)            // first: heat is what slows a Mac
         }
         return out
@@ -376,20 +387,21 @@ public enum ThisMacDash {
     }
 
     /// The tiles, in the page's order: Storage first, then each part as HardwarePage.parts gives them, then Memory this week.
-    public static func tiles(space: ThisMac.Space?, parts: [HardwarePage.Part], week: PressureHistory.Week) -> [Tile] {
+    public static func tiles(space: ThisMac.Space?, parts: [HardwarePage.Part], week: PressureHistory.Week, verbose: Bool = false) -> [Tile] {
         var out: [Tile] = []
         if let s = space {
-            out.append(Tile(id: "storage", symbol: "internaldrive", name: "Storage", value: "\(MemoryAdvice.diskGB(s.free)) free", level: s.low ? 1 : 0))
+            // how full, as a share; the pane under it has the gigabytes, so neither says the other's figure
+            out.append(Tile(id: "storage", symbol: "internaldrive", name: "Storage", value: "\(Int((s.used * 100).rounded()))% full", level: s.low ? 1 : 0))
         }
         out += parts.map { Tile(id: $0.kind.rawValue, symbol: $0.symbol, name: $0.name, value: $0.value, level: $0.level,
-                               more: !$0.tiles.isEmpty || !$0.lines.isEmpty || $0.backup != nil) }
-        out.append(memory(week))
+                               more: !$0.lines.isEmpty || $0.backup != nil || (verbose && (!$0.tiles.isEmpty || !$0.extra.isEmpty))) }
+        out.append(memory(week, verbose: verbose))
         return out
     }
 
     /// Memory this week, short: slowed is worth a look; tight without slowing, or neither, is fine (the sentence under the
     /// tiles, PressureHistory.timeLine, has how long).
-    public static func memory(_ w: PressureHistory.Week) -> Tile {
+    public static func memory(_ w: PressureHistory.Week, verbose: Bool = false) -> Tile {
         let value: String
         switch (w.count, w.tightCount) {
         case (0, 0): value = "Not tight"
@@ -398,7 +410,16 @@ public enum ThisMacDash {
         case (1, _): value = "Slowed once"
         case (let n, _): value = "Slowed \(n) times"
         }
-        return Tile(id: "memory", symbol: "gauge.with.dots.needle.33percent", name: "Memory this week", value: value, level: w.count > 0 ? 1 : 0)
+        return Tile(id: "memory", symbol: "gauge.with.dots.needle.33percent", name: "Memory this week", value: value, level: w.count > 0 ? 1 : 0,
+                    // something to do only where memory slowed the Mac; verbose mode also says how long it was tight
+                    more: w.count > 0 || (verbose && w.tightCount > 0))
+    }
+
+    /// What to do about memory having slowed the Mac this week; nothing when it didn't.
+    public static func memoryAdvice(_ w: PressureHistory.Week) -> [String] {
+        guard w.count > 0 else { return [] }
+        return ["Quit apps you are not using to free memory."]
+            + (w.chromeCount > 0 ? ["In Chrome, close tabs you do not need, or turn on Memory Saver."] : [])
     }
 
     /// The tile to open when the page opens: of those with the most serious level above fine, the one the page's verdict is
