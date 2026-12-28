@@ -131,7 +131,7 @@ extension Fixture {
 
         // a screenshot never reads this Mac's saved spells: made-up ones, or none
         var reads = 0
-        let own = [ep(1, 16, .chrome)], saved: () -> [E] = { reads += 1; return own }
+        let own = [episode(1, 16, .chrome)], saved: () -> [E] = { reads += 1; return own }
         let shot = PressureHistory.forPage(madeUp: false, screenshot: true, saved: saved)
         let made = PressureHistory.forPage(madeUp: true, screenshot: true, saved: saved).count
         let unread = reads
