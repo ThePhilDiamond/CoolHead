@@ -337,7 +337,7 @@ enum MenuIcon {
         AppearanceChoice.picture(size: NSSize(width: 20, height: 18), look: appearance) {
             if style == "melting" {
                 if looking { flake(center: NSPoint(x: 10, y: 9), r: 7.5, color: NSColor.labelColor.withAlphaComponent(0.4)) } else { melting(level) }
-            } else { drawBadge(level, looking: looking, phase: phase) }
+            } else { drawBadgeStyle(level, looking: looking, phase: phase) }
         }
     }
 
@@ -376,7 +376,7 @@ enum MenuIcon {
     /// puddle, the same at every level, so only the badge changes. It ties the style to the app icon's melting snowflake.
     /// The app icon's paler drops and quieter puddle were not used here: they're harder to see at the menu bar's size, so
     /// the ice-blue ones keep the contrast, in a deeper blue in the light look. See docs/BRAND.md.
-    static func drawBadge(_ level: Watcher.Level, looking: Bool = false, phase: CGFloat = 0) {
+    static func drawBadgeStyle(_ level: Watcher.Level, looking: Bool = false, phase: CGFloat = 0) {
         let tips = droopingFlake(center: NSPoint(x: 8.5, y: 10.2), r: 6.4)
         drips(tips.enumerated().map { (NSPoint(x: $1.x, y: $1.y - 2.2 - CGFloat($0 % 2) * 0.7), 1.0) },
               puddle: NSRect(x: 3.5, y: 0.4, width: 10, height: 1.8))

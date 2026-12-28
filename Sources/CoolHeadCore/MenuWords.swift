@@ -17,7 +17,7 @@ extension Fmt {
     public static func plain(_ s: String) -> String { s.filter { $0 != uiOpen && $0 != uiClose } }
 
     /// The text in runs, each saying whether it's underlined, for the app to draw.
-    public static func underlineRuns(_ s: String) -> [(text: String, underlined: Bool)] {
+    public static func textRuns(_ s: String) -> [(text: String, underlined: Bool)] {
         var runs: [(text: String, underlined: Bool)] = [], current = "", inside = false
         for ch in s {
             if ch == uiOpen || ch == uiClose {

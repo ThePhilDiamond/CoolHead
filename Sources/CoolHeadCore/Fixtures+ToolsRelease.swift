@@ -42,7 +42,7 @@ extension Fixture {
                 return late
             }
         }
-        func isSlowed(_ s: ToolsCooler, _ app: pid_t, _ tool: pid_t) -> Bool {
+        func slowTool(_ s: ToolsCooler, _ app: pid_t, _ tool: pid_t) -> Bool {
             s.slow(app: app, name: "Start", bundle: "/nonexistent.app", members: [tool], set: plain).slowed == 1
         }
         /// Says it set `lost` back the first time, and doesn't, as macOS does for a program that is starting.
@@ -61,7 +61,7 @@ extension Fixture {
         standIn { app, tool, early, go in
             let s = ToolsCooler(defaults: nil)
             watcher.toolsStore = s
-            guard isSlowed(s, app, tool), let late = go() else { return }
+            guard slowTool(s, app, tool), let late = go() else { return }
             var asked = Set<pid_t>()
             let lose = dropping { late }
             let earlyBefore = priority(early)
@@ -76,7 +76,7 @@ extension Fixture {
             oneOK = earlyBefore > 4 && asked.contains(early) && asked.contains(late) && (0...4).contains(stillSlow) && recordGone && waiting
                 && (0...4).contains(tooSoon) && after > 4 && !s.settingBackAgain
             // the tool itself, recorded rather than found under another, is set back again too
-            guard isSlowed(s, app, tool) else { oneOK = false; return }
+            guard slowTool(s, app, tool) else { oneOK = false; return }
             _ = s.release(app: app, set: dropping { tool })
             let rootDropped = priority(tool)
             _ = s.keepUp(busy: [], set: plain)
@@ -89,7 +89,7 @@ extension Fixture {
         standIn { app, tool, _, go in
             let s = ToolsCooler(defaults: nil)
             watcher.toolsStore = s
-            guard isSlowed(s, app, tool) else { return }
+            guard slowTool(s, app, tool) else { return }
             var late: pid_t?, lateBefore = -1
             let r = s.release(app: app, set: { p, on in
                 if !on, p == tool, late == nil { late = go(); lateBefore = priority(late) }
@@ -114,7 +114,7 @@ extension Fixture {
             wait { tool = shell(under: a); return tool != nil }
             let s = ToolsCooler(defaults: nil)
             watcher.toolsStore = s
-            if let tool, isSlowed(s, a, tool) {
+            if let tool, slowTool(s, a, tool) {
                 FileManager.default.createFile(atPath: first, contents: nil)
                 wait { inner = shell(under: tool); return (0...4).contains(priority(inner)) }
                 _ = s.release(app: a, set: { p, on in
@@ -136,16 +136,16 @@ extension Fixture {
         standIn { app, tool, _, go in
             let s = ToolsCooler(defaults: nil)
             watcher.toolsStore = s
-            guard isSlowed(s, app, tool), let late = go() else { return }
+            guard slowTool(s, app, tool), let late = go() else { return }
             let began = Date()
             _ = s.releaseAll(set: dropping { late })
             let waited = Date().timeIntervalSince(began)
             let quit = priority(late), quitDone = !s.settingBackAgain
             // slowed again by these tools before the second setting back: it stays slow
-            guard isSlowed(s, app, tool) else { return }
+            guard slowTool(s, app, tool) else { return }
             s.againAfter = 3600
             _ = s.release(app: app, set: plain)
-            let slowedAgain = isSlowed(s, app, tool)
+            let slowedAgain = slowTool(s, app, tool)
             s.againAfter = 0
             _ = s.keepUp(busy: [], set: plain)
             let kept = priority(tool)
@@ -155,7 +155,7 @@ extension Fixture {
             _ = s.keepUp(busy: [], set: plain)
             let ruled = priority(late)
             _ = plain(late, false)
-            _ = isSlowed(s, app, tool)
+            _ = slowTool(s, app, tool)
             _ = s.release(app: app, set: plain)
             var card = LiveCard(id: "start\(late)", pid: late, start: Proc.bsd(late)?.start,
                                 card: Card(state: .working, headline: "", explanation: "", fixes: []), details: [], reportSubject: "start-check")
@@ -165,14 +165,14 @@ extension Fixture {
             let cooled = priority(late)
             // slowed by something else before Speed up, which names it as held; the next sample's list may not have it yet
             _ = plain(late, false)
-            _ = isSlowed(s, app, tool)
+            _ = slowTool(s, app, tool)
             _ = setpriority(4, id_t(late), 0x1000)
             _ = s.release(app: app, set: plain, heldElsewhere: [late])
             _ = s.keepUp(busy: [], set: plain)
             let heldBefore = priority(late)
             // one the watcher names as held
             _ = plain(late, false)
-            _ = isSlowed(s, app, tool)
+            _ = slowTool(s, app, tool)
             _ = s.release(app: app, set: plain)
             _ = setpriority(4, id_t(late), 0x1000)
             _ = s.keepUp(busy: [], set: plain, heldElsewhere: [late], beforeRelock: nil)

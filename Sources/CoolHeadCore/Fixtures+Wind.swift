@@ -48,7 +48,7 @@ extension Fixture {
         }
         let nears = WindRule.clouds.filter(\.near).count, fars = WindRule.clouds.count - nears
         if nears == 0 || fars == 0 { cloudy.append("\(nears) near and \(fars) far clouds; one of each at least") }
-        func lineHeight(_ line: [WindRule.Point], _ x: Double) -> Double {
+        func ridgeY(_ line: [WindRule.Point], _ x: Double) -> Double {
             guard let j = line.firstIndex(where: { $0.x >= x }) else { return line.last?.y ?? 0 }
             if j == 0 { return line[0].y }
             let a = line[j - 1], b = line[j]; return a.y + (b.y - a.y) * (x - a.x) / max(1e-9, b.x - a.x)
@@ -68,7 +68,7 @@ extension Fixture {
                     var above = 0.0
                     for m in 0...10 {
                         let x = at.x - half + Double(m) * half / 5, top = at.y - rise, foot = at.y + rise
-                        let edge = cl.near ? WindRule.crest(.ridge, x, width: w, height: h) : lineHeight(peaks, x)
+                        let edge = cl.near ? WindRule.crest(.ridge, x, width: w, height: h) : ridgeY(peaks, x)
                         above += min(1, max(0, (edge - top) / (foot - top))) / 11
                     }
                     seen += o * above; weight += o

@@ -2019,7 +2019,7 @@ enum FrozenItem: Identifiable {
         // beside ice and a restore button looked like a job that had stopped
         case .cooled(let c): return c.capLevel.map { "\(c.name) \(FrozenItem.phrase($0))" } ?? "Slowing \(c.name) to keep your Mac cool"
         case .sync(let s): return due ? "Time to resume \(s.name) syncing" : "\(s.name) syncing is paused"
-        case .chrome(let mb): return "Cool Head's \(ChromeLimit.gigabytes(mb)) limit for Chrome is still set"
+        case .chrome(let mb): return "Cool Head's \(ChromeLimit.gigabytesText(mb)) limit for Chrome is still set"
         case .agent(let a): return a.owner == a.label ? "A background helper is turned off" : "\(a.owner)'s background helper is turned off"
         case .backup(let p): return "Time Machine skips \(FrozenItem.name(p)) in \(FrozenItem.project(p))"
         case .unit(let l): return l.shown

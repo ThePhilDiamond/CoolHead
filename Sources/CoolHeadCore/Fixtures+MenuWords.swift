@@ -5,7 +5,7 @@ import Foundation
 extension Fixture {
     static func menuWordsChecks(_ now: Date) -> [(String, Bool, String)] {
         let s = "Click \(Fmt.underlined("Window")), then \(Fmt.path("Apple menu", "Restart"))."
-        let runs = Fmt.underlineRuns(s).map { $0.underlined ? "_\($0.text)_" : $0.text }.joined()
+        let runs = Fmt.textRuns(s).map { $0.underlined ? "_\($0.text)_" : $0.text }.joined()
         var bad: [String] = []
         for (id, c) in Wording.samples(now: now) {
             for f in c.fixes {

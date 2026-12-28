@@ -288,7 +288,7 @@ extension Fixture {
         } else { out.append(("test-process-groups-closed-and-stopped", false, "could not start /usr/bin/true")) }
 
         // The selftest killed outright (SIGKILL: nothing can catch it) leaves nothing running: the guard's pipe closes
-        // when the selftest goes, as `parentGone` does here, and the guard ends every group still open. Each check has a
+        // when the selftest goes, as `simulateParentExit` does here, and the guard ends every group still open. Each check has a
         // guard and a list of its own, so the selftest's real ones are untouched.
         func guardedList() -> (list: StartedGroups, guardian: ParentGuard)? {
             let list = StartedGroups(guarded: true)

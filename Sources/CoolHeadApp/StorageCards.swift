@@ -75,7 +75,7 @@ final class StorageReader {
             DispatchQueue.main.async {
                 let r = StorageWatch.shared
                 r.scanning = false
-                // a fall that ended while the scan ran: the next reading's follow() drops the scan
+                // a fall that ended while the scan ran: the next reading's keepScansOfRun() drops the scan
                 r.folders.note(.init(at: now, folders: found))
             }
         }
