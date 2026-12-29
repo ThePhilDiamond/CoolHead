@@ -1,3 +1,5 @@
+> **Development has moved to [ThePhilDiamond/SnowSquirrel](https://github.com/ThePhilDiamond/SnowSquirrel).** Downloads stay here until Snow Squirrel's first release.
+
 <p align="center"><img src="docs/images/logo.png" width="128" alt="Cool Head logo: a white snowflake melting into a pale puddle, on a blue rounded square"></p>
 
 <h1 align="center">Cool Head</h1>
