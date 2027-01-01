@@ -6,6 +6,12 @@ What changed in each version of Cool Head, newest first, in plain words. The for
 
 Changes waiting for the next release are in [changes/](changes/), one file each, so pull requests don't edit the same lines here. The release pull request gathers them into this file (see [RELEASING.md](RELEASING.md)).
 
+## [0.23.1] - 2027-01-01
+
+### Changed
+
+- Cool Head is now Snow Squirrel. Download it from snowsquirrel.app, then quit and delete Cool Head. Your settings do not carry over.
+
 ## [0.23.0] - 2026-12-10
 
 ### Added
@@ -649,7 +655,8 @@ Changes waiting for the next release are in [changes/](changes/), one file each,
 
 - This download has no signature file: signing began with 0.3.0, the first version that updates itself.
 
-[Unreleased]: https://github.com/ThePhilDiamond/CoolHead/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/ThePhilDiamond/CoolHead/compare/v0.23.1...HEAD
+[0.23.1]: https://github.com/ThePhilDiamond/CoolHead/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/ThePhilDiamond/CoolHead/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/ThePhilDiamond/CoolHead/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/ThePhilDiamond/CoolHead/compare/v0.20.0...v0.21.0
